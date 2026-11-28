@@ -54,6 +54,15 @@ class _FakeOs implements ReminderOsNotifier {
 
   @override
   Future<void> openSystemSettings() async {}
+
+  @override
+  Future<bool> exactAlarmsAllowed() async => true;
+
+  @override
+  Future<void> openExactAlarmSettings() async {}
+
+  @override
+  Future<List<PlannedReminderAlert>> firedAlerts() async => const [];
 }
 
 Future<void> _settle() async {

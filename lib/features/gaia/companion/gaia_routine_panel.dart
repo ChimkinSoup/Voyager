@@ -101,7 +101,10 @@ class GaiaRoutinePanel extends StatelessWidget {
     final next = run.items
         .where((item) => item.status == GaiaRunItemStatus.waiting)
         .take(3);
-    final parked = run.items.where(gaiaItemParked);
+    // The item a handoff waits on is the "Your turn" card's (BUG-469).
+    final parked = run.items.where(
+      (item) => gaiaItemParked(item) && !runner.waitsOnYou(item),
+    );
     TextStyle style(Color color) => GaiaType.label.copyWith(color: color);
     return [
       Text(

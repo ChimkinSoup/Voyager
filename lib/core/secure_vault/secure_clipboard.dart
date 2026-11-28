@@ -21,9 +21,15 @@ import 'package:win32/win32.dart';
 /// On Android it goes through `MainActivity`, which marks the clip sensitive
 /// so keyboards and the system's copy preview hide it. An app in the
 /// background can't read the clipboard there, so when the clear can't tell
-/// whose text is on it, it clears anyway.
+/// whose text is on it, it clears anyway. Phone Link copies the clip to a
+/// linked PC whatever the flag says, so the clear first puts a blank there.
 abstract final class SecureClipboard {
   static const clearAfter = Duration(seconds: 30);
+
+  /// How long the blank clip stays before the Android clipboard is emptied:
+  /// long enough for Phone Link to pass it on.
+  @visibleForTesting
+  static const blankBeforeClear = Duration(seconds: 2);
 
   static Timer? _clear;
 
@@ -56,6 +62,14 @@ abstract final class SecureClipboard {
     if (useAndroid) {
       // Null is also what a backgrounded app reads.
       if (current != null && current.text != text) return;
+      // Phone Link has copied the note to the linked PC, sensitive flag or
+      // not, and an emptied clipboard is no change it passes on: the PC kept
+      // the note for good (BUG-419). A blank clip it does pass on, and a clear
+      // straight after it doesn't, so the blank stays a moment first.
+      await _android.invokeMethod<void>('copy', ' ');
+      await Future<void>.delayed(blankBeforeClear);
+      // A note copied meanwhile has its own clear coming.
+      if (_clear != null) return;
       await _android.invokeMethod<void>('clear');
       return;
     }

@@ -3321,6 +3321,11 @@ class _JournalPageState extends ConsumerState<JournalPage> {
                                         _selectedEntry!.id,
                                       ),
                                       onTap: _editQuote,
+                                      // On a phone at a large font size a long
+                                      // quote took most of the editor from the
+                                      // body (BUG-423); its whole text is a tap
+                                      // away in the quote editor.
+                                      maxLines: compact ? 2 : null,
                                     ),
                                 ],
                               ),
@@ -3586,9 +3591,13 @@ class _EntryQuote extends StatelessWidget {
     required this.quote,
     required this.drawing,
     required this.onTap,
+    this.maxLines,
   });
 
   final String? quote;
+
+  /// Null shows the whole quote.
+  final int? maxLines;
 
   /// The entry's quote is still being drawn: the placeholder keeps its space
   /// but isn't shown, so a new entry never flashes "Add a quote".
@@ -3617,6 +3626,8 @@ class _EntryQuote extends StatelessWidget {
               child: VoyagerProseText(
                 placeholder ? 'Add a quote' : text,
                 textAlign: TextAlign.right,
+                maxLines: maxLines,
+                overflow: maxLines == null ? null : TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   fontStyle: FontStyle.italic,
                   color: Theme.of(

@@ -8,7 +8,7 @@ import 'package:voyager/features/gaia/companion/gaia_routine_runner.dart';
 import 'package:voyager/features/gaia/companion/gaia_routines.dart';
 import 'package:voyager/features/gaia/host/gaia_actions.dart';
 import 'package:voyager/features/gaia/host/gaia_window_context.dart'
-    show gaiaAddressUrl;
+    show gaiaAddressUrl, gaiaTabTitle;
 import 'package:voyager/features/gaia/tools/gaia_mcp.dart';
 import 'package:voyager/features/gaia/usage/gaia_tokens.dart';
 
@@ -296,6 +296,20 @@ void main() {
         gaiaRunOutcomes(run(const [item])),
         '- localhost/1-one-page.html: not run yet (not opened, so its '
         'posting is unknown)',
+      );
+    });
+
+    test('an item sent with "I submitted it" is told to the narrative as '
+        "the user's, not the routine's", () {
+      const item = GaiaRunItem(
+        url: 'https://a.io/1',
+        status: GaiaRunItemStatus.submitted,
+        reason: 'submitted by you',
+        submittedByYou: true,
+      );
+      expect(
+        gaiaRunOutcomes(run(const [item])),
+        '- ${item.label}: submitted by the user themselves, not the routine',
       );
     });
 
@@ -930,6 +944,7 @@ void main() {
       agent, {
       DateTime Function()? clock,
       Duration Function()? idle,
+      bool Function(String chatId)? hasChat,
       Duration tick = const Duration(seconds: 15),
     }) {
       late GaiaRoutineRunner made;
@@ -945,6 +960,7 @@ void main() {
         planUsage: (_) async => plan,
         submitted: () => gaiaSubmittedUrls(saved.isEmpty ? [] : [saved.last]),
         idle: idle ?? () => Duration.zero,
+        hasChat: hasChat ?? (_) => true,
         submittedItem: (_, item) async => filed.add(item),
         finished: (_, run) async => finished.add(run),
         gap: Duration.zero,
@@ -1368,6 +1384,32 @@ void main() {
       expect(made.waitingOnYou, isNull);
     });
 
+    test("attended: the item a handoff waits on isn't retried; Resume goes "
+        'on with it (BUG-469)', () async {
+      final made = runner((turn, _) async {
+        await turn.gate.call('report_posting', {
+          'company': 'Acme',
+          'role': 'Intern',
+          'fit': 'go',
+        });
+        await turn.gate.call('report_outcome', {
+          'status': 'needs_you',
+          'reason': 'The account page needs a password',
+        });
+        return GaiaMessageStatus.complete;
+      });
+      await made.start(_routine(), newRun(2, mode: GaiaRunMode.attended));
+      await until(() => made.handoff != null);
+      final item = saved.last.items.first;
+      expect(made.waitsOnYou(item), isTrue);
+      expect(made.waitsOnYou(saved.last.items.last), isFalse);
+      expect(await made.retry(_routine(), saved.last, item), isNotNull);
+      expect(made.run!.items.first.url, item.url);
+      expect(made.run!.items.first.status, GaiaRunItemStatus.needsYou);
+      await made.end();
+      expect(saved.last.items.first.status, GaiaRunItemStatus.needsYou);
+    });
+
     test('attended: a handoff left 10 minutes without input parks its item, '
         'and the run goes on', () async {
       var now = DateTime.utc(2026, 11, 27, 9);
@@ -1430,6 +1472,7 @@ void main() {
           planUsage: (_) => ++reads == 1 ? Future.value(const {}) : read.future,
           submitted: () => const {},
           idle: () => Duration.zero,
+          hasChat: (_) => true,
           submittedItem: (_, _) async {},
           finished: (_, _) async {},
           gap: Duration.zero,
@@ -1542,6 +1585,45 @@ void main() {
       expect(turns.last.resume, contains('Its tab is still open'));
       expect(run.items.last.notes, 'Account made; signed in.');
       expect(run.items.last.attempts, 2);
+    });
+
+    test('a retry whose item chat is gone starts afresh in a new chat '
+        '(§10.2, BUG-467)', () async {
+      final turns = <GaiaItemTurn>[];
+      final made = runner((turn, _) async {
+        turns.add(turn);
+        final gate = turn.gate;
+        await gate.call('report_posting', {
+          'company': 'Acme',
+          'role': 'Intern',
+          'fit': 'go',
+        });
+        if (turns.length == 1) {
+          await gate.call('report_outcome', {
+            'status': 'needs_you',
+            'reason': 'Salary?',
+          });
+        } else {
+          await gate.call('routine_submit_check', {'fields': _fields});
+          await gate.call('report_outcome', {
+            'status': 'submitted',
+            'company': 'Acme',
+            'role': 'Intern',
+          });
+        }
+        return GaiaMessageStatus.complete;
+      }, hasChat: (_) => false);
+      await made.start(_routine(), newRun(1));
+      var run = await settled(made);
+      expect(run.items.single.status, GaiaRunItemStatus.needsYou);
+      await made.retry(_routine(), run, run.items.single, note: 'Salary: 30/h');
+      run = await settled(made);
+      expect(run.items.single.status, GaiaRunItemStatus.submitted);
+      expect(run.items.single.attempts, 2);
+      expect(turns.last.chatId, isNot(turns.first.chatId));
+      expect(run.items.single.chatId, turns.last.chatId);
+      expect(turns.last.resume, isNull);
+      expect(turns.last.prompt, contains('<notes>Salary: 30/h</notes>'));
     });
 
     test(
@@ -1753,6 +1835,21 @@ void main() {
     expect(
       gaiaAddressUrl('http://localhost:8765/6-account.html'),
       'http://localhost:8765/6-account.html',
+    );
+  });
+
+  test("an imported tab's title leaves out Chrome's memory use (BUG-468)", () {
+    expect(
+      gaiaTabTitle('Fixture Labs — Software Intern - Memory usage - 18.2 MB'),
+      'Fixture Labs — Software Intern',
+    );
+    expect(
+      gaiaTabTitle('Acme - Careers - High memory usage - 1,204 MB'),
+      'Acme - Careers',
+    );
+    expect(
+      gaiaTabTitle('Twostep Inc — Data Intern'),
+      'Twostep Inc — Data Intern',
     );
   });
 }

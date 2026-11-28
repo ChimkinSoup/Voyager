@@ -6003,6 +6003,7 @@ class GaiaController extends ChangeNotifier {
       ...trackedUrls,
     },
     idle: gaiaUserIdle,
+    hasChat: (chatId) => _chat(chatId) != null,
     submittedItem: _routineJob,
     finished: _postRunSummary,
   )..addListener(_routineChanged);

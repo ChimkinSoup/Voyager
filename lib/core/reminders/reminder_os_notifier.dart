@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -7,6 +8,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:path/path.dart' as p;
 import 'package:timezone/data/latest_10y.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
+import 'package:voyager/core/platform/app_data_directory.dart';
 import 'package:voyager/core/platform/platform_info.dart';
 
 /// One OS alert a reminder source wants, keyed by its source key.
@@ -16,12 +18,17 @@ class PlannedReminderAlert {
     required this.title,
     required this.fireAt,
     this.body,
+    this.occurrenceKey,
   });
 
   final String sourceKey;
   final String title;
   final String? body;
   final DateTime fireAt;
+
+  /// The occurrence a scheduled reminder alarm raises
+  /// (`ReminderEvaluation.nextKey`).
+  final String? occurrenceKey;
 }
 
 enum ReminderPermission { granted, denied, unsupported }
@@ -63,6 +70,19 @@ abstract class ReminderOsNotifier {
   Future<void> requestPermission();
 
   Future<void> openSystemSettings();
+
+  /// Whether alerts are scheduled to the minute. False on Android 12+ until
+  /// the user allows "Alarms & reminders", when the OS may deliver them a few
+  /// minutes late (BUG-418). True where nothing is scheduled ahead.
+  Future<bool> exactAlarmsAllowed();
+
+  /// Opens the system page that allows exact alarms.
+  Future<void> openExactAlarmSettings();
+
+  /// Alarms a run before this one handed the OS that have fired since — with
+  /// the app closed, so no sticky recorded them (BUG-417). Each carries its
+  /// [PlannedReminderAlert.occurrenceKey] and the instant it was set for.
+  Future<List<PlannedReminderAlert>> firedAlerts();
 }
 
 ReminderOsNotifier createReminderOsNotifier() {
@@ -104,14 +124,40 @@ class NoopReminderOsNotifier implements ReminderOsNotifier {
 
   @override
   Future<void> openSystemSettings() async {}
+
+  @override
+  Future<bool> exactAlarmsAllowed() async => true;
+
+  @override
+  Future<void> openExactAlarmSettings() async {}
+
+  @override
+  Future<List<PlannedReminderAlert>> firedAlerts() async => const [];
 }
 
 class LocalNotificationsReminderOsNotifier implements ReminderOsNotifier {
   /// Starts initializing straight away: every other call waits on it, so none
   /// can reach the plugin before it is set up.
-  LocalNotificationsReminderOsNotifier() {
+  ///
+  /// [alarmRecord] is the file the alarms handed to the OS are kept in, for
+  /// [firedAlerts]; a test passes its own.
+  LocalNotificationsReminderOsNotifier({Future<File> Function()? alarmRecord})
+    : _alarmRecordFile =
+          alarmRecord ??
+          (() async => File(
+            p.join((await appDataDirectory()).path, 'reminder_alarms.json'),
+          )) {
     _ready = _initialize();
   }
+
+  final Future<File> Function() _alarmRecordFile;
+
+  /// The alarms handed to the OS and not yet known to be gone, by id, as
+  /// `{payload, occurrenceKey}`. Mirrored to [_alarmRecordFile] so the next run
+  /// can tell which fired while the app was closed.
+  final _alarmRecord = <int, Map<String, Object?>>{};
+  Future<void> _recordWrite = Future.value();
+  List<PlannedReminderAlert> _fired = const [];
 
   final _plugin = FlutterLocalNotificationsPlugin();
   final _taps = StreamController<String>.broadcast();
@@ -146,10 +192,13 @@ class LocalNotificationsReminderOsNotifier implements ReminderOsNotifier {
           ),
         ),
         onDidReceiveNotificationResponse: (response) {
-          final key = response.payload;
-          if (key != null && key.isNotEmpty) _taps.add(key);
+          final payload = response.payload;
+          if (payload != null && payload.isNotEmpty) {
+            _taps.add(_sourceKeyOf(payload));
+          }
         },
       );
+      if (isAndroid) await _readAlarmRecord();
       return true;
     } catch (error, stackTrace) {
       _report(error, stackTrace, 'initializing reminder notifications');
@@ -158,6 +207,60 @@ class LocalNotificationsReminderOsNotifier implements ReminderOsNotifier {
   }
 
   Future<bool> get _isReady => _ready;
+
+  /// Loads the last run's alarm record and works out which of its alarms
+  /// fired: due by now and no longer pending with the OS. Runs before any
+  /// [schedule], which rewrites the record.
+  Future<void> _readAlarmRecord() async {
+    try {
+      final file = await _alarmRecordFile();
+      if (!await file.exists()) return;
+      final entries = jsonDecode(await file.readAsString()) as List<Object?>;
+      final pending = {
+        for (final request in await _plugin.pendingNotificationRequests())
+          request.payload: request.id,
+      };
+      final now = DateTime.now();
+      final fired = <PlannedReminderAlert>[];
+      for (final entry in entries.cast<Map<String, Object?>>()) {
+        final payload = entry['payload'] as String;
+        final fireAt = _fireAtOf(payload);
+        if (fireAt == null) continue;
+        if (pending[payload] case final id?) {
+          _alarmRecord[id] = entry;
+        } else if (!fireAt.isAfter(now)) {
+          fired.add(
+            PlannedReminderAlert(
+              sourceKey: _sourceKeyOf(payload),
+              title: '',
+              fireAt: fireAt,
+              occurrenceKey: entry['occurrenceKey'] as String?,
+            ),
+          );
+        }
+      }
+      _fired = fired;
+    } catch (error, stackTrace) {
+      _report(error, stackTrace, 'reading the reminder alarm record');
+    }
+  }
+
+  void _saveAlarmRecord() {
+    final json = jsonEncode(_alarmRecord.values.toList());
+    _recordWrite = _recordWrite.then((_) async {
+      try {
+        await (await _alarmRecordFile()).writeAsString(json);
+      } catch (error, stackTrace) {
+        _report(error, stackTrace, 'saving the reminder alarm record');
+      }
+    });
+  }
+
+  @override
+  Future<List<PlannedReminderAlert>> firedAlerts() async {
+    await _isReady;
+    return _fired;
+  }
 
   AndroidFlutterLocalNotificationsPlugin? get _android => _plugin
       .resolvePlatformSpecificImplementation<
@@ -186,20 +289,97 @@ class LocalNotificationsReminderOsNotifier implements ReminderOsNotifier {
     return hash;
   }
 
+  /// A source's second alarm id, for its next alarm while one under the
+  /// first still waits on the OS.
+  static int _secondIdFor(String sourceKey) => _idFor(sourceKey) ^ 0x40000000;
+
+  /// A scheduled alarm's payload: the source key, then the instant it is set
+  /// for (`rule:abc#1795729500000`), so a later [schedule] can tell an alarm
+  /// still to come from one that has fallen due and waits on the OS.
+  static String _payloadFor(PlannedReminderAlert alert) =>
+      '${alert.sourceKey}#${alert.fireAt.millisecondsSinceEpoch}';
+
+  static String _sourceKeyOf(String payload) {
+    final mark = payload.lastIndexOf('#');
+    return mark < 0 ? payload : payload.substring(0, mark);
+  }
+
+  static DateTime? _fireAtOf(String? payload) {
+    final mark = payload?.lastIndexOf('#') ?? -1;
+    if (mark < 0) return null;
+    final ms = int.tryParse(payload!.substring(mark + 1));
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  /// How long an alarm that has fallen due is left to the OS. OxygenOS puts
+  /// a window of up to 8 minutes on every alarm, exact ones included.
+  static const _deliveryGrace = Duration(minutes: 15);
+
+  Future<void> _scheduling = Future.value();
+  Timer? _retry;
+
   @override
-  Future<void> schedule(List<PlannedReminderAlert> alerts) async {
+  Future<void> schedule(List<PlannedReminderAlert> alerts) =>
+      // One at a time: each reads what is pending before it changes it.
+      _scheduling = _scheduling.then((_) => _schedule(alerts));
+
+  Future<void> _schedule(List<PlannedReminderAlert> alerts) async {
+    _retry?.cancel();
     if (!isAndroid || !await _isReady) return;
     try {
       final android = _android;
-      await _plugin.cancelAllPendingNotifications();
+      final now = DateTime.now();
+      // An alarm whose time has come may still be waiting on the OS, which
+      // can deliver it minutes late. Cancelled, or replaced by its source's
+      // next alarm under the same id, it never posts — and a reminder falling
+      // due is itself what changes the plan, so cancelling every alarm here
+      // dropped each one that fell due with the app alive (BUG-416). Those are
+      // left alone, and their sources' next alarms go under a second id.
+      final waiting = <int>{};
+      final others = <int>{};
+      for (final request in await _plugin.pendingNotificationRequests()) {
+        final fireAt = _fireAtOf(request.payload);
+        if (fireAt != null &&
+            !fireAt.isAfter(now) &&
+            now.difference(fireAt) < _deliveryGrace) {
+          waiting.add(request.id);
+        } else {
+          others.add(request.id);
+        }
+      }
+      // Null while both of the source's ids wait on the OS.
+      int? idFor(PlannedReminderAlert alert) {
+        for (final id in [
+          _idFor(alert.sourceKey),
+          _secondIdFor(alert.sourceKey),
+        ]) {
+          if (!waiting.contains(id)) return id;
+        }
+        return null;
+      }
+
+      final planned = {
+        for (final alert in alerts)
+          if (alert.fireAt.isAfter(now)) ?idFor(alert),
+      };
+      for (final id in others.difference(planned)) {
+        await _plugin.cancel(id: id);
+      }
+      // What stays pending: the alarms waiting on the OS, and those set below.
+      _alarmRecord.removeWhere((id, _) => !waiting.contains(id));
       final exact = await android?.canScheduleExactNotifications() ?? false;
       final zone = await _localZone();
-      final now = DateTime.now();
+      var deferred = false;
       for (final alert in alerts) {
         if (!alert.fireAt.isAfter(now)) continue;
+        final id = idFor(alert);
+        if (id == null) {
+          deferred = true;
+          continue;
+        }
         final wall = alert.fireAt.toLocal();
         await _plugin.zonedSchedule(
-          id: _idFor(alert.sourceKey),
+          id: id,
           // As a wall-clock time in this device's zone, which the plugin keeps
           // beside each alarm: a timezone change while the app is closed
           // moves every alarm to the same time in the new zone (see
@@ -222,7 +402,18 @@ class LocalNotificationsReminderOsNotifier implements ReminderOsNotifier {
               : AndroidScheduleMode.inexactAllowWhileIdle,
           title: alert.title,
           body: alert.body,
-          payload: alert.sourceKey,
+          payload: _payloadFor(alert),
+        );
+        _alarmRecord[id] = {
+          'payload': _payloadFor(alert),
+          'occurrenceKey': alert.occurrenceKey,
+        };
+      }
+      _saveAlarmRecord();
+      if (deferred) {
+        _retry = Timer(
+          const Duration(minutes: 1),
+          () => unawaited(schedule(alerts)),
         );
       }
     } catch (error, stackTrace) {
@@ -271,7 +462,13 @@ class LocalNotificationsReminderOsNotifier implements ReminderOsNotifier {
     // An unpackaged Windows app cannot reach toasts it already showed.
     if (!isAndroid || !await _isReady) return;
     try {
-      await _plugin.cancel(id: _idFor(sourceKey));
+      var recorded = false;
+      for (final id in [_idFor(sourceKey), _secondIdFor(sourceKey)]) {
+        await _plugin.cancel(id: id);
+        // Cancelled, not fired.
+        recorded = _alarmRecord.remove(id) != null || recorded;
+      }
+      if (recorded) _saveAlarmRecord();
     } catch (error, stackTrace) {
       _report(error, stackTrace, 'dismissing a reminder notification');
     }
@@ -283,7 +480,8 @@ class LocalNotificationsReminderOsNotifier implements ReminderOsNotifier {
     try {
       final details = await _plugin.getNotificationAppLaunchDetails();
       if (details?.didNotificationLaunchApp != true) return null;
-      return details?.notificationResponse?.payload;
+      final payload = details?.notificationResponse?.payload;
+      return payload == null ? null : _sourceKeyOf(payload);
     } catch (_) {
       return null;
     }
@@ -320,6 +518,26 @@ class LocalNotificationsReminderOsNotifier implements ReminderOsNotifier {
       await _plugin.openAppNotificationSettings();
     } catch (error, stackTrace) {
       _report(error, stackTrace, 'opening notification settings');
+    }
+  }
+
+  @override
+  Future<bool> exactAlarmsAllowed() async {
+    if (!isAndroid || !await _isReady) return true;
+    try {
+      return await _android?.canScheduleExactNotifications() ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  @override
+  Future<void> openExactAlarmSettings() async {
+    if (!isAndroid || !await _isReady) return;
+    try {
+      await _android?.requestExactAlarmsPermission();
+    } catch (error, stackTrace) {
+      _report(error, stackTrace, 'opening exact alarm settings');
     }
   }
 

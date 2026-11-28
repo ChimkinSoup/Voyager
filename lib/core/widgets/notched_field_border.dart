@@ -196,14 +196,20 @@ class _NotchedFieldBorderState extends State<NotchedFieldBorder>
             fontSize: (baseLabelStyle.fontSize ?? 16) * floatScale,
           );
           final textDir = Directionality.of(context);
+          // Measured at the size the label is drawn: unscaled, a large system
+          // font left the label wider than its notch and below the border
+          // it should sit on (BUG-423).
+          final textScaler = MediaQuery.textScalerOf(context);
           final floatedPainter = TextPainter(
             text: TextSpan(text: widget.label, style: floatedStyle),
             textDirection: textDir,
+            textScaler: textScaler,
             maxLines: 1,
           )..layout();
           final restingPainter = TextPainter(
             text: TextSpan(text: widget.label, style: baseLabelStyle),
             textDirection: textDir,
+            textScaler: textScaler,
             maxLines: 1,
           )..layout();
           floatedHeight = floatedPainter.height;

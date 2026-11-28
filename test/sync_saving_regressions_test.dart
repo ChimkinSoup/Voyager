@@ -1843,6 +1843,44 @@ void main() {
       expect(editor.text, 'hello X');
     });
 
+    test('BUG-421: an untouched entry deleted and restored still takes '
+        'another device\'s typing', () async {
+      // The delete's and the restore's uploads take the session's pending
+      // seed with them, so the log holds characters from then on. Another
+      // device's editor sends characters too, which land; only a bare
+      // snapshot written over such a log (the audit's stand-in for a second
+      // device) is outranked by them.
+      await journal.saveLocally(a, 'hello');
+      await journal.upload(a, 'hello');
+      await pumpEventQueue();
+      final editor = await openEditor(a, journal, 'hello');
+      a.sync.setDocumentEditing(
+        collection: journal.collection,
+        documentId: 'doc-1',
+        isEditing: false,
+      );
+      final deleted = entry(
+        id: 'doc-1',
+        body: 'hello',
+      ).copyWith(version: 2, deletedAt: now);
+      await a.journals.upsertEntry(deleted);
+      a.sync.pushJournalEntryNow(deleted);
+      await pumpEventQueue();
+      final restored = entry(id: 'doc-1', body: 'hello').copyWith(version: 3);
+      await a.journals.upsertEntry(restored);
+      a.sync.pushJournalEntryNow(restored);
+      await pumpEventQueue();
+
+      await deliver(b, journal.collection);
+      final other = await openEditor(b, journal, 'hello');
+      other.type(' there');
+      await save(other, journal);
+      await deliver(a, journal.collection);
+
+      expect((await a.journals.getEntry('doc-1'))?.body, 'hello there');
+      expect(editor.text, 'hello there');
+    });
+
     for (final kind in kinds) {
       test(
         'BUG-235: ${kind.name} with no operation log, opened and typed in '

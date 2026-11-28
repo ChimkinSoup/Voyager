@@ -2609,6 +2609,13 @@ Future<List<GaiaBrowserTab>> gaiaReadBrowserTabs(int hwnd) async {
   }
 }
 
+/// A tab's page title from its name: Chrome adds its memory use to the
+/// name of a tab it has measured, "… - Memory usage - 18.2 MB" (BUG-468).
+String gaiaTabTitle(String name) => name.replaceFirst(
+  RegExp(r' - (High )?memory usage - [\d.,]+ ?[KMGT]?B$', caseSensitive: false),
+  '',
+);
+
 /// An address bar's text as a URL: Chrome's leaves out `https://`.
 String gaiaAddressUrl(String address) =>
     RegExp(r'^[a-z][a-z0-9+.-]*://', caseSensitive: false).hasMatch(address)
@@ -2702,7 +2709,10 @@ List<GaiaBrowserTab> _browserTabs(int hwnd) {
     return [
       for (final (i, tab) in tabs.indexed)
         if (addresses[i] case final address?)
-          (title: _taken(tab.currentName), url: gaiaAddressUrl(address)),
+          (
+            title: gaiaTabTitle(_taken(tab.currentName)),
+            url: gaiaAddressUrl(address),
+          ),
     ];
   } on WindowsException {
     return const [];

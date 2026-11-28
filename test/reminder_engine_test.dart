@@ -23,9 +23,14 @@ class _FakeOs implements ReminderOsNotifier {
   @override
   Stream<String> get taps => const Stream.empty();
 
+  /// `schedule` and `dismiss:<key>`, in call order.
+  final calls = <String>[];
+
   @override
-  Future<void> schedule(List<PlannedReminderAlert> alerts) async =>
-      schedules.add(alerts);
+  Future<void> schedule(List<PlannedReminderAlert> alerts) async {
+    calls.add('schedule');
+    schedules.add(alerts);
+  }
 
   @override
   Future<bool> showNow(PlannedReminderAlert alert) async {
@@ -35,7 +40,10 @@ class _FakeOs implements ReminderOsNotifier {
   }
 
   @override
-  Future<void> dismiss(String sourceKey) async => dismissed.add(sourceKey);
+  Future<void> dismiss(String sourceKey) async {
+    calls.add('dismiss:$sourceKey');
+    dismissed.add(sourceKey);
+  }
 
   @override
   Future<String?> launchSourceKey() async => null;
@@ -48,6 +56,19 @@ class _FakeOs implements ReminderOsNotifier {
 
   @override
   Future<void> openSystemSettings() async {}
+
+  var exact = true;
+
+  @override
+  Future<bool> exactAlarmsAllowed() async => exact;
+
+  @override
+  Future<void> openExactAlarmSettings() async {}
+
+  var fired = <PlannedReminderAlert>[];
+
+  @override
+  Future<List<PlannedReminderAlert>> firedAlerts() async => fired;
 }
 
 const _deviceId = 'desk';
@@ -364,6 +385,126 @@ void main() {
     expect(await repository.listLogs(deliveryStateId: 'rule:r1'), isEmpty);
   });
 
+  test('BUG-418: exact alarms allowed while the app was away set every '
+      'alarm again on resume', () async {
+    await repository.upsertRule(_rule());
+    final os = _FakeOs(raisesDueAlertsInApp: false)..exact = false;
+    final engine = engineWith(os);
+    await feed(engine);
+    expect(os.schedules, hasLength(1));
+
+    engine.refresh();
+    await _settle();
+    expect(os.schedules, hasLength(1));
+
+    // Allowed on Android's own settings page.
+    os.exact = true;
+    engine.refresh();
+    await _settle();
+    expect(os.schedules, hasLength(2));
+    expect(os.schedules.last.single.sourceKey, 'rule:r1');
+
+    engine.refresh();
+    await _settle();
+    expect(os.schedules, hasLength(2));
+  });
+
+  test(
+    'BUG-417: an occurrence already shown here stays due after the clock '
+    'moves back past it, and is not scheduled to fire again',
+    () async {
+      await repository.upsertRule(
+        _rule(
+          kind: ReminderScheduleKind.once,
+          onceDate: DateTime(2026, 9, 14),
+        ),
+      );
+      final os = _FakeOs(raisesDueAlertsInApp: false);
+      final engine = engineWith(os);
+      await feed(engine);
+      expect(engine.due, hasLength(1));
+
+      // A timezone change one hour west: 1:05 PM becomes 12:05 PM.
+      now = DateTime(2026, 9, 14, 12, 5);
+      engine.refresh();
+      await _settle();
+      expect(engine.due.single.evaluation!.occurrence!.key, '2026-09-14T13:00');
+      bool armed(ReminderEngine e) =>
+          os.schedules.isNotEmpty &&
+          os.schedules.last.any((a) => a.sourceKey == 'rule:r1');
+      expect(armed(engine), isFalse);
+
+      // A relaunch in the new zone reads it from the history.
+      os.schedules.clear();
+      final relaunched = engineWith(os);
+      await feed(relaunched);
+      expect(relaunched.due, hasLength(1));
+      expect(armed(relaunched), isFalse);
+
+      await relaunched.acknowledge('rule:r1');
+      await _settle();
+      expect(relaunched.due, isEmpty);
+      expect((await repository.listRules()).single.enabled, isFalse);
+    },
+  );
+
+  test(
+    'BUG-417: an occurrence never shown here still fires at its wall-clock '
+    'time after the clock moves back',
+    () async {
+      await repository.upsertRule(
+        _rule(
+          kind: ReminderScheduleKind.once,
+          onceDate: DateTime(2026, 9, 14),
+        ),
+      );
+      now = DateTime(2026, 9, 14, 12, 5);
+      final os = _FakeOs(raisesDueAlertsInApp: false);
+      final engine = engineWith(os);
+      await feed(engine);
+      expect(engine.due, isEmpty);
+      expect(os.schedules.last.single.fireAt, DateTime(2026, 9, 14, 13));
+      expect(os.schedules.last.single.occurrenceKey, '2026-09-14T13:00');
+    },
+  );
+
+  test(
+    'BUG-417: an OS alarm that fired with the app closed counts as shown',
+    () async {
+      await repository.upsertRule(
+        _rule(
+          kind: ReminderScheduleKind.once,
+          onceDate: DateTime(2026, 9, 14),
+        ),
+      );
+      final os = _FakeOs(raisesDueAlertsInApp: false)
+        ..fired = [
+          PlannedReminderAlert(
+            sourceKey: 'rule:r1',
+            title: '',
+            fireAt: DateTime(2026, 9, 14, 13),
+            occurrenceKey: '2026-09-14T13:00',
+          ),
+        ];
+      // Opened for the first time after a move one hour west.
+      now = DateTime(2026, 9, 14, 12, 5);
+      final engine = engineWith(os);
+      await feed(engine);
+
+      expect(engine.due.single.evaluation!.dueSince, DateTime(2026, 9, 14, 13));
+      expect(
+        os.schedules.where((plan) => plan.any((a) => a.sourceKey == 'rule:r1')),
+        isEmpty,
+      );
+      // Its sticky line keeps it shown once the OS record has moved on.
+      final history = await repository.listLogs(deliveryStateId: 'rule:r1');
+      expect(
+        history.map((l) => l.eventType),
+        contains(ReminderLogEvent.stickyShown),
+      );
+    },
+  );
+
   test('acknowledging a one-shot completes the rule', () async {
     await repository.upsertRule(
       _rule(kind: ReminderScheduleKind.once, onceDate: DateTime(2026, 9, 14)),
@@ -403,6 +544,28 @@ void main() {
       expect(os.shown, isEmpty);
       expect(os.schedules, hasLength(1));
       expect(os.schedules.single.single.fireAt, DateTime(2026, 9, 14, 13, 0));
+    },
+  );
+
+  test(
+    'BUG-470: acknowledging a daily rule hands the OS its next alarm again '
+    'after taking the shown one back',
+    () async {
+      await repository.upsertRule(_rule());
+      final os = _FakeOs(raisesDueAlertsInApp: false);
+      final engine = engineWith(os);
+      await feed(engine);
+      expect(os.schedules.last.single.fireAt, DateTime(2026, 9, 15, 13));
+
+      await engine.acknowledge('rule:r1');
+      await _settle();
+
+      // On Android the dismissal cancels by the source's id, which its next
+      // alarm shares: the plan has to be handed over again after it.
+      final dismissedAt = os.calls.lastIndexOf('dismiss:rule:r1');
+      expect(dismissedAt, isNonNegative);
+      expect(os.calls.lastIndexOf('schedule'), greaterThan(dismissedAt));
+      expect(os.schedules.last.single.fireAt, DateTime(2026, 9, 15, 13));
     },
   );
 

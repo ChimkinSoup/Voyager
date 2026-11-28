@@ -74,7 +74,10 @@ class ReminderEngine extends ChangeNotifier {
     DateTime Function()? clock,
   }) : _repository = repository,
        _os = os,
-       _clock = clock ?? DateTime.now;
+       _clock = clock ?? DateTime.now {
+    unawaited(_loadShownHere());
+    unawaited(_checkExactAlarms());
+  }
 
   final ReminderRepository _repository;
   final ReminderOsNotifier _os;
@@ -95,6 +98,12 @@ class ReminderEngine extends ChangeNotifier {
   /// Not waited for, unlike the inputs above: until it loads there are no
   /// series, so nothing about one can be misjudged.
   PhotoSeriesSnapshot _photos = PhotoSeriesSnapshot.empty;
+
+  /// When each occurrence first appeared on this device, keyed
+  /// `sourceKey|occurrenceKey`, from this device's history plus what has
+  /// appeared since. Null until the history has been read: an evaluation
+  /// before then would re-arm an occurrence already shown here (BUG-417).
+  Map<String, DateTime>? _shownHere;
 
   /// Set when this device's registration was removed in Settings. Null until
   /// the registration has been read: evaluated before then, a removed device
@@ -177,11 +186,15 @@ class ReminderEngine extends ChangeNotifier {
         states == null ||
         tasks == null ||
         events == null ||
-        removed == null) {
+        removed == null ||
+        _shownHere == null) {
       return;
     }
     final now = _clock();
     final views = <String, ReminderSourceView>{};
+    final shownHere = _shownHere!;
+    DateTime? Function(String) shownAt(String sourceKey) =>
+        (occurrenceKey) => shownHere['$sourceKey|$occurrenceKey'];
 
     for (final rule in rules) {
       if (rule.deletedAt != null) continue;
@@ -200,6 +213,7 @@ class ReminderEngine extends ChangeNotifier {
                 nextAfter: (after) => nextRuleFire(rule, after),
                 state: states[key],
                 now: now,
+                shownAt: shownAt(key),
               )
             : null,
       );
@@ -227,6 +241,7 @@ class ReminderEngine extends ChangeNotifier {
               nextAfter: (after) => nextTodoFire(task, bell, after),
               state: states[bell.id],
               now: now,
+              shownAt: shownAt(bell.id),
             ),
           );
         case ReminderSourceKind.calendarEvent:
@@ -237,6 +252,7 @@ class ReminderEngine extends ChangeNotifier {
             nextAfter: (after) => nextEventFire(event, bell, after),
             state: states[bell.id],
             now: now,
+            shownAt: shownAt(bell.id),
           );
           final occurrence = evaluation.occurrence;
           views[bell.id] = ReminderSourceView(
@@ -281,6 +297,7 @@ class ReminderEngine extends ChangeNotifier {
           ),
           state: states[key],
           now: now,
+          shownAt: shownAt(key),
         ),
       );
     }
@@ -319,6 +336,10 @@ class ReminderEngine extends ChangeNotifier {
       dueKeys.add(view.sourceKey);
       final previous = _dueOccurrence[view.sourceKey];
       _dueOccurrence[view.sourceKey] = occurrenceKey;
+      _shownHere!.putIfAbsent(
+        '${view.sourceKey}|$occurrenceKey',
+        () => evaluation.dueSince!,
+      );
       if (!_shown.add('${view.sourceKey}|${evaluation.instanceTag}')) continue;
 
       final older = evaluation.replacedKey ?? previous;
@@ -357,7 +378,44 @@ class ReminderEngine extends ChangeNotifier {
       _dueOccurrence.remove(key);
       // Acknowledged or snoozed — here or on another device.
       unawaited(_os.dismiss(key));
+      // Android dismisses by the source's id, which also cancels its next
+      // alarm; an unchanged plan would never set it again (BUG-470).
+      _alertSignature = '';
     }
+  }
+
+  /// Reads when each occurrence first appeared on this device — every sticky
+  /// is logged (`stickyShown`), trimmed lines included, and the OS reports
+  /// the alarms that fired while the app was closed — then evaluates.
+  Future<void> _loadShownHere() async {
+    final shown = <String, DateTime>{};
+    try {
+      final logs = await _repository.listLogs(includeDeleted: true);
+      for (final log in logs) {
+        if (log.deviceId != deviceId ||
+            log.eventType != ReminderLogEvent.stickyShown) {
+          continue;
+        }
+        final key = '${log.deliveryStateId}|${log.occurrenceKey}';
+        final first = shown[key];
+        if (first == null || log.at.isBefore(first)) shown[key] = log.at;
+      }
+      // An OS alarm that fired with the app closed has no sticky line; once
+      // it shows as due here, its sticky records it.
+      for (final alert in await _os.firedAlerts()) {
+        final occurrenceKey = alert.occurrenceKey;
+        if (occurrenceKey == null) continue;
+        shown.putIfAbsent(
+          '${alert.sourceKey}|$occurrenceKey',
+          () => alert.fireAt.toUtc(),
+        );
+      }
+    } catch (error, stackTrace) {
+      _report(error, stackTrace, 'reading reminder history');
+    }
+    if (_disposed) return;
+    _shownHere = {...shown, ...?_shownHere};
+    _evaluate();
   }
 
   /// Logs a sticky appearance, and the supersession that brought it, and
@@ -436,6 +494,7 @@ class ReminderEngine extends ChangeNotifier {
             title: view.title,
             body: view.subtitle,
             fireAt: view.evaluation!.nextFireAt!,
+            occurrenceKey: view.evaluation!.nextKey,
           ),
     ]..sort((a, b) => a.fireAt.compareTo(b.fireAt));
     // Well under Android's 500-alarm ceiling; the rest are scheduled as the
@@ -469,7 +528,26 @@ class ReminderEngine extends ChangeNotifier {
   }
 
   /// Re-evaluates now — for an app resume, where timers may have slept.
-  void refresh() => _evaluate();
+  void refresh() {
+    _evaluate();
+    unawaited(_checkExactAlarms());
+  }
+
+  /// Whether exact alarms were allowed when last read. Null until then.
+  bool? _exactAlarms;
+
+  /// Hands the OS every upcoming alert again, though the plan is unchanged,
+  /// when exact alarms were allowed since the last read — on the system
+  /// page, from Voyager or not: the alarms set before are still inexact
+  /// (BUG-418).
+  Future<void> _checkExactAlarms() async {
+    final exact = await _os.exactAlarmsAllowed();
+    final was = _exactAlarms;
+    _exactAlarms = exact;
+    if (_disposed || !exact || was != false) return;
+    _alertSignature = '';
+    _evaluate();
+  }
 
   Future<void> acknowledge(String sourceKey) =>
       _act(sourceKey, ReminderDeliveryStatus.acked);

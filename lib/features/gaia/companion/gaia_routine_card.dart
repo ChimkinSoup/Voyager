@@ -319,7 +319,7 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
       ],
       const SizedBox(height: 6),
       for (final item in run.items)
-        if (gaiaItemParked(item))
+        if (gaiaItemParked(item) && !runner.waitsOnYou(item))
           GaiaParkedItem(
             key: ValueKey('${item.url} ${item.chatId}'),
             controller: controller,

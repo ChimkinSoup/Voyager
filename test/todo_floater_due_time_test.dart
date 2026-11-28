@@ -111,7 +111,8 @@ void main() {
 
     await openDuePanel(tester);
     expect(tester.widget<EditableText>(timeField()).focusNode.hasFocus, isTrue);
-  });
+    // A desktop floater; on a phone the field waits for a tap (BUG-422).
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('closing the panel without Done keeps the pick', (tester) async {
     final db = await pumpFloater(tester);

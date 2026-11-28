@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/utils/time_format.dart';
 import 'package:voyager/core/widgets/time_entry_field.dart';
 import 'package:voyager/core/widgets/time_text_input_formatter.dart';
@@ -488,8 +489,12 @@ class _TimeSelectorPopoverState extends State<TimeSelectorPopover> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _timeController.text = _formatTime(_timeDt);
-        _timeFocus.requestFocus();
-        selectAllTimeText(_timeController);
+        // Not on a phone, where focus raises the soft keyboard over the
+        // spinner (BUG-422); a tap on the field focuses it there.
+        if (!isAndroid) {
+          _timeFocus.requestFocus();
+          selectAllTimeText(_timeController);
+        }
       }
     });
   }
@@ -524,7 +529,7 @@ class _TimeSelectorPopoverState extends State<TimeSelectorPopover> {
   }
 
   void _onSpinnerChanged(DateTime newTime) {
-    _timeFocus.requestFocus();
+    if (!isAndroid) _timeFocus.requestFocus();
     _applyTimeDt(newTime, updateText: true);
   }
 

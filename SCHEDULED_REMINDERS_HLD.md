@@ -119,7 +119,7 @@ User-authored reminder (Inbox Scheduled section).
 - `weekly`: next matching weekday at `localTimeMinutes`.
 - `once`: `onceLocalDate` + `localTimeMinutes`; after terminal ack, rule stays completed (disable or leave as historical — see §4.4).
 
-Evaluation always uses **the device’s current local timezone**.
+Evaluation always uses **the device’s current local timezone**. One exception: an occurrence this device has already shown (its `stickyShown` history, §4.6, or on Android an OS alarm that fired while the app was closed) stays delivered when a timezone change westward puts its wall-clock time back in the future — it stays due until acknowledged or snoozed rather than ringing a second time (BUG-417).
 
 ### 4.3 `ReminderDeliveryState`
 

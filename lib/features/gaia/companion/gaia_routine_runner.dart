@@ -37,6 +37,7 @@ class GaiaRoutineRunner extends ChangeNotifier {
     required this.planUsage,
     required this.submitted,
     required this.idle,
+    required this.hasChat,
     required this.submittedItem,
     required this.finished,
     this.gap = const Duration(seconds: 2),
@@ -72,6 +73,9 @@ class GaiaRoutineRunner extends ChangeNotifier {
   /// left this long parks its item (§9.3).
   final Duration Function() idle;
 
+  /// Whether [chatId]'s chat is still here: a retry goes on in it (§10.2).
+  final bool Function(String chatId) hasChat;
+
   /// An item of the run ended submitted: its Jobs tracker entry (§13.1).
   final Future<void> Function(GaiaRoutineRun run, GaiaRunItem item)
   submittedItem;
@@ -102,6 +106,12 @@ class GaiaRoutineRunner extends ChangeNotifier {
   /// What the run waits on the user for, attended (§9.3): a handoff, or an
   /// item's `ask_user`; null when it isn't.
   String? get waitingOnYou => handoff?.reason ?? gate?.asking;
+
+  /// Whether [item] is the one an attended handoff waits on (§9.3): not
+  /// parked yet, so the "Your turn" card's Resume goes on with it, not a
+  /// retry (BUG-469).
+  bool waitsOnYou(GaiaRunItem item) =>
+      item.chatId != null && handoff?.chatId == item.chatId;
 
   /// Why the run pauses, or ends, once the current item does.
   String? _pauseAfter;
@@ -320,7 +330,12 @@ class GaiaRoutineRunner extends ChangeNotifier {
   /// and goes on in the same chat (§9.3).
   Future<void> _item(GaiaRoutine routine, int index) async {
     final previous = run!.items[index];
-    final retrying = previous.chatId != null && previous.attempts > 0;
+    // With its chat gone, a retry starts afresh in a new one: the deleted
+    // chat's id can't act on the screen again (BUG-467).
+    final retrying =
+        previous.chatId != null &&
+        previous.attempts > 0 &&
+        hasChat(previous.chatId!);
     final chatId = retrying ? previous.chatId! : newId();
     await _setItem(
       index,
@@ -342,7 +357,7 @@ class GaiaRoutineRunner extends ChangeNotifier {
             answers: material.files['answers.md'],
           )
         : null;
-    var posting = previous.posting;
+    var posting = retrying ? previous.posting : null;
     while (true) {
       final gate = await _turn(routine, chatId, material, resume, posting);
       final ended = run!.items.firstWhere((item) => item.chatId == chatId);
@@ -506,6 +521,7 @@ class GaiaRoutineRunner extends ChangeNotifier {
     GaiaRunItem item, {
     String? note,
   }) async {
+    if (waitsOnYou(item)) return "It's waiting on you: use Resume.";
     final current = run;
     final target = current?.id == inRun.id ? current! : inRun;
     final index = target.items.indexWhere(

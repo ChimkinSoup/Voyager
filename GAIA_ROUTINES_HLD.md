@@ -4,7 +4,7 @@ Status: **R0's control fixes (§15) and R1 built 2026-11-26, R2 and R3 built 202
 R0's control fixes passed a live fixture pass on 2026-11-27, with two bugs
 (§3.8). The R0 spike on real sites is deferred to later testing. R1's live fixture run passed on
 2026-11-27 (qa/PROGRESS.md), with BUG-442 (Esc during a tool call failed the item and the run went
-on) since fixed. R2's live fixture run passed on 2026-11-27 (qa/PROGRESS.md), with BUG-444 (the Resume hotkey was never released) and BUG-445 (an account page was handed off with its email unfilled) fixed the same day. R3's live fixture pass ran on 2026-11-27 (qa/PROGRESS.md) and found BUG-460 (a redirect to a posting already applied to is submitted again) and BUG-461 (Retry after Answer these doesn't give the item the new answers), both Major, plus BUG-462 … BUG-466, none fixed yet. R3's real run of 10 postings hasn't been done yet. Where the build differs from this design is in §17.1,
+on) since fixed. R2's live fixture run passed on 2026-11-27 (qa/PROGRESS.md), with BUG-444 (the Resume hotkey was never released) and BUG-445 (an account page was handed off with its email unfilled) fixed the same day. R3's live fixture pass ran on 2026-11-27 (qa/PROGRESS.md) and found BUG-460 (a redirect to a posting already applied to is submitted again) and BUG-461 (Retry after Answer these doesn't give the item the new answers), both Major, plus BUG-462 … BUG-466. All seven were fixed and passed a live recheck on 2026-11-28 (qa/BUGS.md), committed in `c97a96ae`. R3's real run of 10 postings hasn't been done yet. Where the build differs from this design is in §17.1,
 §17.2 and §17.3. Its questions were settled with Juno the same day (§19).
 Open questions are in §20.
 

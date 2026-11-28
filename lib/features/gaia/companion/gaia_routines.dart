@@ -426,13 +426,16 @@ final _handoff = RegExp(
 
 /// [run]'s items for the utility model's narrative (§12): how each ended,
 /// and what was written for its open-ended questions. One not run was never
-/// opened, so its label is only its link.
+/// opened, so its label is only its link. One the user sent with "I
+/// submitted it" is said to be theirs, or the narrative credits the routine.
 String gaiaRunOutcomes(GaiaRoutineRun run) => [
   for (final item in run.items)
     [
-      '- ${item.label}: '
-          '${item.status == GaiaRunItemStatus.waiting ? 'not run yet (not opened, so its posting is unknown)' : item.status.name}'
-          '${(item.reason ?? '').isEmpty ? '' : ' (${item.reason})'}',
+      item.submittedByYou
+          ? '- ${item.label}: submitted by the user themselves, not the routine'
+          : '- ${item.label}: '
+                '${item.status == GaiaRunItemStatus.waiting ? 'not run yet (not opened, so its posting is unknown)' : item.status.name}'
+                '${(item.reason ?? '').isEmpty ? '' : ' (${item.reason})'}',
       for (final field in item.outcome?['fields'] as List? ?? const [])
         if (field is Map && field['source'] == 'written')
           '  - "${field['label']}": ${field['value']}',

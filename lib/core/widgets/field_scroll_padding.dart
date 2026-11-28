@@ -146,8 +146,11 @@ class PastEndScrollController extends ScrollController {
       return;
     }
     final overlap = caret.bottom - (render.size.height - pastEnd());
+    // Never past the caret's own line: in a field shorter than the corner
+    // and a line (a phone's body box with the keyboard up), clearing the
+    // corner scrolled the line being typed out of the top (BUG-414).
     final target = math.min(
-      position.pixels + overlap,
+      position.pixels + math.min(overlap, caret.top),
       position.maxScrollExtent,
     );
     if (target > position.pixels) jumpTo(target);

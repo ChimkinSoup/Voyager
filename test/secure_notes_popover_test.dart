@@ -280,7 +280,20 @@ void main() {
         expect(clipboard, 'the pin is 4821');
 
         await tester.pump(const Duration(seconds: 31));
+        await tester.pump(SecureClipboard.blankBeforeClear);
         expect(calls.last.method, 'clear');
+      });
+
+      testWidgets('BUG-419: a blank goes on the clipboard before the clear, '
+          'for Phone Link to pass on to the PC', (tester) async {
+        await SecureClipboard.copy('the pin is 4821');
+
+        await tester.pump(const Duration(seconds: 31));
+        expect(calls.map((call) => call.method), ['copy', 'copy']);
+        expect(calls.last.arguments, ' ');
+
+        await tester.pump(SecureClipboard.blankBeforeClear);
+        expect(calls.map((call) => call.method), ['copy', 'copy', 'clear']);
       });
 
       testWidgets("clears when the clipboard can't be read", (tester) async {
@@ -288,6 +301,7 @@ void main() {
         clipboard = null; // What a backgrounded app reads.
 
         await tester.pump(const Duration(seconds: 31));
+        await tester.pump(SecureClipboard.blankBeforeClear);
         expect(calls.last.method, 'clear');
       });
 
@@ -297,6 +311,22 @@ void main() {
 
         await tester.pump(const Duration(seconds: 31));
         expect(calls.map((call) => call.method), ['copy']);
+      });
+
+      testWidgets('a note copied during the blank keeps its 30 seconds', (
+        tester,
+      ) async {
+        await SecureClipboard.copy('the pin is 4821');
+        await tester.pump(const Duration(seconds: 31));
+        await SecureClipboard.copy('the door code is 1904');
+
+        await tester.pump(SecureClipboard.blankBeforeClear);
+        expect(clipboard, 'the door code is 1904');
+        expect(calls.map((call) => call.method), ['copy', 'copy', 'copy']);
+
+        await tester.pump(const Duration(seconds: 31));
+        await tester.pump(SecureClipboard.blankBeforeClear);
+        expect(calls.last.method, 'clear');
       });
     });
   });

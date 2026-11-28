@@ -202,6 +202,10 @@ class _NotificationPermissionTileState
     with WidgetsBindingObserver {
   ReminderPermission? _permission;
 
+  /// Whether alarms are exact. Starts true, so the row asks nothing until it
+  /// has been read.
+  bool _exact = true;
+
   @override
   void initState() {
     super.initState();
@@ -222,8 +226,14 @@ class _NotificationPermissionTileState
   }
 
   Future<void> _check() async {
-    final permission = await ref.read(reminderOsNotifierProvider).permission();
-    if (mounted) setState(() => _permission = permission);
+    final os = ref.read(reminderOsNotifierProvider);
+    final permission = await os.permission();
+    final exact = await os.exactAlarmsAllowed();
+    if (!mounted) return;
+    setState(() {
+      _permission = permission;
+      _exact = exact;
+    });
   }
 
   @override
@@ -233,6 +243,9 @@ class _NotificationPermissionTileState
       return const SizedBox.shrink();
     }
     final denied = permission == ReminderPermission.denied;
+    // Android 12+ without "Alarms & reminders": the OS may hold a reminder
+    // back for minutes (BUG-418).
+    final late = !denied && !_exact;
     return ListTile(
       leading: Icon(
         denied ? PhosphorIconsRegular.bellSlash : PhosphorIconsRegular.bell,
@@ -240,12 +253,34 @@ class _NotificationPermissionTileState
       title: Text(
         denied ? 'Notifications are off' : 'Notifications are allowed',
       ),
-      subtitle: Text(
-        denied
-            ? 'Reminders still show inside the app, but not as system '
-                  'notifications'
-            : 'Due reminders also show as system notifications',
-      ),
+      subtitle: late
+          // The button under the text rather than beside it: at phone width
+          // a trailing button left the text a word or two a line.
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Due reminders also show as system notifications, but may '
+                  'arrive a few minutes late',
+                ),
+                const SizedBox(height: 8),
+                GlassButton(
+                  dense: true,
+                  label: 'Allow exact timing',
+                  onPressed: () => unawaited(
+                    ref
+                        .read(reminderOsNotifierProvider)
+                        .openExactAlarmSettings(),
+                  ),
+                ),
+              ],
+            )
+          : Text(
+              denied
+                  ? 'Reminders still show inside the app, but not as system '
+                        'notifications'
+                  : 'Due reminders also show as system notifications',
+            ),
       trailing: denied
           ? GlassButton(
               dense: true,

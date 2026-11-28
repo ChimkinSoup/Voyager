@@ -279,10 +279,22 @@ class _CompactStatusStrip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: VoyagerSpacing.sm),
         child: Row(
           children: [
-            const _ClockText(),
-            const SizedBox(width: VoyagerSpacing.md),
-            _WeatherButton(axis: Axis.horizontal),
-            const Spacer(),
+            // Clipped rather than overflowing when the strip is narrower than
+            // everything in it: a frame of a screen-size change gave it 190 px
+            // (BUG-415). The indicators on the right keep their room.
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                physics: const NeverScrollableScrollPhysics(),
+                child: Row(
+                  children: [
+                    const _ClockText(),
+                    const SizedBox(width: VoyagerSpacing.md),
+                    _WeatherButton(axis: Axis.horizontal),
+                  ],
+                ),
+              ),
+            ),
             const _ConnectivityIndicator(),
             const SizedBox(width: VoyagerSpacing.xs),
             const _SyncActivityIndicator(axis: Axis.horizontal),

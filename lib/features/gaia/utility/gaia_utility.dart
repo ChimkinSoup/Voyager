@@ -466,7 +466,9 @@ class GaiaUtility {
         '<input> with how each ended. Say what was written for open-ended '
         'questions ("Acme asked why you wanted to work there; I said …"), '
         'patterns in the skips ("4 needed sponsorship"), and what blocked '
-        'the ones left for the user. Give no counts: those are shown '
+        'the ones left for the user. One the user submitted themselves is '
+        "theirs: don't say the routine submitted it. Give no counts: those "
+        'are shown '
         'already. Reply with the paragraph only.',
         _clip(outcomes, 40000),
         timeout: _summaryTimeout,

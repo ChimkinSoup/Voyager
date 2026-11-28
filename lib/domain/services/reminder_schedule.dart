@@ -287,6 +287,7 @@ class ReminderEvaluation {
     this.dueSince,
     this.snoozeUntil,
     this.nextFireAt,
+    this.nextKey,
     this.supersededSnooze = false,
     this.replacedKey,
   });
@@ -305,6 +306,10 @@ class ReminderEvaluation {
   /// re-evaluation. For a snooze, whichever comes first of its end and the
   /// next natural occurrence, since the natural one replaces it.
   final DateTime? nextFireAt;
+
+  /// The occurrence [nextFireAt] raises: a snooze's own occurrence when its end
+  /// comes first, else the next natural one.
+  final String? nextKey;
 
   /// True when a snooze on an older occurrence, still running, was replaced
   /// by a newer natural one (§3.1 step 3).
@@ -354,13 +359,27 @@ ReminderOccurrence? _occurrenceAhead(
 /// A natural occurrence newer than the one [state] was recorded against wins
 /// outright — over an unacknowledged older one, and over a snooze still
 /// running (§3 "Natural occurrence wins").
+///
+/// [shownAt] gives when an occurrence first appeared on this device, or null.
+/// One that already appeared stays delivered even when the local clock is now
+/// before it — after a timezone change westward — rather than firing again at
+/// its wall-clock time (BUG-417).
 ReminderEvaluation evaluateReminder({
   required ReminderOccurrence? latest,
   required ReminderOccurrence? Function(DateTime after) nextAfter,
   required ReminderDeliveryState? state,
   required DateTime now,
+  DateTime? Function(String occurrenceKey)? shownAt,
 }) {
-  final next = nextAfter(now);
+  var next = nextAfter(now);
+  DateTime? shownSince;
+  for (var i = 0; next != null && i < _kAheadOccurrenceLimit; i++) {
+    final at = shownAt?.call(next.key);
+    if (at == null) break;
+    latest = next;
+    shownSince = at.toLocal();
+    next = nextAfter(next.fireAt);
+  }
   final ahead = state == null ? null : _occurrenceAhead(state, next, nextAfter);
   if (ahead != null) {
     // A device whose clock or timezone is ahead has already acted on an
@@ -378,6 +397,7 @@ ReminderEvaluation evaluateReminder({
       nextFireAt: there.phase == ReminderPhase.due
           ? ahead.fireAt
           : there.nextFireAt,
+      nextKey: there.phase == ReminderPhase.due ? ahead.key : there.nextKey,
     );
   }
   final nextNatural = next?.fireAt;
@@ -385,6 +405,7 @@ ReminderEvaluation evaluateReminder({
     return ReminderEvaluation(
       phase: ReminderPhase.pending,
       nextFireAt: nextNatural,
+      nextKey: next?.key,
     );
   }
   if (state == null || state.occurrenceKey != latest.key) {
@@ -393,13 +414,15 @@ ReminderEvaluation evaluateReminder({
         : null;
     // Only a snooze still running when [latest] fired; one that had already
     // run out left the older occurrence due, and that is what was replaced.
+    final firedAt = shownSince ?? latest.fireAt;
     final snoozeRunning =
-        snoozedUntil != null && snoozedUntil.isAfter(latest.fireAt);
+        snoozedUntil != null && snoozedUntil.isAfter(firedAt);
     return ReminderEvaluation(
       phase: ReminderPhase.due,
       occurrence: latest,
-      dueSince: latest.fireAt,
+      dueSince: firedAt,
       nextFireAt: nextNatural,
+      nextKey: next?.key,
       supersededSnooze: snoozeRunning,
       replacedKey:
           state?.status == ReminderDeliveryStatus.snoozed && !snoozeRunning
@@ -413,6 +436,7 @@ ReminderEvaluation evaluateReminder({
         phase: ReminderPhase.acked,
         occurrence: latest,
         nextFireAt: nextNatural,
+        nextKey: next?.key,
       );
     case ReminderDeliveryStatus.snoozed:
       final until = state.snoozeUntil?.toLocal() ?? latest.fireAt;
@@ -423,6 +447,7 @@ ReminderEvaluation evaluateReminder({
           dueSince: until,
           snoozeUntil: until,
           nextFireAt: nextNatural,
+          nextKey: next?.key,
         );
       }
       return ReminderEvaluation(
@@ -432,6 +457,9 @@ ReminderEvaluation evaluateReminder({
         nextFireAt: nextNatural != null && nextNatural.isBefore(until)
             ? nextNatural
             : until,
+        nextKey: nextNatural != null && nextNatural.isBefore(until)
+            ? next!.key
+            : latest.key,
       );
   }
 }

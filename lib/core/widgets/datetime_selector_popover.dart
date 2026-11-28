@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/utils/time_format.dart';
 import 'package:voyager/core/widgets/date_selector_popover.dart';
 import 'package:voyager/core/widgets/time_entry_field.dart';
@@ -139,7 +140,7 @@ class _DateTimeSelectorPopoverState extends State<DateTimeSelectorPopover> {
             route.animation!.removeStatusListener(onAnimationStatusChanged);
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) {
-                if (_timeSelected) {
+                if (_focusTimeOnOpen) {
                   _timeFocus.requestFocus();
                   selectAllTimeText(_timeController);
                 } else {
@@ -157,7 +158,7 @@ class _DateTimeSelectorPopoverState extends State<DateTimeSelectorPopover> {
           WidgetsBinding.instance.addPostFrameCallback((_) async {
             await Future<void>.value();
             if (mounted) {
-              if (_timeSelected) {
+              if (_focusTimeOnOpen) {
                 _timeFocus.requestFocus();
                 selectAllTimeText(_timeController);
               } else {
@@ -171,6 +172,12 @@ class _DateTimeSelectorPopoverState extends State<DateTimeSelectorPopover> {
       }
     }
   }
+
+  /// Whether the time field takes focus as the picker opens, ready for
+  /// typing. Not on a phone, where focus raises the soft keyboard over the
+  /// calendar; the spinner and calendar are the touch controls there, and a
+  /// tap on the field still focuses it (BUG-422).
+  bool get _focusTimeOnOpen => _timeSelected && !isAndroid;
 
   @override
   void dispose() {
@@ -356,30 +363,37 @@ class _DateTimeSelectorPopoverState extends State<DateTimeSelectorPopover> {
                                         _mainFocus.requestFocus();
                                       }
                                     },
-                                    child: VoyagerTimePickerSpinner(
-                                      time: _currentDateTime,
-                                      isActive: _timeSelected,
-                                      normalTextStyle: _timeSelected
-                                          ? activeNormalTextStyle
-                                          : inactiveNormalTextStyle,
-                                      highlightedTextStyle: _timeSelected
-                                          ? activeHighlightTextStyle
-                                          : inactiveHighlightTextStyle,
-                                      spacing: 4,
-                                      itemHeight: 40,
-                                      onTimeChange: (newTime) {
-                                        setState(() {
-                                          if (!_timeSelected &&
-                                              widget.optionalTime) {
-                                            _timeSelected = true;
-                                          }
-                                          _currentDateTime = newTime;
-                                          _timeController.text = _formatTime(
-                                            _currentDateTime,
-                                          );
-                                        });
-                                        _changed();
-                                      },
+                                    // The time side of a phone-width picker
+                                    // is narrower than the three wheels: they
+                                    // shrink to fit rather than cutting AM/PM
+                                    // off (BUG-420).
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: VoyagerTimePickerSpinner(
+                                        time: _currentDateTime,
+                                        isActive: _timeSelected,
+                                        normalTextStyle: _timeSelected
+                                            ? activeNormalTextStyle
+                                            : inactiveNormalTextStyle,
+                                        highlightedTextStyle: _timeSelected
+                                            ? activeHighlightTextStyle
+                                            : inactiveHighlightTextStyle,
+                                        spacing: 4,
+                                        itemHeight: 40,
+                                        onTimeChange: (newTime) {
+                                          setState(() {
+                                            if (!_timeSelected &&
+                                                widget.optionalTime) {
+                                              _timeSelected = true;
+                                            }
+                                            _currentDateTime = newTime;
+                                            _timeController.text = _formatTime(
+                                              _currentDateTime,
+                                            );
+                                          });
+                                          _changed();
+                                        },
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -387,27 +401,35 @@ class _DateTimeSelectorPopoverState extends State<DateTimeSelectorPopover> {
                                 AnimatedOpacity(
                                   duration: const Duration(milliseconds: 150),
                                   opacity: _timeSelected ? 1.0 : 0.25,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 32.0,
-                                    ),
-                                    child: TimeEntryField(
-                                      active: _timeFocus.hasFocus,
-                                      accent: accent,
-                                      controller: _timeController,
-                                      focusNode: _timeFocus,
-                                      hintText: 'Time',
-                                      onTap: () {
-                                        // The tap that lands focus here selects
-                                        // the whole time; a later tap places the
-                                        // cursor instead of fighting the user.
-                                        if (_selectAllNextTap) {
-                                          selectAllTimeText(_timeController);
-                                          _selectAllNextTap = false;
-                                        }
-                                      },
-                                      selectAllPending: () => _selectAllNextTap,
-                                      onSubmitted: (_) => _submit(),
+                                  // Narrower insets on a phone-width picker,
+                                  // where 32 each side left the field too
+                                  // narrow for "12:00 AM" (BUG-422).
+                                  child: LayoutBuilder(
+                                    builder: (context, constraints) => Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal:
+                                            ((constraints.maxWidth - 120) / 2)
+                                                .clamp(8.0, 32.0),
+                                      ),
+                                      child: TimeEntryField(
+                                        active: _timeFocus.hasFocus,
+                                        accent: accent,
+                                        controller: _timeController,
+                                        focusNode: _timeFocus,
+                                        hintText: 'Time',
+                                        onTap: () {
+                                          // The tap that lands focus here selects
+                                          // the whole time; a later tap places the
+                                          // cursor instead of fighting the user.
+                                          if (_selectAllNextTap) {
+                                            selectAllTimeText(_timeController);
+                                            _selectAllNextTap = false;
+                                          }
+                                        },
+                                        selectAllPending: () =>
+                                            _selectAllNextTap,
+                                        onSubmitted: (_) => _submit(),
+                                      ),
                                     ),
                                   ),
                                 ),
