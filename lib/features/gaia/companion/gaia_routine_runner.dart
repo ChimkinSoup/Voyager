@@ -37,6 +37,8 @@ class GaiaRoutineRunner extends ChangeNotifier {
     required this.planUsage,
     required this.submitted,
     required this.idle,
+    required this.submittedItem,
+    required this.finished,
     this.gap = const Duration(seconds: 2),
     this.tick = const Duration(seconds: 15),
     DateTime Function()? clock,
@@ -62,12 +64,21 @@ class GaiaRoutineRunner extends ChangeNotifier {
   planUsage;
 
   /// The normalized URLs submitted in any run so far, this one's too: the
-  /// gate's duplicate check (§7.3).
+  /// gate's duplicate check (§7.3). Not the pages they landed on, which
+  /// postings may share, as one careers site's apply form.
   final Set<String> Function() submitted;
 
   /// How long since the user's last input anywhere: an attended handoff
   /// left this long parks its item (§9.3).
   final Duration Function() idle;
+
+  /// An item of the run ended submitted: its Jobs tracker entry (§13.1).
+  final Future<void> Function(GaiaRoutineRun run, GaiaRunItem item)
+  submittedItem;
+
+  /// The run is done, ended, or paused at the plan line: its summary (§12,
+  /// §8.8.2).
+  final Future<void> Function(GaiaRoutine routine, GaiaRoutineRun run) finished;
   final DateTime Function() _clock;
 
   /// Between items, a gap to press Esc in (§8.1).
@@ -178,7 +189,10 @@ class GaiaRoutineRunner extends ChangeNotifier {
   }
 
   Future<void> _endNow(String why) async {
-    final current = run;
+    final routine = this.routine;
+    if (run == null) return;
+    final current = routine == null ? run : await _withPlanEnd(routine);
+    // Ended during the read.
     if (current == null) return;
     await _put(
       current.copyWith(
@@ -187,9 +201,20 @@ class GaiaRoutineRunner extends ChangeNotifier {
         stopReason: why,
       ),
     );
+    final ended = run!;
     run = null;
-    routine = null;
+    this.routine = null;
     notifyListeners();
+    if (routine != null) unawaited(finished(routine, ended));
+  }
+
+  /// The run as kept once each account's plan use is read, with that use as
+  /// its end (§5.2), so what changed it during the read stays. Null when it
+  /// ended meanwhile.
+  Future<GaiaRoutineRun?> _withPlanEnd(GaiaRoutine routine) async {
+    final shares = gaiaPlanShares(await planUsage(routine));
+    final current = run;
+    return current?.copyWith(usage: current.usage.copyWith(planEnd: shares));
   }
 
   /// Tokens a model call spent in [chatId]'s turn (§8.8.1): counted when
@@ -258,19 +283,18 @@ class GaiaRoutineRunner extends ChangeNotifier {
           (item) => item.status == GaiaRunItemStatus.waiting,
         );
         if (index < 0) {
+          final latest = await _withPlanEnd(routine);
+          // Ended during the read.
+          if (latest == null) return;
           await _put(
-            current.copyWith(
-              state: GaiaRunState.done,
-              endedAt: utcNow(),
-              usage: current.usage.copyWith(
-                planEnd: gaiaPlanShares(await planUsage(routine)),
-              ),
-            ),
+            latest.copyWith(state: GaiaRunState.done, endedAt: utcNow()),
           );
+          final done = run!;
           run = null;
           this.routine = null;
           // With no item left to run, the run is done rather than paused.
           _pauseAfter = null;
+          unawaited(finished(routine, done));
           return;
         }
         if (_pauseAfter case final why?) return await _pauseNow(why);
@@ -312,7 +336,12 @@ class GaiaRoutineRunner extends ChangeNotifier {
     if (_pauseAfter != null || _endAfter != null) {
       return _setItemOf(chatId, (_) => previous);
     }
-    var resume = retrying ? gaiaRetryMessage(previous.notes) : null;
+    var resume = retrying
+        ? gaiaRetryMessage(
+            previous.notes,
+            answers: material.files['answers.md'],
+          )
+        : null;
     var posting = previous.posting;
     while (true) {
       final gate = await _turn(routine, chatId, material, resume, posting);
@@ -433,6 +462,12 @@ class GaiaRoutineRunner extends ChangeNotifier {
         outcome: gate.outcome,
       ),
     );
+    if (end.status == GaiaRunItemStatus.submitted) {
+      await submittedItem(
+        run!,
+        run!.items.firstWhere((item) => item.chatId == chatId),
+      );
+    }
     return gate;
   }
 
@@ -503,6 +538,33 @@ class GaiaRoutineRunner extends ChangeNotifier {
     return null;
   }
 
+  /// "I submitted it" on ready [item] of [inRun] (§13.1): it counts as
+  /// submitted, by you. The run as it's kept now, or null when the item
+  /// isn't ready any more.
+  Future<GaiaRoutineRun?> submittedByYou(
+    GaiaRoutineRun inRun,
+    GaiaRunItem item,
+  ) async {
+    final current = run;
+    final target = current?.id == inRun.id ? current! : inRun;
+    final index = target.items.indexWhere(
+      (kept) => kept.url == item.url && kept.chatId == item.chatId,
+    );
+    if (index < 0 || target.items[index].status != GaiaRunItemStatus.ready) {
+      return null;
+    }
+    final next = target.copyWith(
+      items: [...target.items]
+        ..[index] = target.items[index].copyWith(
+          status: GaiaRunItemStatus.submitted,
+          reason: 'submitted by you',
+          submittedByYou: true,
+        ),
+    );
+    identical(target, current) ? await _put(next) : await save(next);
+    return next;
+  }
+
   Future<void> _setItem(int index, GaiaRunItem item) {
     final current = run!;
     return _put(current.copyWith(items: [...current.items]..[index] = item));
@@ -520,9 +582,16 @@ class GaiaRoutineRunner extends ChangeNotifier {
 
   Future<void> _pauseNow(String why) async {
     _pauseAfter = null;
-    final current = run;
+    final routine = this.routine;
+    if (run == null) return;
+    // At the plan line the summary is posted now, so the run ends cleanly
+    // even if it's never resumed (§8.8.2).
+    final wrapped = why.startsWith('plan usage') && routine != null;
+    final current = wrapped ? await _withPlanEnd(routine) : run;
+    // Ended during the read.
     if (current == null) return;
     await _put(current.copyWith(state: GaiaRunState.paused, stopReason: why));
+    if (wrapped) unawaited(finished(routine, run!));
   }
 
   Future<void> _put(GaiaRoutineRun next) async {

@@ -46,6 +46,8 @@ import 'package:win32/win32.dart' show AllowSetForegroundWindow;
 import 'package:voyager/features/gaia/gaia_text_settings.dart';
 import 'package:voyager/features/gaia/host/gaia_actions.dart';
 import 'package:voyager/features/gaia/host/gaia_memories.dart';
+import 'package:voyager/features/gaia/host/gaia_window_context.dart'
+    show gaiaAddressUrl;
 import 'package:voyager/features/gaia/remote/gaia_remote.dart';
 import 'package:voyager/features/gaia/tools/gaia_mcp.dart';
 import 'package:voyager/features/gaia/tools/gaia_proposals.dart';
@@ -5996,9 +5998,217 @@ class GaiaController extends ChangeNotifier {
     focused: _itemAddress,
     materials: _routineMaterials,
     planUsage: _routinePlan,
-    submitted: () => gaiaSubmittedUrls(routineRuns),
+    submitted: () => {
+      ...gaiaSubmittedUrls(routineRuns, landed: false),
+      ...trackedUrls,
+    },
     idle: gaiaUserIdle,
+    submittedItem: _routineJob,
+    finished: _postRunSummary,
   )..addListener(_routineChanged);
+
+  /// The Jobs tracker as routines need it (§7.3, §13.2), as last read: its
+  /// stages in order, its seasons not archived, and its entries' links,
+  /// normalized.
+  List<String> jobStages = const [];
+  List<({String id, String name})> jobSeasons = const [];
+  Set<String> trackedUrls = const {};
+
+  Future<void> loadJobTracker() async {
+    try {
+      final tracker = await _pipe.request('jobTracker');
+      if (tracker is! Map) return;
+      jobStages = [for (final stage in tracker['stages'] as List) '$stage'];
+      jobSeasons = [
+        for (final season in tracker['seasons'] as List)
+          if (season is Map) (id: '${season['id']}', name: '${season['name']}'),
+      ];
+      trackedUrls = {
+        for (final url in tracker['urls'] as List) gaiaNormalizeUrl('$url'),
+      };
+    } catch (error) {
+      debugPrint('[gaia] jobs tracker not read: $error');
+    }
+  }
+
+  /// Files submitted [item] of [run] in the Jobs tracker (§13.1), with no
+  /// card to accept, and logs it as an accepted job proposal on the run's
+  /// message, which puts it in the Actions tab with its Undo.
+  Future<void> _routineJob(GaiaRoutineRun run, GaiaRunItem item) async {
+    final routine = routines.firstWhereOrNull((r) => r.id == run.routineId);
+    if (routine == null) {
+      return _note(
+        'Not added to the Jobs tracker',
+        '${item.label}: its routine is gone.',
+        error: true,
+      );
+    }
+    final fields = gaiaJobFields(
+      routine,
+      item,
+      day: DateTime.now(),
+      runStarted: run.startedAt,
+    );
+    final Map<Object?, Object?> record;
+    try {
+      record = (await _pipe.request('routineJob', {'fields': fields}))! as Map;
+    } on GaiaPipeException catch (error) {
+      return _note(
+        'Not added to the Jobs tracker',
+        '${item.label}: ${error.message}',
+        error: true,
+      );
+    }
+    trackedUrls = {...trackedUrls, gaiaNormalizeUrl(item.url)};
+    // What the card shows; the posting stays in the entry's notes.
+    final shown = {
+      for (final key in gaiaProposalFieldKeys(GaiaProposalEntity.job))
+        key: fields[key],
+    };
+    await _putRunMessage(
+      run,
+      card: GaiaCardPart(
+        id: _uuid.v4(),
+        kind: GaiaCardKind.proposal,
+        state: GaiaCardState.accepted,
+        tool: 'routine',
+        proposal: GaiaProposal(entity: GaiaProposalEntity.job, fields: shown),
+        // Its own time in the Actions tab: the message is the run's (§17.3).
+        answer: {
+          'fields': shown,
+          'committed': record.cast<String, Object?>(),
+          'at': utcNow().toIso8601String(),
+        },
+      ),
+    );
+  }
+
+  /// "I submitted it" on ready [item] of [run] (§13.1): it counts as
+  /// submitted, and gets its Jobs tracker entry. A run not running has its
+  /// summary rewritten to match. Why it can't, when it can't.
+  Future<String?> markRoutineSubmitted(
+    GaiaRoutineRun run,
+    GaiaRunItem item,
+  ) async {
+    // A run is written only by the device that ran it.
+    if (run.deviceId != _deviceId) return 'That run was on another device.';
+    final next = await routineRunner.submittedByYou(run, item);
+    if (next == null) return null;
+    await _routineJob(
+      next,
+      next.items.firstWhere(
+        (kept) => kept.url == item.url && kept.chatId == item.chatId,
+      ),
+    );
+    final routine = routines.firstWhereOrNull((r) => r.id == next.routineId);
+    if (routine != null && next.state != GaiaRunState.running) {
+      await _postRunSummary(routine, next);
+    }
+    return null;
+  }
+
+  /// The run's summary in its launch chat (§12), once it's done, ended or
+  /// paused at the plan line: counts and lists from the items, its usage,
+  /// the utility model's narrative and the questions to answer.
+  Future<void> _postRunSummary(GaiaRoutine routine, GaiaRoutineRun run) async {
+    final seq = _summarySeq[run.id] = (_summarySeq[run.id] ?? 0) + 1;
+    final asked = gaiaRunQuestions(run);
+    final questions = asked.isEmpty
+        ? asked
+        : await _unansweredQuestions(routine, asked);
+    final narrative = await _utility?.runNarrative(gaiaRunOutcomes(run));
+    // A later summary of the run began meanwhile: it's the one written.
+    if (_summarySeq[run.id] != seq) return;
+    await _putRunMessage(
+      run,
+      summary: {
+        'routine': routine.toJson(),
+        'questions': questions,
+        'narrative': ?narrative,
+      },
+    );
+  }
+
+  /// The latest summary begun of each run, by run id.
+  final _summarySeq = <String, int>{};
+
+  /// Which of [asked] the answer bank of [routine] doesn't answer yet
+  /// (§10.1), by the utility model; all of them when it can't say.
+  Future<List<String>> _unansweredQuestions(
+    GaiaRoutine routine,
+    List<String> asked,
+  ) async {
+    var answers = '';
+    if (projectFolder(routine.projectId) case final folder?) {
+      try {
+        answers = await File(p.join(folder, 'answers.md')).readAsString();
+      } on FileSystemException catch (error) {
+        debugPrint('[gaia] answers.md not read: ${error.message}');
+      }
+    }
+    return await _utility?.newQuestions(asked, answers) ?? asked;
+  }
+
+  /// **Answer these** (§10.1): a chat in [run]'s routine's project that asks
+  /// the questions its items met that the answer bank doesn't answer yet,
+  /// then appends the answers to `answers.md`. Why it can't, when it can't.
+  Future<String?> answerRoutineQuestions(GaiaRoutineRun run) async {
+    final routine = routines.firstWhereOrNull((r) => r.id == run.routineId);
+    if (routine == null) return 'Its routine is gone.';
+    final asked = gaiaRunQuestions(run);
+    final questions = asked.isEmpty
+        ? asked
+        : await _unansweredQuestions(routine, asked);
+    if (questions.isEmpty) return 'The answer bank answers them already.';
+    final chatId = _uuid.v4();
+    final why = await _sendRemote(
+      gaiaAnswerPrompt(routine, questions),
+      chatId: chatId,
+      tier: routine.tier,
+      projectId: routine.projectId,
+    );
+    if (why != null) return why;
+    await selectChat(chatId);
+    return null;
+  }
+
+  /// Writes to [run]'s message in its launch chat (§12, §13.1): its
+  /// [summary] (its routine, questions and narrative), or a tracker entry's
+  /// [card] added. The host writes it from the message as stored, one write
+  /// at a time with an Undo in the Actions tab, so neither undoes the other.
+  Future<void> _putRunMessage(
+    GaiaRoutineRun run, {
+    Map<String, Object?>? summary,
+    GaiaCardPart? card,
+  }) async {
+    final chatId = run.chatId;
+    if (chatId == null || _chat(chatId) == null) {
+      debugPrint('[gaia] run ${run.id} has no chat for its summary');
+      return;
+    }
+    final name =
+        routines.firstWhereOrNull((r) => r.id == run.routineId)?.name ?? '';
+    final Object? written;
+    try {
+      written = await _pipe.request('runMessage', {
+        'run': run.toJson(),
+        'fallback':
+            'Routine "$name": the applications it submitted, in the Jobs '
+            'tracker.',
+        'summary': ?summary,
+        'card': ?card?.toJson(),
+      });
+    } on GaiaPipeException catch (error) {
+      return debugPrint('[gaia] run message not written: $error');
+    }
+    if (written is! Map) return;
+    final message = GaiaMessage.fromJson(written.cast<String, Object?>());
+    if (_messages[chatId] case final shown?) {
+      final at = shown.indexWhere((m) => m.id == message.id);
+      at < 0 ? shown.add(message) : shown[at] = message;
+      notifyListeners();
+    }
+  }
 
   void _routineChanged() {
     _syncRoutineSignals();
@@ -6170,6 +6380,7 @@ class GaiaController extends ChangeNotifier {
       debugPrint('[gaia] routines not read: $error');
       return;
     }
+    await loadJobTracker();
     if (routineRunner.run == null) {
       for (final run in routineRuns.reversed) {
         if (run.deviceId != _deviceId ||
@@ -6288,6 +6499,14 @@ class GaiaController extends ChangeNotifier {
         : account.isEmpty
         ? launch.routine.copyWith(clearGoogleAccount: true)
         : launch.routine.copyWith(googleAccount: account);
+    // Its summary and tracker entries need a chat (§12): one of its own when
+    // it was started from a new chat.
+    final String chatId;
+    try {
+      chatId = launch.chatId ?? await _routineChat(routine);
+    } on GaiaPipeException catch (error) {
+      return "The run's chat wasn't made: ${error.message}";
+    }
     final now = utcNow();
     final run = GaiaRoutineRun(
       id: _uuid.v4(),
@@ -6295,7 +6514,7 @@ class GaiaController extends ChangeNotifier {
       updatedAt: now,
       routineId: routine.id,
       deviceId: _deviceId,
-      chatId: launch.chatId,
+      chatId: chatId,
       mode: mode,
       items: [for (final url in urls) GaiaRunItem(url: url)],
       startedAt: now,
@@ -6303,14 +6522,27 @@ class GaiaController extends ChangeNotifier {
         planStart: gaiaPlanShares(await _routinePlan(routine)),
       ),
     );
-    routineLaunch = (
-      routine: launch.routine,
-      chatId: launch.chatId,
-      runId: run.id,
-    );
+    routineLaunch = (routine: launch.routine, chatId: chatId, runId: run.id);
     await routineRunner.start(routine, run);
     unawaited(openRoutinePanel());
     return null;
+  }
+
+  /// A chat of its own for a run of [routine] started from a new chat,
+  /// shown, so the run's card stays in view above its composer.
+  Future<String> _routineChat(GaiaRoutine routine) async {
+    final now = utcNow();
+    final chat = GaiaChat(
+      id: _uuid.v4(),
+      title: _clipTitle('Routine: ${routine.name}'),
+      createdAt: now,
+      updatedAt: now,
+      lastMessageAt: now,
+    );
+    await _pipe.request('putChat', {'chat': chat.toJson()});
+    chats = [chat, ...chats]..sort(gaiaChatListed);
+    await selectChat(chat.id);
+    return chat.id;
   }
 
   /// One item's turn (§8.1): a fresh temporary chat in the routine's
@@ -6343,8 +6575,9 @@ class GaiaController extends ChangeNotifier {
     return _itemEnded.remove(turn.chatId);
   }
 
-  /// The address of the window [chatId]'s os_ tools work on; null off a
-  /// browser page, or when it can't be read.
+  /// The address of the window [chatId]'s os_ tools work on, as a URL
+  /// (Chrome's address bar leaves out `https://`); null off a browser page,
+  /// or when it can't be read.
   Future<String?> _itemAddress(String chatId) async {
     try {
       final answer =
@@ -6354,10 +6587,11 @@ class GaiaController extends ChangeNotifier {
                 'arguments': <String, Object?>{},
               }))!
               as Map;
-      return RegExp(
+      final address = RegExp(
         r'^Address: (.+)$',
         multiLine: true,
       ).firstMatch(answer['text']! as String)?.group(1)?.trim();
+      return address == null ? null : gaiaAddressUrl(address);
     } on GaiaPipeException {
       return null;
     }

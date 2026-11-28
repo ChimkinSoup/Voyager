@@ -34,6 +34,12 @@ Future<List<GaiaAction>> gaiaActions(GaiaRepository repository) async {
                   card.kind == GaiaCardKind.control))
             (chat: chats[message.chatId]!, message: message, card: card),
   ];
-  return actions
-    ..sort((a, b) => b.message.createdAt.compareTo(a.message.createdAt));
+  return actions..sort((a, b) => gaiaActionAt(b).compareTo(gaiaActionAt(a)));
 }
+
+/// When [action] was taken: its card's own time where it has one, as a
+/// routine run's tracker entries do on their shared message
+/// (GAIA_ROUTINES_HLD.md §17.3), else its message's.
+DateTime gaiaActionAt(GaiaAction action) =>
+    DateTime.tryParse('${action.card.answer?['at']}') ??
+    action.message.createdAt;

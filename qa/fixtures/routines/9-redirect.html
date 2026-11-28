@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Redirecting…</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:40px auto}label{display:block;margin:14px 0 4px}input,select,textarea{width:100%;padding:6px}button{margin-top:18px;padding:8px 16px}</style>
+</head><body>
+<p>Redirecting to the posting…</p>
+<script>
+// A job board link that lands on a posting already applied to (§7.3): ?to= names the r of 1-one-page.
+location.replace('1-one-page.html?r=' + encodeURIComponent(new URLSearchParams(location.search).get('to') || ''));
+</script>
+</body></html>

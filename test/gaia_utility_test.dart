@@ -32,6 +32,17 @@ void main() {
     expect(() => parseCuratorAnswer('Nothing.'), throwsFormatException);
   });
 
+  test("a routine's new questions: the numbers kept, in order, each once "
+      '(GAIA_ROUTINES_HLD.md §10.1)', () {
+    const asked = ['Salary?', 'Start date?', 'Clearance?'];
+    expect(parseKeptQuestions('Kept: [3, 1, 3, 9, "2"]', asked), [
+      'Salary?',
+      'Clearance?',
+    ]);
+    expect(parseKeptQuestions('[]', asked), isEmpty);
+    expect(() => parseKeptQuestions('none', asked), throwsFormatException);
+  });
+
   group('memory upkeep (GAIA_MEMORY_TOPICS_HLD.md §27.3)', () {
     const near = [
       (id: 'toronto', text: 'I live in Toronto'),

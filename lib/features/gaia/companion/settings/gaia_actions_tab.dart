@@ -85,7 +85,7 @@ class _ActionRowState extends State<_ActionRow> {
   Widget build(BuildContext context) {
     final (:chat, :message, :card) = widget.action;
     final when = DateFormat.yMMMd().add_Hm().format(
-      message.createdAt.toLocal(),
+      gaiaActionAt(widget.action).toLocal(),
     );
     final IconData icon;
     final String title;
@@ -117,6 +117,7 @@ class _ActionRowState extends State<_ActionRow> {
         GaiaProposalEntity.event => Icons.event_outlined,
         GaiaProposalEntity.journal => Icons.menu_book_outlined,
         GaiaProposalEntity.reminder => Icons.inbox_outlined,
+        GaiaProposalEntity.job => Icons.work_outline,
       };
       title = gaiaProposalTitle(proposal, fields);
       note = undone ? 'undone' : null;

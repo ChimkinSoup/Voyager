@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/core/platform/window_focus_watcher.dart';
 import 'package:voyager/core/caps_lock/caps_lock_caret_indicator.dart';
 import 'package:voyager/core/snippets/snippet_enabled_scope.dart';
@@ -10,6 +11,7 @@ import 'package:voyager/core/spellcheck/autocorrect_enabled_scope.dart';
 import 'package:voyager/core/spellcheck/autocorrect_session.dart';
 import 'package:voyager/core/media/widgets/media_paste_scope.dart';
 import 'package:voyager/core/text/prose_paste.dart';
+import 'package:voyager/core/widgets/voyager_toast.dart';
 import 'package:voyager/core/vim/vim_anchored_chrome.dart';
 import 'package:voyager/core/vim/vim_enabled_scope.dart';
 import 'package:voyager/core/vim/vim_session.dart';
@@ -554,6 +556,15 @@ class _VimTextScopeState extends State<VimTextScope> {
         // Looked up live: the enclosing scope is read in
         // didChangeDependencies, which can change it under a live session.
         pasteImage: () async => _mediaPaste?.pasteImage(),
+        onLargeRepeat: (characters) {
+          if (!mounted) return;
+          showVoyagerToast(
+            context,
+            message: '"." repeated $characters characters. Press u to undo',
+            icon: PhosphorIconsRegular.warning,
+            dwell: const Duration(seconds: 8),
+          );
+        },
       );
       session.modeListenable.addListener(_syncOverlay);
       session.searchListenable.addListener(_syncOverlay);

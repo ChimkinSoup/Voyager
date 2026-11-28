@@ -302,6 +302,7 @@ class _VoyagerAppState extends ConsumerState<VoyagerApp>
         journal: ref.read(journalRepositoryProvider),
         notifications: ref.read(notificationRepositoryProvider),
         settings: ref.read(settingsRepositoryProvider),
+        jobs: ref.read(jobRepositoryProvider),
         writes: GaiaAppWrites(ProviderScope.containerOf(context)),
       ),
       memories: GaiaMemories(ref.read(gaiaRepositoryProvider)),

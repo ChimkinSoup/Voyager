@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:intl/intl.dart';
+import 'package:uuid/uuid.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/tools/gaia_mcp.dart';
+import 'package:voyager/features/gaia/tools/gaia_proposals.dart';
 
 /// The job applier's instructions, a template the user edits
 /// (GAIA_ROUTINES_HLD.md §6).
@@ -60,8 +63,9 @@ List<String> gaiaRoutineUrls(String text) => [
 /// Tracking parameters [gaiaNormalizeUrl] drops (§7.3).
 const _tracking = {'gh_src', 'source', 'ref', 'lever-origin'};
 
-/// [url] as duplicates are compared (§7.3): lower-case host, no fragment, no
-/// tracking parameters, no trailing slash.
+/// [url] as duplicates are compared (§7.3): lower-case host, `http` as
+/// `https` (Chrome's address bar shows neither), no fragment, no tracking
+/// parameters, no trailing slash.
 String gaiaNormalizeUrl(String url) {
   final uri = Uri.tryParse(url.trim());
   if (uri == null || !uri.hasScheme) return url.trim();
@@ -73,8 +77,9 @@ String gaiaNormalizeUrl(String url) {
   while (path.endsWith('/')) {
     path = path.substring(0, path.length - 1);
   }
+  final scheme = uri.scheme.toLowerCase();
   return Uri(
-    scheme: uri.scheme.toLowerCase(),
+    scheme: scheme == 'http' ? 'https' : scheme,
     host: uri.host.toLowerCase(),
     port: uri.hasPort ? uri.port : null,
     path: path,
@@ -83,10 +88,14 @@ String gaiaNormalizeUrl(String url) {
 }
 
 /// The places in [urls] that are duplicates (§7.3): of an earlier one in the
-/// list, or of an item submitted in an earlier run. The Jobs tracker comes
-/// with R3.
-Set<int> gaiaDuplicateUrls(List<String> urls, Iterable<GaiaRoutineRun> runs) {
-  final submitted = gaiaSubmittedUrls(runs);
+/// list, of an item submitted in an earlier run, or of a Jobs tracker
+/// entry's link, [tracked] normalized.
+Set<int> gaiaDuplicateUrls(
+  List<String> urls,
+  Iterable<GaiaRoutineRun> runs,
+  Set<String> tracked,
+) {
+  final submitted = {...gaiaSubmittedUrls(runs), ...tracked};
   final seen = <String>{};
   return {
     for (final (i, url) in urls.indexed)
@@ -96,12 +105,20 @@ Set<int> gaiaDuplicateUrls(List<String> urls, Iterable<GaiaRoutineRun> runs) {
   };
 }
 
-/// The normalized URLs of every item [runs] submitted, or the user did.
-Set<String> gaiaSubmittedUrls(Iterable<GaiaRoutineRun> runs) => {
+/// The normalized URLs of every item [runs] submitted, or the user did, and
+/// with [landed] of the pages they redirected to.
+Set<String> gaiaSubmittedUrls(
+  Iterable<GaiaRoutineRun> runs, {
+  bool landed = true,
+}) => {
   for (final run in runs)
     for (final item in run.items)
       if (item.status == GaiaRunItemStatus.submitted || item.submittedByYou)
-        gaiaNormalizeUrl(item.url),
+        for (final url in [
+          item.url,
+          if (landed) ?item.outcome?['landed'] as String?,
+        ])
+          gaiaNormalizeUrl(url),
 };
 
 /// Item [index] (from 0) of [count]'s prompt (§8.2), the [materials] read
@@ -293,11 +310,16 @@ String gaiaResumeMessage(String? notes) => [
 ].join('\n');
 
 /// What a retry of a parked item sends its item chat (§10.2): its tab is
-/// still open, with the form as far as it got.
-String gaiaRetryMessage(String? notes) => [
+/// still open, with the form as far as it got. [answers] is `answers.md` as
+/// it is now, which **Answer these** may have added to since the item's
+/// first prompt.
+String gaiaRetryMessage(String? notes, {String? answers}) => [
   "Retry this item. Its tab is still open from the last try: go back to it "
       "rather than opening the URL again, read the page, and carry on from "
       "where it stopped.",
+  if (answers case final answers? when answers.trim().isNotEmpty)
+    'answers.md as it is now, which may answer what stopped it before:\n'
+        '<file name="answers.md">\n${answers.trim()}\n</file>',
   if (notes case final notes? when notes.trim().isNotEmpty)
     '<notes>${notes.trim()}</notes>',
   'End with report_outcome.',
@@ -336,10 +358,174 @@ bool gaiaItemParked(GaiaRunItem item) =>
 String gaiaNoteQuestion(GaiaRunItem item) {
   final asked = [
     for (final question in item.outcome?['new_questions'] as List? ?? const [])
-      if ('$question'.trim().isNotEmpty) '$question'.trim(),
+      if ('$question'.trim().isNotEmpty && !_handoff.hasMatch('$question'))
+        '$question'.trim(),
   ];
   return asked.isNotEmpty ? asked.join(' ') : (item.reason ?? item.label);
 }
+
+/// The Jobs tracker entry submitted [item] of [routine]'s run started at
+/// [runStarted] files (§13.1), as a job proposal's fields, sent on [day]:
+/// the posting as its notes, then a line naming the run.
+Map<String, Object?> gaiaJobFields(
+  GaiaRoutine routine,
+  GaiaRunItem item, {
+  required DateTime day,
+  required DateTime runStarted,
+}) {
+  // The outcome's, or the posting's when it left one out.
+  String text(String key) => [
+    '${item.outcome?[key] ?? ''}'.trim(),
+    '${item.posting?[key] ?? ''}'.trim(),
+  ].firstWhere((value) => value.isNotEmpty, orElse: () => '');
+  final company = text('company');
+  final posting = '${item.posting?['posting'] ?? ''}'.trim();
+  return {
+    'company': company.isEmpty
+        ? Uri.tryParse(item.url)?.host ?? item.url
+        : company,
+    'title': text('role'),
+    'status': routine.jobStage,
+    'dateApplied': gaiaFormatWhen(day, hasTime: false),
+    'applicationUrl': item.url,
+    'notes': [
+      if (posting.isNotEmpty) posting,
+      'Applied by the routine "${routine.name}", in its run of '
+          '${gaiaFormatWhen(runStarted.toLocal(), hasTime: false)}.',
+    ].join('\n\n'),
+    if (routine.jobSeasonId case final season?) 'seasonIds': [season],
+  };
+}
+
+/// The id of [runId]'s message in its launch chat (§12, §13.1): where its
+/// tracker entries are logged, with their Undo, and its summary goes. A
+/// uuid, as a message's id is, the same on every device.
+String gaiaRunMessageId(String runId) =>
+    const Uuid().v5(Namespace.url.value, 'voyager:routine-run:$runId');
+
+/// The questions [run]'s items met that the materials didn't answer
+/// (§10.1), each once, in order. A password or code is a handoff (§9.1),
+/// never the answer bank's.
+List<String> gaiaRunQuestions(GaiaRoutineRun run) => [
+  ...{
+    for (final item in run.items)
+      for (final question
+          in item.outcome?['new_questions'] as List? ?? const [])
+        if ('$question'.trim().isNotEmpty && !_handoff.hasMatch('$question'))
+          '$question'.trim(),
+  },
+];
+
+// FRAGILE(routines): a handoff's wording is the agent's own; report_outcome
+// asks it to leave these out of new_questions, and this catches the rest.
+final _handoff = RegExp(
+  r'\b(password|passcode|one-time code|verification code|security code|'
+  r'2fa|otp)\b',
+  caseSensitive: false,
+);
+
+/// [run]'s items for the utility model's narrative (§12): how each ended,
+/// and what was written for its open-ended questions. One not run was never
+/// opened, so its label is only its link.
+String gaiaRunOutcomes(GaiaRoutineRun run) => [
+  for (final item in run.items)
+    [
+      '- ${item.label}: '
+          '${item.status == GaiaRunItemStatus.waiting ? 'not run yet (not opened, so its posting is unknown)' : item.status.name}'
+          '${(item.reason ?? '').isEmpty ? '' : ' (${item.reason})'}',
+      for (final field in item.outcome?['fields'] as List? ?? const [])
+        if (field is Map && field['source'] == 'written')
+          '  - "${field['label']}": ${field['value']}',
+    ].join('\n'),
+].join('\n');
+
+/// The summary posted in [run]'s launch chat (§12): its counts and lists made
+/// here from the items, its usage, the utility model's [narrative], and next
+/// steps: the parked tabs, the [questions] to answer, and the [added]
+/// tracker entries, whose cards follow it with their Undo.
+String gaiaRunSummary({
+  required GaiaRoutine routine,
+  required GaiaRoutineRun run,
+  required List<String> questions,
+  required int added,
+  String? narrative,
+}) {
+  const groups = [
+    (GaiaRunItemStatus.submitted, 'Submitted', 'submitted'),
+    (GaiaRunItemStatus.ready, 'Ready to submit', 'ready to submit'),
+    (GaiaRunItemStatus.needsYou, 'Need you', 'need you'),
+    (GaiaRunItemStatus.skipped, 'Skipped', 'skipped'),
+    (GaiaRunItemStatus.failed, 'Failed', 'failed'),
+    (GaiaRunItemStatus.waiting, 'Not run', 'not run'),
+  ];
+  List<GaiaRunItem> of(GaiaRunItemStatus status) =>
+      run.items.where((item) => item.status == status).toList();
+  // A link's text and address as Markdown takes them.
+  String link(GaiaRunItem item) =>
+      '[${item.label.replaceAll('[', '(').replaceAll(']', ')')}]'
+      '(${item.url.replaceAll('(', '%28').replaceAll(')', '%29')})';
+  String percent(double? share) =>
+      share == null ? '?' : '${(share * 100).round()}%';
+  final tokens = NumberFormat.compact();
+  final state = switch (run.state) {
+    GaiaRunState.done => 'done',
+    GaiaRunState.ended => 'ended',
+    GaiaRunState.paused => 'paused',
+    GaiaRunState.running => 'running',
+  };
+  final parked = run.items.where(gaiaItemParked).length;
+  final ready = of(GaiaRunItemStatus.ready).isNotEmpty;
+  final accounts = run.usage.planStart.length;
+  return [
+    '**Routine "${routine.name}"**: $state'
+        '${run.stopReason == null || run.state == GaiaRunState.done ? '' : ' (${run.stopReason})'}. '
+        '${[for (final (status, _, counted) in groups)
+          if (of(status).isNotEmpty) '${of(status).length} $counted'].join(', ')}.',
+    for (final (status, heading, _) in groups)
+      if (of(status).isNotEmpty)
+        [
+          '**$heading**',
+          for (final item in of(status))
+            '- ${link(item)}'
+                '${(item.reason ?? '').isEmpty ? '' : ' — ${item.reason}'}',
+        ].join('\n'),
+    [
+      'Usage: ${tokens.format(run.usage.counted)} tokens '
+          '(+${tokens.format(run.usage.cacheRead)} cache reads)',
+      for (final MapEntry(key: account, value: start)
+          in run.usage.planStart.entries)
+        for (final MapEntry(key: window, value: used) in start.entries)
+          '${accounts > 1 ? '$account ' : ''}$window: ${percent(used)} → '
+              '${percent(run.usage.planEnd[account]?[window])}',
+    ].join(' · '),
+    if (narrative case final narrative? when narrative.trim().isNotEmpty)
+      narrative.trim(),
+    if (parked > 0)
+      '$parked parked ${parked == 1 ? 'item keeps its' : 'items keep their'} '
+          'tab open. A note on its row, in the run card or the side panel, '
+          'retries it${ready ? '; "I submitted it" files a ready one you sent '
+                    'yourself' : ''}.',
+    if (questions.isNotEmpty)
+      [
+        '**New questions** (${questions.length}), for the answer bank: '
+            'Answer these on the run card, or on the run in the Routines tab.',
+        for (final question in questions) '- $question',
+      ].join('\n'),
+    if (added > 0)
+      'Added to the Jobs tracker: $added, listed below. Undo takes one back '
+          'in the Actions tab.',
+  ].join('\n\n');
+}
+
+/// The first message of the chat **Answer these** opens in [routine]'s
+/// project (§10.1): it asks [questions], then appends the answers to
+/// `answers.md`.
+String gaiaAnswerPrompt(GaiaRoutine routine, List<String> questions) =>
+    '''The routine "${routine.name}" met these questions that answers.md in this project's folder doesn't answer yet:
+
+${questions.map((question) => '- $question').join('\n')}
+
+Ask me them a few at a time, with ask_user where it helps. Then append my answers to answers.md, in my words, each under its question as a "## " heading, leaving what's there as it is.''';
 
 /// The tools only item chats are offered (§8.3, §8.4, §8.6).
 const kGaiaRoutineToolDefinitions = <Map<String, Object?>>[
@@ -416,7 +602,10 @@ const kGaiaRoutineToolDefinitions = <Map<String, Object?>>[
         'new_questions': {
           'type': 'array',
           'items': {'type': 'string'},
-          'description': "Questions the materials didn't answer.",
+          'description':
+              "Questions about you as a candidate the materials didn't "
+              'answer, for the answer bank. Not a password, a one-time code '
+              'or another step only the user can take: put that in reason.',
         },
       },
       'required': ['status'],
@@ -525,8 +714,10 @@ class GaiaRoutineGate {
   void Function()? changed;
   Map<String, Object?>? outcome;
 
-  /// Set once `routine_submit_check` allowed the submit.
+  /// Set once `routine_submit_check` allowed the submit, with the page it
+  /// was asked on, which a redirect may have made another posting's.
   bool gatePassed = false;
+  String? _landed;
 
   /// Tool calls so far, and the most the item may make: the budget, or
   /// fewer once the plan line is reached (§8.8.2).
@@ -852,6 +1043,7 @@ class GaiaRoutineGate {
           duplicate: isDuplicate(itemUrl) || (url != null && isDuplicate(url)),
         );
         gatePassed = why == null;
+        _landed = url;
         return GaiaToolResult(
           text: why == null
               ? 'Allowed: submit it, then report_outcome submitted.'
@@ -880,14 +1072,19 @@ class GaiaRoutineGate {
             isError: true,
           );
         }
-        // Only through the gate (§8.4).
+        // Only through the gate (§8.4). The page it landed on counts as
+        // submitted too (§7.3).
         outcome = status == 'submitted' && !gatePassed
             ? {
                 ...arguments,
                 'status': 'ready',
                 'reason': 'reported submitted without the gate',
               }
-            : {...arguments};
+            : {
+                for (final MapEntry(:key, :value) in arguments.entries)
+                  if (key != 'landed') key: value,
+                if (status == 'submitted') 'landed': ?_landed,
+              };
         return GaiaToolResult(text: 'Recorded. $_next', isError: false);
     }
     return GaiaToolResult(text: 'Unknown tool: $tool', isError: true);

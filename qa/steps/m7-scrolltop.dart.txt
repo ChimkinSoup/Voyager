@@ -1,0 +1,1 @@
+var n = 0; void w(Element x) { if (x is StatefulElement && x.state is ScrollableState) { final s = x.state as ScrollableState; if (s.position.pixels > 0 && s.widget.axisDirection == AxisDirection.down) { s.position.jumpTo(0); n++; } } x.visitChildren(w); } WidgetsBinding.instance.rootElement!.visitChildren(w); debugPrint('M7SCROLL reset ' + n.toString());

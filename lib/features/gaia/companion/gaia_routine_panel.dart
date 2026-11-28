@@ -300,6 +300,19 @@ class _GaiaParkedItemState extends State<GaiaParkedItem> {
     super.dispose();
   }
 
+  Future<void> _submittedByYou() async {
+    setState(() => _busy = true);
+    final error = await widget.controller.markRoutineSubmitted(
+      widget.run,
+      widget.item,
+    );
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = error;
+    });
+  }
+
   Future<void> _retry({required bool withNote}) async {
     setState(() => _busy = true);
     final controller = widget.controller;
@@ -363,6 +376,18 @@ class _GaiaParkedItemState extends State<GaiaParkedItem> {
                   style: GaiaType.label.copyWith(color: GaiaInk.faint),
                 ),
               ),
+              // One sent by hand files its tracker entry (§13.1).
+              if (item.status == GaiaRunItemStatus.ready && !hasNote) ...[
+                GaiaButton(
+                  label: 'I submitted it',
+                  icon: Icons.check,
+                  size: 28,
+                  padding: 10,
+                  tooltip: 'Adds it to the Jobs tracker',
+                  onPressed: _busy ? null : _submittedByYou,
+                ),
+                const SizedBox(width: 6),
+              ],
               GaiaButton(
                 label: hasNote ? 'Save' : 'Retry',
                 icon: Icons.replay,
@@ -384,6 +409,65 @@ class _GaiaParkedItemState extends State<GaiaParkedItem> {
     GaiaRunItemStatus.failed => 'Failed',
     _ => 'Needs you',
   };
+}
+
+/// **Answer these** for [run] (§10.1), on its card and its row in the
+/// Routines tab: a chat in its routine's project that asks the questions
+/// its items met.
+class GaiaAnswerThese extends StatefulWidget {
+  const GaiaAnswerThese({
+    super.key,
+    required this.controller,
+    required this.run,
+  });
+
+  final GaiaController controller;
+  final GaiaRoutineRun run;
+
+  @override
+  State<GaiaAnswerThese> createState() => _GaiaAnswerTheseState();
+}
+
+class _GaiaAnswerTheseState extends State<GaiaAnswerThese> {
+  var _busy = false;
+  String? _error;
+
+  Future<void> _answer() async {
+    setState(() => _busy = true);
+    final error = await widget.controller.answerRoutineQuestions(widget.run);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = error;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = gaiaRunQuestions(widget.run).length;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GaiaButton(
+          label: _busy ? 'Checking the answer bank…' : 'Answer these ($count)',
+          icon: Icons.question_answer_outlined,
+          size: 28,
+          padding: 10,
+          tooltip: 'Questions the materials didn\'t answer, for answers.md',
+          onPressed: _busy ? null : _answer,
+        ),
+        if (_error case final error?) ...[
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              error,
+              style: GaiaType.label.copyWith(color: GaiaInk.faint),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 /// A live run's Pause, Resume and End (§8.7), on its card and the panel.

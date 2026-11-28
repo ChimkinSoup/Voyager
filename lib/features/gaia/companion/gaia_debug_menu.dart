@@ -19,9 +19,12 @@ import 'package:voyager/features/gaia/companion/gaia_control_showcase.dart';
 import 'package:voyager/features/gaia/companion/gaia_memory_card.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
 import 'package:voyager/features/gaia/companion/gaia_controls_showcase.dart';
+import 'package:voyager/features/gaia/companion/gaia_crystal_orb_study.dart';
 import 'package:voyager/features/gaia/companion/gaia_debug.dart';
 import 'package:voyager/features/gaia/companion/gaia_lightbox_studies.dart';
 import 'package:voyager/features/gaia/companion/gaia_file_card.dart';
+import 'package:voyager/features/gaia/companion/gaia_clockwork_orb_study.dart';
+import 'package:voyager/features/gaia/companion/gaia_gilded_orb_study.dart';
 import 'package:voyager/features/gaia/companion/gaia_image_thumb.dart';
 import 'package:voyager/features/gaia/companion/gaia_offline_icon.dart';
 import 'package:voyager/features/gaia/companion/gaia_orb.dart';
@@ -124,6 +127,12 @@ class _DebugMenuState extends State<_DebugMenu> {
       const GaiaCalendarStudy(),
       heading('Red layered orb studies'),
       const GaiaRedOrbStudies(),
+      heading('Gilded armillary orb'),
+      const GaiaGildedOrbStudy(),
+      heading('Crystal burst orb'),
+      const GaiaCrystalOrbStudy(),
+      heading('Clockwork orb'),
+      const GaiaClockworkOrbStudy(),
       heading('Orb studio'),
       const GaiaOrbStudio(),
       heading('Comet studies'),

@@ -1,0 +1,1 @@
+final app = await c.read(jobRepositoryProvider).getApplication('51ed428d-1e42-4d3b-831d-685550bd1224'); await JobsActions.detached(c).saveApplication(app!.copyWith(title: 'Software Intern (edited)'), previous: app);

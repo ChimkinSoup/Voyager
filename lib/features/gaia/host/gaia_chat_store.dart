@@ -888,7 +888,68 @@ class GaiaChatStore {
   /// So do its memory cards, once stored: only [setMemoryCards] changes them,
   /// and its revision cards, which only [setRevisionCard] does.
   /// Its chapter stays as stored too: only [setChapter] changes it.
-  Future<GaiaMessage?> putMessage(GaiaMessage message) => _serial(() async {
+  Future<GaiaMessage?> putMessage(GaiaMessage message) =>
+      _serial(() => _putMessage(message));
+
+  /// [edit] made to message [id] as stored, one write at a time with
+  /// [putMessage]'s; gives back what was written, or null for nothing.
+  Future<GaiaMessage?> editMessage(
+    String id,
+    GaiaMessage Function(GaiaMessage stored) edit,
+  ) => _serial(() async {
+    final stored = await _repository.getMessage(id);
+    return stored == null ? null : _putMessage(edit(stored));
+  });
+
+  /// Routine run message [id] in [chatId] (GAIA_ROUTINES_HLD.md §12, §13.1),
+  /// made on first use: [card] added to its tracker entries, and its text
+  /// [text] given how many of them aren't undone, else as it was, else
+  /// [fallback]. One write at a time with [editMessage]'s, so an entry, the
+  /// summary and an Undo don't undo each other. Gives back what was
+  /// written, or null for nothing.
+  Future<GaiaMessage?> putRunMessage({
+    required String chatId,
+    required String id,
+    required String fallback,
+    GaiaCardPart? card,
+    String Function(int added)? text,
+  }) => _serial(() async {
+    final chat = await _repository.getChat(chatId);
+    if (chat == null) return null;
+    final stored = await _repository.listMessages(chatId);
+    final kept = stored.where((message) => message.id == id).firstOrNull;
+    final cards = [...?kept?.parts.whereType<GaiaCardPart>(), ?card];
+    final parts = <GaiaPart>[
+      GaiaTextPart(
+        text?.call(
+              cards.where((card) => card.answer?['undoneAt'] == null).length,
+            ) ??
+            kept?.parts.whereType<GaiaTextPart>().firstOrNull?.text ??
+            fallback,
+      ),
+      ...cards,
+    ];
+    final now = utcNow();
+    return _putMessage(
+      kept?.copyWith(parts: parts) ??
+          GaiaMessage(
+            id: id,
+            chatId: chatId,
+            seq: chat.nextSeq(
+              stored.isEmpty
+                  ? null
+                  : stored.reduce((a, b) => a.seq >= b.seq ? a : b),
+            ),
+            role: GaiaMessageRole.assistant,
+            parts: parts,
+            status: GaiaMessageStatus.complete,
+            createdAt: now,
+            updatedAt: now,
+          ),
+    );
+  });
+
+  Future<GaiaMessage?> _putMessage(GaiaMessage message) async {
     final existing = await _repository.getMessage(message.id);
     if (existing != null && existing.isDeleted) return null;
     if (isErasedAt((await _repository.getChat(message.chatId))?.deletedAt)) {
@@ -915,7 +976,7 @@ class GaiaChatStore {
       );
     }
     return written;
-  });
+  }
 
   /// Sets task [task] in text part [part] of message [messageId] [flipped]
   /// or not, as stored; gives back what was written, or null for nothing.

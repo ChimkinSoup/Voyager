@@ -731,6 +731,7 @@ class _ActionRow extends StatelessWidget {
         GaiaProposalEntity.event => PhosphorIconsRegular.calendarBlank,
         GaiaProposalEntity.journal => PhosphorIconsRegular.notebook,
         GaiaProposalEntity.reminder => PhosphorIconsRegular.tray,
+        GaiaProposalEntity.job => PhosphorIconsRegular.briefcase,
       }, size: 20),
       title: Text(
         gaiaProposalTitle(proposal, fields),
@@ -742,7 +743,7 @@ class _ActionRow extends StatelessWidget {
       subtitle: Text(
         [
           chat.title,
-          DateFormat.yMMMd().add_Hm().format(message.createdAt.toLocal()),
+          DateFormat.yMMMd().add_Hm().format(gaiaActionAt(action).toLocal()),
           if (undone) 'undone',
         ].join(' · '),
         overflow: TextOverflow.ellipsis,

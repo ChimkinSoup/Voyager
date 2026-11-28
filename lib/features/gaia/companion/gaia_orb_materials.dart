@@ -1449,7 +1449,7 @@ final _motes = List.generate(96, (i) {
   return (
     position:
         _V(math.cos(a) * radial, y, math.sin(a) * radial) *
-        (0.12 + math.pow(random.nextDouble(), 1 / 3) * 0.6),
+        (0.3 + math.pow(random.nextDouble(), 1 / 5) * 0.62),
     speed: 0.09 + random.nextDouble() * 0.25,
     phase: random.nextDouble() * _tau,
     size: 0.65 + random.nextDouble() * 0.65,
@@ -1488,7 +1488,7 @@ void _floatingInterior(
             breathing +
         wander;
     final distance = math.sqrt(p.dot(p));
-    if (distance > 0.84) p = p * (0.84 / distance);
+    if (distance > 0.92) p = p * (0.92 / distance);
     final born = _stage(
       revealAge,
       0.48 + (i % 12) * 0.025,

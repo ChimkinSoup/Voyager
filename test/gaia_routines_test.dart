@@ -6,6 +6,7 @@ import 'package:voyager/features/gaia/companion/gaia_chat_tools.dart';
 import 'package:voyager/features/gaia/companion/gaia_commands.dart';
 import 'package:voyager/features/gaia/companion/gaia_routine_runner.dart';
 import 'package:voyager/features/gaia/companion/gaia_routines.dart';
+import 'package:voyager/features/gaia/host/gaia_actions.dart';
 import 'package:voyager/features/gaia/host/gaia_window_context.dart'
     show gaiaAddressUrl;
 import 'package:voyager/features/gaia/tools/gaia_mcp.dart';
@@ -103,8 +104,207 @@ void main() {
             'https://B.io/z#top',
           ],
           [earlier],
+          const {},
         ),
         {0, 3},
+      );
+    });
+
+    test('http and https are the same posting, as an address bar shows '
+        'neither (BUG-460)', () {
+      expect(
+        gaiaNormalizeUrl('http://localhost:8765/1-one-page.html?r=a'),
+        gaiaNormalizeUrl(gaiaAddressUrl('localhost:8765/1-one-page.html?r=a')),
+      );
+    });
+
+    test('a link already in the Jobs tracker is a duplicate', () {
+      expect(
+        gaiaDuplicateUrls(
+          ['https://a.io/x?utm_source=li', 'https://a.io/y'],
+          const [],
+          {gaiaNormalizeUrl('https://A.io/x/')},
+        ),
+        {0},
+      );
+    });
+  });
+
+  group('the summary and the tracker (§10.1, §12, §13)', () {
+    final now = DateTime.utc(2026, 11, 26);
+    GaiaRoutineRun run(List<GaiaRunItem> items) => GaiaRoutineRun(
+      id: 'run',
+      createdAt: now,
+      updatedAt: now,
+      routineId: 'r1',
+      deviceId: 'd',
+      state: GaiaRunState.done,
+      startedAt: now,
+      items: items,
+      usage: const GaiaRunUsage(
+        input: 300000,
+        output: 12000,
+        cacheRead: 4000000,
+        planStart: {
+          'claude': {'5-hour': 0.12},
+        },
+        planEnd: {
+          'claude': {'5-hour': 0.61},
+        },
+      ),
+    );
+
+    test('an entry takes the outcome, then the posting, and the stage, '
+        'season and posting as notes', () {
+      final fields = gaiaJobFields(
+        _routine().copyWith(jobStage: 'Applied', jobSeasonId: 's1'),
+        const GaiaRunItem(
+          url: 'https://jobs.lever.co/acme/1',
+          status: GaiaRunItemStatus.submitted,
+          posting: {'company': 'Acme', 'role': 'Intern', 'posting': '# Intern'},
+          outcome: {'status': 'submitted', 'company': '', 'role': 'SWE Intern'},
+        ),
+        day: DateTime(2026, 11, 27, 15),
+        runStarted: DateTime(2026, 11, 26, 9),
+      );
+      expect(fields, {
+        'company': 'Acme',
+        'title': 'SWE Intern',
+        'status': 'Applied',
+        'dateApplied': '2026-11-27',
+        'applicationUrl': 'https://jobs.lever.co/acme/1',
+        'notes':
+            '# Intern\n\nApplied by the routine "Job applier", in its run of '
+            '2026-11-26.',
+        'seasonIds': ['s1'],
+      });
+    });
+
+    test('questions are gathered once each, in order', () {
+      expect(
+        gaiaRunQuestions(
+          run(const [
+            GaiaRunItem(
+              url: 'https://a.io/1',
+              outcome: {
+                'new_questions': ['Salary?', ' ', 'Start date?'],
+              },
+            ),
+            GaiaRunItem(
+              url: 'https://a.io/2',
+              outcome: {
+                'new_questions': ['Salary?', 'Clearance?'],
+              },
+            ),
+          ]),
+        ),
+        ['Salary?', 'Start date?', 'Clearance?'],
+      );
+    });
+
+    test('the summary counts and lists by code, then usage and next '
+        'steps', () {
+      final summary = gaiaRunSummary(
+        routine: _routine(),
+        run: run(const [
+          GaiaRunItem(
+            url: 'https://a.io/1',
+            status: GaiaRunItemStatus.submitted,
+            outcome: {'company': 'Acme', 'role': 'Intern'},
+          ),
+          GaiaRunItem(
+            url: 'https://a.io/2',
+            status: GaiaRunItemStatus.needsYou,
+            reason: 'Salary?',
+          ),
+          GaiaRunItem(
+            url: 'https://a.io/(3)',
+            status: GaiaRunItemStatus.skipped,
+            reason: 'needs sponsorship',
+            posting: {'company': 'B [Corp]'},
+          ),
+        ]),
+        questions: const ['Salary?'],
+        added: 1,
+        narrative: 'Acme asked why; I said the mission.',
+      );
+      expect(
+        summary,
+        '**Routine "Job applier"**: done. 1 submitted, 1 need you, 1 '
+        'skipped.\n\n'
+        '**Submitted**\n- [Acme — Intern](https://a.io/1)\n\n'
+        '**Need you**\n- [a.io/2](https://a.io/2) — Salary?\n\n'
+        '**Skipped**\n- [B (Corp)](https://a.io/%283%29) — needs '
+        'sponsorship\n\n'
+        'Usage: 312K tokens (+4M cache reads) · 5-hour: 12% → 61%\n\n'
+        'Acme asked why; I said the mission.\n\n'
+        '1 parked item keeps its tab open. A note on its row, in the run '
+        'card or the side panel, retries it.\n\n'
+        '**New questions** (1), for the answer bank: Answer these on the '
+        'run card, or on the run in the Routines tab.\n- Salary?\n\n'
+        'Added to the Jobs tracker: 1, listed below. Undo takes one back in '
+        'the Actions tab.',
+      );
+    });
+
+    test('"I submitted it" is offered only with a ready item parked '
+        '(BUG-464)', () {
+      String summary(GaiaRunItemStatus status) => gaiaRunSummary(
+        routine: _routine(),
+        run: run([GaiaRunItem(url: 'https://a.io/1', status: status)]),
+        questions: const [],
+        added: 0,
+      );
+      expect(
+        summary(GaiaRunItemStatus.ready),
+        contains(
+          'retries it; "I submitted it" files a ready one you sent '
+          'yourself.',
+        ),
+      );
+      expect(
+        summary(GaiaRunItemStatus.needsYou),
+        isNot(contains('I submitted it')),
+      );
+    });
+
+    test('a password handoff is never an answer-bank question '
+        '(BUG-463)', () {
+      const item = GaiaRunItem(
+        url: 'https://a.io/1',
+        status: GaiaRunItemStatus.needsYou,
+        reason: 'needs an account',
+        outcome: {
+          'new_questions': [
+            'Password (required): please set it yourself and click Create '
+                'account.',
+            'T-shirt size?',
+          ],
+        },
+      );
+      expect(gaiaRunQuestions(run(const [item])), ['T-shirt size?']);
+      expect(gaiaNoteQuestion(item), 'T-shirt size?');
+    });
+
+    test('an item never opened is labelled by its host and path, and the '
+        'narrative is told it was not run (BUG-466)', () {
+      const item = GaiaRunItem(
+        url: 'http://localhost:8765/1-one-page.html?r=d',
+      );
+      expect(item.label, 'localhost/1-one-page.html');
+      expect(
+        gaiaRunOutcomes(run(const [item])),
+        '- localhost/1-one-page.html: not run yet (not opened, so its '
+        'posting is unknown)',
+      );
+    });
+
+    test("a run's message has the same uuid wherever it's made", () {
+      expect(gaiaRunMessageId('run'), gaiaRunMessageId('run'));
+      expect(gaiaRunMessageId('run'), isNot(gaiaRunMessageId('other')));
+      expect(
+        gaiaRunMessageId('run'),
+        matches(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-')),
       );
     });
   });
@@ -457,6 +657,28 @@ void main() {
       );
       expect(uk.allowed('https://careers.acme.co.uk/apply'), isTrue);
       expect(uk.allowed('https://evil.co.uk/'), isFalse);
+      // A job board's Apply goes on to the company's tracking site.
+      final board = GaiaRoutineGate(
+        routine: _routine(),
+        mode: GaiaRunMode.unattended,
+        itemUrl: 'https://www.linkedin.com/jobs/view/1',
+        uploadPaths: const [],
+        isDuplicate: (_) => false,
+        focused: () async => null,
+        stopTurn: (_) {},
+      );
+      for (final url in [
+        'https://apply.workable.com/acme/j/1',
+        'https://acme.bamboohr.com/careers/1',
+        'https://acme.applytojob.com/apply/1',
+        'https://acme.recruitee.com/o/intern',
+        'https://career.teamtailor.com/jobs/1',
+        'https://acme.breezy.hr/p/1',
+        'https://ats.rippling.com/acme/jobs/1',
+      ]) {
+        expect(board.allowed(url), isTrue, reason: url);
+      }
+      expect(board.allowed('https://careers.acme.com/apply'), isFalse);
     });
 
     test('an item chat replaces a named field unless told to append', () {
@@ -696,6 +918,8 @@ void main() {
   group('the runner (§8)', () {
     late List<GaiaRoutineRun> saved;
     late List<String> stopped;
+    late List<GaiaRunItem> filed;
+    late List<GaiaRoutineRun> finished;
     var plan = const <String, List<GaiaPlanWindow>>{};
 
     GaiaRoutineRunner runner(
@@ -721,6 +945,8 @@ void main() {
         planUsage: (_) async => plan,
         submitted: () => gaiaSubmittedUrls(saved.isEmpty ? [] : [saved.last]),
         idle: idle ?? () => Duration.zero,
+        submittedItem: (_, item) async => filed.add(item),
+        finished: (_, run) async => finished.add(run),
         gap: Duration.zero,
         tick: tick,
         clock: clock,
@@ -761,6 +987,8 @@ void main() {
     setUp(() {
       saved = [];
       stopped = [];
+      filed = [];
+      finished = [];
       plan = const {};
     });
 
@@ -856,6 +1084,73 @@ void main() {
       expect(run.items[1].label, 'Lucid — Intern');
       // The only submit click was item 1's, after its check passed.
       expect(clicked, ['Submit application']);
+      // Only it is filed in the Jobs tracker (§13.1), and the summary
+      // follows the run's end (§12).
+      expect([for (final item in filed) item.label], ['Lucid — Intern']);
+      expect([for (final run in finished) run.state], [GaiaRunState.done]);
+    });
+
+    test('the plan line pauses the run with its summary; End posts one '
+        'too', () async {
+      plan = const {
+        'claude': [(name: '5-hour', used: 0.96, resetsAt: null)],
+      };
+      final made = runner((turn, _) async => GaiaMessageStatus.complete);
+      await made.start(_routine(), newRun(2));
+      final paused = await settled(made);
+      expect(paused.state, GaiaRunState.paused);
+      expect(finished.single.stopReason, 'plan usage: 5-hour limit at 96%');
+      expect(finished.single.usage.planEnd, {
+        'claude': {'5-hour': 0.96},
+      });
+      await made.end();
+      expect(
+        [for (final run in finished) run.state],
+        [GaiaRunState.paused, GaiaRunState.ended],
+      );
+    });
+
+    test('a pause by you posts no summary', () async {
+      final made = runner((turn, _) async => GaiaMessageStatus.cancelled);
+      await made.start(_routine(), newRun(2));
+      final run = await settled(made);
+      expect(run.stopReason, 'stopped by you');
+      expect(finished, isEmpty);
+    });
+
+    test('"I submitted it" files a ready item of a finished run as '
+        'submitted by you', () async {
+      final made = runner((turn, _) async => GaiaMessageStatus.complete);
+      final now = DateTime.utc(2026, 11, 26);
+      final done = GaiaRoutineRun(
+        id: 'old',
+        createdAt: now,
+        updatedAt: now,
+        routineId: 'r1',
+        deviceId: 'd',
+        state: GaiaRunState.done,
+        startedAt: now,
+        items: const [
+          GaiaRunItem(
+            url: 'https://a.io/1',
+            status: GaiaRunItemStatus.ready,
+            chatId: 'c1',
+          ),
+          GaiaRunItem(
+            url: 'https://a.io/2',
+            status: GaiaRunItemStatus.needsYou,
+            chatId: 'c2',
+          ),
+        ],
+      );
+      final next = await made.submittedByYou(done, done.items.first);
+      expect(next!.items.first.status, GaiaRunItemStatus.submitted);
+      expect(next.items.first.submittedByYou, isTrue);
+      expect(next.items.first.reason, 'submitted by you');
+      expect(saved.single.id, 'old');
+      expect(gaiaSubmittedUrls([next]), {'https://a.io/1'});
+      // Only a ready one.
+      expect(await made.submittedByYou(done, done.items[1]), isNull);
     });
 
     test('a low token cap parks the item and pauses the run', () async {
@@ -1135,6 +1430,8 @@ void main() {
           planUsage: (_) => ++reads == 1 ? Future.value(const {}) : read.future,
           submitted: () => const {},
           idle: () => Duration.zero,
+          submittedItem: (_, _) async {},
+          finished: (_, _) async {},
           gap: Duration.zero,
         );
         await made.start(_routine(), newRun(2));
@@ -1346,6 +1643,106 @@ void main() {
       contains('<notes>Salary: 30/h</notes>'),
     );
     expect(gaiaRetryMessage(''), isNot(contains('<notes>')));
+  });
+
+  test("a run's tracker entries are dated by their own time in the Actions "
+      'tab (BUG-465)', () {
+    final made = DateTime.utc(2026, 11, 27, 22, 45);
+    final chat = GaiaChat(
+      id: 'c',
+      title: 'Routine',
+      createdAt: made,
+      updatedAt: made,
+      lastMessageAt: made,
+    );
+    GaiaCardPart card(String id, Map<String, Object?> answer) => GaiaCardPart(
+      id: id,
+      kind: GaiaCardKind.proposal,
+      state: GaiaCardState.accepted,
+      tool: 'routine',
+      proposal: const GaiaProposal(entity: GaiaProposalEntity.job, fields: {}),
+      answer: answer,
+    );
+    final first = card('1', {'committed': {}});
+    final later = card('2', {
+      'committed': {},
+      'at': '2026-11-27T22:58:00.000Z',
+    });
+    final message = GaiaMessage(
+      id: 'm',
+      chatId: 'c',
+      seq: 1,
+      role: GaiaMessageRole.assistant,
+      parts: [first, later],
+      status: GaiaMessageStatus.complete,
+      createdAt: made,
+      updatedAt: made,
+    );
+    expect(gaiaActionAt((chat: chat, message: message, card: first)), made);
+    expect(
+      gaiaActionAt((chat: chat, message: message, card: later)),
+      DateTime.utc(2026, 11, 27, 22, 58),
+    );
+  });
+
+  test("a retry carries answers.md as it is now (BUG-461)", () {
+    expect(
+      gaiaRetryMessage(null, answers: '## T-shirt size?\nM\n'),
+      contains('<file name="answers.md">\n## T-shirt size?\nM\n</file>'),
+    );
+    expect(gaiaRetryMessage(null, answers: ' '), isNot(contains('<file')));
+  });
+
+  test('a submit through a redirect is refused, and the page it landed on '
+      'counts as submitted (BUG-460)', () async {
+    final now = DateTime.utc(2026, 11, 27);
+    final submitted = {
+      gaiaNormalizeUrl('http://localhost:8765/1-one-page.html?r=a'),
+    };
+    GaiaRoutineGate gate(String landed) => GaiaRoutineGate(
+      routine: _routine(),
+      mode: GaiaRunMode.unattended,
+      itemUrl: 'http://localhost:8765/9-redirect.html?to=a',
+      uploadPaths: const [],
+      isDuplicate: (url) => submitted.contains(gaiaNormalizeUrl(url)),
+      focused: () async => gaiaAddressUrl(landed),
+      stopTurn: (_) {},
+      posting: const {'fit': 'go'},
+      clock: () => now,
+    );
+    final redirected = gate('localhost:8765/1-one-page.html?r=a');
+    final check = await redirected.call('routine_submit_check', {
+      'fields': _fields,
+    });
+    expect(check.text, contains('already submitted'));
+    expect(redirected.gatePassed, isFalse);
+    // Landing on a new posting: allowed, and the item records where.
+    final fresh = gate('localhost:8765/2-new.html');
+    await fresh.call('routine_submit_check', {'fields': _fields});
+    expect(fresh.gatePassed, isTrue);
+    await fresh.call('report_outcome', {'status': 'submitted'});
+    final item = GaiaRunItem(
+      url: 'http://localhost:8765/9-redirect.html?to=b',
+      status: GaiaRunItemStatus.submitted,
+      outcome: fresh.outcome,
+    );
+    final run = GaiaRoutineRun(
+      id: 'r',
+      createdAt: now,
+      updatedAt: now,
+      routineId: 'r1',
+      deviceId: 'd',
+      startedAt: now,
+      items: [item],
+    );
+    expect(
+      gaiaDuplicateUrls(['http://localhost:8765/2-new.html'], [run], const {}),
+      {0},
+    );
+    // Not at the gate: postings may share the page they land on.
+    expect(gaiaSubmittedUrls([run], landed: false), {
+      gaiaNormalizeUrl(item.url),
+    });
   });
 
   test("a tab's address bar text becomes a URL (§7.2)", () {

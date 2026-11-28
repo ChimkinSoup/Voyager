@@ -1,0 +1,1 @@
+final repo = c.read(settingsRepositoryProvider); final s = await repo.getSettings(); await c.read(settingsProvider.notifier).saveSettings(s.copyWith(hideCompletedTasks: !s.hideCompletedTasks)); debugPrint('M7HIDE now=' + (!s.hideCompletedTasks).toString());

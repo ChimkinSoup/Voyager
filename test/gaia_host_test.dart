@@ -1812,6 +1812,7 @@ void main() {
         journal: DriftJournalRepository(db),
         notifications: DriftNotificationRepository(db),
         settings: DriftSettingsRepository(db),
+        jobs: DriftJobRepository(db),
         writes: DirectGaiaWrites(
           todos,
           DriftCalendarRepository(db),
@@ -1920,6 +1921,102 @@ void main() {
         host.undoProposal(stored, 'card').catchError((Object e) => error = e);
         async.flushMicrotasks();
         expect(error, isA<GaiaReadException>());
+      });
+    });
+
+    test("a routine run's entries, summary and an Undo on its message don't "
+        'undo each other (GAIA_ROUTINES_HLD.md §12, §13.1)', () {
+      run(show: true, executor: executor(), (async, host) {
+        inbox(async);
+        connect(async);
+        final proposal = prepare(async);
+        final committed =
+            (request(async, 'commitProposal', {
+                      'cardId': 'card',
+                      'token': gaiaApprovalToken(),
+                      'fields': proposal['fields'],
+                    })!
+                    as Map)
+                .cast<String, Object?>();
+        final at = DateTime.utc(2026);
+        request(async, 'putChat', {
+          'chat': GaiaChat(
+            id: 'c1',
+            title: 'Hi',
+            createdAt: at,
+            updatedAt: at,
+            lastMessageAt: at,
+          ).toJson(),
+        });
+        final routineRun = GaiaRoutineRun(
+          id: 'run',
+          createdAt: at,
+          updatedAt: at,
+          routineId: 'r1',
+          deviceId: 'd',
+          chatId: 'c1',
+          state: GaiaRunState.done,
+          startedAt: at,
+        );
+        GaiaCardPart entry(String id) =>
+            GaiaCardPart(
+              id: id,
+              kind: GaiaCardKind.proposal,
+              tool: 'routine',
+              proposal: GaiaProposal.fromJson(proposal),
+            ).decided(GaiaCardState.accepted, {
+              'fields': proposal['fields'],
+              'committed': committed['record'],
+            });
+        void write({GaiaCardPart? card, Map<String, Object?>? summary}) =>
+            request(async, 'runMessage', {
+              'run': routineRun.toJson(),
+              'fallback': 'Entries.',
+              'card': ?card?.toJson(),
+              'summary': ?summary,
+            });
+        GaiaMessage stored() => GaiaMessage.fromJson(
+          ((request(async, 'messages', {'chatId': 'c1'})! as List).single
+                  as Map)
+              .cast<String, Object?>(),
+        );
+
+        write(card: entry('a'));
+        final before = stored();
+        expect((before.parts.first as GaiaTextPart).text, 'Entries.');
+
+        // An entry added after the Undo read the message.
+        write(card: entry('b'));
+        host.undoProposal(before, 'a');
+        async.flushMicrotasks();
+        expect(
+          [
+            for (final card in stored().parts.whereType<GaiaCardPart>())
+              (card.id, card.answer!['undoneAt'] != null),
+          ],
+          [('a', true), ('b', false)],
+        );
+
+        // The summary counts the entries not undone.
+        write(
+          summary: {
+            'routine': GaiaRoutine(
+              id: 'r1',
+              createdAt: at,
+              updatedAt: at,
+              name: 'Job applier',
+              instructions: 'Apply.',
+              projectId: 'p1',
+              skipRules: '',
+            ).toJson(),
+            'questions': <String>[],
+          },
+        );
+        expect(
+          (stored().parts.first as GaiaTextPart).text,
+          contains('Added to the Jobs tracker: 1,'),
+        );
+        expect(stored().parts.whereType<GaiaCardPart>(), hasLength(2));
       });
     });
 

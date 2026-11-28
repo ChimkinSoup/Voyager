@@ -455,6 +455,55 @@ class GaiaUtility {
     }
   }
 
+  /// The narrative of a routine run's summary (GAIA_ROUTINES_HLD.md §12),
+  /// from [outcomes], its items as `gaiaRunOutcomes` lists them; null when
+  /// it failed, and the summary goes without one.
+  Future<String?> runNarrative(String outcomes) async {
+    try {
+      final answer = await _runner.generate(
+        'Write a short paragraph, under 120 words, telling the user about '
+        'the job applications a routine just worked through, listed in '
+        '<input> with how each ended. Say what was written for open-ended '
+        'questions ("Acme asked why you wanted to work there; I said …"), '
+        'patterns in the skips ("4 needed sponsorship"), and what blocked '
+        'the ones left for the user. Give no counts: those are shown '
+        'already. Reply with the paragraph only.',
+        _clip(outcomes, 40000),
+        timeout: _summaryTimeout,
+        source: 'routine summary',
+      );
+      return answer.trim().isEmpty ? null : answer.trim();
+    } catch (error) {
+      debugPrint('[gaia] routine summary: $error');
+      return null;
+    }
+  }
+
+  /// Which of [questions] the answer bank, [answers] (`answers.md`), doesn't
+  /// answer yet, each once (GAIA_ROUTINES_HLD.md §10.1); null when it
+  /// failed.
+  Future<List<String>?> newQuestions(
+    List<String> questions,
+    String answers,
+  ) async {
+    try {
+      final answer = await _runner.generate(
+        'A job applier met the numbered questions in <input>. Drop each one '
+            'the answer bank there already answers, and each that asks what an '
+            'earlier one in the list asks. Reply with only a JSON array of the '
+            'numbers kept, [] for none.',
+        'Answer bank:\n${_clip(answers, 40000)}\n\nQuestions:\n'
+            '${[for (final (i, question) in questions.indexed) '${i + 1}. ${_clip(question, 500)}'].join('\n')}',
+        timeout: _summaryTimeout,
+        source: 'routine questions',
+      );
+      return parseKeptQuestions(answer, questions);
+    } catch (error) {
+      debugPrint('[gaia] routine questions: $error');
+      return null;
+    }
+  }
+
   /// One call of the weekly sweep (GAIA_MEMORY_TOPICS_HLD.md §27.4): what
   /// [lines], a group of memories, hold that says one thing, disagrees or
   /// has expired by [today], and with [topics], topics to merge or rename.
@@ -857,6 +906,28 @@ List<GaiaRecalledMemory> parseRecallAnswer(
     picks.add(memory);
   }
   return picks;
+}
+
+/// The [questions] a [GaiaUtility.newQuestions] [answer] keeps: its JSON
+/// array of numbers, from 1, in the questions' order, each once. Throws a
+/// [FormatException] when there's no array.
+@visibleForTesting
+List<String> parseKeptQuestions(String answer, List<String> questions) {
+  final start = answer.indexOf('[');
+  final end = answer.lastIndexOf(']');
+  if (start < 0 || end < start) {
+    throw FormatException('no JSON array', answer);
+  }
+  final list = jsonDecode(answer.substring(start, end + 1));
+  if (list is! List) throw FormatException('not a JSON array', answer);
+  final kept = {
+    for (final n in list)
+      if (n is int && n >= 1 && n <= questions.length) n - 1,
+  };
+  return [
+    for (final (i, question) in questions.indexed)
+      if (kept.contains(i)) question,
+  ];
 }
 
 /// [answer]'s first line, without quotes, a heading mark or an end stop,

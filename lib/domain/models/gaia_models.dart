@@ -1949,8 +1949,10 @@ enum GaiaCardState { open, accepted, rejected, voided, expired }
 typedef GaiaCardOption = ({String label, String description});
 
 /// What a proposal writes to. A reminder is one of the Inbox's quick
-/// reminders (a `PinnedNote`).
-enum GaiaProposalEntity { todo, event, journal, reminder }
+/// reminders (a `PinnedNote`). A job is a Jobs tracker entry a routine's
+/// runner wrote with no card (GAIA_ROUTINES_HLD.md §13.1), logged as an
+/// accepted proposal for its Undo.
+enum GaiaProposalEntity { todo, event, journal, reminder, job }
 
 /// A list, calendar or journal a proposal can go in.
 typedef GaiaProposalChoice = ({String id, String name});
@@ -3597,6 +3599,8 @@ class GaiaRoutine extends SoftDeletable {
     String? googleAccount,
     bool clearGoogleAccount = false,
     List<String>? domains,
+    String? jobSeasonId,
+    bool clearJobSeasonId = false,
     String? jobStage,
     int? tokenCap,
     double? wrapAt,
@@ -3622,7 +3626,7 @@ class GaiaRoutine extends SoftDeletable {
         ? null
         : (googleAccount ?? this.googleAccount),
     domains: domains ?? this.domains,
-    jobSeasonId: jobSeasonId,
+    jobSeasonId: clearJobSeasonId ? null : (jobSeasonId ?? this.jobSeasonId),
     jobStage: jobStage ?? this.jobStage,
     tokenCap: tokenCap ?? this.tokenCap,
     wrapAt: wrapAt ?? this.wrapAt,
@@ -3708,6 +3712,13 @@ const kGaiaRoutineDomains = [
   'eightfold.ai',
   'taleo.net',
   'successfactors.com',
+  'workable.com',
+  'bamboohr.com',
+  'applytojob.com',
+  'recruitee.com',
+  'teamtailor.com',
+  'breezy.hr',
+  'rippling.com',
   'accounts.google.com',
 ];
 
@@ -3760,7 +3771,7 @@ class GaiaRunItem {
   final int attempts;
   final bool submittedByYou;
 
-  /// The company and role, or the host until they're known.
+  /// The company and role, or the host and path until they're known.
   String get label {
     final from = outcome ?? posting;
     final company = from?['company'];
@@ -3768,7 +3779,10 @@ class GaiaRunItem {
     if (company is String && company.isNotEmpty) {
       return role is String && role.isNotEmpty ? '$company — $role' : company;
     }
-    return Uri.tryParse(url)?.host ?? url;
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host.isEmpty) return url;
+    final path = uri.path.replaceFirst(RegExp(r'/+$'), '');
+    return '${uri.host}$path';
   }
 
   GaiaRunItem copyWith({

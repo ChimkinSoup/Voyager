@@ -78,7 +78,11 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
 
   Future<void> _start() async {
     final urls = _urls;
-    final duplicates = gaiaDuplicateUrls(urls, widget.controller.routineRuns);
+    final duplicates = gaiaDuplicateUrls(
+      urls,
+      widget.controller.routineRuns,
+      widget.controller.trackedUrls,
+    );
     setState(() => _starting = true);
     final error = await widget.controller.startRoutine(
       [
@@ -148,7 +152,11 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
 
   List<Widget> _launch(GaiaRoutine routine) {
     final urls = _urls;
-    final duplicates = gaiaDuplicateUrls(urls, widget.controller.routineRuns);
+    final duplicates = gaiaDuplicateUrls(
+      urls,
+      widget.controller.routineRuns,
+      widget.controller.trackedUrls,
+    );
     final count = urls.length - duplicates.length + _kept.length;
     return [
       CallbackShortcuts(
@@ -334,6 +342,18 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
               ),
             ),
           ),
+      if (run.state != GaiaRunState.running &&
+          gaiaRunQuestions(run).isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: GaiaAnswerThese(
+            key: ValueKey('answer ${run.id}'),
+            controller: controller,
+            run: run,
+          ),
+        ),
+      ],
       if (live) ...[
         const SizedBox(height: 8),
         Row(

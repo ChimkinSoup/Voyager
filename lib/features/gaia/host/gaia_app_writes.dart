@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/domain/models/calendar_models.dart';
+import 'package:voyager/domain/models/job_models.dart';
 import 'package:voyager/domain/models/journal_models.dart';
 import 'package:voyager/domain/models/notification_models.dart';
 import 'package:voyager/domain/models/todo_models.dart';
 import 'package:voyager/features/gaia/host/gaia_executor.dart';
+import 'package:voyager/features/jobs/jobs_actions.dart';
 import 'package:voyager/features/journal/journal_entry_delete.dart';
 import 'package:voyager/features/todo/todo_list_actions.dart';
 
@@ -87,5 +89,29 @@ class GaiaAppWrites implements GaiaVoyagerWrites {
   Future<void> deleteReminder(String id) async {
     await _container.read(notificationRepositoryProvider).deletePinnedNote(id);
     _container.invalidate(pinnedNotesProvider);
+  }
+
+  @override
+  Future<JobApplication> createJob({
+    required String company,
+    required String title,
+    required String status,
+    required DateTime dateApplied,
+    String? applicationUrl,
+    String? notes,
+    List<String> seasonIds = const [],
+  }) => JobsActions.detached(_container).createApplication(
+    company: company,
+    title: title,
+    status: status,
+    dateApplied: dateApplied,
+    applicationUrl: applicationUrl,
+    notes: notes,
+    seasonIds: seasonIds,
+  );
+
+  @override
+  Future<void> deleteJob(JobApplication application) async {
+    await JobsActions.detached(_container).deleteApplication(application);
   }
 }

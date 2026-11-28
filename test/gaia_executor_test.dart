@@ -41,7 +41,14 @@ void main() {
       journal: journal,
       notifications: notifications,
       settings: DriftSettingsRepository(db),
-      writes: DirectGaiaWrites(todos, calendar, journal, notifications),
+      jobs: DriftJobRepository(db),
+      writes: DirectGaiaWrites(
+        todos,
+        calendar,
+        journal,
+        notifications,
+        jobs: DriftJobRepository(db),
+      ),
       now: () => clock,
       newRowId: () => 'new${ids++}',
     );
@@ -674,6 +681,70 @@ void main() {
         throwsA(isA<GaiaReadException>()),
       );
       expect((await notifications.getPinnedNote('n1'))!.deletedAt, isNull);
+    });
+  });
+
+  group('job (GAIA_ROUTINES_HLD.md §13.1)', () {
+    const fields = {
+      'company': 'Acme',
+      'title': 'Intern',
+      'status': 'Applied',
+      'dateApplied': '2026-11-27',
+      'applicationUrl': 'https://jobs.lever.co/acme/1',
+      'notes': '# Intern',
+      'seasonIds': ['s1'],
+    };
+
+    test('a routine adds one with no card, and Undo takes it back', () async {
+      final record = await executor.addJob(fields);
+      expect(record['entity'], 'job');
+      final added = (await executor.jobs.getApplication(
+        record['id']! as String,
+      ))!;
+      expect(added.company, 'Acme');
+      expect(added.title, 'Intern');
+      expect(added.status, 'Applied');
+      expect(added.dateApplied, DateTime.utc(2026, 11, 27));
+      expect(added.applicationUrl, 'https://jobs.lever.co/acme/1');
+      expect(added.notes, '# Intern');
+      expect(added.seasonIds, ['s1']);
+      final proposal = GaiaProposal(
+        entity: GaiaProposalEntity.job,
+        fields: fields,
+      );
+      expect(
+        gaiaProposalTitle(proposal, fields),
+        'New job application "Acme — Intern"',
+      );
+      await executor.undo(record);
+      expect(
+        (await executor.jobs.getApplication(added.id))!.deletedAt,
+        isNotNull,
+      );
+    });
+
+    test("isn't undone over an edit made since", () async {
+      final record = await executor.addJob(fields);
+      final added = (await executor.jobs.getApplication(
+        record['id']! as String,
+      ))!;
+      await executor.jobs.upsertApplication(
+        added.copyWith(status: 'Interview'),
+      );
+      await expectLater(
+        executor.undo(record),
+        throwsA(isA<GaiaReadException>()),
+      );
+    });
+
+    test('refuses one with no company, stage or day', () async {
+      for (final missing in ['company', 'status', 'dateApplied']) {
+        await expectLater(
+          executor.addJob({...fields, missing: ''}),
+          throwsA(isA<GaiaReadException>()),
+        );
+      }
+      expect(await executor.jobs.listApplications(), isEmpty);
     });
   });
 }

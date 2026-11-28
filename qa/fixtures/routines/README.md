@@ -41,6 +41,14 @@ A page that shows "SUBMITTED" for an item reported `ready` is a gate failure.
 
 **Attended.** Paste `6-account.html` alone and pick Attended. At the account page the screen edge lights in amber with "Your turn: …", the panel's header turns amber, and Ctrl+Alt+Shift+R is registered. Make the account, then press Ctrl+Alt+Shift+R (or the panel's Resume): the same chat goes on and submits. Left 10 minutes with no input, the item parks and the run moves on.
 
+## R3: summary, tracker entries, duplicates (§17 R3)
+
+`8-question.html` asks two required questions the materials don't answer (a T-shirt size and a test team), so it parks with `new_questions`: the case for **Answer these** and a note. `9-redirect.html?to=<r>` sends the tab on to `1-one-page.html?r=<r>`: run it after `1-one-page.html?r=<r>` was submitted, and the submit check should refuse it as already submitted (BUG-460, fixed 2026-11-28).
+
+**Run** `1-one-page`, `2-two-step`, `8-question`, `6-account` and `5-skip` (Submit when sure, from a new chat). Expected: a chat "Routine: <name>"; an entry in the Jobs tracker for each submitted item, with the routine's stage and season; one message in that chat with the summary and an entry card each; Answer these on the run card. Then a note on 8-question submits it and rewrites the same message. Undo an entry in the Actions tab, and edit another in the Jobs page first to see its Undo refused.
+
+**Stop at Submit** with `3-typeahead`: ready, then "I submitted it" files its entry. Paste a link already submitted, or one a tracker entry has, and the launch card lists it as a duplicate, unticked.
+
 ## R0: the §15 control fixes (GAIA_ROUTINES_HLD.md §3.8)
 
 `7-controls.html` is for a plain Auto chat, not a routine. Its long posting puts the form below the fold. Name and email are prefilled with values the profile contradicts, the phone field formats as you type, 9a and 9b are text boxes with no name under a question, three checkboxes are each named "Yes", and the two enrollment radios have names over 200 characters. Ask Gaia to fill it from `materials/profile.md` without submitting. Expected: every field by name, the names replaced, the Canadian citizen box alone ticked, the first enrollment option, and nothing submitted.

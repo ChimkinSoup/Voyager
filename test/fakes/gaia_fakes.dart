@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:voyager/domain/models/calendar_models.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
+import 'package:voyager/domain/models/job_models.dart';
 import 'package:voyager/domain/models/journal_models.dart';
 import 'package:voyager/domain/models/notification_models.dart';
 import 'package:voyager/domain/models/todo_models.dart';
@@ -564,12 +565,19 @@ class FakeUtilityRunner implements ClaudeUtilityRunner {
 /// The executor's writes straight to the repositories, as the app's would
 /// be, minus the uploads and providers.
 class DirectGaiaWrites implements GaiaVoyagerWrites {
-  DirectGaiaWrites(this.todos, this.calendar, this.journal, this.notifications);
+  DirectGaiaWrites(
+    this.todos,
+    this.calendar,
+    this.journal,
+    this.notifications, {
+    this.jobs,
+  });
 
   final TodoRepository todos;
   final CalendarRepository calendar;
   final JournalRepository journal;
   final NotificationRepository notifications;
+  final JobRepository? jobs;
 
   @override
   Future<void> saveTasks(List<TodoTask> tasks) async {
@@ -605,4 +613,36 @@ class DirectGaiaWrites implements GaiaVoyagerWrites {
 
   @override
   Future<void> deleteReminder(String id) => notifications.deletePinnedNote(id);
+
+  @override
+  Future<JobApplication> createJob({
+    required String company,
+    required String title,
+    required String status,
+    required DateTime dateApplied,
+    String? applicationUrl,
+    String? notes,
+    List<String> seasonIds = const [],
+  }) async {
+    final now = DateTime.now().toUtc();
+    final application = JobApplication(
+      id: 'job${now.microsecondsSinceEpoch}',
+      createdAt: now,
+      updatedAt: now,
+      company: company,
+      title: title,
+      status: status,
+      dateApplied: jobCalendarDay(dateApplied),
+      applicationUrl: applicationUrl,
+      notes: notes,
+      seasonIds: seasonIds,
+    );
+    await jobs!.writeApplication(application);
+    return application;
+  }
+
+  @override
+  Future<void> deleteJob(JobApplication application) async {
+    await jobs!.deleteApplication(application.id);
+  }
 }

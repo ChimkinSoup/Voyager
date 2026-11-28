@@ -12,6 +12,9 @@
 ///   `mood` (0–10).
 /// - reminder: `text`. Only a change or a delete is proposed; a new one is
 ///   added at once, with no card.
+/// - job: `company`, `title`, `status` (a stage's name), `dateApplied` (a
+///   day), `applicationUrl`. Never proposed: a routine's runner adds one
+///   (GAIA_ROUTINES_HLD.md §13.1).
 ///
 /// A when is a day, `YYYY-MM-DD`, or a local time on one,
 /// `YYYY-MM-DDTHH:mm`.
@@ -115,6 +118,13 @@ List<String> gaiaProposalFieldKeys(GaiaProposalEntity entity) =>
         'body',
       ],
       GaiaProposalEntity.reminder => ['text'],
+      GaiaProposalEntity.job => [
+        'company',
+        'title',
+        'status',
+        'dateApplied',
+        'applicationUrl',
+      ],
     };
 
 String gaiaProposalFieldLabel(String key) => switch (key) {
@@ -133,6 +143,10 @@ String gaiaProposalFieldLabel(String key) => switch (key) {
   'date' => 'Written',
   'mood' => 'Mood',
   'text' => 'Reminder',
+  'company' => 'Company',
+  'status' => 'Stage',
+  'dateApplied' => 'Applied',
+  'applicationUrl' => 'Link',
   _ => key,
 };
 
@@ -147,7 +161,11 @@ String gaiaProposalValueLabel(
     'list' || 'calendar' || 'journal' =>
       proposal.choices.where((c) => c.id == value).firstOrNull?.name ??
           'unknown',
-    'due' || 'start' || 'end' || 'date' => gaiaWhenLabel(value),
+    'due' ||
+    'start' ||
+    'end' ||
+    'date' ||
+    'dateApplied' => gaiaWhenLabel(value),
     'starred' || 'completed' || 'allDay' => value == true ? 'yes' : 'no',
     'mood' => '$value/10',
     _ => switch (value) {
@@ -236,6 +254,12 @@ String? gaiaProposalProblem(
     case GaiaProposalEntity.reminder:
       if (proposal.delete) return null;
       if (text('text').isEmpty) return 'A reminder needs some text.';
+    case GaiaProposalEntity.job:
+      if (text('company').isEmpty) return 'An application needs a company.';
+      if (text('status').isEmpty) return 'An application needs a stage.';
+      if (gaiaParseWhen(fields['dateApplied']) == null) {
+        return 'An application needs the day it was sent.';
+      }
   }
   if (proposal.isEdit && gaiaProposalChanged(proposal, fields).isEmpty) {
     return 'Nothing is changed.';
@@ -250,10 +274,20 @@ String gaiaProposalTitle(GaiaProposal proposal, Map<String, Object?> fields) {
     GaiaProposalEntity.event => 'event',
     GaiaProposalEntity.journal => 'journal entry',
     GaiaProposalEntity.reminder => 'reminder',
+    GaiaProposalEntity.job => 'job application',
   };
   // A reminder has no title: its text, cut to one short line, stands in.
   final reminder = proposal.entity == GaiaProposalEntity.reminder;
   final title = switch (fields[reminder ? 'text' : 'title']) {
+    // An application by its company and role.
+    _ when proposal.entity == GaiaProposalEntity.job => switch ((
+      '${fields['company'] ?? ''}'.trim(),
+      '${fields['title'] ?? ''}'.trim(),
+    )) {
+      ('', _) => '',
+      (final company, '') => ' "$company"',
+      (final company, final role) => ' "$company — $role"',
+    },
     final String title when title.trim().isNotEmpty =>
       ' "${reminder ? _firstLine(title.trim()) : title.trim()}"',
     _ => '',

@@ -1,0 +1,1 @@
+final repo = c.read(settingsRepositoryProvider); final s = await repo.getSettings(); final next = s.themeMode == AppThemeMode.dark ? AppThemeMode.light : AppThemeMode.dark; await c.read(settingsProvider.notifier).saveSettings(s.copyWith(themeMode: next)); debugPrint('M7THEME ' + next.toString());

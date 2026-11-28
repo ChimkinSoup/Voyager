@@ -99,6 +99,9 @@ class VimSearchPrompt {
 /// What the state machine is waiting for after a prefix key.
 enum _Await { none, findChar, replaceChar, gPrefix, textObject }
 
+/// How many re-inserted characters make `.` call [VimSession.onLargeRepeat].
+const kVimLargeRepeatChars = 200;
+
 /// A replayable record of the last mutating command, backing `.`.
 ///
 /// [keys] is the literal key sequence that produced it — counts included, so
@@ -135,6 +138,7 @@ class VimSession {
     this.shiftWidth = kVimShiftWidth,
     this.smartIndent = false,
     this.onIdleEscape,
+    this.onLargeRepeat,
     UndoHistoryController? undoController,
   }) : undoController = undoController ?? UndoHistoryController(),
        _ownsUndoController = undoController == null;
@@ -198,6 +202,12 @@ class VimSession {
   /// card (BUG-156) — treat that second Escape as "done typing". Null keeps
   /// Escape a no-op there.
   final void Function()? onIdleEscape;
+
+  /// Called when `.` re-inserts at least [kVimLargeRepeatChars] characters
+  /// typed in the last Insert session, with how many. A long Insert session —
+  /// a journal paragraph — makes a stray `.` paste the whole of it, often
+  /// out of view, so the field lets the user know. Null keeps it silent.
+  final void Function(int characters)? onLargeRepeat;
 
   /// Undo stack for the host field, driven by `u` and `<C-r>`.
   ///
@@ -2291,6 +2301,9 @@ class VimSession {
             selection: TextSelection.collapsed(offset: caret + inserted.length),
           ),
         );
+        if (inserted.length >= kVimLargeRepeatChars) {
+          onLargeRepeat?.call(inserted.length);
+        }
       }
       if (mode == VimMode.insert) {
         _setMode(VimMode.normal);

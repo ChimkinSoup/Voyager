@@ -1,0 +1,1 @@
+final a = c.read(todoListsProvider); debugPrint('M7LISTS state=' + a.toString()); final s = await c.read(todoListsProvider.future); debugPrint('M7LISTS future=' + s.map((l) => l.name + ':' + l.id).join(','));

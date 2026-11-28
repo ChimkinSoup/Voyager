@@ -11,7 +11,7 @@ import 'package:voyager/core/utils/ids.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/domain/repositories/repositories.dart';
 import 'package:voyager/features/gaia/companion/gaia_routines.dart'
-    show kGaiaHandoffColor;
+    show gaiaRunMessageId, gaiaRunSummary, kGaiaHandoffColor;
 import 'package:voyager/features/gaia/gaia_keybinds.dart';
 import 'package:voyager/features/gaia/gaia_pipe.dart';
 import 'package:voyager/features/gaia/gaia_text_settings.dart';
@@ -107,7 +107,9 @@ const kGaiaNotificationBtwSeparator = '#btw:';
 /// cardId, text, topics}`,
 /// `projectTool {chatId, tool, arguments}` (a `project_*` tool's text),
 /// `routines` and `runs` (each one's JSON), `putRoutine {routine}` and `putRun
-/// {run}` (GAIA_ROUTINES_HLD.md §5),
+/// {run}` (GAIA_ROUTINES_HLD.md §5), `jobTracker` (`{stages, seasons, urls}`,
+/// §7.3, §13.2), `routineJob {fields}` (a Jobs tracker entry's commit
+/// record, §13.1),
 /// `setSummary {chatId, summary, seq}`,
 /// `remember {chatId, projectId?, text, global?, pin?, same?, replaces?}`
 /// (returns `{saved, memoryId?, project, pinned?, same?, updated?}`), `curated {chatId, seq, memories}`, `setSeeScreen
@@ -1553,6 +1555,69 @@ class GaiaHost {
       case 'putRun':
         await store.putRun(GaiaRoutineRun.fromJson(_map(params['run'])));
         return null;
+      case 'jobTracker':
+        // What a routine files under and checks duplicates against
+        // (GAIA_ROUTINES_HLD.md §7.3, §13.2).
+        final jobs = _executorOrThrow().jobs;
+        final (stages, seasons, applications) = await (
+          jobs.listStages(),
+          jobs.listSeasons(),
+          jobs.listApplications(),
+        ).wait;
+        return {
+          'stages': [
+            for (final stage in [
+              ...stages,
+            ]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)))
+              stage.name,
+          ],
+          'seasons': [
+            for (final season in [
+              ...seasons,
+            ]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)))
+              if (!season.isArchived) {'id': season.id, 'name': season.name},
+          ],
+          'urls': [
+            for (final application in applications)
+              if (application.applicationUrl case final url?
+                  when url.trim().isNotEmpty)
+                url,
+          ],
+        };
+      case 'runMessage':
+        // A routine run's message in its launch chat: a tracker entry's
+        // card added, or its summary (GAIA_ROUTINES_HLD.md §12, §13.1).
+        final run = GaiaRoutineRun.fromJson(_map(params['run']));
+        final summary = params['summary'] as Map?;
+        final written = await store.putRunMessage(
+          chatId: run.chatId!,
+          id: gaiaRunMessageId(run.id),
+          fallback: params['fallback']! as String,
+          card: params['card'] == null
+              ? null
+              : GaiaCardPart.fromJson(_map(params['card'])),
+          text: summary == null
+              ? null
+              : (added) => gaiaRunSummary(
+                  routine: GaiaRoutine.fromJson(_map(summary['routine'])),
+                  run: run,
+                  questions: (summary['questions']! as List).cast<String>(),
+                  added: added,
+                  narrative: summary['narrative'] as String?,
+                ),
+        );
+        if (written != null) _beacon?.onMessage(written);
+        return written?.toJson();
+      case 'routineJob':
+        // A routine's submitted application, written with no card
+        // (GAIA_ROUTINES_HLD.md §13.1). Checked here whatever the companion
+        // did about Abort.
+        if (_aborted) throw GaiaPipeException('Gaia is aborted.');
+        try {
+          return await _executorOrThrow().addJob(_map(params['fields']));
+        } on GaiaReadException catch (error) {
+          throw GaiaPipeException(error.message);
+        }
       case 'renameProject':
         await store.renameProject(
           params['projectId']! as String,
@@ -2906,15 +2971,17 @@ class GaiaHost {
       throw GaiaReadException('Undone already.');
     }
     await executor.undo(committed);
-    final undone = card.decided(card.state, {
-      ...card.answer!,
-      'undoneAt': DateTime.now().toUtc().toIso8601String(),
-    });
-    await (await _attached.future).putMessage(
-      message.copyWith(
+    final at = DateTime.now().toUtc().toIso8601String();
+    // As stored now, one write at a time with a routine run's entries and
+    // summary on it, so neither undoes the other.
+    await (await _attached.future).editMessage(
+      message.id,
+      (stored) => stored.copyWith(
         parts: [
-          for (final part in message.parts)
-            part is GaiaCardPart && part.id == cardId ? undone : part,
+          for (final part in stored.parts)
+            part is GaiaCardPart && part.id == cardId
+                ? part.decided(part.state, {...?part.answer, 'undoneAt': at})
+                : part,
         ],
       ),
     );

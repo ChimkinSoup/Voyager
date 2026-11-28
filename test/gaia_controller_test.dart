@@ -68,6 +68,7 @@ class _Main {
     journal: DriftJournalRepository(db),
     notifications: DriftNotificationRepository(db),
     settings: DriftSettingsRepository(db),
+    jobs: DriftJobRepository(db),
     writes: DirectGaiaWrites(
       todos,
       DriftCalendarRepository(db),

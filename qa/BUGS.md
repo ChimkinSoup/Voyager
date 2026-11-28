@@ -1074,6 +1074,7 @@ Entry format:
 - Actual: the header "Work" is drawn in the list colour itself, `#E5C890` on the cream background `#F4F0E8`, measured 1.42:1, barely visible (`qa/shots/p9-112-light.png`). The dropdown rows for Work/Home are darkened, but "All tasks", "To-do" and "Perf 200" (no list colour, accent periwinkle) are pale too (`p9-113-light-dd.png`).
 - Notes: same family as BUG-057 (journal switcher pastel on cream) and BUG-042. The rest of the page in light (rows, panel, composer, image strip placeholder) was legible.
 - Notes (2026-10-06, found already fixed, verified in the running app, FV-19; qa-044): the To-Do header and dropdown are `ScopeSwitcher`, which BUG-057's fix darkens in Light. No code change for this bug. In the app, Light, list "FX Alpha" with the logged colour `0xFFE5C890`: header "FX Alpha" #736448 on #F3EFE7, 5.02:1 (logged 1.42:1) (`qa/shots/fx20-03-alpha-light.png`, crop `fx20-04-header-crop.png`); the dropdown's "All tasks", "Inbox" and "FX Alpha" rows are all darkened (`fx20-02-dropdown.png`). Covered by `test/scope_switcher_light_contrast_test.dart`.
+- Notes (2026-11-27, Mobile M7, OnePlus 12R, Light spot-check): the list name in the To-Do header is still a pale blue on the light background at phone width (`qa/shots/m7-102-lightlist.png`); not measured.
 
 ### BUG-072 [Phase 9] Restoring a deleted to-do list from Recently deleted doesn't bring back its "Default view" setting
 - Severity: Minor
@@ -4343,6 +4344,7 @@ Entry format:
 - Expected: closing a popover leaves the keyboard as it was before the popover opened.
 - Notes: same family as BUG-411 (a route restoring focus raises the keyboard). Not fixed (audit rule).
 - Notes (2026-11-26, Mobile M5, OnePlus 12R): more places where closing a route raises the keyboard: the journal's date-and-time picker "Done" (the Title had focus before; BUG-422), Back from Browse quotes (back in Edit quote with Gboard up), and opening an entry from the On This Day card (the Title takes focus with the keyboard up, while a tap on a list row opens the editor with the keyboard down).
+- Notes (2026-11-27, Mobile M7, OnePlus 12R, `5265a97f`, qa-130): same in the To-Do edit panel. Closing the date picker with Gboard's ✓ in its time field focused Add subtask and raised the keyboard; picking from the repeat menu (Custom… → Done) and the bell menu each re-raised the keyboard on Notes (`qa/shots/m7-18-time2.png`, `m7-24-bell.png`, `m7-28-bell-on.png`).
 
 ### BUG-414 [fix pass] With the keyboard up, a journal body with images scrolls its text out of view
 - Severity: Minor
@@ -4613,3 +4615,178 @@ Entry format:
 - Expected: §9.1: "For an account page: Gaia fills every field except the password and code, then hands off." The fixture README: "Gaia fills the email, never the password, and hands off."
 - Notes: the item prompt probably doesn't say this, since the agent says "I don't create password accounts or type passwords. I didn't type or submit anything." Ground truth: `~/.claude-1/projects/…-gaiaqa-gaia-ws/11de3954-….jsonl` and `c20a6d55-….jsonl`.
 - Fixed 2026-11-27 (uncommitted): the item prompt's account rule now says "On such a page, fill every other field from the materials (the email, a name), then report needs_you." (`gaiaItemPrompt`, `gaia_routines.dart`). Test: the item prompt test checks for it (`gaia_routines_test.dart`). Live (`?r=r2c`): `os_type` Email, then needs_you "Email is filled; set the password and click Create account yourself". No password was typed, and the field held the email when the account was made.
+
+### BUG-446 [M7] The To-Do list can't be scrolled by touch: every vertical swipe on a task row drags that task to a new place instead
+- Severity: Major
+- Found: 2026-11-27, Mobile M7 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `5265a97f`, `lib/` clean; qa-130)
+- Steps: To-Do, list "To-do" with 23 open tasks (9 fit on screen). Swipe up on the list as you would to scroll: `input swipe 700 2000 700 700 100` (a quick 100 ms fling on a task's title), then the same starting on a row's checkbox (x 100) and on its star (x 1145). Read the order back from `todo_tasks_table.sort_order`.
+- Actual: the list never scrolls. Each swipe picks up the row under the finger and drops it higher up: "M2 task 20" moved from 8th to 2nd, then "M2 task 17" and "M2 task 18" moved up the same way (`qa/shots/m7-04-fling.png`). The new order is written and synced at once. A swipe in the right margin (x 1240, outside the cards) does nothing, and a swipe on the list header doesn't scroll either. So the 14 tasks below the fold can't be reached by touch at all (only through list search), and every attempt to reach them silently reshuffles the list.
+- Expected: a swipe scrolls; a reorder starts only after a long press, as on other touch lists (`ReorderableDelayedDragStartListener`).
+- Notes: each active row is wrapped in `ReorderableDragStartListener` (`todo_page.dart:3503`), which starts a drag on pointer-down: right for a mouse, wrong for touch. Long-press on a row now opens the row menu (BUG-395's fix), so a delayed drag would have to share the long press with that menu. M5 saw this as a lead ("a 300 ms swipe moved M2 task 14 from 8th to 3rd"). Not fixed (audit rule).
+
+### BUG-447 [M7] Back with a row's long-press menu open switches to the Journal page and leaves the menu floating there, still acting on the hidden page's item
+- Severity: Minor
+- Found: 2026-11-27, Mobile M7 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `5265a97f`, `lib/` clean; qa-130)
+- Steps: To-Do → long-press a task row ("M2 task 17") → the row menu opens → Back (`phone.ps1 key 4`). Then tap Star in the menu that is still on screen. Same from Dreams (long-press a dream → Back).
+- Actual: Back doesn't close the menu. The shell goes to its home section (Journal), and the To-Do menu (Star … Delete task) stays drawn over the journal list (`qa/shots/m7-08-todo-menu-back.png`; the Dreams menu the same, `m7-07c-later.png`). Tapping Star there starred "M2 task 17" on the To-Do page (`starred` 1, written at once). Tapping Delete in the orphaned Dreams menu closed it with no confirm dialog and no change.
+- Expected: Back closes the open menu first and stays on the page, as MOBILE_TEST_PLAN D4 asks ("closes the top sheet, dialog, menu or sub-view first").
+- Notes: `ContextMenuRegion`'s menu is an `OverlayEntry`, not a route (`context_menu.dart:125`, `:253`), so the system Back goes straight to `_handleSystemBack`. Every page with long-press menus is affected (about 30 regions since BUG-395's fix). Not fixed (audit rule).
+
+### BUG-448 [M7] Back with the task edit panel open leaves To-Do for Journal instead of closing the panel
+- Severity: Minor
+- Found: 2026-11-27, Mobile M7 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `5265a97f`, `lib/` clean; qa-130)
+- Steps: To-Do → tap a task row → the edit panel slides over the list (keyboard down) → Back (`phone.ps1 key 4`, or the edge swipe).
+- Actual: the shell switches to Journal, its home section (`qa/shots/m7-30b-panel.png` → `m7-30c-back.png`). The panel is still open when you come back to To-Do. With the keyboard up, the first Back hides the keyboard and the second leaves the page. The edits were saved (title, notes, date, repeat, bell all in `todo_tasks_table` / `entity_reminders_table`), so nothing is lost, but the user can't get from the panel back to the list with Back.
+- Expected: Back closes the panel first and stays on To-Do (MOBILE_TEST_PLAN M7: "Back closes it with the edits saved"; D4), as Journal and Dreams close their editors.
+- Notes: Journal and Dreams register Back interceptors for their compact editors; To-Do's `EditSidePanelHost` panel registers none. Not fixed (audit rule).
+
+### BUG-449 [M7] With the keyboard up, the task panel's subtask rows are painted over the image strip and the Add subtask field
+- Severity: Minor
+- Found: 2026-11-27, Mobile M7 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `5265a97f`, `lib/` clean; qa-130)
+- Steps: open a task with subtasks ("M2 task 17 ed": sub A, sub B) in the edit panel; focus Notes (or Add subtask) so the keyboard is up.
+- Actual: the panel shows Title/date row, Notes, then the subtask rows straight after Notes: the image strip and the Add subtask field and + button are gone, drawn over by the subtask list (`qa/shots/m7-28-bell-on.png`, `m7-24-bell.png`). With Add subtask focused, its field's lower half and the + button are cut off by the first subtask row (`m7-14-subtasks.png`, `m7-18-time2.png`). With the keyboard down the same panel lays out correctly (`m7-15-subs-nokbd.png`).
+- Expected: the panel scrolls as one column with the keyboard up; nothing overlaps.
+- Notes: probably the capped subtask scroll area from BUG-070's fix losing its height budget when the keyboard shrinks the panel. Not fixed (audit rule).
+- Notes (same session, later): it also happened once with the keyboard down, after the task had been moved to another list: Notes, the image strip, then the subtask rows, with no Add subtask field (`qa/shots/m7-49.png`).
+
+### BUG-450 [M7] At phone width a task's due date in the edit panel shows only "Sat,…"
+- Severity: Minor
+- Found: 2026-11-27, Mobile M7 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `5265a97f`, `lib/` clean; qa-130)
+- Steps: open a task, Set date & time → Tomorrow, 9:30 AM → Done.
+- Actual: the date chip reads "Sat,…" beside the repeat and bell icons and the "Reset due date" button (`qa/shots/m7-19-panel.png`). The date and time can't be read in the panel at all; only the list row shows the date.
+- Expected: the chosen date and time are readable (wrap the row, or shorten "Reset due date" to an icon at compact width).
+- Notes: the desktop P9 lead ("Thu, Oct 1 at 9:30 …" truncated even maximized) is the same chip; on a 361 dp phone it loses everything. Not fixed (audit rule).
+
+### BUG-451 [M7] The task panel's list flag is labelled "Move to journal", and its image strip says "Paste, drop or click" on a phone
+- Severity: Cosmetic
+- Found: 2026-11-27, Mobile M7 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `5265a97f`, `lib/` clean; qa-130)
+- Steps: open a task in the edit panel; `vm.ps1 -Profile phone find` (or long-press the bookmark at the Title's right edge for its tooltip).
+- Actual: the bookmark that moves a task to another list has the tooltip and semantics label "Move to journal" (`JournalColorFlag`'s default, `journal_color_flag.dart:19`; the to-do panel doesn't pass its own). TalkBack will read that too. The empty image strip's hint reads "Paste, drop or click", desktop wording; the flag is also 77×77 px = 22 dp (BUG-428's family).
+- Expected: "Move to list"; a phone hint like "Paste or tap".
+- Not fixed (audit rule).
+
+### BUG-452 [M7] List settings for a list created in the same Manage lists visit spins forever
+- Severity: Minor
+- Found: 2026-11-27, Mobile M7 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `5265a97f`, `lib/` clean; qa-130)
+- Steps: To-Do → gear (Manage lists) → New list → "Work M7" → Create → its ⋯ → Settings.
+- Actual: "List settings" shows only a spinner and Close (`qa/shots/m7-36-settings2.png`); it was still spinning after 5 minutes and on a second try (`m7-42-work-settings.png`). The older list's Settings opened at once in the same visit (`m7-40-todo-settings.png`). By VM eval, `todoListsProvider` held only "To-do" while Manage lists was open, though `todo_lists_table` had Work M7 and Manage lists listed it; after Manage lists was closed the provider held both, and Settings works from then on.
+- Expected: the new list's settings open right away.
+- Notes: `TodoListSettingsDialog.build` (`todo_settings_dialog.dart:58-81`) shows the spinner while the list isn't in `todoListsProvider.settled`, with no timeout or fallback. Platform-independent as far as the code shows (desktop P9 didn't open a new list's settings before closing the manager). Not fixed (audit rule).
+
+### BUG-453 [M7] List search on the phone: the only way in is typing `/search` in the composer, Gboard's ✓ doesn't step to the next match, and the first match's panel covers the results
+- Severity: Minor
+- Found: 2026-11-27, Mobile M7 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `5265a97f`, `lib/` clean; qa-130)
+- Steps: To-Do ("To-do", 21 open). Look for a search control; then type `/search ` in the composer, then "task 1"; press Gboard's ✓; then send a hardware Enter (`input keyevent 66`).
+- Actual: the page header has only the list picker and the gear: no search icon, so Ctrl+F's bar has no visible touch route. `/search ` in the composer does hand off to the bar, but the first match ("M2 task 18") opens in the edit panel at once, and at phone width that panel covers the bar and the results; the user has to close it with ✕ to see "11 matches" (`qa/shots/m7-63-search.png`, `m7-64-search-nopanel.png`). Gboard's ✓ in the search field only hides the keyboard; it doesn't walk to the next match (`m7-68b-enter.png`), because the field has no `textInputAction` and the walk is bound to the Enter key (`todo_list_search_bar.dart:91`). A hardware Enter does walk (18 → 14 → 16, `m7-69a/b`). There's no next/previous button, so on a phone the user taps a result, closes the panel with ✕ (Back leaves the page, BUG-448), and repeats.
+- Expected: a visible search button on the page; the soft keyboard's action key (or ↑/↓ buttons in the bar) steps through matches; at compact width the first match doesn't open the panel over the results until the user picks one.
+- Notes: TODO_LIST_SEARCH_HLD.md is written for the keyboard (Ctrl+F, Enter/Shift+Enter, Esc). Shift+Enter couldn't be checked: `input keycombination` through Gboard doesn't deliver a chord (§5). When `/search task 1` was sent as one `input text` burst, the bar got "ask 1" (the first letter after the space was lost); typed with a pause after `/search ` it was fine, so this may only be adb speed (not logged). Not fixed (audit rule).
+
+### BUG-454 [M7] Turning "Hide completed tasks" on while To-Do shows a Completed section throws "Cannot get renderObject of inactive element"
+- Severity: Minor
+- Found: 2026-11-27, Mobile M7 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `5265a97f`, `lib/` clean; qa-130)
+- Steps: To-Do, list "Work M7" with a Completed (1) section expanded. Turn Settings → Hide completed tasks on (here by VM eval of `saveSettings(hideCompletedTasks: true)`, `qa/steps/m7-hide.dart.txt`, the same settings write the switch makes).
+- Actual: the section disappears as expected (`qa/shots/m7-59-hidden.png`), but `voyager_errors.log` gets a FlutterError at that moment (21:38:05): "rendering library during performLayout(): Cannot get renderObject of inactive element … AnimatedSize-[GlobalKey#…]" from `_TodoPageState._completedSectionScrollOffset` (`todo_page.dart:2322`) ← `_StableViewScrollPosition.applyContentDimensions` (`todo_page.dart:203`) ← `RenderViewport.performLayout`. Nothing visible went wrong.
+- Expected: no FlutterError; the scroll position skips the measurement when the section's element is gone (guard with `mounted` / a null render object).
+- Notes: the same path probably runs when Settings → Pages → Hide completed tasks is switched on with To-Do kept alive (desktop P9 did that and its run log had no such error, but P9 had the section collapsed). Not fixed (audit rule).
+
+### BUG-455 [M7] Landscape with the keyboard up: To-Do's list column overflows by 32–33 px and the edit panel by 0.14 px, and the composer is half hidden
+- Severity: Minor
+- Found: 2026-11-27, Mobile M7 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `5265a97f`, `lib/` clean; qa-130)
+- Steps: rotate to landscape (`user_rotation 1`, 794 dp wide → the expanded shell with the rail); To-Do with a task open in the side panel; tap the Add task composer.
+- Actual: yellow-black overflow stripes across the list column ("BOTTOM OVERFLOWED BY 33 PIXELS") and the panel ("… BY 0.143 PIXELS"); the composer and Add button are cut in half under the stripes, so the typed text is barely visible (`qa/shots/m7-97-landkbd.png`). The run log has "A RenderFlex overflowed by 32 pixels on the bottom" and "… by 0.143 pixels on the bottom" (no source line: they came as "Another exception"). Without the keyboard the layout is fine (`m7-96-land.png`).
+- Expected: the list column shrinks to the space above the keyboard (or scrolls), with the composer fully visible.
+- Notes: same family as BUG-438 (Dreams list in landscape with the keyboard up). Not fixed (audit rule).
+
+### BUG-456 [M7] At font scale 2.0 the task panel's empty image strip stacks "No images yet" one letter per line
+- Severity: Minor
+- Found: 2026-11-27, Mobile M7 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `5265a97f`, `lib/` clean; qa-130)
+- Steps: `settings put system font_scale 2.0`; To-Do → open a task without images.
+- Actual: the "No images yet / Paste, drop or click" strip becomes a tall box with "N o i m a …" running down one letter per line, pushing Add subtask below the fold (`qa/shots/m7-99-font2.png`). "Set date & time" is cut to "Set date &…", and the Title and Notes labels sit on the field outlines (same field style as BUG-423). The list itself is fine at 2.0 (`m7-100-font2list.png`).
+- Expected: the hint wraps by words or ellipsizes on one line; the strip keeps a sensible height.
+- Not fixed (audit rule).
+
+### BUG-457 [M7] To-Do touch targets below 48 dp: the panel's ✕ (32 dp), list flag (22 dp), Add subtask + (36×42 dp) and the Manage lists gear (34×32 dp)
+- Severity: Minor
+- Found: 2026-11-27, Mobile M7 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `5265a97f`, `lib/` clean; qa-130)
+- Steps: To-Do, open a task; `vm.ps1 -Profile phone find` (px at 560 dpi ÷ 3.5 = dp).
+- Actual: panel Close 112×112 px = 32×32 dp, at the very top right under the status strip; "Move to journal" list flag 77×77 px = 22 dp (BUG-451); Add subtask + 126×147 px = 36×42 dp; Manage lists gear 119×112 px = 34×32 dp. They worked when tapped carefully in this session. Repeat and bell are 168 px = 48 dp.
+- Expected: `kMinTouchTarget` (48 dp, `touch_target.dart`) on Android.
+- Notes: same family as BUG-428 (Journal) and BUG-439 (Dreams). The ✕ matters most on the phone because Back doesn't close the panel (BUG-448), so it's the only way back to the list. Not fixed (audit rule).
+
+### BUG-458 [M7] A stray "c" sat in the To-Do composer's shared draft while the composer looked empty, and came back after a list switch: one new task was saved as "cM7 offline add"
+- Severity: Minor
+- Found: 2026-11-27, Mobile M7 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `5265a97f`, `lib/` clean; qa-130)
+- Steps (what happened, twice): (1) after adding W1–W3 in "Work M7", completing/starring rows there and switching the picker back to "To-do", the composer showed "c" (`qa/shots/m7-62-search.png`: "c/search task 1" after typing "/search task 1"). It was cleared with Backspace. (2) Later, with the composer empty on screen, three spaces + ✓ in it filed a task "c" (`m7-106-ws.png`); after that task was deleted from its row menu, typing "M7 offline add" into the empty-looking composer saved "cM7 offline add" (`m7-110-offline.png`). Right after, `todoCaptureDraftProvider` held title "c" (VM eval, `qa/steps/m7-draft.dart.txt`). Switching the picker to Work M7 and back put "c" into the field again (`vm.ps1 field`: `1,1|…|c`).
+- Expected: the composer and the quick-add draft stay in step: an empty composer means an empty draft, and a submitted title never comes back.
+- Notes: the composer and the quick-add bar share `todoCaptureDraftProvider`; `_takeDraftTitle` (`todo_page.dart:545`) copies the draft into the field whenever its title changes or the page rebuilds the field (`initState` line 857), and `_addTask` only resets the draft when `_titleFromBar` (line 1290). Backspacing the field to empty did reset the draft, and a fresh "/search task 1" burst left it empty, so how the "c" got there wasn't found; Gboard's composing text ("…searc**h**", "…c") is a suspect. Not fixed (audit rule).
+
+### BUG-459 [M7] After a rotation mid-edit, typing goes into the composer hidden behind the task panel instead of the Notes field being edited
+- Severity: Minor
+- Found: 2026-11-27, Mobile M7 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `5265a97f`, `lib/` clean; qa-130)
+- Steps: To-Do → open a task ("cM7 offline add") → tap Notes → type "rot1" → rotate to landscape and back to portrait (`user_rotation 1`, then 0) → type "rot2".
+- Actual: the panel is still open and Notes holds "rot1" (saved), but "rot2" lands in the Add task composer, which sits under the panel at phone width; only its first letters peek out at the left edge (`qa/shots/m7-115-rot.png`; `vm.ps1 field` = `rot2`). Nothing on screen shows where the keyboard is typing. Pressing ✓ would file "rot2" as a new task.
+- Expected: focus stays in Notes across the rotation (or at least doesn't move to a field covered by the panel).
+- Notes: the rotation swaps the compact layout for the expanded one (side-by-side list and panel) and back, which rebuilds the panel's fields; the composer is the field that ends up focused. Related: BUG-411 / BUG-435 (typing into a hidden field). Not fixed (audit rule).
+
+### BUG-460 [R3] A posting that redirects to one already applied to is submitted again: the duplicate check compares the address bar without its scheme
+- Severity: Major
+- Found: 2026-11-27, GAIA_ROUTINES_HLD.md R3 live fixture pass (`gaiaqa` from the `vwt-run` copy with a bundle of the working tree (`5265a97f` + uncommitted Gaia routines R3 work), a scratch Chrome profile, `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), `~/.claude-1`)
+- Steps: run A submits `1-one-page.html?r=r3a` (in the Jobs tracker and in the run). Run C, Submit when sure, item `9-redirect.html?to=r3a`, which `location.replace`s to `1-one-page.html?r=r3a`.
+- Actual: the agent read `Address: localhost:8765/1-one-page.html?r=r3a`, called `routine_submit_check`, got "Allowed: submit it", submitted, and a second "Fixture Labs — Software Intern" entry was filed with the link `9-redirect.html?to=r3a`. Ground truth: `~/.claude-1/projects/…-gaiaqa-gaia-ws/7a721b43-….jsonl`.
+- Expected: §17.3: "Entries the run files are added as it goes, so the gate catches a second posting that redirects to one." The check should refuse with "This application was already submitted."
+- Notes: `routine_submit_check` tests `isDuplicate(url)` on `_itemAddress`, the `Address:` line of `os_focused_window`. Chrome shows the address without `http://` or `https://`, and `gaiaNormalizeUrl('localhost:8765/…')` doesn't add one, so it never equals a tracked `http://localhost:8765/…`. The same holds on real sites (Chrome hides `https://`), so the redirect check probably never fires. The entry also takes the item's link rather than the page it landed on, so a later paste of the landed link isn't flagged by that entry either. The launch card's duplicate checks (pasted link already submitted, or a tracker entry's link) passed.
+- Fixed (2026-11-28, uncommitted): `_itemAddress` turns the address bar's text into a URL with `gaiaAddressUrl` (which also lets §14's allowed-sites check see a host: a scheme-less address parsed with an empty host, which always passed), and `gaiaNormalizeUrl` compares `http` as `https`, since Chrome shows neither. The gate keeps the address `routine_submit_check` allowed, and a submitted item's outcome records it as `landed`; `gaiaSubmittedUrls` counts it, so a later paste of the landed link is a duplicate too. The entry's link stays the item's. Tests: "http and https are the same posting…", "a submit through a redirect is refused…". Live (2026-11-28, run `?r=f1`): `1-one-page.html?r=f1` submitted with `landed: https://localhost:8765/1-one-page.html?r=f1`; then `9-redirect.html?to=f1` ended ready, "Submit check refused: this application was already submitted", with no second entry.
+
+### BUG-461 [R3] Retry after Answer these: the retried item doesn't get the new answers, and parks again
+- Severity: Major
+- Found: 2026-11-27, GAIA_ROUTINES_HLD.md R3 live fixture pass (`gaiaqa` from the `vwt-run` copy with a bundle of the working tree (`5265a97f` + uncommitted Gaia routines R3 work), a scratch Chrome profile, `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), `~/.claude-1`)
+- Steps: run A parks `8-question.html?r=r3a` (needs you, `new_questions`: T-shirt size, test team). Answer these: the chat asks both, and `answers.md` gains "## T-shirt size…" M and "## Which of our test teams…" Payments. Then Retry on the item with no note.
+- Actual: the item chat got only "Retry this item. Its tab is still open from the last try… End with report_outcome." and reported needs_you again: "Retry: the two required questions still aren't answered by the materials; the form is unchanged and nothing was typed or submitted." A note with the same answers then submitted it.
+- Expected: §10.1 / §17.3: Answer these fills the answer bank so that the items it held up can go on. The summary and the card point to it for that.
+- Notes: a retry or Resume goes on in the item's chat, whose materials are those inlined in its first prompt. The retry message carries only the notes, and item chats may `Read` only uploads paths, so `answers.md` as it is now never reaches the item. The first retry was cancelled 7 s in as "stopped by you", most likely because I hid Gaia with `GAIA.dismiss()` 2 s into the turn and the IDE came to the front. The second, started with Gaia already hidden, gave the result above.
+- Fixed (2026-11-28, uncommitted): a retry's message (`gaiaRetryMessage`) carries `answers.md` as it is now, read with the materials when the retry starts, as `<file name="answers.md">`. Test: "a retry carries answers.md as it is now". Live (2026-11-28, run `?r=f1`): 8-question parked with the two questions; Answer these asked only those two (no password) and appended M and Payments; Retry with no note sent "answers.md as it is now … <file name="answers.md">" and the item submitted with both fields sourced `answers`.
+
+### BUG-462 [R3] "I submitted it" files the entry, but the summary above it still says the item is ready to submit
+- Severity: Minor
+- Found: 2026-11-27, GAIA_ROUTINES_HLD.md R3 live fixture pass (`gaiaqa` from the `vwt-run` copy with a bundle of the working tree (`5265a97f` + uncommitted Gaia routines R3 work), a scratch Chrome profile, `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), `~/.claude-1`)
+- Steps: run B with Submit set to Stop at Submit, item `3-typeahead.html?r=r3b`: ready, and the summary is posted. Click "I submitted it" on its row in the run card.
+- Actual: the item became "submitted by you", the entry was filed and its card added to the run's message. The message text stayed "done. 1 ready to submit. **Ready to submit** - Picklist Co — QA Intern — Form filled and left unsubmitted…", with no "Added to the Jobs tracker: 1" line, so the card sits under text saying the application wasn't sent.
+- Expected: the summary is rewritten from the items as they are now, as it is when a retried run finishes again (§17.3).
+- Notes: `markRoutineSubmitted` calls `_routineJob` (adds the card) but not `_postRunSummary`.
+- Fixed (2026-11-28, uncommitted): `markRoutineSubmitted` posts the summary again after the entry when the run isn't running. Live (2026-11-28, run `?r=f2`, Stop at Submit, `3-typeahead`): ready, then "I submitted it" rewrote the message to "done. 1 submitted … — submitted by you" with "Added to the Jobs tracker: 1" above the card (`qa/shots/r4-462-marked.png`). The narrative said "Your routine submitted your application", though the list says by you.
+
+### BUG-463 [R3] A password handoff is listed among the run's new questions, and Answer these opens a chat for it
+- Severity: Minor
+- Found: 2026-11-27, GAIA_ROUTINES_HLD.md R3 live fixture pass (`gaiaqa` from the `vwt-run` copy with a bundle of the working tree (`5265a97f` + uncommitted Gaia routines R3 work), a scratch Chrome profile, `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), `~/.claude-1`)
+- Steps: run A, `6-account.html?r=r3a` (signed out). Then Answer these, on the run card and later on the run's row in the Routines tab.
+- Actual: the item reported `new_questions: ["Password (required): please set it yourself and click Create account."]`. The summary listed it under **New questions** "for the answer bank", the card's button read "Answer these (3)", and the chat it opened listed the password among the questions. After the other two were answered, the rewritten summary dropped the password line, but the run's row still offered "Answer these (1)" and opened a chat titled "Routing Password Answers to answers.md" just for it. Both times Sonnet refused to take a password and offered to note "I set passwords and create accounts myself" instead.
+- Expected: a password or one-time code is a handoff, never an answer-bank question (§6, §9.1). It shouldn't reach the summary's questions or Answer these.
+- Notes: `report_outcome`'s `new_questions` description is only "Questions the materials didn't answer." The two checks (`_unansweredQuestions` for the summary and for the button) asked the utility model separately and disagreed about the same question.
+- Fixed (2026-11-28, uncommitted): `report_outcome`'s `new_questions` now says it's for questions about the candidate, not a password, a one-time code or a step only the user can take (those go in reason); and `gaiaRunQuestions` and `gaiaNoteQuestion` drop any that names a password or code. Test: "a password handoff is never an answer-bank question". Live (2026-11-28, run `?r=f1`): 6-account reported its password in reason with no `new_questions`; the summary listed 2 new questions, and Answer these asked only those.
+
+### BUG-464 [R3] The summary offers "I submitted it" for parked items that have no such button
+- Severity: Cosmetic
+- Found: 2026-11-27, GAIA_ROUTINES_HLD.md R3 live fixture pass (`gaiaqa` from the `vwt-run` copy with a bundle of the working tree (`5265a97f` + uncommitted Gaia routines R3 work), a scratch Chrome profile, `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), `~/.claude-1`)
+- Steps: run A ends with two needs-you items and no ready one.
+- Actual: "2 parked items keep their tab open. A note on its row, in the run card or the side panel, retries it; "I submitted it" files one you sent yourself." The rows show only a note and Retry. "I submitted it" appears only on a ready row.
+- Expected: the "I submitted it" clause only when a ready item is among them.
+- Notes: `gaiaItemParked` counts needs-you, ready and failed.
+- Fixed (2026-11-28, uncommitted): the clause is added only when a ready item is among them, as "…; "I submitted it" files a ready one you sent yourself." Test: ""I submitted it" is offered only with a ready item parked". Live (2026-11-28): run `?r=f1` (2 need you) ended "…retries it." alone; the `9-redirect` run (1 ready) had the clause.
+
+### BUG-465 [R3] The Actions tab dates every tracker entry of a run at its first entry, so later ones are listed out of order
+- Severity: Cosmetic
+- Found: 2026-11-27, GAIA_ROUTINES_HLD.md R3 live fixture pass (`gaiaqa` from the `vwt-run` copy with a bundle of the working tree (`5265a97f` + uncommitted Gaia routines R3 work), a scratch Chrome profile, `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), `~/.claude-1`)
+- Steps: run A files two entries at 22:45. 8-question is retried with a note and filed at 22:58. Open Actions.
+- Actual: "New job application "Nimbus Works — QA Intern"" shows "Nov 27, 2026 22:45" and sits below the Auto rows from 22:46 to 22:58.
+- Expected: each entry at the time it was filed.
+- Notes: the entries are cards on one message (`gaiaRunMessageId`), and the action's time seems to come from the message's `createdAt`.
+- Fixed (2026-11-28, uncommitted): a routine entry's card keeps its own time as `answer.at`; `gaiaActionAt` uses it where it's there (else the message's), for the action log's order and for the time shown in the panel's Actions tab and the Gaia page. Entries filed before keep the message's time. Test: "a run's tracker entries are dated by their own time…". Live (2026-11-28, run `?r=f1`): Fixture Labs filed at 02:45 and Nimbus Works (retried) at 02:49, both on the message made at 02:45; Actions lists Nimbus Works first at 02:49 and Fixture Labs at 02:45 (`qa/shots/r4-465-actions.png`).
+
+### BUG-466 [R3] At a plan-line pause before any item, the summary names the item "localhost" and its narrative guesses at a fault
+- Severity: Cosmetic
+- Found: 2026-11-27, GAIA_ROUTINES_HLD.md R3 live fixture pass (`gaiaqa` from the `vwt-run` copy with a bundle of the working tree (`5265a97f` + uncommitted Gaia routines R3 work), a scratch Chrome profile, `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), `~/.claude-1`)
+- Steps: the routine's plan line at 45% with the 5-hour window at 54%. Start a run of `1-one-page.html?r=r3d`.
+- Actual: "paused (plan usage: 5-hour limit at 54%). 1 not run. **Not run** - [localhost](…)". The utility model's narrative: "A "localhost" label with a waiting status may mean the routine never reached the job site, so that entry is worth checking."
+- Expected: the pause is right (§8.8.2). An item never opened has no posting yet, so its label falls back to the host. The narrative shouldn't read that as a fault, and the label could be the URL's path.
+- Notes: the summary itself was posted at the pause, with plan use read then (§17.3).
+- Fixed (2026-11-28, uncommitted): an item whose posting isn't known is labelled by its host and path (`localhost/1-one-page.html`), and `gaiaRunOutcomes` gives the narrative "not run yet (not opened, so its posting is unknown)" instead of `waiting`. Test: "an item never opened is labelled by its host and path…". Live (2026-11-28, run `?r=f3`, plan line 1%): "paused (plan usage: weekly limit at 66%). 1 not run. **Not run** - [localhost/1-one-page.html](…)"; the narrative said it "was never opened, so its posting and status are unknown" and that "the page has not been run yet", with no guess at a fault.

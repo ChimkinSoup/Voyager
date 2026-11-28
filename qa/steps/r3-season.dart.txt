@@ -1,0 +1,1 @@
+await JobsActions.detached(c).addSeason('QA Summer 2027');

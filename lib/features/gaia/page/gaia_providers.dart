@@ -21,7 +21,7 @@ import 'package:voyager/features/gaia/remote/gaia_remote_client.dart';
 import 'package:voyager/features/gaia/usage/gaia_usage.dart';
 
 export 'package:voyager/features/gaia/host/gaia_actions.dart'
-    show GaiaAction, gaiaControlStopped;
+    show GaiaAction, gaiaActionAt, gaiaControlStopped;
 
 /// Live chats, pinned first, then the most recent.
 final gaiaChatsProvider = StreamProvider<List<GaiaChat>>(

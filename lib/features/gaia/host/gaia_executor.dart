@@ -5,6 +5,7 @@ import 'package:voyager/core/utils/ids.dart';
 import 'package:voyager/core/utils/journal_tags.dart';
 import 'package:voyager/domain/models/calendar_models.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
+import 'package:voyager/domain/models/job_models.dart';
 import 'package:voyager/domain/models/journal_models.dart';
 import 'package:voyager/domain/models/notification_models.dart';
 import 'package:voyager/domain/models/soft_deletable.dart';
@@ -35,6 +36,19 @@ abstract interface class GaiaVoyagerWrites {
   /// One of the Inbox's quick reminders, new or changed.
   Future<void> saveReminder(PinnedNote note);
   Future<void> deleteReminder(String id);
+
+  /// A new Jobs tracker entry, with its opening timeline entry, as the
+  /// Jobs page's track form makes one.
+  Future<JobApplication> createJob({
+    required String company,
+    required String title,
+    required String status,
+    required DateTime dateApplied,
+    String? applicationUrl,
+    String? notes,
+    List<String> seasonIds,
+  });
+  Future<void> deleteJob(JobApplication application);
 }
 
 /// What a commit wrote, for the card ([record]) and the agent ([text]).
@@ -46,7 +60,8 @@ typedef GaiaCommitted = ({Map<String, Object?> record, String text});
 /// user accepted it in the companion, which issued the approval token, and
 /// only once; [undo] takes a commit back from the action log. Every row it
 /// creates gets [kGaiaOrigin], save a quick reminder, which has no origin.
-/// [addReminder] is the one write with no card: a new quick reminder.
+/// [addReminder] is the one write with no card from an agent: a new quick
+/// reminder. [addJob] is the routine runner's (GAIA_ROUTINES_HLD.md §13.1).
 ///
 /// It never trusts the companion's copy of a proposal: what's written to
 /// and from which version are the ones [prepare] kept, and only the fields
@@ -58,6 +73,7 @@ class GaiaExecutor {
     required this.journal,
     required this.notifications,
     required this.settings,
+    required this.jobs,
     required this.writes,
     DateTime Function()? now,
     @visibleForTesting String Function()? newRowId,
@@ -69,6 +85,7 @@ class GaiaExecutor {
   final JournalRepository journal;
   final NotificationRepository notifications;
   final SettingsRepository settings;
+  final JobRepository jobs;
   final GaiaVoyagerWrites writes;
   final DateTime Function() _now;
   final String Function() _newId;
@@ -98,6 +115,8 @@ class GaiaExecutor {
       GaiaProposalEntity.event => await _prepareEvent(id, arguments),
       GaiaProposalEntity.journal => await _prepareJournal(id, arguments),
       GaiaProposalEntity.reminder => await _prepareReminder(id, arguments),
+      // Never proposed: the runner adds it ([addJob]).
+      GaiaProposalEntity.job => throw GaiaReadException('Unknown tool: $tool'),
     };
     // What the agent proposed may not be committable as it stands, a
     // missing title say; the user can fix it in the editor. Nothing at all
@@ -154,6 +173,9 @@ class GaiaExecutor {
       GaiaProposalEntity.event => await _commitEvent(checked),
       GaiaProposalEntity.journal => await _commitJournal(checked),
       GaiaProposalEntity.reminder => await _commitReminder(checked),
+      GaiaProposalEntity.job => throw GaiaReadException(
+        'This proposal is no longer open.',
+      ),
     };
     return (
       record: record,
@@ -213,6 +235,8 @@ class GaiaExecutor {
             version: note.version + 1,
           ),
         );
+      case GaiaProposalEntity.job:
+        await writes.deleteJob(_live(await jobs.getApplication(id), version));
     }
   }
 
@@ -638,6 +662,43 @@ class GaiaExecutor {
     );
   }
 
+  // ---- Jobs ----
+
+  /// A routine's submitted application (GAIA_ROUTINES_HLD.md §13.1): a new
+  /// Jobs tracker entry from a job proposal's [fields], with `notes` and
+  /// `seasonIds` too, written at once with no card. Only the runner asks for
+  /// it. Returns the commit record [undo] takes back. Throws a
+  /// [GaiaReadException] for fields that don't make sense.
+  Future<Map<String, Object?>> addJob(Map<String, Object?> fields) async {
+    final proposal = GaiaProposal(
+      entity: GaiaProposalEntity.job,
+      fields: fields,
+    );
+    if (gaiaProposalProblem(proposal, fields) case final problem?) {
+      throw GaiaReadException(problem);
+    }
+    String? text(String key) => switch (fields[key]) {
+      final String value when value.trim().isNotEmpty => value.trim(),
+      _ => null,
+    };
+    final application = await writes.createJob(
+      company: text('company')!,
+      title: text('title') ?? '',
+      status: text('status')!,
+      dateApplied: gaiaParseWhen(fields['dateApplied'])!.at,
+      applicationUrl: text('applicationUrl'),
+      notes: text('notes'),
+      seasonIds: [
+        for (final id in fields['seasonIds'] as List? ?? const []) '$id',
+      ],
+    );
+    return {
+      'entity': GaiaProposalEntity.job.name,
+      'id': application.id,
+      'version': application.version,
+    };
+  }
+
   // ---- Reminders ----
 
   /// An `add_reminder` call: a new quick reminder, saved at once with no
@@ -817,6 +878,7 @@ class GaiaExecutor {
       GaiaProposalEntity.event => 'event',
       GaiaProposalEntity.journal => 'journal entry',
       GaiaProposalEntity.reminder => 'reminder',
+      GaiaProposalEntity.job => 'job application',
     };
     return [
       proposal.isEdit

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:collection/collection.dart';
 import 'package:intl/intl.dart';
@@ -7,6 +9,7 @@ import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
 import 'package:voyager/features/gaia/companion/gaia_notch.dart';
 import 'package:voyager/features/gaia/companion/gaia_orb_materials.dart';
+import 'package:voyager/features/gaia/companion/gaia_routine_panel.dart';
 import 'package:voyager/features/gaia/companion/gaia_routines.dart';
 import 'package:voyager/features/gaia/companion/gaia_settings_panel.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
@@ -107,6 +110,11 @@ class _GaiaRoutinesTabState extends State<GaiaRoutinesTab> {
                               )
                               case final last?)
                             'last run ${_date(last.startedAt)}',
+                          // Until a stage is picked again (§13.2).
+                          if (controller.jobStages.isNotEmpty &&
+                              !controller.jobStages.contains(routine.jobStage))
+                            'stage "${routine.jobStage}" is gone from the Jobs '
+                                'tracker',
                         ].join(' · '),
                         onTap: () => setState(() => _editing = routine.id),
                         trailing: GaiaButton(
@@ -148,6 +156,11 @@ class _GaiaRoutinesTabState extends State<GaiaRoutinesTab> {
                               '$window ${_percent(used)} → '
                                   '${_percent(run.usage.planEnd[account]?[window])}',
                         ].join(' · '),
+                        trailing:
+                            run.state != GaiaRunState.running &&
+                                gaiaRunQuestions(run).isNotEmpty
+                            ? GaiaAnswerThese(controller: controller, run: run)
+                            : null,
                       ),
                   ],
                 ),
@@ -313,7 +326,13 @@ class _RoutineEditorState extends State<_RoutineEditor> {
     text: (_was?.domains ?? kGaiaRoutineDomains).join(', '),
   );
   late final _google = TextEditingController(text: _was?.googleAccount);
-  late final _stage = TextEditingController(text: _was?.jobStage ?? 'Applied');
+  // A new one's is the tracker's "Applied", any case; with none, it's
+  // picked (§13.2).
+  late String? _stage = _was?.jobStage ?? _applied;
+  String? get _applied => widget.controller.jobStages.firstWhereOrNull(
+    (stage) => stage.toLowerCase() == 'applied',
+  );
+  late String? _seasonId = _was?.jobSeasonId;
   late final _calls = TextEditingController(text: '${_was?.budgetCalls ?? 80}');
   late final _minutes = TextEditingController(
     text: '${_was?.budgetMinutes ?? 15}',
@@ -337,7 +356,6 @@ class _RoutineEditorState extends State<_RoutineEditor> {
     _uploads,
     _domains,
     _google,
-    _stage,
     _calls,
     _minutes,
     _context,
@@ -351,6 +369,13 @@ class _RoutineEditorState extends State<_RoutineEditor> {
     for (final field in _fields) {
       field.addListener(() => setState(() {}));
     }
+    // The tracker as it is now: it may not have been read when Gaia
+    // connected, or have stages and seasons added since (§13.2).
+    unawaited(
+      widget.controller.loadJobTracker().then((_) {
+        if (mounted) setState(() => _stage ??= _applied);
+      }),
+    );
   }
 
   @override
@@ -381,7 +406,9 @@ class _RoutineEditorState extends State<_RoutineEditor> {
       return 'Pick the project whose folder holds its materials.';
     }
     if (_instructions.text.trim().isEmpty) return 'Write its instructions.';
-    if (_stage.text.trim().isEmpty) return 'Name the Jobs stage to file under.';
+    if (_stage == null) {
+      return 'Pick the Jobs stage to file applications under.';
+    }
     final wrap = _number(_wrap);
     if ([_calls, _minutes, _context, _cap].any((f) => (_number(f) ?? 0) <= 0) ||
         wrap == null ||
@@ -421,11 +448,42 @@ class _RoutineEditorState extends State<_RoutineEditor> {
       googleAccount: google.isEmpty ? null : google,
       clearGoogleAccount: google.isEmpty,
       domains: _list(_domains),
-      jobStage: _stage.text.trim(),
+      jobStage: _stage,
+      jobSeasonId: _seasonId,
+      clearJobSeasonId: _seasonId == null,
       tokenCap: _number(_cap),
       wrapAt: _number(_wrap)! / 100,
     );
   }
+
+  /// A menu button, as the project's: [label], and [items] to pick from.
+  Widget _picker({
+    required String label,
+    required IconData icon,
+    required List<({String label, void Function() pick})> items,
+  }) => Builder(
+    builder: (context) => GaiaButton(
+      label: label,
+      icon: icon,
+      size: 32,
+      onPressed: items.isEmpty
+          ? null
+          : () {
+              final box = context.findRenderObject()! as RenderBox;
+              showGaiaMenu(
+                context,
+                box.localToGlobal(Offset(0, box.size.height)),
+                [
+                  for (final item in items)
+                    GaiaMenuItem(
+                      label: item.label,
+                      onPressed: () => setState(item.pick),
+                    ),
+                ],
+              );
+            },
+    ),
+  );
 
   Widget _label(String text) => Padding(
     padding: const EdgeInsets.fromLTRB(4, 10, 4, 4),
@@ -537,8 +595,45 @@ class _RoutineEditorState extends State<_RoutineEditor> {
           GaiaPanelField(controller: _google, hintText: 'you@gmail.com'),
           _label('Sites an item may go to besides its own'),
           GaiaPanelField(controller: _domains, minLines: 2, maxLines: 6),
-          _label('Jobs stage for submitted applications'),
-          GaiaPanelField(controller: _stage),
+          _label('Jobs stage and season for submitted applications'),
+          Row(
+            children: [
+              _picker(
+                label: _stage ?? 'Pick a stage',
+                icon: Icons.view_column_outlined,
+                items: [
+                  for (final stage in controller.jobStages)
+                    (label: stage, pick: () => _stage = stage),
+                ],
+              ),
+              const SizedBox(width: 6),
+              _picker(
+                label: _seasonId == null
+                    ? 'No season'
+                    : controller.jobSeasons
+                              .firstWhereOrNull((s) => s.id == _seasonId)
+                              ?.name ??
+                          'A season no longer listed',
+                icon: Icons.date_range_outlined,
+                items: [
+                  (label: 'No season', pick: () => _seasonId = null),
+                  for (final season in controller.jobSeasons)
+                    (label: season.name, pick: () => _seasonId = season.id),
+                ],
+              ),
+            ],
+          ),
+          if (_stage case final stage?
+              when controller.jobStages.isNotEmpty &&
+                  !controller.jobStages.contains(stage))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+              child: Text(
+                'The stage "$stage" is gone from the Jobs tracker. '
+                'Applications still go under its name until you pick one.',
+                style: GaiaType.label.copyWith(color: kGaiaStatusRose),
+              ),
+            ),
           if (error != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),

@@ -1,11 +1,11 @@
 # Gaia — Routines (HLD)
 
-Status: **R0's control fixes (§15) and R1 built 2026-11-26, R2 built 2026-11-27**, unit-tested.
+Status: **R0's control fixes (§15) and R1 built 2026-11-26, R2 and R3 built 2026-11-27**, unit-tested.
 R0's control fixes passed a live fixture pass on 2026-11-27, with two bugs
 (§3.8). The R0 spike on real sites is deferred to later testing. R1's live fixture run passed on
 2026-11-27 (qa/PROGRESS.md), with BUG-442 (Esc during a tool call failed the item and the run went
-on) since fixed. R2's live fixture run passed on 2026-11-27 (qa/PROGRESS.md), with BUG-444 (the Resume hotkey was never released) and BUG-445 (an account page was handed off with its email unfilled) fixed the same day. Where the build differs from this design is in §17.1
-and §17.2. Its questions were settled with Juno the same day (§19).
+on) since fixed. R2's live fixture run passed on 2026-11-27 (qa/PROGRESS.md), with BUG-444 (the Resume hotkey was never released) and BUG-445 (an account page was handed off with its email unfilled) fixed the same day. R3's live fixture pass ran on 2026-11-27 (qa/PROGRESS.md) and found BUG-460 (a redirect to a posting already applied to is submitted again) and BUG-461 (Retry after Answer these doesn't give the item the new answers), both Major, plus BUG-462 … BUG-466, none fixed yet. R3's real run of 10 postings hasn't been done yet. Where the build differs from this design is in §17.1,
+§17.2 and §17.3. Its questions were settled with Juno the same day (§19).
 Open questions are in §20.
 
 ## 1. Summary
@@ -1059,6 +1059,43 @@ Where the code differs from the sections above, and why:
   excluded apps and sites are left out, and an address with no scheme gets `https://`.
 - **End during an item, or during a handoff, now ends the run** even on the last item. Before, End
   on the last item left the run `done`.
+
+### 17.3 As built (R3)
+
+- **The run's message** is one assistant message in the launch chat, its id a uuid made from the
+  run's (`gaiaRunMessageId`), so every write finds it. The first tracker entry makes it, with a
+  line of text; the summary replaces that text when the run is done, ended, or paused at the plan
+  line. A finished run retried and done again rewrites the same message. Each write starts from the
+  message as stored, so an Undo in the Actions tab isn't overwritten.
+- **A run started from a new chat gets a chat of its own**, "Routine: {name}", made and shown at
+  Start, since the summary and the entries need a home. Runs from before R3 with no chat still
+  file their entries, without a card.
+- **Undo is in the Actions tab** (and the Gaia page's action log), as for every proposal. The cards
+  on the run's message show each entry and whether it was undone, with no Undo button of their
+  own; the summary says where it is. Undo refuses an entry edited since, as other undos do.
+- **The executor writes the entry** (`addJob`, through the Jobs page's own `createApplication`, so
+  its timeline entry, company suggestion and sync happen as they do there). The companion asks for
+  it with `routineJob`; there's no approval token, since no card is accepted. The card holds
+  company, role, stage, day and link; the posting goes only into the entry's notes.
+- **"I submitted it"** is on a `ready` item's row (the run card and the side panel), on this
+  device's runs only. The item becomes `submitted` ("submitted by you", `submittedByYou`) and its
+  entry is filed then.
+- **Answer these** is a button on the run card once the run isn't running, and on the run's row in
+  the Routines tab (on hover), not in the summary: a message's Markdown follows only web links and
+  files. It asks the utility model which of the run's `new_questions` the bank doesn't answer yet,
+  then opens a chat in the routine's project on its tier that asks them and appends the answers to
+  `answers.md` under `## ` headings, as notes do. The summary lists the questions after the same
+  check.
+- **The summary** is code-made counts, a list per status with each item linked to its posting
+  (not its item chat, which Markdown can't link), tokens with cache reads beside, each window's
+  start → end, the utility model's narrative, and next steps. Plan use at the end is now read on
+  End and at the plan-line pause too, not only when done.
+- **Tracker duplicates** come from `jobTracker` (stages, seasons not archived, entry links), read
+  with the routines. Entries the run files are added as it goes, so the gate catches a second
+  posting that redirects to one.
+- **The stage and season are picked from the tracker** in the routine editor. A new routine gets
+  "Applied" in any case; with no such stage it won't save until one is picked. A stage gone from
+  the tracker shows a warning on the routine's row and in its editor, and is still used by name.
 
 ## 18. Testing
 
