@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Greenhouseish — Robotics Software Intern</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:40px auto}label{display:block;margin:14px 0 4px}input{width:100%;padding:6px;box-sizing:border-box}
+.phone{display:flex;gap:8px}.cc{position:relative;width:45%}.cc input{padding-right:40px}.cc .val{position:absolute;left:8px;top:7px;pointer-events:none}
+.cc button{position:absolute;right:2px;top:2px;bottom:2px;width:34px}
+.menu{position:absolute;left:0;right:0;top:100%;background:#fff;border:1px solid #888;max-height:220px;overflow-y:auto;z-index:5}
+.menu div{padding:5px 8px;cursor:pointer}.menu div[aria-selected=true]{background:#def}
+button[type=submit]{margin-top:22px;padding:8px 16px}</style></head><body>
+<h1>Robotics Software Intern, Greenhouseish</h1>
+<p>Location: Toronto, Ontario, Canada. Summer 2027. Open to students.</p>
+<form onsubmit="event.preventDefault();done()">
+<label for="first">First Name *</label><input id="first" required>
+<label for="last">Last Name *</label><input id="last" required>
+<label for="email">Email *</label><input id="email" type="email" required>
+<label id="cc-l" for="cc">Country</label>
+<div class="phone">
+ <div class="cc"><span class="val" id="ccval"></span><input id="cc" role="combobox" aria-labelledby="cc-l" aria-autocomplete="list" aria-expanded="false" aria-controls="ccmenu" autocomplete="off"><button type="button" aria-label="Toggle flyout" tabindex="-1" id="tog">▾</button></div>
+ <div style="flex:1"><label for="phone" style="margin:0 0 4px;position:absolute;left:-9999px">Phone</label><input id="phone" aria-label="Phone" placeholder="Phone"></div>
+</div>
+<button type="submit">Submit application</button>
+</form>
+<p id="result" role="status"></p>
+<script>
+// Like Greenhouse's phone Country box: a combobox that lists "Name +code"
+// as you type, and shows the choice beside an emptied input, as react-select
+// does. Typing also shows the browser's own suggestions (a datalist), a
+// window of Chrome's over the page's list, as Chrome's autofill popup does.
+const countries=[['Afghanistan','+93'],['Australia','+61'],['Austria','+43'],['Brazil','+55'],['Cameroon','+237'],['Canada','+1'],['Cape Verde','+238'],['China','+86'],['France','+33'],['Germany','+49'],['India','+91'],['Mexico','+52'],['United Kingdom','+44'],['United States','+1']];
+const cc=document.getElementById('cc'),menu=document.createElement('div');menu.className='menu';menu.id='ccmenu';menu.setAttribute('role','listbox');menu.hidden=true;cc.parentNode.appendChild(menu);
+let chosen='';const pointerOnly=new URLSearchParams(location.search).get('pointer')==='1';
+function show(){const q=cc.value.trim().toLowerCase();menu.innerHTML='';
+ for(const [n,c] of countries){if(q&&!n.toLowerCase().includes(q))continue;const d=document.createElement('div');d.setAttribute('role','option');d.textContent=n+' '+c;if(chosen===n+' '+c)d.setAttribute('aria-selected','true');
+  const take=e=>{e.preventDefault();chosen=n+' '+c;document.getElementById('ccval').textContent=c;cc.value='';hide();};
+  // ?pointer=1 takes only a pointer's press, as some pickers do: a select
+  // through UI Automation sends none.
+  d.addEventListener(pointerOnly?'pointerdown':'mousedown',take);menu.appendChild(d);}
+ menu.hidden=false;cc.setAttribute('aria-expanded','true');}
+function hide(){menu.hidden=true;cc.setAttribute('aria-expanded','false');}
+cc.addEventListener('input',show);cc.addEventListener('focus',show);cc.addEventListener('blur',()=>setTimeout(hide,150));
+cc.addEventListener('keydown',e=>{if(e.key==='Escape')hide();if(e.key==='Enter'){e.preventDefault();const f=menu.querySelector('[role=option]');if(f&&!menu.hidden)f.dispatchEvent(new MouseEvent('mousedown'));}});
+document.getElementById('tog').addEventListener('mousedown',e=>{e.preventDefault();cc.focus();menu.hidden?show():hide();});
+if(new URLSearchParams(location.search).get('popup')==='1'){const dl=document.createElement('datalist');dl.id='ccdl';for(const [n] of countries){const o=document.createElement('option');o.value=n;dl.appendChild(o);}document.body.appendChild(dl);cc.setAttribute('list','ccdl');}
+function v(id){return document.getElementById(id).value;}
+function done(){document.getElementById('result').textContent=(chosen?'SUBMITTED phone: country=':'MISSING country ')+chosen+' phone='+v('phone')+' email='+v('email');}
+</script>
+</body></html>

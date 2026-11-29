@@ -4,7 +4,7 @@ Status: **R0's control fixes (§15) and R1 built 2026-11-26, R2 and R3 built 202
 R0's control fixes passed a live fixture pass on 2026-11-27, with two bugs
 (§3.8). The R0 spike on real sites is deferred to later testing. R1's live fixture run passed on
 2026-11-27 (qa/PROGRESS.md), with BUG-442 (Esc during a tool call failed the item and the run went
-on) since fixed. R2's live fixture run passed on 2026-11-27 (qa/PROGRESS.md), with BUG-444 (the Resume hotkey was never released) and BUG-445 (an account page was handed off with its email unfilled) fixed the same day. R3's live fixture pass ran on 2026-11-27 (qa/PROGRESS.md) and found BUG-460 (a redirect to a posting already applied to is submitted again) and BUG-461 (Retry after Answer these doesn't give the item the new answers), both Major, plus BUG-462 … BUG-466. All seven were fixed and passed a live recheck on 2026-11-28 (qa/BUGS.md), committed in `c97a96ae`. R3's real run of 10 postings hasn't been done yet. Where the build differs from this design is in §17.1,
+on) since fixed. R2's live fixture run passed on 2026-11-27 (qa/PROGRESS.md), with BUG-444 (the Resume hotkey was never released) and BUG-445 (an account page was handed off with its email unfilled) fixed the same day. R3's live fixture pass ran on 2026-11-27 (qa/PROGRESS.md) and found BUG-460 (a redirect to a posting already applied to is submitted again) and BUG-461 (Retry after Answer these doesn't give the item the new answers), both Major, plus BUG-462 … BUG-466. All seven were fixed and passed a live recheck on 2026-11-28 (qa/BUGS.md), committed in `c97a96ae`. R3's real run of 10 postings ran on 2026-11-28 (§3.9): 4 forms filled to Submit, 6 skipped, with BUG-473 … BUG-489. It didn't reach a real submit, the tracker or the answer bank, so a second real run is still to do. §18's remaining fixtures (autofill, delayed typeahead, injection, Google sign-in, location, an off-site Apply) ran live on 2026-11-28 (qa/PROGRESS.md): all passed except autofill, with BUG-471 (late autofill not rechecked, Major) and BUG-472 (an uncovered prefilled value marked uncertain). Both were fixed and passed a live recheck the same day: the submit check and a ready report now wait for a read `kGaiaFormSettle` (3 s) after the last step. Where the build differs from this design is in §17.1,
 §17.2 and §17.3. Its questions were settled with Juno the same day (§19).
 Open questions are in §20.
 
@@ -277,6 +277,50 @@ question and the radio by its cut-off name, no position clicks and no screenshot
 it hadn't read the end of the cut-off option. So a read now gives a cut-off name whole as the control's
 value (§15.7). In the next fill turn (3 calls, 70k) the agent passed the option's full text as the
 step's name, selected it, and quoted the whole statement in its report.
+
+### 3.9 The first real run (R3, 2026-11-28)
+
+R3's real run, on Juno's own profile `voyager`: routine "Job Applications", Standard (Sonnet),
+attended, Stop at Submit, run `18166d96`, about 58 minutes (done 8:31 pm). The work
+authorization part of the default skip rule was taken out for the run, and every item honoured
+that ("not a skip reason for this run"). A first attempt the same evening went wrong after a
+click during a handoff (BUG-473 … BUG-478). Plan usage: 5-hour 5% → 52%, weekly 38% → 42%.
+
+| Item | Site | Outcome | Calls | Peak context | Time |
+|---|---|---|--:|--:|--:|
+| Motorola Solutions | Workday | `ready`, 3 handoffs (account, how heard, contact channel) | ~90 | 256k | 10 min |
+| T-Mobile | Workday | `ready`, 2 handoffs (account, spouse in the US military); terms box with an arbitration agreement ticked, as `answers.md` allows, and flagged | ~88 | 273k | 11 min |
+| Viam | Greenhouse | `ready`, phone Country left empty (BUG-482) | 31 | 127k | 1.5 min |
+| IBM | IBM's own | `ready`, over two turns (the first attempt's chat) | — | ~300k | — |
+| General Motors | Workday | `skipped`: needs a Master's | 4 | ~75k | ~20 s |
+| Amazon | amazon.jobs | `skipped`: degree completion dates | 4 | ~75k | ~20 s |
+| Coalition | Greenhouse | `skipped`: actuarial, upper year | 4 | ~75k | ~20 s |
+| Cowboy Space | Ashby | `skipped`: mechanical or aerospace degree | 4 | ~75k | ~20 s |
+| Peraton | iCIMS | `skipped`: already applied, as the site said after a login handoff | — | — | — |
+| NVIDIA | Workday | `skipped`: already applied (Workday's "Application Received"), after a Retry | — | — | — |
+
+The four fit skips were the default rule matching requirements the postings state outright.
+The two duplicates were found by the sites, not by the tracker check.
+
+What it showed:
+- The posting check, the Enter gate before the submit check, waiting out late autofill
+  (BUG-471's fix), and Stop at Submit all held on real sites. No item turn hit Claude Code's
+  auto mode check.
+- `os_type`'s read-back caught a mangled salary ("CAD 83,200 (CAD 40/hour)" became "8320040")
+  and the agent retyped it.
+- Workday is the costly site: named steps on fields just below the window failed, so the agent
+  clicked by position (25 times on Motorola, 19 on T-Mobile, 13 on IBM; BUG-486), and `os_pick`
+  found no options in its "Select One" lists (BUG-487). The Workday numbers above will change
+  once those are fixed.
+- Budget: both Workday items went past the old 80 calls, so the run's 150 is the better
+  default. Context: every item peaked under the 400k ceiling.
+
+Bugs: BUG-473 … BUG-489 (qa/BUGS.md).
+
+Not covered, for the next real run: a filled form on Lever, Ashby and iCIMS (R0's per-site
+tables), a real submit through the gate (and whether auto mode allows it, BUG-477), a Jobs
+tracker entry and its Undo, a duplicate found against the tracker, the answer bank growing
+through **Answer these**, and another tier for comparison. R0's tables and tier decision stay open.
 
 ## 4. Glossary
 
@@ -987,7 +1031,7 @@ Starting a run from tracker entries marked "to apply".
 | **R0** | §15 fixes. A spike: the job applier's prompt and materials in a plain Auto chat (no routine code) on 5 sites: Greenhouse, Lever, Ashby, Workday, one other (iCIMS or SmartRecruiters). Record calls, time, tokens (with and without cache reads), plan usage before and after, where it stuck, the file upload, custom dropdowns, typeaheads, submit button names, whether tab URLs read without selecting the tab, autofill that arrives late (the site's own, such as MyGreenhouse) and Chrome's address popup, the peak context per item, screenshots per item, waits, unnamed fields, and the questions each site asks that the setup interview should cover. | A table like §3.2 for each site, and a decision on the budget, context ceiling and tier defaults. The §15 fixes passed on fixtures. The spike is deferred (§3.8). |
 | **R1** | `GaiaRoutine`, `GaiaRun`, the Routines tab with usage, the setup interview template, `/routine` and the launch card (paste only), the loop, the item prompt, `report_outcome`, the submit gate, the budget, the token cap and the plan line (§8.8), the domain check, `permit` restrictions, resume after restart. | A run of 5 local fixture forms (§18) ends with the right statuses, none submits past the gate, and a low cap pauses it. |
 | **R2** | Handoffs, unattended parking, attended waiting with the lit edge, the side panel, the hotkey, notes and retries, tab import. | A run with a fixture account page parks, takes a note, retries and finishes. |
-| **R3** | The summary, the answer bank growth, Jobs tracker entries with Undo, duplicates against the tracker. | A real run of 10 postings. |
+| **R3** | The summary, the answer bank growth, Jobs tracker entries with Undo, duplicates against the tracker. | A real run of 10 postings. The first ran 2026-11-28 (§3.9); what it didn't reach is listed there. |
 | **Later** | §16. | |
 
 ### 17.1 As built (R0 fixes, R1)

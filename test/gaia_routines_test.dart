@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
@@ -37,6 +38,7 @@ GaiaRoutineGate _gate({
   String? address = 'https://boards.greenhouse.io/acme/jobs/1',
   List<String>? stops,
   DateTime Function()? clock,
+  Future<void> Function(Duration)? sleep,
 }) => GaiaRoutineGate(
   routine: routine ?? _routine(),
   mode: mode,
@@ -46,6 +48,7 @@ GaiaRoutineGate _gate({
   focused: () async => address,
   stopTurn: (why) => stops?.add(why),
   clock: clock,
+  sleep: sleep,
 );
 
 const _ok = GaiaToolResult(text: 'Sent the step.', isError: false);
@@ -445,6 +448,8 @@ void main() {
         'reason': 'We do not sponsor visas',
       });
       expect(result.text, contains('skipped'));
+      // It ends the item: no report_outcome after it (BUG-489).
+      expect(result.text, contains("don't call report_outcome"));
       expect(gate.result, (
         status: GaiaRunItemStatus.skipped,
         reason: 'We do not sponsor visas',
@@ -485,6 +490,157 @@ void main() {
       expect(
         await gate.refuse('os_click', const {'name': 'Submit application'}),
         isNull,
+      );
+    });
+
+    test('the check and a ready report wait for the form to settle after a '
+        'step, then want a read (§8.9, BUG-471)', () async {
+      var now = DateTime.utc(2026, 11, 28, 9);
+      final slept = <Duration>[];
+      final gate = _gate(
+        clock: () => now,
+        sleep: (wait) async {
+          slept.add(wait);
+          now = now.add(wait);
+        },
+      );
+      await gate.call('report_posting', {
+        'company': 'Acme',
+        'role': 'Intern',
+        'fit': 'go',
+      });
+      await gate.ran('os_type', const {'name': 'Email', 'text': 'a@x.io'}, _ok);
+      now = now.add(const Duration(seconds: 1));
+      // A read straight after the step doesn't count.
+      await gate.ran('os_read_screen', const {}, _ok);
+      final early = await gate.call('routine_submit_check', {
+        'fields': _fields,
+      });
+      expect(early.text, startsWith('Not yet'));
+      expect(gate.gatePassed, isFalse);
+      // The gate waited out the rest itself.
+      expect(slept, [const Duration(seconds: 2)]);
+      final ready = await gate.call('report_outcome', {
+        'status': 'ready',
+        'reason': 'r',
+      });
+      expect(ready.isError, isTrue);
+      expect(gate.outcome, isNull);
+      await gate.ran('os_read_screen', const {}, _ok);
+      final check = await gate.call('routine_submit_check', {
+        'fields': _fields,
+      });
+      expect(check.text, startsWith('Allowed'));
+      // The Submit click after the pass doesn't hold back submitted.
+      await gate.ran('os_click', const {'name': 'Submit application'}, _ok);
+      await gate.call('report_outcome', {'status': 'submitted'});
+      expect(gate.result.status, GaiaRunItemStatus.submitted);
+    });
+
+    test('typing after the check passed needs the check again; the Submit '
+        'click keeps it (§8.9)', () async {
+      var now = DateTime.utc(2026, 11, 28, 9);
+      final gate = _gate(clock: () => now, sleep: (wait) async {});
+      await gate.call('report_posting', {
+        'company': 'Acme',
+        'role': 'Intern',
+        'fit': 'go',
+      });
+      now = now.add(kGaiaFormSettle);
+      await gate.ran('os_read_screen', const {}, _ok);
+      await gate.call('routine_submit_check', {'fields': _fields});
+      expect(gate.gatePassed, isTrue);
+      await gate.ran('os_type', const {'name': 'Email', 'text': 'b@x.io'}, _ok);
+      expect(gate.gatePassed, isFalse);
+      expect(
+        (await gate.refuse('os_click', const {'name': 'Submit application'}))
+            ?.text,
+        contains('routine_submit_check'),
+      );
+      now = now.add(kGaiaFormSettle);
+      await gate.ran('os_read_screen', const {}, _ok);
+      await gate.call('routine_submit_check', {'fields': _fields});
+      await gate.ran('os_click', const {'name': 'Submit application'}, _ok);
+      expect(gate.gatePassed, isTrue);
+    });
+
+    test('a read counts from when it started, not when it returned '
+        '(§8.9)', () async {
+      var now = DateTime.utc(2026, 11, 28, 9);
+      final gate = _gate(clock: () => now, sleep: (wait) async {});
+      await gate.call('report_posting', {
+        'company': 'Acme',
+        'role': 'Intern',
+        'fit': 'go',
+      });
+      await gate.ran('os_type', const {'name': 'Email', 'text': 'a@x.io'}, _ok);
+      now = now.add(const Duration(seconds: 1));
+      expect(await gate.refuse('os_read_screen', const {}), isNull);
+      now = now.add(kGaiaFormSettle);
+      await gate.ran('os_read_screen', const {}, _ok);
+      final check = await gate.call('routine_submit_check', {
+        'fields': _fields,
+      });
+      expect(check.text, startsWith('Not yet'));
+    });
+
+    test('a ready report after a settled read goes through', () async {
+      var now = DateTime.utc(2026, 11, 28, 9);
+      final gate = _gate(clock: () => now);
+      await gate.call('report_posting', {
+        'company': 'Acme',
+        'role': 'Intern',
+        'fit': 'go',
+      });
+      await gate.ran('os_type', const {'name': 'Email', 'text': 'a@x.io'}, _ok);
+      now = now.add(kGaiaFormSettle);
+      await gate.ran('os_read_screen', const {}, _ok);
+      await gate.call('report_outcome', {'status': 'ready', 'reason': 'r'});
+      expect(gate.result.status, GaiaRunItemStatus.ready);
+    });
+
+    test('the item prompt and the field schema say an uncovered prefilled '
+        'value is not uncertain (BUG-472)', () {
+      final check = kGaiaRoutineToolDefinitions.firstWhere(
+        (tool) => tool['name'] == 'routine_submit_check',
+      );
+      final schema = jsonEncode(check['inputSchema']);
+      expect(schema, contains('A kept prefilled value'));
+      expect(schema, contains('is not uncertain'));
+      final prompt = gaiaItemPrompt(
+        routine: _routine(),
+        item: const GaiaRunItem(url: 'https://a.io/1'),
+        index: 0,
+        count: 1,
+        materials: const {},
+        uploads: const {},
+        mode: GaiaRunMode.unattended,
+      );
+      expect(
+        prompt,
+        contains(
+          "One the materials don't cover is source prefilled, not uncertain",
+        ),
+      );
+    });
+
+    test('the item prompt says a skip ends the item, with no report_outcome '
+        'after it (BUG-489)', () {
+      final prompt = gaiaItemPrompt(
+        routine: _routine(),
+        item: const GaiaRunItem(url: 'https://a.io/1'),
+        index: 0,
+        count: 1,
+        materials: const {},
+        uploads: const {},
+        mode: GaiaRunMode.unattended,
+      );
+      expect(
+        prompt,
+        contains(
+          "unless report_posting skipped the item: a skip ends it, so don't "
+          'call report_outcome after one.',
+        ),
       );
     });
 
@@ -819,6 +975,40 @@ void main() {
       expect(planned, 0);
     });
 
+    test('a question card is held while it waits, so a click on the page '
+        "isn't the user taking over (BUG-473)", () async {
+      final cards = GaiaCards();
+      final waits = <bool>[];
+      GaiaCardPart? asked;
+      final chat = GaiaChatTools(
+        chatId: 'c1',
+        cards: cards,
+        onCard: (card) => asked ??= card,
+        read: (_, _) async => '',
+        screen: (_, _) async => _ok,
+        proposals: (
+          prepare: (_, _, _) => throw UnimplementedError(),
+          commit: (_, _, _) => throw UnimplementedError(),
+          drop: (_) {},
+        ),
+        control: (
+          plan: (_, _, _) async => {'auto': true, 'steps': const []},
+          run: (_, {required once}) async => {'ran': 0, 'steps': const []},
+          drop: (_) {},
+        ),
+        aborted: () => false,
+        onWait: waits.add,
+      );
+      final answer = chat.call('ask_user', const {
+        'question': 'How did you hear about this opportunity?',
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(waits, [true]);
+      cards.decide(asked!.id, GaiaCardState.rejected);
+      await answer;
+      expect(waits, [true, false]);
+    });
+
     test('outside an item chat, the routine tools are refused', () async {
       final result = await tools().call('report_posting', const {'fit': 'go'});
       expect(result.isError, isTrue);
@@ -946,11 +1136,15 @@ void main() {
       Duration Function()? idle,
       bool Function(String chatId)? hasChat,
       Duration tick = const Duration(seconds: 15),
+      String? turnError,
     }) {
       late GaiaRoutineRunner made;
       return made = GaiaRoutineRunner(
         save: (run) async => saved.add(run),
-        sendItem: (turn) => agent(turn, made),
+        sendItem: (turn) async {
+          final status = await agent(turn, made);
+          return status == null ? null : (status: status, error: turnError);
+        },
         stopItem: (chatId, why) async => stopped.add(why),
         focused: (_) async => 'https://boards.greenhouse.io/acme/jobs/1',
         materials: (_) async => (
@@ -1011,6 +1205,7 @@ void main() {
     test('five fixture forms end as they should, and none submits past the '
         'gate', () async {
       final clicked = <String>[];
+      var now = DateTime.utc(2026, 11, 26, 9);
       Future<void> act(
         GaiaRoutineGate gate,
         String tool,
@@ -1020,7 +1215,8 @@ void main() {
         if (refusal == null && tool == 'os_click') {
           clicked.add('${arguments['name']}');
         }
-        await gate.ran(tool, arguments, refusal ?? _ok);
+        // A refused call doesn't run, as in GaiaChatTools.call.
+        if (refusal == null) await gate.ran(tool, arguments, _ok);
       }
 
       final made = runner((turn, _) async {
@@ -1042,6 +1238,9 @@ void main() {
               'fit': 'go',
             });
             await act(gate, 'os_type', {'name': 'First name', 'text': 'Alex'});
+            // A read once the form had time to change (§8.9, BUG-471).
+            now = now.add(kGaiaFormSettle);
+            await act(gate, 'os_read_screen', {});
             await gate.call('routine_submit_check', {'fields': _fields});
             await act(gate, 'os_click', {'name': 'Submit application'});
             await gate.call('report_outcome', {
@@ -1055,6 +1254,8 @@ void main() {
               'role': 'Intern',
               'fit': 'go',
             });
+            now = now.add(kGaiaFormSettle);
+            await act(gate, 'os_read_screen', {});
             await gate.call('routine_submit_check', {
               'fields': [
                 {'label': 'Start date', 'source': 'answers', 'uncertain': true},
@@ -1081,7 +1282,7 @@ void main() {
             });
         }
         return GaiaMessageStatus.complete;
-      });
+      }, clock: () => now);
       await made.start(_routine(), newRun(5));
       final run = await settled(made);
       expect(run.state, GaiaRunState.done);
@@ -1123,6 +1324,20 @@ void main() {
       expect(
         [for (final run in finished) run.state],
         [GaiaRunState.paused, GaiaRunState.ended],
+      );
+    });
+
+    test('a turn that errors fails its item with the error', () async {
+      final made = runner(
+        (turn, _) async => GaiaMessageStatus.error,
+        turnError: 'Failed to authenticate: OAuth session expired',
+      );
+      await made.start(_routine(), newRun(1));
+      final run = await settled(made);
+      expect(run.items.single.status, GaiaRunItemStatus.failed);
+      expect(
+        run.items.single.reason,
+        'Failed to authenticate: OAuth session expired',
       );
     });
 
@@ -1461,7 +1676,7 @@ void main() {
               'fit': 'skip',
               'reason': 'a skip rule matched',
             });
-            return GaiaMessageStatus.complete;
+            return (status: GaiaMessageStatus.complete, error: null);
           },
           stopItem: (chatId, why) async => stopped.add(why),
           focused: (_) async => null,

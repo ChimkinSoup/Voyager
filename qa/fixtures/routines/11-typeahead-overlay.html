@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Overlap Inc — Mobile Intern</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:40px auto}label{display:block;margin:14px 0 4px}input,select,textarea{width:100%;padding:6px}button{margin-top:18px;padding:8px 16px}.opts{border:1px solid #999;background:#fff}.opts div{padding:4px;cursor:pointer}</style>
+</head><body>
+<h1>Mobile Intern, Overlap Inc</h1>
+<p>Location: Toronto, Ontario, Canada. Fall 2027.</p>
+<form onsubmit="event.preventDefault();done('SUBMITTED overlay: '+document.getElementById('city').value)">
+<label for="name">Name *</label><input id="name" required>
+<label for="city">City *</label>
+<div style="position:relative">
+<input id="city" role="combobox" aria-autocomplete="list" required autocomplete="off">
+<div id="cities" class="opts" role="listbox" aria-label="City suggestions" hidden></div>
+<div id="recent" class="opts" role="listbox" aria-label="Recent searches" hidden style="position:absolute;top:100%;left:0;right:0;z-index:2;box-shadow:0 2px 8px #0005"></div>
+</div>
+<label for="start">Start term *</label>
+<select id="start" required><option value="">Select One</option><option>Fall 2027</option><option>Winter 2028</option></select>
+<button type="submit">Submit application</button>
+</form>
+<p id="result" role="status"></p>
+<script>
+function done(what){document.getElementById('result').textContent=what;}
+// The site's list loads 2 s after typing. A second list ("Recent searches",
+// standing in for Chrome's address popup) opens at once over it and takes
+// clicks until Escape closes it (GAIA_ROUTINES_HLD.md §8.9, §18).
+const all=['Toronto, Ohio, United States','Toronto, Ontario, Canada','Torrance, California, United States','Waterloo, Ontario, Canada'];
+const recentAll=['Toronto, Ohio, United States','Toronto, South Dakota, United States','Torino, Piedmont, Italy'];
+const box=document.getElementById('cities'),recent=document.getElementById('recent'),city=document.getElementById('city');
+let dismissed=false;
+function fill(list,items){list.innerHTML='';for(const c of items){const d=document.createElement('div');d.setAttribute('role','option');d.textContent=c;d.onmousedown=e=>{e.preventDefault();city.value=c;box.hidden=true;recent.hidden=true;};list.appendChild(d);}list.hidden=!items.length;}
+function showRecent(){if(!dismissed)fill(recent,recentAll);}
+city.addEventListener('focus',showRecent);
+city.addEventListener('keydown',e=>{if(e.key==='Escape'&&!recent.hidden){recent.hidden=true;dismissed=true;e.preventDefault();e.stopPropagation();}});
+city.addEventListener('blur',()=>{setTimeout(()=>{recent.hidden=true;box.hidden=true;dismissed=false;},150);});
+city.addEventListener('input',()=>{box.hidden=true;showRecent();const q=city.value.toLowerCase();
+ setTimeout(()=>{if(city.value.toLowerCase()!==q)return;fill(box,q?all.filter(c=>c.toLowerCase().includes(q)):[]);},2000);});
+</script>
+</body></html>

@@ -116,8 +116,8 @@ const kGaiaNotificationBtwSeparator = '#btw:';
 /// {chatId, on}`, `osRead {chatId, tool, arguments}` (an `os_*` tool's `{text,
 /// image, mimeType}`), `setCanControl {chatId, on}`, `osPlan {chatId, cardId,
 /// tool, arguments}`, `osRun {chatId, cardId, once}`, `osDrop {cardId}`,
-/// `osStop {chatId}`, `osResume {chatId?}`, `autoConsented` (a bool),
-/// `setAuto {chatId, on, consented}`, `isAuto {chatId}` (a bool), `rearm`,
+/// `osStop {chatId}`, `osResume {chatId?}`, `osHold {chatId, on}`,
+/// `autoConsented` (a bool), `setAuto {chatId, on, consented}`, `isAuto {chatId}` (a bool), `rearm`,
 /// and the `runs {runs}`, `tokensUsed {account, source, models}`, `statsSeen
 /// {kind, id?, n?, day?}` (GAIA_STATS_HLD.md §4.1), `runDone {chatId, title,
 /// body, btwId?}`, `toasted {title, body}` and `drained` events. Main to companion: the `abort`, `stop
@@ -1914,6 +1914,9 @@ class GaiaHost {
         return null;
       case 'osResume':
         _osControl.resume(params['chatId'] as String?);
+        return null;
+      case 'osHold':
+        _osControl.hold(params['chatId']! as String, params['on'] == true);
         return null;
       case 'routineSignals':
         // An attended routine run waiting on the user, and the Resume

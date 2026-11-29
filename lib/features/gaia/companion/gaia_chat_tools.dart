@@ -127,6 +127,7 @@ class GaiaChatTools implements GaiaTurnTools, GaiaResultKeeper {
     this.resume,
     this.onResult,
     this.routine,
+    this.onWait,
     this.hold = kGaiaCardHold,
   });
 
@@ -168,6 +169,19 @@ class GaiaChatTools implements GaiaTurnTools, GaiaResultKeeper {
   /// A routine's item turn's gate (GAIA_ROUTINES_HLD.md §8.3 to §8.6, §14):
   /// every call goes through it. Null outside an item chat.
   final GaiaRoutineGate? routine;
+
+  /// The turn starts, or stops, waiting on a card: input in its window
+  /// meanwhile isn't the user taking it over (BUG-473).
+  final void Function(bool waiting)? onWait;
+
+  Future<GaiaCardAnswer?> _wait(GaiaCardPart card, Duration hold) async {
+    onWait?.call(true);
+    try {
+      return await cards.wait(chatId, card, hold);
+    } finally {
+      onWait?.call(false);
+    }
+  }
 
   static const _aborted = GaiaToolResult(
     text: 'aborted: Gaia is aborted.',
@@ -349,7 +363,7 @@ class GaiaChatTools implements GaiaTurnTools, GaiaResultKeeper {
       recommended: recommended < 0 ? null : recommended,
     );
     onCard(card);
-    final answer = await cards.wait(chatId, card, hold);
+    final answer = await _wait(card, hold);
     if (answer == null) {
       // Left open: answered later, it goes as the next message.
       return GaiaToolResult(
@@ -398,7 +412,7 @@ class GaiaChatTools implements GaiaTurnTools, GaiaResultKeeper {
       proposal: proposal,
     );
     onCard(card);
-    final answer = await cards.wait(chatId, card, hold);
+    final answer = await _wait(card, hold);
     if (answer == null) {
       proposals.drop(id);
       onCard(card.decided(GaiaCardState.expired));
@@ -505,7 +519,7 @@ class GaiaChatTools implements GaiaTurnTools, GaiaResultKeeper {
       if (!once) {
         final open = cardWith(GaiaCardState.open, ran: ran);
         onCard(open);
-        final answer = await cards.wait(chatId, open, hold);
+        final answer = await _wait(open, hold);
         if (answer == null) {
           control.drop(id);
           onCard(cardWith(GaiaCardState.expired, ran: ran));
@@ -721,7 +735,7 @@ class GaiaChatTools implements GaiaTurnTools, GaiaResultKeeper {
       description: description,
     );
     onCard(card);
-    final answer = await cards.wait(chatId, card, hold);
+    final answer = await _wait(card, hold);
     if (answer == null) {
       onCard(card.decided(GaiaCardState.expired));
       return (allow: false, message: "The user didn't answer within an hour.");

@@ -16,13 +16,14 @@ const kGaiaJobApplierInstructions =
    "Show more" if it's split) and call report_posting. If a skip rule matches,
    stop there.
 2. Find the application: an Apply button, or the form on the page.
-3. Read the whole form once with os_read_screen offscreen. If a required
-   question can't be answered from the materials, report needs_you with every
-   such question on the page before typing anything.
-4. Fill it by name from the materials. Upload the resume where asked.
+3. Read the whole form once with os_read_screen offscreen. Fill every field
+   the materials answer first. Then, if a required question can't be answered
+   from them, report needs_you with every such question on the page.
+4. Fill by name, and upload the resume where asked.
 5. Call routine_submit_check before clicking Submit. If it allows the submit,
    submit; otherwise leave the form filled at the Submit button.
-6. End with report_outcome.''';
+6. End with report_outcome, unless report_posting skipped the item: a skip
+   ends it.''';
 
 /// The default skip rule (§5.1): only what a posting explicitly states.
 const kGaiaDefaultSkipRules =
@@ -165,7 +166,9 @@ String gaiaItemPrompt({
     '- Terms, consent and attestation boxes, and signatures: only as '
         'answers.md says. Otherwise needs_you.',
     '- Prefilled values: keep them unless the materials contradict them. '
-        'Never clear a required field. Uploads replace any attached file.',
+        "One the materials don't cover is source prefilled, not uncertain: "
+        'mark it uncertain only if it looks wrong. Never clear a required '
+        'field. Uploads replace any attached file.',
     '- After the form opens, wait for it to stop changing, then read it. '
         'Recheck every dropdown and typeahead value before reporting.',
     '- Typeaheads (type, then pick from a list): use os_pick. In a file '
@@ -187,7 +190,8 @@ String gaiaItemPrompt({
     if (mode == GaiaRunMode.unattended)
       "- Nobody is watching: don't ask the user anything. Report needs_you "
           'with your questions instead.',
-    '- End with report_outcome. Always.',
+    '- End with report_outcome. Always, unless report_posting skipped the '
+        "item: a skip ends it, so don't call report_outcome after one.",
     '</routine>',
   ].join('\n');
 }
@@ -295,6 +299,11 @@ const kGaiaWrapCalls = 15;
 /// How long an attended handoff waits with no input from the user before
 /// its item is parked (§9.3).
 const kGaiaHandoffIdle = Duration(minutes: 10);
+
+/// How long a form gets to stop changing after a step before the submit
+/// check or a ready report: a site's autofill can land seconds after the
+/// email is typed (§8.9).
+const kGaiaFormSettle = Duration(seconds: 3);
 
 /// The colour of a handoff waiting on the user (§9.3, §11.1): the screen
 /// edge's and the side panel's header, as 0xRRGGBB.
@@ -586,7 +595,7 @@ const kGaiaRoutineToolDefinitions = <Map<String, Object?>>[
     'name': 'report_outcome',
     'description':
         "Only in a routine's item chat. Report how the item ended. Always "
-        'the last call. submitted only '
+        'the last call, unless report_posting skipped the item. submitted only '
         'after routine_submit_check allowed it and the submit went through.',
     'inputSchema': {
       'type': 'object',
@@ -626,8 +635,15 @@ const _fields = <String, Object?>{
       'source': {
         'type': 'string',
         'enum': ['profile', 'answers', 'written', 'notes', 'prefilled'],
+        'description': 'prefilled: kept as the site filled it.',
       },
-      'uncertain': {'type': 'boolean'},
+      'uncertain': {
+        'type': 'boolean',
+        'description':
+            'True only for a value you doubt: a guess, or a prefilled value '
+            "that looks wrong. A kept prefilled value the materials don't "
+            'cover is not uncertain.',
+      },
       'required': {'type': 'boolean'},
     },
     'required': ['label', 'source'],
@@ -682,8 +698,10 @@ class GaiaRoutineGate {
     this.posting,
     Duration Function()? idle,
     DateTime Function()? clock,
+    Future<void> Function(Duration)? sleep,
   }) : _clock = clock ?? DateTime.now,
        _idle = idle ?? (() => Duration.zero),
+       _sleep = sleep ?? Future<void>.delayed,
        callLimit = routine.budgetCalls {
     startedAt = _clock();
   }
@@ -696,6 +714,17 @@ class GaiaRoutineGate {
   final Future<String?> Function() focused;
   final void Function(String why) stopTurn;
   final DateTime Function() _clock;
+  final Future<void> Function(Duration) _sleep;
+
+  /// When the last control step ended, and whether a read has come since
+  /// that the form had [kGaiaFormSettle] to change before (§8.9). [_waited]
+  /// is set once the gate has waited that out itself.
+  DateTime? _changedAt;
+  bool _settled = true;
+  bool _waited = false;
+
+  /// When the read in flight started, which is when it saw the form.
+  DateTime? _readAt;
 
   /// How long since the user's last input anywhere (§9.3).
   final Duration Function() _idle;
@@ -817,6 +846,21 @@ class GaiaRoutineGate {
       ? 'Close the tab with os_key Ctrl+W, then end your turn.'
       : 'Leave the tab open and end your turn now.';
 
+  static const _reads = {'os_read_screen', 'os_screenshot'};
+
+  /// The steps [tool]'s call takes, each with its action.
+  static List<Map<String, Object?>> _stepsOf(
+    String tool,
+    Map<String, Object?> arguments,
+  ) => tool == 'os_steps'
+      ? [
+          for (final step in arguments['steps'] as List? ?? const [])
+            if (step is Map) step.cast<String, Object?>(),
+        ]
+      : [
+          {...arguments, 'action': tool.substring(3)},
+        ];
+
   /// A refusal for Gaia's [tool], or null when it may run; asked before
   /// every call but the routine's own tools'.
   Future<GaiaToolResult?> refuse(
@@ -824,6 +868,7 @@ class GaiaRoutineGate {
     Map<String, Object?> arguments,
   ) async {
     if (finished) return _closesTab(tool, arguments) ? null : _finished;
+    if (_reads.contains(tool)) _readAt = _clock();
     if (tool == 'ask_user') {
       if (mode == GaiaRunMode.unattended) {
         return const GaiaToolResult(
@@ -844,14 +889,7 @@ class GaiaRoutineGate {
       return GaiaToolResult(text: "Item chats can't use $tool.", isError: true);
     }
     if (!isGaiaOsControl(tool, arguments)) return null;
-    final steps = tool == 'os_steps'
-        ? [
-            for (final step in arguments['steps'] as List? ?? const [])
-              if (step is Map) step.cast<String, Object?>(),
-          ]
-        : [
-            {...arguments, 'action': tool.substring(3)},
-          ];
+    final steps = _stepsOf(tool, arguments);
     // Only the routine's own upload files may leave the machine (§14).
     if (steps.any(
       (step) => step['action'] == 'upload' && !_isUpload(step['path']),
@@ -939,6 +977,25 @@ class GaiaRoutineGate {
       asking = null;
       _askedAt = null;
       changed?.call();
+    }
+    final readAt = _readAt ?? _clock();
+    _readAt = null;
+    if (isGaiaOsControl(tool, arguments)) {
+      _changedAt = _clock();
+      _settled = false;
+      _waited = false;
+      // A value changed after the check isn't one it allowed (§8.9): the
+      // Submit click, or a confirmation's, keeps the pass.
+      if (_stepsOf(tool, arguments).any(
+        (step) => const {'type', 'pick', 'upload'}.contains(step['action']),
+      )) {
+        gatePassed = false;
+      }
+    } else if (_reads.contains(tool) &&
+        (_waited ||
+            (_changedAt != null &&
+                readAt.difference(_changedAt!) >= kGaiaFormSettle))) {
+      _settled = true;
     }
     if (isGaiaOsControl(tool, arguments) && !finished) {
       final url = await focused();
@@ -1030,7 +1087,9 @@ class GaiaRoutineGate {
             'role': ?arguments['role'],
           };
           return GaiaToolResult(
-            text: 'The item is skipped. $_next',
+            text:
+                "The item is skipped, which ends it: don't call "
+                'report_outcome. $_next',
             isError: false,
           );
         }
@@ -1039,6 +1098,18 @@ class GaiaRoutineGate {
           isError: false,
         );
       case 'routine_submit_check':
+        if (!_settled) {
+          await _settle();
+          gatePassed = false;
+          return const GaiaToolResult(
+            text:
+                'Not yet: a form can still change for a moment after typing, '
+                'as when a site fills fields from a saved profile. Read it now '
+                'with os_read_screen, fix any value that differs from your '
+                'fields, then call routine_submit_check again.',
+            isError: false,
+          );
+        }
         final url = await focused();
         final why = gaiaSubmitRefusal(
           routine: routine,
@@ -1075,6 +1146,16 @@ class GaiaRoutineGate {
             isError: true,
           );
         }
+        if (status == 'ready' && !_settled) {
+          await _settle();
+          return const GaiaToolResult(
+            text:
+                'Read the form once more with os_read_screen first: it can '
+                'still change for a moment after typing. Fix any value that '
+                'changed, then report again.',
+            isError: true,
+          );
+        }
         // Only through the gate (§8.4). The page it landed on counts as
         // submitted too (§7.3).
         outcome = status == 'submitted' && !gatePassed
@@ -1091,6 +1172,14 @@ class GaiaRoutineGate {
         return GaiaToolResult(text: 'Recorded. $_next', isError: false);
     }
     return GaiaToolResult(text: 'Unknown tool: $tool', isError: true);
+  }
+
+  /// Waits out what's left of [kGaiaFormSettle] since the last step, so the
+  /// next read sees the form settled.
+  Future<void> _settle() async {
+    final left = kGaiaFormSettle - _clock().difference(_changedAt ?? _clock());
+    if (left > Duration.zero) await _sleep(left);
+    _waited = true;
   }
 
   /// Whether the CLI's own [tool] may run (§14): no shell, file edits or web

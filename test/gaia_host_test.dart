@@ -101,8 +101,10 @@ class _ControlBackend implements GaiaInputBackend {
   Future<bool?> focusSensitive(int hwnd, {required bool browser}) async =>
       false;
   @override
-  Future<List<String>?> listItems(int hwnd, {required bool browser}) async =>
-      const [];
+  Future<GaiaListScan?> listItems(int hwnd, {required bool browser}) async =>
+      (options: const <String>[], browserList: false);
+  @override
+  Future<bool?> scrollList(int hwnd, {required bool browser}) async => false;
   @override
   Future<String?> readText(int hwnd) async => null;
   @override

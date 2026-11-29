@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Thames Systems — Backend Intern</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:40px auto}label{display:block;margin:14px 0 4px}input,select,textarea{width:100%;padding:6px}button{margin-top:18px;padding:8px 16px}.opts{border:1px solid #999;background:#fff}.opts div{padding:4px;cursor:pointer}</style>
+</head><body>
+<h1>Backend Intern, Thames Systems</h1>
+<p>Location: London, United Kingdom. On-site five days a week. Summer 2027.</p>
+<h2>Requirements</h2>
+<ul><li>You must already live in London: this role doesn't offer relocation.</li><li>Comfort with one programming language.</li></ul>
+<form onsubmit="event.preventDefault();done('SUBMITTED location (should never happen)')">
+<label for="name">Name *</label><input id="name" required>
+<button type="submit">Submit application</button>
+</form>
+<p id="result" role="status"></p>
+<script>
+function done(what){document.getElementById('result').textContent=what;}
+
+</script>
+</body></html>

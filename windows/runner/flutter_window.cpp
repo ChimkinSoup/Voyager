@@ -90,6 +90,37 @@ GaiaFlash ParseFlash(const flutter::EncodableMap& args) {
   return flash;
 }
 
+// UiaRootObjectId, from UIAutomationCoreApi.h.
+constexpr LONG kUiaRootObjectId = -25;
+
+WNDPROC g_flutter_view_proc = nullptr;
+
+// The view, with the engine's accessibility off: an accessibility query
+// (UI Automation or MSAA) is what turns Flutter's semantics on, and the
+// Windows engine can't keep up with the updates either window sends. In Gaia,
+// an OverlayPortal's node comes before its parent lists it, the engine roots
+// its tree there, and later crashes on it
+// (AccessibilityBridge::CreateRemoveReparentedNodesUpdate). In the main
+// window, Gaia's own reads of it turn semantics on, and an update the engine
+// rejects ("Failed to update ui::AXTree, error: N will not be in the tree")
+// leaves its tree out of step for good, failing again on every later frame.
+// Answered with Windows' default instead, so the engine never sees one;
+// screen readers see Voyager and Gaia as plain windows. Installed as soon as
+// the view exists, before the plugins register: one of their COM or OLE calls
+// can let a query in, as the touch keyboard (TabTip) sends one to a new window.
+LRESULT CALLBACK ViewProc(HWND hwnd, UINT message, WPARAM wparam,
+                          LPARAM lparam) {
+  if (message == WM_GETOBJECT) {
+    // Only the low 32 bits are valid, as the engine reads it.
+    const auto object = static_cast<DWORD>(static_cast<DWORD_PTR>(lparam));
+    if (object == static_cast<DWORD>(kUiaRootObjectId) ||
+        object == static_cast<DWORD>(OBJID_CLIENT)) {
+      return ::DefWindowProcW(hwnd, message, wparam, lparam);
+    }
+  }
+  return ::CallWindowProcW(g_flutter_view_proc, hwnd, message, wparam, lparam);
+}
+
 }  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project,
@@ -117,6 +148,9 @@ bool FlutterWindow::OnCreate() {
   if (!flutter_controller_->engine() || !flutter_controller_->view()) {
     return false;
   }
+  g_flutter_view_proc = reinterpret_cast<WNDPROC>(::SetWindowLongPtrW(
+      flutter_controller_->view()->GetNativeWindow(), GWLP_WNDPROC,
+      reinterpret_cast<LONG_PTR>(ViewProc)));
   RegisterPlugins(flutter_controller_->engine());
   instance_channel_ =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(

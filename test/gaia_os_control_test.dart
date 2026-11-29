@@ -31,6 +31,7 @@ GaiaControlMatch _button({bool sensitive = false, int left = 10}) => (
   focused: false,
   text: null,
   label: null,
+  browserUi: false,
 );
 
 /// A field as [_Backend.find] gives it: [text] what it holds.
@@ -42,6 +43,7 @@ GaiaControlMatch _field({
   bool focused = true,
   int top = 10,
   String? label,
+  bool browserUi = false,
 }) => (
   type: type,
   sensitive: false,
@@ -54,6 +56,7 @@ GaiaControlMatch _field({
   focused: focused,
   text: text,
   label: label,
+  browserUi: browserUi,
 );
 
 class _Backend implements GaiaInputBackend {
@@ -355,9 +358,21 @@ class _Backend implements GaiaInputBackend {
 
   /// What [listItems] gives (GAIA_ROUTINES_HLD.md §15.3).
   var items = <String>[];
+
+  /// Whether the browser's own list, as Chrome's autofill, is open.
+  var browserList = false;
   @override
-  Future<List<String>?> listItems(int hwnd, {required bool browser}) async =>
-      items;
+  Future<GaiaListScan?> listItems(int hwnd, {required bool browser}) async =>
+      (options: items, browserList: browserList);
+
+  /// What each [scrollList] does to [items]; it answers whether it scrolled.
+  bool Function()? onScrollList;
+  var listScrolls = 0;
+  @override
+  Future<bool?> scrollList(int hwnd, {required bool browser}) async {
+    listScrolls++;
+    return onScrollList?.call() ?? false;
+  }
 
   /// What [readText] gives, by hwnd.
   final texts = <int, String>{};
@@ -1371,6 +1386,33 @@ void main() {
         () => auto.session('chat', auto: true, onUserStop: () {}),
         refused('taking it over'),
       );
+    });
+
+    test('a press in the pinned window while the turn waits on a card is '
+        'not taking it over (BUG-473)', () async {
+      await act('os_key', {'keys': 'A'});
+      await Future<void>.delayed(look);
+      auto.hold('chat', true);
+      backend.inputTick++;
+      await Future<void>.delayed(look);
+      backend.inputTick++;
+      await Future<void>.delayed(look);
+      expect(stops, 0);
+      // Answered: the next press is taking it over again.
+      auto.hold('chat', false);
+      backend.inputTick++;
+      await Future<void>.delayed(look);
+      expect(stops, 1);
+    });
+
+    test('a hold whose release was lost ends with every turn', () async {
+      auto.hold('chat', true);
+      auto.endTurn();
+      await act('os_key', {'keys': 'A'});
+      await Future<void>.delayed(look);
+      backend.inputTick++;
+      await Future<void>.delayed(look);
+      expect(stops, 1);
     });
 
     test(
@@ -4089,6 +4131,28 @@ void main() {
       });
 
       test(
+        'a number shown without its leading zero matches (BUG-488)',
+        () async {
+          backend.matches = [_field(text: '')];
+          backend.onSend = () => backend.matches = [_field(text: '5')];
+          final result = await go('os_type', {
+            'name': 'Month',
+            'text': '05',
+            'append': false,
+          });
+          expect(result['stopped'], isNull);
+          expect(gaiaTypedMatches('5', '05'), isTrue);
+          expect(gaiaTypedMatches('0', '00'), isTrue);
+          expect(gaiaTypedMatches('05', '6'), isFalse);
+          expect(gaiaTypedMatches('02134', '2134'), isFalse);
+          expect(
+            gaiaTypedMatches('CAD 83,200 (CAD 40/hour)', '8320040'),
+            isFalse,
+          );
+        },
+      );
+
+      test(
         'direct, a replace sets the value whatever the field holds',
         () async {
           backend.matches = [_field(text: 'Alex')];
@@ -4171,6 +4235,146 @@ void main() {
           expect(result['stopped'], contains('holds "Select One"'));
         },
       );
+
+      test('a long list opened by a click is scrolled until its option shows '
+          '(BUG-487)', () async {
+        backend.matches = [_field(type: 'Button', text: 'Select One')];
+        backend.items = ['Accounting', 'Actuarial Science', 'Anthropology'];
+        backend.named['Computer Science'] = [option()];
+        backend.onScrollList = () {
+          backend.items = ['Chemistry', 'Computer Science', 'Data Science'];
+          return true;
+        };
+        backend.onSend = () {
+          if (backend.cursor.last == (20, 110)) {
+            backend.matches = [
+              _field(type: 'Button', text: 'Computer Science'),
+            ];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Field of Study',
+          'option': 'Computer Science',
+        });
+        expect(result['stopped'], isNull);
+        expect(backend.listScrolls, 1);
+        expect(backend.cursor.last, (20, 110));
+      });
+
+      test('a list scrolled to its end with no such option stops with all the '
+          'options seen (BUG-487)', () async {
+        backend.matches = [_field(type: 'Button', text: 'Select One')];
+        backend.items = ['Accounting'];
+        backend.onScrollList = () {
+          final more = backend.items.single == 'Accounting';
+          backend.items = ['Zoology'];
+          return more;
+        };
+        final result = await go('os_pick', {
+          'name': 'Field of Study',
+          'option': 'Computer Science',
+        });
+        expect(result['stopped'], contains('"Accounting", "Zoology"'));
+        expect(backend.listScrolls, 2);
+      });
+
+      test("a page's option under the browser's own list, as Chrome's "
+          'autofill, gets that list closed with Esc and is clicked, not '
+          'selected through UI Automation (BUG-482)', () async {
+        backend.matches = [_field(text: '')];
+        backend.items = ['Canada +1'];
+        backend.named['Canada +1'] = [option()];
+        backend.directAnswer = (ran: GaiaDirectRan.select, miss: null);
+        backend.onSend = () {
+          final last = backend.calls.last;
+          if (last.contains(const GaiaKeyEvent(VK_ESCAPE, up: false))) {
+            // Chrome's suggestions close; the page's own list stays.
+            backend
+              ..rootUnder = 7
+              ..browserList = false;
+          } else if (last.first is GaiaMouseEvent &&
+              backend.cursor.last == (20, 110)) {
+            backend.matches = [_field(text: '')];
+          } else {
+            // Typing shows the browser's suggestions over the page's list.
+            backend
+              ..rootUnder = 99
+              ..browserList = true;
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Country',
+          'option': 'Canada',
+        });
+        expect(result['stopped'], isNull);
+        expect(backend.directs, isEmpty);
+        expect(pressed(VK_ESCAPE), isTrue);
+        expect(backend.cursor.last, (20, 110));
+      });
+
+      test("the page's option is picked where the browser's own list has "
+          'one of the same name (BUG-492)', () async {
+        backend.matches = [_field(text: '')];
+        backend.items = ['Toronto'];
+        GaiaControlMatch chrome() =>
+            _field(type: 'ListItem', top: 200, browserUi: true);
+        backend.named['Toronto'] = [option(), chrome(), chrome()];
+        backend.onSend = () {
+          if (backend.calls.last.first is GaiaMouseEvent &&
+              backend.cursor.last == (20, 110)) {
+            backend.matches = [_field(text: 'Toronto')];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'City',
+          'option': 'Toronto',
+        });
+        expect(result['stopped'], isNull);
+        expect(backend.cursor.last, (20, 110));
+      });
+
+      test('a list already open, which the click closes, is clicked open '
+          'again (BUG-487)', () async {
+        backend.matches = [_field(type: 'Button', text: 'Select One')];
+        backend.named['Computer Engineering'] = [option()];
+        var clicks = 0;
+        backend.onSend = () {
+          if (backend.cursor.last == (20, 110)) {
+            backend.matches = [
+              _field(type: 'Button', text: 'Computer Engineering'),
+            ];
+          } else if (++clicks == 2) {
+            backend.items = ['Computer Engineering'];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Field of Study',
+          'option': 'Computer Engineering',
+        });
+        expect(result['stopped'], isNull);
+        expect(clicks, 2);
+      });
+
+      test('the reopen of a list already open leaves the retry its own '
+          'round (BUG-487)', () async {
+        backend.matches = [_field(type: 'Button', text: 'Select One')];
+        backend.named['Computer Engineering'] = [option()];
+        var clicks = 0;
+        var picks = 0;
+        backend.onSend = () {
+          if (backend.cursor.last == (20, 110)) {
+            picks++;
+          } else if (++clicks == 2) {
+            backend.items = ['Computer Engineering'];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Field of Study',
+          'option': 'Computer Engineering',
+        });
+        expect(result['stopped'], contains('twice'));
+        expect(picks, 2);
+      });
 
       test("an option in the app's own list window, as a browser's for a "
           'native select, is selected directly, with no Esc', () async {
@@ -4289,6 +4493,25 @@ void main() {
       expect(result['how'], contains('scrolled "Submit" into view'));
     });
 
+    test('a control only partly in view, its middle past the window, is '
+        'scrolled into it first (BUG-486)', () async {
+      backend.matches = [_field(type: 'Button', top: 590)];
+      backend.directAnswer = (ran: GaiaDirectRan.invoke, miss: null);
+      backend.onDirect = () {
+        if (backend.directs.last.$1 == GaiaDirectKind.reveal) {
+          backend.matches = [_button()];
+        }
+      };
+      await fixes.plan('chat', 'card', 'os_click', {'name': 'Submit'});
+      final result = await fixes.run('card', once: false, check: () async {});
+      expect(result['stopped'], isNull);
+      expect(backend.directs.map((d) => d.$1), [
+        GaiaDirectKind.reveal,
+        GaiaDirectKind.click,
+      ]);
+      expect(backend.directs.first.$3, (x: 20, y: 600));
+    });
+
     test('one that can not be scrolled to says so', () async {
       backend.matches = [_field(type: 'Button', offscreen: true, top: 900)];
       backend.directAnswer = (ran: null, miss: GaiaDirectMiss.noPattern);
@@ -4312,6 +4535,7 @@ void main() {
           focused: false,
           text: '9a) Countries of citizenship',
           label: null,
+          browserUi: false,
         ),
         _field(exact: false),
       ];

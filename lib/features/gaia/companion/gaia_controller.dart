@@ -1486,7 +1486,7 @@ class GaiaController extends ChangeNotifier {
 
   /// How each routine item's turn ended, by chat, for [_sendItem]: the
   /// chat's messages may be dropped from [_messages] by then (BUG-442).
-  final _itemEnded = <String, GaiaMessageStatus>{};
+  final _itemEnded = <String, ({GaiaMessageStatus status, String? error})>{};
 
   /// What the content is laid out for; [GaiaWindow.show] says when it
   /// changes.
@@ -6292,6 +6292,65 @@ class GaiaController extends ChangeNotifier {
     return retryRoutineItem(run, item, note: note);
   }
 
+  /// The run and item whose item chat [chatId] is, the latest run's.
+  (GaiaRoutineRun, GaiaRunItem)? _runItemIn(String? chatId) {
+    if (chatId == null) return null;
+    for (final run in [?routineRunner.run, ...routineRuns.reversed]) {
+      if (run.items.firstWhereOrNull((item) => item.chatId == chatId)
+          case final item?) {
+        return (run, item);
+      }
+    }
+    return null;
+  }
+
+  /// [text], typed in [item]'s chat (BUG-474): an attended handoff's notes
+  /// for Resume, or a parked item's note for its Retry. Anything else, or a
+  /// retry refused, goes back in the draft with why.
+  Future<void> _messageToItem(
+    GaiaRoutineRun run,
+    GaiaRunItem item,
+    String text,
+    List<GaiaDraftImage> images,
+    List<GaiaFilePart> files,
+  ) async {
+    final chatId = item.chatId;
+    String? why;
+    if (images.isNotEmpty || files.isNotEmpty) {
+      why = "A routine item's chat takes a note as text only.";
+    } else if (routineRunner.waitsOnYou(item)) {
+      await resumeRoutine(notes: text.trim());
+      return;
+    } else if (!gaiaItemParked(item)) {
+      why = switch (item.status) {
+        GaiaRunItemStatus.waiting => "It hasn't run yet.",
+        GaiaRunItemStatus.running => "It's running.",
+        GaiaRunItemStatus.submitted => 'It was submitted.',
+        _ => 'It was skipped.',
+      };
+    } else {
+      why = await noteRoutineItem(run, item, text, toBank: false);
+    }
+    if (why != null) {
+      _note(
+        'Not sent',
+        "This is a routine item's chat, so a message goes to the item as a "
+            'note for its Retry. $why',
+        error: true,
+      );
+      return _giveBack(chatId, text, images, files);
+    }
+    final kept = routineRunner.run;
+    _note(
+      'Sent to the item as a note',
+      kept?.id != run.id
+          ? 'It runs again with your note.'
+          : kept!.state == GaiaRunState.paused
+          ? 'It runs again with your note when you resume the run.'
+          : 'It runs again with your note, after the items still waiting.',
+    );
+  }
+
   /// Runs parked [item] of [run] again (§10.2), with [note] added.
   Future<String?> retryRoutineItem(
     GaiaRoutineRun run,
@@ -6438,6 +6497,19 @@ class GaiaController extends ChangeNotifier {
     final routine = routines.firstWhereOrNull(
       (routine) => routine.name.toLowerCase() == wanted,
     );
+    // With no name, in a run's launch chat, its card comes back (BUG-481):
+    // its ready items' "I submitted it", notes and Retry are there.
+    if (wanted.isEmpty && routineRunner.run == null) {
+      final last = routineRuns.lastWhereOrNull(
+        (run) => run.chatId != null && run.chatId == currentChatId,
+      );
+      final of = routines.firstWhereOrNull((r) => r.id == last?.routineId);
+      if (last != null && of != null) {
+        routineLaunch = (routine: of, chatId: currentChatId, runId: last.id);
+        notifyListeners();
+        return;
+      }
+    }
     if (routine == null && routineRunner.run == null) {
       return _note(
         wanted.isEmpty ? 'Which routine?' : 'No routine named "${name.trim()}"',
@@ -6549,11 +6621,43 @@ class GaiaController extends ChangeNotifier {
   /// One item's turn (§8.1): a fresh temporary chat in the routine's
   /// project, in Auto, on its tier, its tools through the item's gate.
   /// Titled for the posting once it's known.
-  Future<GaiaMessageStatus?> _sendItem(GaiaItemTurn turn) async {
+  Future<({GaiaMessageStatus status, String? error})?> _sendItem(
+    GaiaItemTurn turn,
+  ) async {
     // A retry or a Resume goes on in the item's chat (§9.3, §10.2), unless
     // it's gone: then the item starts afresh.
     final resume = turn.resume;
     _itemEnded.remove(turn.chatId);
+    // In Auto, a retry's or a Resume's turn in its old chat too, whose grants
+    // may have been turned off since (BUG-485).
+    if (_chat(turn.chatId) case final chat?
+        when !(chat.grants[_deviceId]?.isAuto ?? false)) {
+      try {
+        await _pipe.request('setAuto', {
+          'chatId': chat.id,
+          'on': true,
+          'consented': false,
+        });
+        chats = [
+          for (final c in chats)
+            c.id == chat.id
+                ? c.copyWith(
+                    grants: {
+                      ...c.grants,
+                      _deviceId: GaiaGrant(
+                        seeScreen: true,
+                        canControl: true,
+                        auto: true,
+                        at: utcNow(),
+                      ),
+                    },
+                  )
+                : c,
+        ];
+      } on GaiaPipeException catch (error) {
+        debugPrint('[gaia] item chat not put in Auto: $error');
+      }
+    }
     await send(
       resume != null && _chat(turn.chatId) != null ? resume : turn.prompt,
       remote: (
@@ -7942,6 +8046,13 @@ class GaiaController extends ChangeNotifier {
       if (gaiaRoutineText(text) case final name?) {
         return openRoutineLaunch(name);
       }
+      // A message in a run item's chat would be a turn of its own, past the
+      // item's gate and fighting the run for the screen: it goes to the item
+      // instead (BUG-474).
+      if (_runItemIn(currentChatId) case (final run, final item)?
+          when !_running.contains(currentChatId)) {
+        return _messageToItem(run, item, text, images, files);
+      }
     }
     // A command the CLI runs itself goes as typed, alone: the CLI reads one
     // only when it starts the message (GAIA_NATIVE_COMMANDS.md §5). Only the
@@ -8889,6 +9000,15 @@ class GaiaController extends ChangeNotifier {
       chatId: chatId,
       cards: cards,
       onCard: (card) => onEvent(GaiaCardUpdate(card)),
+      onWait: (waiting) => unawaited(
+        _pipe
+            .request('osHold', {'chatId': chatId, 'on': waiting})
+            .then<void>(
+              (_) {},
+              onError: (Object error) =>
+                  debugPrint('[gaia] card wait not held: $error'),
+            ),
+      ),
       onResult: (callId, result) async {
         try {
           await _toolResults?.save(chatId, callId, result);
@@ -9422,7 +9542,9 @@ class GaiaController extends ChangeNotifier {
       _reportRuns();
       notifyListeners();
     }
-    if (routine != null) _itemEnded[chatId] = reply.status;
+    if (routine != null) {
+      _itemEnded[chatId] = (status: reply.status, error: reply.error);
+    }
     if (takeBackCopies case final copies?) {
       final done = Completer<void>();
       _takingBack[chatId] = done.future;

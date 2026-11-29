@@ -10,7 +10,8 @@ import 'package:flutter/gestures.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart';
-import 'package:flutter/rendering.dart' show RenderAbstractViewport, RenderFlex;
+import 'package:flutter/rendering.dart'
+    show RenderAbstractViewport, RenderFlex, FlexParentData;
 import 'package:intl/intl.dart';
 import 'package:super_clipboard/super_clipboard.dart';
 import 'package:voyager/app/providers.dart'
@@ -5056,14 +5057,16 @@ class _MessageView extends StatelessWidget {
       (part) => part is GaiaCardPart && gaiaListsEveryAction(part),
     );
     // The chat's own background, so Gaia's bubble shows only as the stars
-    // fading behind it.
+    // fading behind it: behind each of its parts, not the widest one's
+    // rectangle, so no starless band runs past a narrower card.
     final bubble = _bubble(
       indent: indent,
       padding: _replyPadding,
-      theme.scaffoldBackgroundColor,
+      null,
       Alignment.centerLeft,
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      _PartsBackdrop(
+        color: theme.scaffoldBackgroundColor.withValues(alpha: 0.92),
+        padding: _replyPadding,
         children: [
           for (final (index, part) in message.parts.indexed)
             _inert(part, switch (part) {
@@ -5330,8 +5333,9 @@ class _MessageView extends StatelessWidget {
 
   /// A message's rectangle, hugging its text. Nearly opaque, so the
   /// starfield behind it is almost gone but the stars around it aren't.
+  /// No [color] leaves the backdrop to [child], as Gaia's [_PartsBackdrop].
   Widget _bubble(
-    Color color,
+    Color? color,
     Alignment alignment,
     Widget child, {
     double indent = 0,
@@ -5347,10 +5351,12 @@ class _MessageView extends StatelessWidget {
             left: alignment == Alignment.centerRight ? 48 : indent,
           ),
           padding: padding,
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.92),
-            borderRadius: BorderRadius.circular(GaiaRadius.panel),
-          ),
+          decoration: color == null
+              ? null
+              : BoxDecoration(
+                  color: color.withValues(alpha: 0.92),
+                  borderRadius: BorderRadius.circular(GaiaRadius.panel),
+                ),
           child: child,
         ),
       ),
@@ -8891,5 +8897,91 @@ class _Aborted extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Gaia's reply, its parts one under another as a start-aligned [Column],
+/// over a backdrop that hugs each part rather than the widest: a card
+/// narrower than her text has stars beside it. The backdrop reaches
+/// [padding] past the parts, into the bubble's padding, and runs unbroken
+/// from one part to the next, so the reply still reads as one.
+class _PartsBackdrop extends Column {
+  const _PartsBackdrop({
+    required this.color,
+    required this.padding,
+    required super.children,
+  }) : super(crossAxisAlignment: CrossAxisAlignment.start);
+
+  final Color color;
+  final EdgeInsets padding;
+
+  @override
+  RenderFlex createRenderObject(BuildContext context) =>
+      _RenderPartsBackdrop(color: color, padding: padding)
+        ..textDirection = getEffectiveTextDirection(context);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderFlex renderObject) {
+    super.updateRenderObject(context, renderObject);
+    (renderObject as _RenderPartsBackdrop)
+      ..color = color
+      ..padding = padding;
+  }
+}
+
+class _RenderPartsBackdrop extends RenderFlex {
+  _RenderPartsBackdrop({required this._color, required this._padding})
+    : super(
+        direction: Axis.vertical,
+        crossAxisAlignment: CrossAxisAlignment.start,
+      );
+
+  Color _color;
+  set color(Color value) {
+    if (value == _color) return;
+    _color = value;
+    markNeedsPaint();
+  }
+
+  EdgeInsets _padding;
+  set padding(EdgeInsets value) {
+    if (value == _padding) return;
+    _padding = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final rows = <Rect>[];
+    var child = firstChild;
+    while (child != null) {
+      final data = child.parentData! as FlexParentData;
+      if (!child.size.isEmpty) rows.add(data.offset & child.size);
+      child = data.nextSibling;
+    }
+    if (rows.isNotEmpty) {
+      // Each part's rounded rectangle, run a radius into its neighbours so
+      // no rounding of theirs leaves a notch where they meet. One path, so
+      // where they overlap is painted once and no darker.
+      const radius = Radius.circular(GaiaRadius.panel);
+      final path = Path();
+      for (final (i, row) in rows.indexed) {
+        final top = i == 0 ? row.top - _padding.top : row.top - radius.y;
+        final bottom = i == rows.length - 1
+            ? row.bottom + _padding.bottom
+            : row.bottom + radius.y;
+        path.addRRect(
+          RRect.fromLTRBR(
+            row.left - _padding.left,
+            top,
+            row.right + _padding.right,
+            bottom,
+            radius,
+          ),
+        );
+      }
+      context.canvas.drawPath(path.shift(offset), Paint()..color = _color);
+    }
+    super.paint(context, offset);
   }
 }

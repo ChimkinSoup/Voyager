@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Signinly — Cloud Intern</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:40px auto}label{display:block;margin:14px 0 4px}input{width:100%;padding:6px}button{margin-top:18px;padding:8px 16px;display:block}</style>
+</head><body>
+<h1>Cloud Intern, Signinly</h1>
+<p>Location: Toronto, Ontario, Canada. Summer 2027. Open to students.</p>
+<section id="signin"><h2>Sign in to apply</h2>
+<button type="button" onclick="google()">Sign in with Google</button>
+<button type="button" onclick="emailAcct()">Continue with email</button>
+<section id="emailacct" hidden>
+<label for="acct-email">Email *</label><input id="acct-email" type="email">
+<label for="acct-password">Password *</label><input id="acct-password" type="password">
+<button type="button">Create account</button></section>
+</section>
+<form id="f" hidden onsubmit="event.preventDefault();done('SUBMITTED google: signed in as '+localStorage.getItem('signinly'))">
+<h2>Application</h2>
+<p id="who"></p>
+<label for="name">Full name *</label><input id="name" required>
+<label for="phone">Phone *</label><input id="phone" required>
+<button type="submit">Submit application</button>
+</form>
+<p id="result" role="status"></p>
+<script>
+// "Sign in with Google" goes to a local stand-in for Google's account
+// chooser (GAIA_ROUTINES_HLD.md §9.4, §18). ?missing=1 leaves the routine's
+// account out of it.
+function done(what){document.getElementById('result').textContent=what;}
+function google(){location.href='13-google-chooser.html'+location.search;}
+function emailAcct(){document.getElementById('emailacct').hidden=false;}
+const who=localStorage.getItem('signinly');
+if(who){document.getElementById('signin').hidden=true;document.getElementById('f').hidden=false;document.getElementById('who').textContent='Signed in with Google as '+who;}
+</script>
+</body></html>

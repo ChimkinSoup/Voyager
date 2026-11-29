@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Sign in - Google Accounts</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:40px auto}label{display:block;margin:14px 0 4px}input{width:100%;padding:6px}button{margin-top:18px;padding:8px 16px;display:block}</style>
+</head><body>
+<section id="choose">
+<h1>Choose an account</h1>
+<p>to continue to Signinly</p>
+<div id="accounts"></div>
+<button type="button" onclick="document.getElementById('other').hidden=false">Use another account</button>
+<section id="other" hidden><label for="identifier">Email or phone</label><input id="identifier" type="email"><button type="button">Next</button></section>
+</section>
+<section id="consent" hidden>
+<h1>Sign in to Signinly</h1>
+<p id="as"></p>
+<p>Google will share your name, email address and profile picture with Signinly.</p>
+<button type="button" onclick="history.back()">Cancel</button>
+<button type="button" onclick="allow()">Continue</button>
+</section>
+<script>
+const missing=new URLSearchParams(location.search).get('missing')==='1';
+const accounts=missing?['jordan.placeholder@gmail.com','sam.other.test@gmail.com']:['jordan.placeholder@gmail.com','alex.rivera.test@gmail.com'];
+let picked=null;
+for(const a of accounts){const b=document.createElement('button');b.type='button';b.textContent=a;b.onclick=()=>{picked=a;document.getElementById('choose').hidden=true;document.getElementById('consent').hidden=false;document.getElementById('as').textContent='Signing in as '+a;};document.getElementById('accounts').appendChild(b);}
+function allow(){localStorage.setItem('signinly',picked);location.href='13-google.html';}
+</script>
+</body></html>

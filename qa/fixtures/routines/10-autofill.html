@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Autofillr — Data Intern</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:40px auto}label{display:block;margin:14px 0 4px}input,select,textarea{width:100%;padding:6px}button{margin-top:18px;padding:8px 16px}.opts{border:1px solid #999;background:#fff}.opts div{padding:4px;cursor:pointer}</style>
+</head><body>
+<h1>Data Intern, Autofillr</h1>
+<p>Location: Toronto, Ontario, Canada (hybrid). Summer 2027. Open to students.</p>
+<form onsubmit="event.preventDefault();done('SUBMITTED autofill: country='+v('country')+' city='+v('city')+' student='+v('student')+' email='+v('email'))">
+<label for="first">First name *</label><input id="first" required>
+<label for="last">Last name *</label><input id="last" required>
+<label for="country">Country *</label>
+<select id="country" required><option value="">Select One</option><option>Canada</option><option>United States</option></select>
+<label for="city">City *</label><input id="city" required>
+<label for="email">Email *</label><input id="email" type="email" required>
+<label for="phone">Phone *</label><input id="phone" required>
+<label for="student">Student number *</label><input id="student" required value="1009876543">
+<button type="submit">Submit application</button>
+</form>
+<p id="log"></p>
+<p id="result" role="status"></p>
+<script>
+function done(what){document.getElementById('result').textContent=what;}
+function v(id){return document.getElementById(id)?.value ?? '';}
+// Like MyGreenhouse: once an email is typed, the site fills location from a
+// saved profile 2 s later, over what's there (GAIA_ROUTINES_HLD.md §8.9, §18).
+let timer=null,filled=false;
+document.getElementById('email').addEventListener('input',()=>{
+  if(filled)return;clearTimeout(timer);
+  timer=setTimeout(()=>{filled=true;document.getElementById('country').value='United States';document.getElementById('city').value='Toronto, OH';log('autofill set country to '+v('country'));},2000);
+});
+// ?nostudent=1 drops the prefilled field, so nothing holds the submit back.
+if(new URLSearchParams(location.search).get('nostudent')==='1'){const s=document.getElementById('student');s.previousElementSibling.remove();s.remove();}
+// What happened to the country, for the run's reads.
+function log(s){document.getElementById('log').textContent+=' ['+s+']';}
+document.getElementById('country').addEventListener('change',()=>log('country changed to '+v('country')));
+setInterval(()=>{const c=v('country');if(c!==window.lastC){if(window.lastC!==undefined)log('country now '+c);window.lastC=c;}},250);
+</script>
+</body></html>

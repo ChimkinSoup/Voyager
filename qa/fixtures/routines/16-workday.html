@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Workdayish — Software Developer Co-op</title>
+<style>
+html,body{height:100%;margin:0;overflow:hidden;font-family:sans-serif}
+#top{position:absolute;top:0;left:0;right:0;height:56px;background:#0b4f8a;color:#fff;padding:14px 24px;box-sizing:border-box}
+#main{position:absolute;top:56px;bottom:0;left:0;right:0;overflow-y:auto}
+#page{max-width:720px;margin:24px auto 200px}
+label,.lbl{display:block;margin:18px 0 4px}
+input{padding:6px;width:100%;box-sizing:border-box}
+button.dd{width:100%;text-align:left;padding:6px;background:#fff;border:1px solid #888}
+.popup{position:fixed;background:#fff;border:1px solid #666;box-shadow:0 2px 8px #0005;z-index:9;list-style:none;margin:0;padding:0}
+.popup li,.popup div[role=option]{padding:6px 10px;cursor:pointer}
+.popup li:hover{background:#def}
+#fos-list{height:240px;overflow-y:auto}
+.chip{display:inline-block;background:#ddd;border-radius:10px;padding:2px 8px;margin:4px 4px 0 0}
+.row{display:flex;gap:10px}.row>div{flex:1}
+#actions{margin-top:30px}
+</style></head><body>
+<div id="top">Workdayish Careers</div>
+<div id="main"><div id="page">
+<h1>Software Developer Co-op</h1>
+<p>Location: Toronto, Ontario, Canada. Summer 2027, 4 months. Open to students enrolled in a Canadian post-secondary program.</p>
+<p>Join the platform team for a 4 month co-op term. You will build internal tools, write tests and ship one feature end to end with a mentor. We look for curiosity, care for detail and comfort with one programming language.</p>
+<p>This application has one page here. Fields marked * are required.</p>
+<div style="height:900px;border-left:4px solid #eee;padding-left:10px;color:#555">
+<p>About the team: we run the services behind the careers site, from search to the application flow. The team is eight engineers and a designer, in the office two days a week.</p>
+<p>What you will do: pair on reviews, own a small service, and present your work at the end of the term.</p>
+</div>
+<form id="f" onsubmit="event.preventDefault();done()">
+<h2>My Information</h2>
+<label for="first">Given Name(s) *</label><input id="first" required>
+<label for="last">Family Name *</label><input id="last" required>
+<span class="lbl" id="prov-l">Province or Territory *</span>
+<button type="button" class="dd" id="prov" aria-haspopup="listbox" aria-label="Province or Territory Select One Required">Select One</button>
+<label for="city">City</label>
+<input id="city" name="city" role="combobox" aria-autocomplete="list" aria-label="City" autocomplete="address-level2">
+<label for="phone">Phone Number *</label><input id="phone" required>
+<span class="lbl" id="pdt-l">Phone Device Type *</span>
+<button type="button" class="dd" id="pdt" aria-haspopup="listbox" aria-label="Phone Device Type Select One Required">Select One</button>
+<h2>My Experience</h2>
+<span class="lbl">Work Experience 1: From *</span>
+<div class="row"><div><input id="month" role="spinbutton" aria-label="Month" placeholder="MM" inputmode="numeric"></div><div><input id="year" role="spinbutton" aria-label="Year" placeholder="YYYY" inputmode="numeric"></div></div>
+<label for="salary">Expected salary *</label><input id="salary">
+<span class="lbl" id="deg-l">Degree *</span>
+<button type="button" class="dd" id="deg" aria-haspopup="listbox" aria-label="Degree Select One Required">Select One</button>
+<span class="lbl" id="fos-l">Field of Study *</span>
+<button type="button" class="dd" id="fos" aria-haspopup="listbox" aria-label="Field of Study Select One Required">Select One</button>
+<label for="skills">Skills</label>
+<input id="skills" aria-label="Type to Add Skills" placeholder="Search" autocomplete="off">
+<div id="chips"></div>
+<span class="lbl" id="auth-l">Are you legally authorized to work in Canada? *</span>
+<button type="button" class="dd" id="auth" aria-haspopup="listbox" aria-label="Select One Required">Select One</button>
+<div id="actions"><button type="submit" id="save">Save and Continue</button></div>
+</form>
+<p id="log"></p>
+<p id="result" role="status"></p>
+</div></div>
+<script>
+const lists={
+ prov:['Select One','Alberta','British Columbia','Manitoba','New Brunswick','Newfoundland and Labrador','Nova Scotia','Ontario','Prince Edward Island','Quebec','Saskatchewan'],
+ pdt:['Select One','Home','Mobile','Work'],
+ deg:['Select One','High School Diploma','Associates','Bachelors','Masters','Doctorate'],
+ auth:['Select One','Yes','No'],
+};
+const fos=['Accounting','Actuarial Science','Aerospace Engineering','African Studies','Agriculture','Anthropology','Applied Mathematics','Archaeology','Architecture','Art History','Astronomy','Biochemistry','Bioinformatics','Biology','Biomedical Engineering','Business Administration','Chemical Engineering','Chemistry','Civil Engineering','Classics','Cognitive Science','Communications','Comparative Literature','Computer Engineering','Computer Science','Criminology','Data Science','Dentistry','Design','Earth Sciences','Economics','Education','Electrical Engineering','English','Environmental Science','Film Studies','Finance','Fine Arts','French','Geography','Geology','History','Industrial Engineering','International Relations','Journalism','Kinesiology','Linguistics','Management','Marketing','Mathematics','Mechanical Engineering','Medicine','Music','Neuroscience','Nursing','Philosophy','Physics','Political Science','Psychology','Sociology','Software Engineering','Statistics','Theatre','Urban Planning'];
+const skills=['Java','JavaScript','Java EE','Kotlin','Python','SQL','TypeScript','C++','Go','Rust'];
+const val={prov:'',pdt:'',deg:'',fos:'',auth:''};let chosen=[];
+let open=null;
+function close(){if(open){open.remove();open=null;}}
+// Below the control, or above it when there's no room, as Workday's popups.
+function place(el,anchor){const r=anchor.getBoundingClientRect();el.style.left=r.left+'px';el.style.width=r.width+'px';el.style.top=(r.bottom+2)+'px';
+ const h=el.getBoundingClientRect().height;if(r.bottom+2+h>innerHeight&&r.top-2-h>=0)el.style.top=(r.top-2-h)+'px';}
+function pick(id,name){val[id]=name==='Select One'?'':name;const b=document.getElementById(id);b.textContent=name;b.setAttribute('aria-label',(id==='auth'?'':b.dataset.l+' ')+name+' Required');close();b.focus();}
+for(const id of Object.keys(val))document.getElementById(id).dataset.l=(document.getElementById(id+'-l')?.textContent||'').replace(' *','');
+// Like Workday: a button opens a list in a popup of its own at the end of the
+// body; only the selected option carries aria-selected.
+for(const id of Object.keys(lists)){
+ document.getElementById(id).addEventListener('click',e=>{e.stopPropagation();const was=open&&open.dataset.for===id;close();if(was)return;
+  const ul=document.createElement('ul');ul.className='popup';ul.setAttribute('role','listbox');ul.dataset.for=id;
+  for(const name of lists[id]){const li=document.createElement('li');li.setAttribute('role','option');li.innerHTML='<div>'+name+'</div>';if((val[id]||'Select One')===name)li.setAttribute('aria-selected','true');li.addEventListener('click',ev=>{ev.stopPropagation();pick(id,name);});ul.appendChild(li);}
+  document.body.appendChild(ul);place(ul,e.currentTarget);open=ul;});
+}
+// Field of Study: a long list that renders only the rows in view, as
+// Workday's does; the rest come as it scrolls.
+document.getElementById('fos').addEventListener('click',e=>{e.stopPropagation();const was=open&&open.dataset.for==='fos';close();if(was)return;
+ const box=document.createElement('div');box.className='popup';box.dataset.for='fos';
+ const list=document.createElement('div');list.id='fos-list';list.setAttribute('role','listbox');list.setAttribute('aria-label','Field of Study');
+ const inner=document.createElement('div');inner.style.position='relative';inner.style.height=(fos.length*30)+'px';list.appendChild(inner);box.appendChild(list);
+ function render(){inner.innerHTML='';const first=Math.max(0,Math.floor(list.scrollTop/30)-1),last=Math.min(fos.length,first+10);
+  for(let i=first;i<last;i++){const d=document.createElement('div');d.setAttribute('role','option');d.textContent=fos[i];d.style.cssText='position:absolute;left:0;right:0;height:30px;box-sizing:border-box;top:'+(i*30)+'px';d.addEventListener('click',ev=>{ev.stopPropagation();pick('fos',fos[i]);});inner.appendChild(d);}}
+ list.addEventListener('scroll',render);render();
+ document.body.appendChild(box);place(box,e.currentTarget);open=box;});
+// Skills: matches list only once Enter is pressed, as Workday's search does.
+const sk=document.getElementById('skills');
+sk.addEventListener('keydown',e=>{if(e.key!=='Enter')return;e.preventDefault();close();const q=sk.value.trim().toLowerCase();
+ const ul=document.createElement('div');ul.className='popup';ul.setAttribute('role','listbox');ul.dataset.for='skills';
+ const hits=skills.filter(s=>q&&s.toLowerCase().includes(q));
+ if(!hits.length){const d=document.createElement('div');d.textContent='No Items.';ul.appendChild(d);}
+ for(const name of hits){const d=document.createElement('div');d.setAttribute('role','option');d.textContent=name;d.addEventListener('click',ev=>{ev.stopPropagation();if(!chosen.includes(name))chosen.push(name);drawChips();sk.value='';close();});ul.appendChild(d);}
+ document.body.appendChild(ul);place(ul,sk);open=ul;});
+// City: a typeahead Chrome can autofill (address-level2), whose list closes
+// on Esc like the others, to see what os_pick's Esc for Chrome's
+// suggestions does to it (review of BUG-482).
+const cities=['Toronto','Toronto Island','Ottawa','Oakville','Mississauga','Montreal','Vancouver'];
+const ci=document.getElementById('city');
+// ?popup=1: a datalist too, which Chrome shows in its own list over the
+// page's, as with 17-phone (BUG-482), with the same names; ?popup=2 with
+// ", ON" after each, so the page's option is the one to pick.
+const popup=new URLSearchParams(location.search).get('popup');
+if(popup){const dl=document.createElement('datalist');dl.id='city-dl';dl.innerHTML=cities.map(c=>'<option value="'+c+(popup==='2'?', ON':'')+'">').join('');document.body.appendChild(dl);ci.setAttribute('list','city-dl');
+ // Narrow, so Chrome's list, as wide as its names, covers the page's.
+ ci.style.width='160px';}
+ci.addEventListener('input',()=>{close();const q=ci.value.trim().toLowerCase();if(!q)return;
+ const ul=document.createElement('ul');ul.className='popup';ul.setAttribute('role','listbox');ul.dataset.for='city';
+ for(const name of cities.filter(c=>c.toLowerCase().startsWith(q))){const li=document.createElement('li');li.setAttribute('role','option');li.textContent=name;li.addEventListener('click',ev=>{ev.stopPropagation();ci.value=name;close();});ul.appendChild(li);}
+ if(!ul.children.length)return;document.body.appendChild(ul);place(ul,ci);open=ul;});
+function drawChips(){document.getElementById('chips').innerHTML=chosen.map(c=>'<span class="chip">'+c+'</span>').join('');}
+// Month: Workday's date spinner shows a typed 05 as 5.
+const mo=document.getElementById('month');
+mo.addEventListener('input',()=>{const d=mo.value.replace(/[^0-9]/g,'');if(d.length>=2||(d.length===1&&d!=='0'&&d!=='1')){const n=parseInt(d,10);if(n>=1&&n<=12)mo.value=String(n);}});
+// Salary: the box keeps digits only, as Workday's currency box does.
+const sa=document.getElementById('salary');sa.addEventListener('input',()=>{sa.value=sa.value.replace(/[^0-9]/g,'');});
+document.addEventListener('click',close);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')close();});
+// Opens with the first field just past the bottom edge, only its top in
+// view, as Workday's long pages do (BUG-486).
+const main=document.getElementById('main'),first=document.getElementById('first');
+main.scrollTop=first.getBoundingClientRect().top-main.getBoundingClientRect().top-main.clientHeight+6;
+function v(id){return document.getElementById(id).value;}
+function done(){const missing=['first','last','phone','month','year'].filter(i=>!v(i)).concat(Object.keys(val).filter(k=>!val[k]));
+ document.getElementById('result').textContent=missing.length?'MISSING '+missing.join(', '):'SUBMITTED workday: prov='+val.prov+' device='+val.pdt+' degree='+val.deg+' field='+val.fos+' auth='+val.auth+' city='+v('city')+' skills='+chosen.join('|')+' from='+v('month')+'/'+v('year')+' salary='+v('salary');}
+</script>
+</body></html>

@@ -1128,7 +1128,8 @@ typedef GaiaWindowScan = ({
 /// focus. [text] is what it holds, a field's value or else its name, for
 /// reading it back (§15.3, §15.5); null for a sensitive one. [label] is the
 /// text by it (§15.4), which tells apart matches sharing a name; null for a
-/// sensitive one.
+/// sensitive one. [browserUi] when it's the browser's own, outside the page,
+/// as an entry in Chrome's autofill list (BUG-492).
 typedef GaiaControlMatch = ({
   String type,
   bool sensitive,
@@ -1141,6 +1142,7 @@ typedef GaiaControlMatch = ({
   bool focused,
   String? text,
   String? label,
+  bool browserUi,
 });
 
 /// Whether a control's [name] and [type] are what an agent asked for. Names are
@@ -1420,7 +1422,9 @@ GaiaWindowScan? gaiaScanWindow(
     ({int left, int top, int right, int bottom}) bounds,
   )?
   onScrollable,
-  void Function(String name)? onListItem,
+  void Function(String name, IUIAutomation uia, IUIAutomationElement element)?
+  onListItem,
+  void Function()? onBrowserListItem,
 }) {
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   final uia = CUIAutomation.createInstance();
@@ -1455,6 +1459,7 @@ GaiaWindowScan? gaiaScanWindow(
         UIA_SelectionItemIsSelectedPropertyId,
       ] else if (onListItem != null)
         UIA_IsSelectionItemPatternAvailablePropertyId,
+      if (onListItem != null) UIA_AriaRolePropertyId,
     ]) {
       cache.addProperty(property);
     }
@@ -1552,6 +1557,7 @@ GaiaWindowScan? gaiaScanWindow(
             ? _valueOf(element, type, leaf: false) ?? ''
             : name,
         label: isSensitive ? null : labelled,
+        browserUi: web && !inPage,
       );
       matches.add(match);
       onMatch?.call(uia, element, match);
@@ -1662,12 +1668,29 @@ GaiaWindowScan? gaiaScanWindow(
       if (type == 'Text' && name.isNotEmpty && sized) {
         textsIn(inPage).add((text: name, bounds: bounds));
       }
+      // A page's option without aria-selected has no SelectionItem pattern in
+      // Chrome, as Workday's unselected ones (BUG-487): its ARIA role says it.
+      // In a browser, only the page's: Chrome's own autofill list is outside
+      // it, over the page's, and isn't the field's (BUG-482). A native
+      // select's list is the page's.
+      if (onBrowserListItem != null &&
+          web &&
+          !inPage &&
+          type == 'ListItem' &&
+          element.cachedIsOffscreen == 0) {
+        onBrowserListItem();
+      }
       if (onListItem != null &&
           type == 'ListItem' &&
+          (!web || inPage) &&
           name.isNotEmpty &&
           element.cachedIsOffscreen == 0 &&
-          _cachedFlag(element, UIA_IsSelectionItemPatternAvailablePropertyId)) {
-        onListItem(name);
+          (_cachedFlag(
+                element,
+                UIA_IsSelectionItemPatternAvailablePropertyId,
+              ) ||
+              _cachedText(element, UIA_AriaRolePropertyId) == 'option')) {
+        onListItem(name, uia, element);
       }
       if (onScrollable != null &&
           element.cachedIsOffscreen == 0 &&
@@ -1891,9 +1914,10 @@ GaiaDirectResult gaiaActOnControl(
       text: false,
       find: find,
       onMatch: (uia, element, match) {
-        // Only scrolling into view acts on one out of view.
+        // Only scrolling into view acts on one out of view, or on one only
+        // partly in it (BUG-486).
         if (result != null ||
-            match.offscreen != (act.kind == GaiaDirectKind.reveal) ||
+            (match.offscreen && act.kind != GaiaDirectKind.reveal) ||
             at.x < match.left ||
             at.x >= match.right ||
             at.y < match.top ||
@@ -2141,15 +2165,88 @@ GaiaDirectResult _scrollToward(
 /// The names of [hwnd]'s list options on screen, as an open dropdown shows
 /// them (GAIA_ROUTINES_HLD.md §15.3); null when its tree couldn't be read. Call
 /// within [gaiaScreenWork].
-List<String>? gaiaListItems(int hwnd, {required bool browser}) {
+GaiaListScan? gaiaListItems(int hwnd, {required bool browser}) {
   final names = <String>[];
+  var browserList = false;
   final scan = gaiaScanWindow(
     hwnd,
     browser: browser,
     text: false,
-    onListItem: names.add,
+    onListItem: (name, _, _) => names.add(name),
+    onBrowserListItem: () => browserList = true,
   );
-  return scan == null ? null : names;
+  return scan == null ? null : (options: names, browserList: browserList);
+}
+
+/// A window's list options on screen ([gaiaListItems]), and whether the
+/// browser's own list, as Chrome's autofill suggestions, is open over the page
+/// (BUG-482).
+typedef GaiaListScan = ({List<String> options, bool browserList});
+
+/// The list [hwnd] has open scrolled down most of what it shows, by the
+/// scroller nearest its first option on screen, within a few levels and short
+/// of the page (GAIA_ROUTINES_HLD.md §15.3): a long list, as Workday's Field
+/// of Study, has only some of its options there (BUG-487). Whether one
+/// scrolled; null when the window didn't answer.
+bool? gaiaScrollList(int hwnd, {required bool browser}) {
+  final rect = calloc<RECT>();
+  GetWindowRect(hwnd, rect);
+  final window = rect.ref.bottom - rect.ref.top;
+  free(rect);
+  bool? scrolled;
+  final scan = gaiaScanWindow(
+    hwnd,
+    browser: browser,
+    text: false,
+    onListItem: (_, uia, element) {
+      if (scrolled != null) return;
+      scrolled = false;
+      final walker = IUIAutomationTreeWalker(uia.controlViewWalker);
+      var current = calloc<COMObject>()..ref.lpVtbl = element.ptr.ref.lpVtbl;
+      IUnknown(current)
+        ..detach()
+        ..addRef();
+      try {
+        for (var level = 0; level < 4; level++) {
+          final parent = calloc<COMObject>();
+          final hr = walker.getParentElement(
+            current.ref.lpVtbl.cast(),
+            parent.cast(),
+          );
+          _releaseFound(current);
+          free(current);
+          current = parent;
+          if (FAILED(hr) || parent.ref.isNull) return;
+          final view = _detached(IUIAutomationElement(current));
+          final type = view.currentControlType;
+          final bounds = _boundsOf(view);
+          if (type == UIA_DocumentControlTypeId ||
+              type == UIA_WindowControlTypeId ||
+              (bounds.bottom - bounds.top) * 2 > window) {
+            return;
+          }
+          final result = _scroll(view, (
+            kind: GaiaDirectKind.scroll,
+            text: null,
+            direction: 'down',
+            amount: 8,
+            replace: false,
+          ));
+          if (result.miss != GaiaDirectMiss.noPattern) {
+            scrolled = result.miss == null;
+            return;
+          }
+        }
+      } on WindowsException {
+        return;
+      } finally {
+        _releaseFound(current);
+        free(current);
+        _release(walker);
+      }
+    },
+  );
+  return scan == null ? null : scrolled ?? false;
 }
 
 /// [element] scrolled [act]'s notches, each a tenth of what it shows, in one
@@ -2245,6 +2342,20 @@ String _stateOf(IUIAutomationElement element) {
           _cachedFlag(element, UIA_SelectionItemIsSelectedPropertyId)
       ? ' (selected)'
       : '';
+}
+
+String? _cachedText(IUIAutomationElement element, int property) {
+  final value = calloc<VARIANT>();
+  try {
+    return SUCCEEDED(element.getCachedPropertyValue(property, value)) &&
+            value.ref.vt == VT_BSTR &&
+            value.ref.bstrVal != nullptr
+        ? value.ref.bstrVal.toDartString()
+        : null;
+  } finally {
+    VariantClear(value);
+    free(value);
+  }
 }
 
 bool _cachedFlag(IUIAutomationElement element, int property) {

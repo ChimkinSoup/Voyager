@@ -116,9 +116,13 @@ abstract interface class GaiaInputBackend {
   Future<bool?> focusSensitive(int hwnd, {required bool browser});
 
   /// The names of [hwnd]'s list options on screen, as an open dropdown shows
-  /// them (GAIA_ROUTINES_HLD.md §15.3). Null when the window didn't answer in
-  /// time.
-  Future<List<String>?> listItems(int hwnd, {required bool browser});
+  /// them (GAIA_ROUTINES_HLD.md §15.3), and whether the browser's own list is
+  /// open over the page. Null when the window didn't answer in time.
+  Future<GaiaListScan?> listItems(int hwnd, {required bool browser});
+
+  /// [hwnd]'s open list scrolled down by its own scroller ([gaiaScrollList]):
+  /// whether it was. Null when the window didn't answer in time.
+  Future<bool?> scrollList(int hwnd, {required bool browser});
 
   /// [hwnd]'s controls as `os_read_screen` reads them, for what a dialog says
   /// (GAIA_ROUTINES_HLD.md §15.6). Null when the window didn't answer in time.
@@ -371,6 +375,17 @@ class GaiaOsControl {
   /// pause first (§13.4).
   String? get sessionWaiting => _session?.waiting;
 
+  /// Chats whose turn waits on a card, an `ask_user` question or a control
+  /// card, by how many: input in their pinned window meanwhile is the user
+  /// answering on the page or looking, not taking it over (BUG-473).
+  final _held = <String, int>{};
+
+  /// [chatId]'s turn starts, or stops, waiting on a card.
+  void hold(String chatId, bool on) {
+    final count = (_held[chatId] ?? 0) + (on ? 1 : -1);
+    count > 0 ? _held[chatId] = count : _held.remove(chatId);
+  }
+
   /// The user answered Gaia mid-run, or dragged its window (§5.2): a session
   /// waiting for its window to come back in front goes on, and its next step
   /// brings it there. Any chat's without [chatId].
@@ -449,6 +464,9 @@ class GaiaOsControl {
 
   /// Ends the session, or only [chatId]'s if it's that chat's: its turn is over.
   void endTurn([String? chatId]) {
+    // Every turn is over: a card wait's release lost with the companion
+    // can't hold off takeover in later sessions.
+    if (chatId == null) _held.clear();
     final session = _session;
     if (session == null || (chatId != null && session.chatId != chatId)) return;
     session.watch?.cancel();
@@ -479,13 +497,14 @@ class GaiaOsControl {
     }
     // A press in the pinned window, already in front, is the user taking it
     // over (§13.5). Not the click that brings it there, nor during a step
-    // that needs the front.
+    // that needs the front, nor while the turn waits on a card (BUG-473).
     if (_inputCounted &&
         session.inputMark != mark &&
         pin != null &&
         front == pin.hwnd &&
         session.lastFront == pin.hwnd &&
-        !session.frontStep) {
+        !session.frontStep &&
+        !_held.containsKey(session.chatId)) {
       return _userStop(
         session,
         'The user pressed a key or clicked in ${pin.app}, taking it over.',
@@ -1470,24 +1489,53 @@ class GaiaOsControl {
   static const _revealPoll = Duration(milliseconds: 100);
   static const _listPoll = Duration(milliseconds: 250);
 
+  /// At most how many times a list opened by a click is scrolled for more
+  /// options (BUG-487).
+  static const _maxListScrolls = 30;
+
   /// The on-screen control [step] names. One out of view is scrolled into it
   /// through UI Automation first, and found again (GAIA_ROUTINES_HLD.md §15.1).
+  /// With [page], the page's where the browser's own list has one of that
+  /// name too, as Chrome's autofill suggestions (BUG-492).
   Future<GaiaControlMatch> _onScreen(
     GaiaForegroundWindow window,
     _Step step,
-    _Active active,
-  ) async {
-    var matches = await _matches(window, step);
+    _Active active, {
+    bool page = false,
+  }) async {
+    Future<List<GaiaControlMatch>> found() async {
+      final all = await _matches(window, step);
+      return page && all.any((match) => !match.browserUi)
+          ? [
+              for (final match in all)
+                if (!match.browserUi) match,
+            ]
+          : all;
+    }
+
+    var matches = await found();
+    // Only partly in view, as one just past the bottom edge, its middle is
+    // outside the window, where no step can aim (BUG-486).
+    bool inView(GaiaControlMatch match) {
+      if (match.offscreen) return false;
+      final frame = _backend.frame(window.hwnd);
+      final at = step.aim(frame, match);
+      return at.x >= frame.left &&
+          at.y >= frame.top &&
+          at.x < frame.left + frame.width &&
+          at.y < frame.top + frame.height;
+    }
+
     List<GaiaControlMatch> shown() => [
       for (final match in matches)
-        if (!match.offscreen) match,
+        if (inView(match)) match,
     ];
     if (_matchOf(step, shown()) case final match?) return match;
     final what = jsonEncode(step.name);
     final hidden =
         _matchOf(step, [
           for (final match in matches)
-            if (match.offscreen) match,
+            if (!inView(match)) match,
         ]) ??
         (throw _Stopped('The control $what is not on screen.'));
     final result = await _backend.direct(
@@ -1516,7 +1564,7 @@ class GaiaOsControl {
     while (true) {
       await Future<void>.delayed(_revealPoll);
       active.throwIfStopped();
-      matches = await _matches(window, step);
+      matches = await found();
       if (_matchOf(step, shown()) case final match?) {
         active.notes.add('scrolled $what into view');
         return match;
@@ -1592,7 +1640,9 @@ class GaiaOsControl {
         ? 'No options showed.'
         : 'Options seen: ${seen.take(20).map(jsonEncode).join(', ')}.';
     String? held;
-    for (var round = 0; round < 2; round++) {
+    // The reopen below gets a round of its own, not the retry's.
+    var rounds = 2;
+    for (var round = 0; round < rounds; round++) {
       await _click(window, step, at, plain: true);
       await Future<void>.delayed(_settle);
       if (typed) {
@@ -1612,6 +1662,11 @@ class GaiaOsControl {
         session,
         enter: typed,
       );
+      // A list already open closes on the click: once more (BUG-487).
+      if (picked == null && !typed && seen.isEmpty && round == 0) {
+        rounds++;
+        continue;
+      }
       if (picked == null) {
         final now = (await _fieldAt(window, step, at))?.text;
         throw _Stopped(
@@ -1660,13 +1715,20 @@ class GaiaOsControl {
     required bool enter,
   }) async {
     final browser = gaiaIsBrowser(window.exe);
-    final started = DateTime.now();
+    var started = DateTime.now();
     var entered = !enter;
     var escaped = false;
+    // A long list shows only some of its options (BUG-487): one opened by a
+    // click is scrolled on while it shows new ones.
+    var scrolls = 0;
+    var listEnded = enter;
+    DateTime? scrolledAt;
+    List<String>? beforeScroll;
     while (true) {
-      final items =
+      final listed =
           await _backend.listItems(window.hwnd, browser: browser) ??
           (throw _Stopped(_stuck));
+      final items = listed.options;
       seen.addAll(items);
       if (gaiaBestOption(step.text!, items) case final best?) {
         final item = _Step(
@@ -1682,12 +1744,24 @@ class GaiaOsControl {
           text: null,
           keys: null,
         );
-        final match = await _onScreen(window, item, active);
+        final match = await _onScreen(window, item, active, page: true);
         final point = item.aim(_backend.frame(window.hwnd), match);
         final over = _rootAt(point.x, point.y);
         if (over != window.hwnd &&
             over != 0 &&
             _backend.describe(over)?.pid == window.pid) {
+          // A page's option under the browser's own list, as Chrome's
+          // autofill suggestions, isn't picked through UI Automation: the
+          // page may not take it. That list is closed first, and the option
+          // clicked (BUG-482).
+          if (listed.browserList && !escaped) {
+            escaped = true;
+            await _waitForModifiers(active);
+            _inFront(window);
+            _send(GaiaKeyChord.parse('Esc').events, active);
+            await Future<void>.delayed(_settle);
+            continue;
+          }
           // A browser's list for a native select is a window of its own, over
           // the page, so its option is selected through UI Automation.
           if (await _callDirect(window, item, point, active, session)) {
@@ -1705,7 +1779,32 @@ class GaiaOsControl {
         await _click(window, item, _pointOf(window, item, match), plain: true);
         return best;
       }
-      final waited = DateTime.now().difference(started);
+      final now = DateTime.now();
+      if (items.isNotEmpty && !listEnded) {
+        if (scrolledAt != null &&
+            items.join('\n') != beforeScroll?.join('\n')) {
+          // New options: more time for the rest.
+          scrolledAt = null;
+          started = now;
+        }
+        if (scrolledAt == null &&
+            scrolls < _maxListScrolls &&
+            // Once it has shown the same ones for a tenth of the wait.
+            now.difference(started) >= _controlWait ~/ 10) {
+          if (await _backend.scrollList(window.hwnd, browser: browser) ??
+              false) {
+            scrolls++;
+            scrolledAt = now;
+            beforeScroll = items;
+          } else {
+            listEnded = true;
+          }
+        } else if (scrolledAt case final at?
+            when now.difference(at) >= _controlWait * 3 ~/ 10) {
+          listEnded = true;
+        }
+      }
+      final waited = now.difference(started);
       if (waited >= _controlWait) return null;
       if (!entered && waited >= _controlWait ~/ 5) {
         entered = true;
@@ -3500,10 +3599,19 @@ String? gaiaBestOption(String option, List<String> items) {
 
 /// Whether a field [held] what was typed into it, [typed] (GAIA_ROUTINES_HLD.md
 /// §15.5), spaces and line breaks aside. A phone number, which a field may
-/// reformat, by its digits.
+/// reformat, by its digits; a one- or two-digit number, which a field may
+/// show without its leading zero, as a Workday month box shows 05 as 5, by its
+/// value (BUG-488). A longer one, a ZIP code or an ID, keeps its zeros.
 bool gaiaTypedMatches(String typed, String held) {
   String spaced(String text) => text.trim().replaceAll(RegExp(r'\s+'), ' ');
   if (spaced(typed) == spaced(held)) return true;
+  final number = RegExp(r'^(?=\d{1,2}$)0*(\d+)$');
+  if ((number.firstMatch(typed.trim()), number.firstMatch(held.trim())) case (
+    final a?,
+    final b?,
+  ) when a[1] == b[1]) {
+    return true;
+  }
   String digits(String text) => text.replaceAll(RegExp('[^0-9]'), '');
   return RegExp(r'^[0-9+\-().\s]+$').hasMatch(typed) &&
       digits(typed).length >= 7 &&
@@ -3825,11 +3933,15 @@ class _Win32InputBackend implements GaiaInputBackend {
   }
 
   @override
-  Future<List<String>?> listItems(int hwnd, {required bool browser}) =>
-      gaiaScreenWork<List<String>?>(
+  Future<GaiaListScan?> listItems(int hwnd, {required bool browser}) =>
+      gaiaScreenWork<GaiaListScan?>(
         hwnd,
         () => gaiaListItems(hwnd, browser: browser),
       );
+
+  @override
+  Future<bool?> scrollList(int hwnd, {required bool browser}) =>
+      gaiaScreenWork<bool?>(hwnd, () => gaiaScrollList(hwnd, browser: browser));
 
   @override
   Future<String?> readText(int hwnd) => gaiaScreenWork<String?>(

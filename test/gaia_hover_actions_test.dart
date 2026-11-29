@@ -154,14 +154,14 @@ void main() {
     await hover(tester, 'Message 1');
     final text = tester.getRect(find.text('Message 1'));
     expect(tester.getRect(find.byTooltip('Copy')).top - text.bottom, 4);
-    // Its last line clear of the faint bubble's bottom.
+    // Its last line clear of the faint bubble's bottom: the backdrop
+    // reaches into the bubble's padding.
     final bubble = tester.getRect(
       find
           .ancestor(
             of: find.text('Message 1'),
             matching: find.byWidgetPredicate(
-              (widget) =>
-                  widget is Container && widget.decoration is BoxDecoration,
+              (widget) => widget is Container && widget.padding != null,
             ),
           )
           .first,

@@ -48,8 +48,12 @@ class GaiaRoutineRunner extends ChangeNotifier {
   /// Keeps the run as it is now.
   final Future<void> Function(GaiaRoutineRun run) save;
 
-  /// Runs an item's turn to its end; its reply's status, null when none.
-  final Future<GaiaMessageStatus?> Function(GaiaItemTurn turn) sendItem;
+  /// Runs an item's turn to its end; its reply's status and the error it
+  /// ended on, null when none.
+  final Future<({GaiaMessageStatus status, String? error})?> Function(
+    GaiaItemTurn turn,
+  )
+  sendItem;
 
   /// Stops [chatId]'s turn, as Stop does.
   final Future<void> Function(String chatId, String why) stopItem;
@@ -414,9 +418,10 @@ class GaiaRoutineRunner extends ChangeNotifier {
     notifyListeners();
     final clock = Timer.periodic(tick, (_) => gate.checkTime());
     GaiaMessageStatus? status;
+    String? error;
     Object? failure;
     try {
-      status = await sendItem((
+      final ended = await sendItem((
         routine: routine,
         item: item,
         chatId: chatId,
@@ -432,8 +437,10 @@ class GaiaRoutineRunner extends ChangeNotifier {
         gate: gate,
         resume: resume,
       ));
-    } catch (error) {
-      failure = error;
+      status = ended?.status;
+      error = ended?.error;
+    } catch (thrown) {
+      failure = thrown;
     } finally {
       clock.cancel();
       this.gate = null;
@@ -465,7 +472,7 @@ class GaiaRoutineRunner extends ChangeNotifier {
         !gate.finished && (failure != null || status == GaiaMessageStatus.error)
         ? (
             status: GaiaRunItemStatus.failed,
-            reason: '${failure ?? 'the turn failed'}',
+            reason: '${failure ?? error ?? 'the turn failed'}',
           )
         : gate.result;
     await _setItemOf(
