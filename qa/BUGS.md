@@ -4888,6 +4888,7 @@ Entry format:
 - Steps: item 1 is stopped ("stopped by you", BUG-473) and the run pauses. Finish the field on the page by hand and press Resume, expecting item 1 to go on.
 - Actual: the run starts item 2. Item 1 stays parked; only its Retry would go on with it. This is §8.7's design, but after an attended handoff, where Resume does continue the item, the same button seems to mean "carry on with this one".
 - Expected: the paused run's Resume says what it does ("Resume: next item", or the parked item named with its Retry beside it).
+- Fixed (2026-11-29, uncommitted): a paused run's Resume reads "Resume: next item" while an item waits, with the tooltip "Runs <item> next. A parked item stays parked: its Retry runs it next." (`GaiaRunControls`), and a paused run's Retry now puts the item next (BUG-478). Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): run B paused on `1-one-page?r=s2` ("stopped by you"); the launch chat's card showed "Resume: next item" beside the parked row's Retry.
 
 ### BUG-476 [R2] A question card ended by a stopped turn tells the agent "aborted: Gaia is aborted."
 - Severity: Minor
@@ -4895,6 +4896,7 @@ Entry format:
 - Steps: as BUG-473: the turn is stopped while its `ask_user` card is open.
 - Actual: the `ask_user` tool result is "aborted: Gaia is aborted." (`gaia_chat_tools.dart`, the `_aborted` result for any card state other than accepted or rejected). The kill switch wasn't touched; the turn was only stopped.
 - Expected: a result that says the turn was stopped by the user (and the same for a control card).
+- Fixed (2026-11-29, uncommitted): a question, proposal or control card that ends with no answer gives "stopped: the user stopped this turn.", and "aborted: Gaia is aborted." only while Gaia is aborted (`GaiaChatTools._ended`); a permission card the same ("The user stopped this turn."). Tests: "a question card ended by a stopped turn says so, not that Gaia is aborted (BUG-476)"; the Abort tests in `gaia_tools_test.dart` now set the flag first, as Abort does. Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): a chat whose turn asked with `ask_user` (S/M/L) was stopped with the card open; the session log's tool result was "stopped: the user stopped this turn." (The attended `8-question` item handed off rather than asking, so this was a plain chat: the same code path.)
 
 ### BUG-477 [R3] Claude Code's auto-mode classifier refuses form steps Gaia's own gate allows: Submit, "Save and Continue", Enter, Ctrl+A
 - Severity: Major
@@ -4904,6 +4906,7 @@ Entry format:
 - Expected: in a routine item turn, `permit` and the submit gate (§8.6) decide; the classifier doesn't overrule an allowed submit or a page step. Not seen yet in a real item turn (the fixture runs submitted on localhost), so it's unknown whether Submit when sure gets through on a real site.
 - Notes: this turn wasn't a routine item turn (BUG-474), so the Stop at Submit setting played no part. Possible fixes: start Gaia's CLI with a permission mode Gaia picks (with its own `--permission-prompt-tool` deciding), or an allow rule for Gaia's MCP tools, and check a real item's submit with Submit when sure before relying on it.
 - Notes (2026-11-28, rest of the run): the classifier refused nothing in the ten real item turns, including Workday's page steps on Motorola and T-Mobile. Every item stopped before Submit (Stop at Submit), so a real submit in an item turn is still untested.
+- Fixed (2026-11-29, uncommitted): in a routine's item chat, Gaia's Claude Code starts with `--allowedTools mcp__gaia` (`ClaudeCodeRunner`, through `GaiaGatedTools.gated`), an allow rule for its own tools, which `permit` allows anyway, so an account in auto mode no longer has the classifier judge them there; the item's own gates decide. Other chats don't get the rule and keep the classifier as a check (a process started the other way is restarted). Juno's earlier routine submit went through without it, so the classifier doesn't always refuse; the rule takes out the chance. Checked on CLI 2.1.332 with a stub MCP server in auto mode: the tool's permission decision took 307 ms with no rule (a classifier call) and 2 ms with `--allowedTools mcp__probe`. Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): every item CLI's command line had `--allowedTools mcp__gaia`, and the items' `os_*` calls ran (one submitted, one retried and submitted). After narrowing it (same setup, fresh bundle), a plain chat's CLI had no `--allowedTools` while `5-skip`'s item CLI had it, and the item skipped as it should. Test: "only an item chat's tools are gated, so only its CLI allows Gaia's own tools by rule (BUG-477)". **Not checked:** a real-site submit the classifier would have refused; that can't be brought about on purpose.
 
 ### BUG-478 [R2] Retry on a parked item of a paused run only queues it last, with no sign anything happened
 - Severity: Minor
@@ -4911,6 +4914,7 @@ Entry format:
 - Steps: the run is paused with item 2 (NVIDIA) parked "stopped by you". Click Retry on NVIDIA.
 - Actual: the item is put back as `waiting` at the end of the queue, behind the eight items not yet run (`retry` in `gaia_routine_runner.dart`: "A paused run runs it on Resume run"). Nothing starts and nothing says it was queued, so it looks like the click did nothing. It runs only after Resume and the other eight items. IBM's earlier Retry did the same.
 - Expected: Retry says what it did ("Queued: runs after 8 more when you Resume"), or on a paused run starts that item next.
+- Fixed (2026-11-29, uncommitted): on a paused run, Retry puts the item before the waiting ones (`gaiaQueueRetry(next:)`), and every Retry says where it went in a toast: "Queued to run again" (or "Sent to the item as a note" with a note) and "It runs next when you resume the run.", "It runs after the N items still waiting.", "It runs next." or "It runs now." (`_noteQueued`). Tests: the paused-run retry test (now expects it first) and `gaiaQueueRetry`'s. Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): run B paused on its first item; tapping Retry on the card showed "Queued to run again · It runs next when you resume the run." with the item first of three waiting; after Resume it ran first, in its own chat (attempt 2), and submitted.
 
 ### BUG-479 [R3] When a run ends nothing comes to the front: the summary is only in the launch chat
 - Severity: Minor
@@ -4918,6 +4922,7 @@ Entry format:
 - Steps: let an attended run finish its last item with the Gaia window hidden or the side panel closed.
 - Actual: the run is written `done` and the summary goes into the launch chat (§12), and nothing else happens: no window, no toast, no notification. The user found out by opening Gaia.
 - Expected: the end of a run is shown: the side panel opens on the finished run, or Gaia shows the launch chat, or a notification says "Routine done: 4 ready, 6 skipped".
+- Fixed (2026-11-29, uncommitted): a run done, ended or paused at the plan line opens the side panel on it (pointing the launch card at it), unless the Gaia window is in front or another routine's launch card is open (`_runFinished`). Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): run A (`8-question`, `5-skip`, `1-one-page`, unattended) with the panel closed and Gaia hidden: when it ended the panel came up on its own (window visible) showing "3 of 3 · done", "1 submitted, 1 need you, 1 skipped" and the parked row's Retry.
 
 ### BUG-480 [R3] The finished run's card above the composer covers most of the chat and overlaps it
 - Severity: Minor
@@ -4926,6 +4931,8 @@ Entry format:
 - Actual (as Juno reported, no screenshot yet): the card took up most of the chat area. Scrolling up showed part of the chat behind it, and parts of the two overlapped.
 - Expected: the card has a height limit and scrolls inside it, or it shrinks once the run is done, and it never paints over the messages.
 - Notes: get a screenshot on the next run to pin down which widget overflows.
+- Cause: everything above the composer's field floats over the chat's foot (`GaiaChatBody`), the card had no height limit, and its fill was 5% white, so the messages showed through it.
+- Fixed (2026-11-29, uncommitted): the card is at most 40% of the chat's height (at least 160), its rows scroll inside under a fixed header, and its fill is solid (the hover tint over the scaffold colour). Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): a 12-item ended run (4 ready with note boxes, 8 skipped, put on the card in memory only) took the bottom ~40% of the window, the chat's summary stayed in full view above it, and a wheel over the card scrolled its rows under the header.
 
 ### BUG-481 [R3] Closing a finished run's card loses its ready items' "I submitted it", notes and Retry, and `/routine` doesn't bring it back
 - Severity: Major
@@ -4951,6 +4958,7 @@ Entry format:
 - Steps: during the run, read the card's or the panel's line, e.g. "3 of 10 · 2 ready, 1 skipped, 6 waiting".
 - Actual: `gaiaRunCounts` (`gaia_routines_tab.dart`) lists submitted, ready, need you, skipped, failed and waiting, not running, so the counts add up to 9 of 10. The running one shows only as "Now:".
 - Expected: "1 running" in the counts.
+- Fixed (2026-11-29, uncommitted): `gaiaRunCounts` lists running too. Test: "the counts take in the running item, so they add up (BUG-483)". Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): run A's panel during its third item read "2 of 3 · running" and "1 need you, 1 skipped, 1 running".
 
 ### BUG-484 [R3] The side panel goes away when an item chat opens, and Resume doesn't bring it back
 - Severity: Minor
@@ -4958,6 +4966,7 @@ Entry format:
 - Steps: attended run with the panel open. An item asks with `ask_user` or hands off, and its chat is opened (`openRoutineItemChat`), or you click an item name. Answer, then press Resume.
 - Actual: the panel is the Gaia window in `GaiaMode.panel`. Opening a chat switches that window to `GaiaMode.window`, so the panel is gone, and only `startRoutine` calls `openRoutinePanel`. Resume (button or hotkey) doesn't, so for most of the run the panel was closed and the run couldn't be followed.
 - Expected: when the item chat is put away, or on Resume, the window goes back to the panel while the run is running.
+- Fixed (2026-11-29, uncommitted): Resume (hotkey, the card's or the panel's button, notes typed in a handoff's chat, Raise cap) opens the panel when the run is running after it (`resumeRoutine`), and Esc or close on a live run's item or launch chat in the Gaia window goes to the panel instead of hiding (`dismiss`). Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): run B, paused, Gaia window on the launch chat: tapping "Resume: next item" switched the window to the panel; then with the retried item running, `openRoutineItemChat` showed its chat in the window, and dismissing it brought the panel back.
 
 ### BUG-485 [R2] A retried item's turn starts with "can see screen" off in its chat
 - Severity: Major

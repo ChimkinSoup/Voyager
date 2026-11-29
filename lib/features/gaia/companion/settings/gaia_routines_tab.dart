@@ -203,7 +203,7 @@ String gaiaRunStateLabel(GaiaRoutineRun run) => switch (run.state) {
 };
 
 /// "3 submitted, 1 ready, 2 need you": a run's items by status, the empty
-/// ones left out.
+/// ones left out. The running one too, so they add up (BUG-483).
 String gaiaRunCounts(GaiaRoutineRun run) {
   int count(GaiaRunItemStatus status) =>
       run.items.where((item) => item.status == status).length;
@@ -214,6 +214,7 @@ String gaiaRunCounts(GaiaRoutineRun run) {
       (GaiaRunItemStatus.needsYou, 'need you'),
       (GaiaRunItemStatus.skipped, 'skipped'),
       (GaiaRunItemStatus.failed, 'failed'),
+      (GaiaRunItemStatus.running, 'running'),
       (GaiaRunItemStatus.waiting, 'waiting'),
     ])
       if (count(status) > 0) '${count(status)} $label',

@@ -4351,9 +4351,21 @@ class GaiaController extends ChangeNotifier {
 
   /// Escape or close: hides, a floater opened over the Gaia window included,
   /// since it took the window's place (§3.3). Runs carry on (§14).
-  Future<void> dismiss() async {
+  /// [toPanel] for the close button or window close, not the hotkey's hide.
+  Future<void> dismiss({bool toPanel = false}) async {
     if (cropping != null) return finishCrop(null);
     if (_pickingUp) return cancelPickUp();
+    // A running run's item or launch chat closed: back to its side panel,
+    // which opening the chat took the window from (BUG-484).
+    if (routineRunner.run case final run?
+        when toPanel &&
+            run.state == GaiaRunState.running &&
+            layout == GaiaMode.window &&
+            currentChatId != null &&
+            (run.chatId == currentChatId ||
+                run.items.any((item) => item.chatId == currentChatId))) {
+      return openRoutinePanel();
+    }
     _window.hide();
     onScreen.value = false;
   }
@@ -6005,7 +6017,7 @@ class GaiaController extends ChangeNotifier {
     idle: gaiaUserIdle,
     hasChat: (chatId) => _chat(chatId) != null,
     submittedItem: _routineJob,
-    finished: _postRunSummary,
+    finished: _runFinished,
   )..addListener(_routineChanged);
 
   /// The Jobs tracker as routines need it (§7.3, §13.2), as last read: its
@@ -6106,6 +6118,27 @@ class GaiaController extends ChangeNotifier {
       await _postRunSummary(routine, next);
     }
     return null;
+  }
+
+  /// A run done, ended or paused at the plan line: its summary (§12), and
+  /// its side panel opened on it, so its end is seen with Gaia hidden or
+  /// the panel closed (BUG-479). Not over Gaia in front in another mode (the
+  /// window, a floater being typed in, a crop or pick-up), nor over another
+  /// routine's launch card.
+  Future<void> _runFinished(GaiaRoutine routine, GaiaRoutineRun run) async {
+    final launch = routineLaunch;
+    final shown = _window.shown;
+    if (!(shown != null && shown != GaiaMode.panel && _window.foreground) &&
+        (launch == null || launch.runId == run.id)) {
+      routineLaunch = (
+        routine:
+            routines.firstWhereOrNull((r) => r.id == run.routineId) ?? routine,
+        chatId: run.chatId,
+        runId: run.id,
+      );
+      unawaited(openRoutinePanel());
+    }
+    await _postRunSummary(routine, run);
   }
 
   /// The run's summary in its launch chat (§12), once it's done, ended or
@@ -6252,10 +6285,19 @@ class GaiaController extends ChangeNotifier {
   /// The Resume hotkey's combo (§11.2), as the settings have it.
   String get _resumeCombo => gaiaComboFor(GaiaKeybind.resume, keybinds);
 
-  /// The Resume hotkey or the panel's button (§9.3, §11.2): an attended
-  /// handoff goes on with [notes], or a paused run resumes.
-  Future<void> resumeRoutine({String? notes}) =>
-      routineRunner.resume(notes: notes);
+  /// The Resume hotkey or a Resume button (§9.3, §11.2): an attended
+  /// handoff goes on with [notes], or a paused run resumes, with [tokenCap]
+  /// when given. The side panel comes back to follow it (BUG-484).
+  Future<void> resumeRoutine({String? notes, int? tokenCap}) async {
+    // Nothing to resume: the panel stays as it was.
+    final waited =
+        routineRunner.handoff != null ||
+        routineRunner.run?.state == GaiaRunState.paused;
+    await routineRunner.resume(notes: notes, tokenCap: tokenCap);
+    if (waited && routineRunner.run?.state == GaiaRunState.running) {
+      await openRoutinePanel();
+    }
+  }
 
   /// A note on parked [item] of [run] (§10.2): kept on the item, added to
   /// the routine's `answers.md` under its question when [toBank], and the
@@ -6340,15 +6382,6 @@ class GaiaController extends ChangeNotifier {
       );
       return _giveBack(chatId, text, images, files);
     }
-    final kept = routineRunner.run;
-    _note(
-      'Sent to the item as a note',
-      kept?.id != run.id
-          ? 'It runs again with your note.'
-          : kept!.state == GaiaRunState.paused
-          ? 'It runs again with your note when you resume the run.'
-          : 'It runs again with your note, after the items still waiting.',
-    );
   }
 
   /// Runs parked [item] of [run] again (§10.2), with [note] added.
@@ -6363,6 +6396,7 @@ class GaiaController extends ChangeNotifier {
     if (routine == null) return 'Its routine is gone.';
     final error = await routineRunner.retry(routine, run, item, note: note);
     if (error == null) {
+      _noteQueued(item, withNote: note?.trim().isNotEmpty ?? false);
       // A finished run opened again shows on its card as live.
       if (routineLaunch case final launch? when launch.runId == run.id) {
         routineLaunch = (
@@ -6376,6 +6410,39 @@ class GaiaController extends ChangeNotifier {
       unawaited(_giveBackToRun());
     }
     return error;
+  }
+
+  /// Says where retried [item] went in the queue (BUG-478): its row leaves
+  /// the parked ones, and a waiting item shows nowhere on the card.
+  void _noteQueued(GaiaRunItem item, {required bool withNote}) {
+    final run = routineRunner.run;
+    final at =
+        run?.items.indexWhere(
+          (kept) =>
+              kept.url == item.url &&
+              kept.chatId == item.chatId &&
+              kept.status == GaiaRunItemStatus.waiting,
+        ) ??
+        -1;
+    if (run == null || at < 0) return;
+    final ahead = run.items
+        .take(at)
+        .where((kept) => kept.status == GaiaRunItemStatus.waiting)
+        .length;
+    final busy = run.items.any(
+      (kept) => kept.status == GaiaRunItemStatus.running,
+    );
+    _note(
+      withNote ? 'Sent to the item as a note' : 'Queued to run again',
+      run.state == GaiaRunState.paused
+          ? 'It runs next when you resume the run.'
+          : ahead > 0
+          ? 'It runs after the $ahead ${ahead == 1 ? 'item' : 'items'} '
+                'still waiting.'
+          : busy
+          ? 'It runs next.'
+          : 'It runs now.',
+    );
   }
 
   /// The side panel (§11): the Gaia window docked to the right edge, on top,

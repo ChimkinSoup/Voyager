@@ -70,6 +70,9 @@ abstract final class SecureClipboard {
       await Future<void>.delayed(blankBeforeClear);
       // A note copied meanwhile has its own clear coming.
       if (_clear != null) return;
+      // Nor what the user copied meanwhile (null again when backgrounded).
+      final after = await Clipboard.getData(Clipboard.kTextPlain);
+      if (after != null && after.text != ' ') return;
       await _android.invokeMethod<void>('clear');
       return;
     }

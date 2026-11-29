@@ -44,6 +44,13 @@ const kGaiaKeptResultTools = {
   'project_read',
 };
 
+/// [GaiaTurnTools] whose own tools have gates of their own while [gated]:
+/// a routine's item chat (GAIA_ROUTINES_HLD.md §8.6), where a CLI's own
+/// check mustn't overrule them (BUG-477).
+abstract interface class GaiaGatedTools {
+  bool get gated;
+}
+
 /// [GaiaTurnTools] that keep what a kept-result tool answered, by the
 /// backend's id for the call.
 abstract interface class GaiaResultKeeper {

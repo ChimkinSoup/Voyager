@@ -112,7 +112,8 @@ typedef GaiaControlHost = ({
 /// In Auto (GAIA_AUTONOMY_HLD.md §4), which [isAuto] asks the main instance at
 /// each call, actions and the CLI's prompts raise no card: what ran goes in one
 /// activity card for the turn (§7), through [onActivity].
-class GaiaChatTools implements GaiaTurnTools, GaiaResultKeeper {
+class GaiaChatTools
+    implements GaiaTurnTools, GaiaResultKeeper, GaiaGatedTools {
   GaiaChatTools({
     required this.chatId,
     required this.cards,
@@ -170,6 +171,9 @@ class GaiaChatTools implements GaiaTurnTools, GaiaResultKeeper {
   /// every call goes through it. Null outside an item chat.
   final GaiaRoutineGate? routine;
 
+  @override
+  bool get gated => routine != null;
+
   /// The turn starts, or stops, waiting on a card: input in its window
   /// meanwhile isn't the user taking it over (BUG-473).
   final void Function(bool waiting)? onWait;
@@ -187,6 +191,15 @@ class GaiaChatTools implements GaiaTurnTools, GaiaResultKeeper {
     text: 'aborted: Gaia is aborted.',
     isError: true,
   );
+
+  /// A card ended with no answer: by the kill switch, or by the turn being
+  /// stopped, which isn't Gaia aborted (BUG-476).
+  GaiaToolResult get _ended => aborted()
+      ? _aborted
+      : const GaiaToolResult(
+          text: 'stopped: the user stopped this turn.',
+          isError: true,
+        );
 
   /// The turn's activity card (§7): its id once anything ran, what ran, newest
   /// last and at most [_maxActivity], and how much in all.
@@ -386,7 +399,7 @@ class GaiaChatTools implements GaiaTurnTools, GaiaResultKeeper {
         text: 'The user dismissed the question without answering.',
         isError: false,
       ),
-      _ => _aborted,
+      _ => _ended,
     };
   }
 
@@ -461,7 +474,7 @@ class GaiaChatTools implements GaiaTurnTools, GaiaResultKeeper {
       default:
         proposals.drop(id);
         onCard(card.decided(answer.state));
-        return _aborted;
+        return _ended;
     }
   }
 
@@ -540,7 +553,7 @@ class GaiaChatTools implements GaiaTurnTools, GaiaResultKeeper {
               message: message.isEmpty ? null : message,
             ),
           );
-          if (answer.state != GaiaCardState.rejected) return _aborted;
+          if (answer.state != GaiaCardState.rejected) return _ended;
           return GaiaToolResult(
             text: [
               'The user declined. Ran $ran of $total $stepWord.',
@@ -752,7 +765,10 @@ class GaiaChatTools implements GaiaTurnTools, GaiaResultKeeper {
           _ => 'The user declined.',
         },
       ),
-      _ => (allow: false, message: 'Gaia is aborted.'),
+      _ => (
+        allow: false,
+        message: aborted() ? 'Gaia is aborted.' : 'The user stopped this turn.',
+      ),
     };
   }
 }

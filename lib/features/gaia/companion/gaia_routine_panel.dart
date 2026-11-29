@@ -487,6 +487,9 @@ class GaiaRunControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final runner = controller.routineRunner;
+    final next = run.items.firstWhereOrNull(
+      (item) => item.status == GaiaRunItemStatus.waiting,
+    );
     return Wrap(
       spacing: 8,
       runSpacing: 6,
@@ -506,17 +509,22 @@ class GaiaRunControls extends StatelessWidget {
             icon: Icons.play_arrow,
             size: 30,
             padding: 12,
-            onPressed: () => runner.resume(
+            onPressed: () => controller.resumeRoutine(
               tokenCap: run.usage.counted + (runner.routine?.tokenCap ?? 0),
             ),
           )
         else if (run.state == GaiaRunState.paused)
+          // It starts the next waiting item, not a parked one (BUG-475).
           GaiaButton(
-            label: 'Resume run',
+            label: next == null ? 'Resume run' : 'Resume: next item',
             icon: Icons.play_arrow,
             size: 30,
             padding: 12,
-            onPressed: runner.resume,
+            tooltip: next == null
+                ? null
+                : 'Runs ${next.label} next. A parked item stays parked: '
+                      'its Retry runs it next.',
+            onPressed: controller.resumeRoutine,
           ),
         GaiaButton(
           label: 'End run',

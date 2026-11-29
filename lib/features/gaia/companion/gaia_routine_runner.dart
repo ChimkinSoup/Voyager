@@ -519,9 +519,9 @@ class GaiaRoutineRunner extends ChangeNotifier {
   }
 
   /// Puts parked [item] of [of] back in the queue with [note] (§10.2): in
-  /// the run under way here, after the items still waiting; a finished run
-  /// opens again to run it, a short run of the items retried. Why it can't,
-  /// when it can't.
+  /// the run under way here, after the items still waiting, or next when
+  /// it's paused (BUG-478); a finished run opens again to run it, a short
+  /// run of the items retried. Why it can't, when it can't.
   Future<String?> retry(
     GaiaRoutine of,
     GaiaRoutineRun inRun,
@@ -534,10 +534,17 @@ class GaiaRoutineRunner extends ChangeNotifier {
     final index = target.items.indexWhere(
       (kept) => kept.url == item.url && kept.chatId == item.chatId,
     );
-    if (index < 0 || !gaiaItemParked(target.items[index])) return null;
-    final queued = gaiaQueueRetry(target, index, note: note);
+    if (index < 0 || !gaiaItemParked(target.items[index])) {
+      return "It isn't parked any more.";
+    }
+    final queued = gaiaQueueRetry(
+      target,
+      index,
+      note: note,
+      next: target.state == GaiaRunState.paused,
+    );
     if (identical(target, current)) {
-      // A paused run runs it on Resume run.
+      // A paused run runs it first on Resume run.
       await _put(queued);
       return null;
     }
@@ -547,7 +554,7 @@ class GaiaRoutineRunner extends ChangeNotifier {
     }
     if (target.state != GaiaRunState.done &&
         target.state != GaiaRunState.ended) {
-      return null;
+      return "Its run isn't done or ended yet.";
     }
     routine = of;
     await _put(

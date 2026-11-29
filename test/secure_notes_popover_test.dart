@@ -313,6 +313,18 @@ void main() {
         expect(calls.map((call) => call.method), ['copy']);
       });
 
+      testWidgets('leaves something copied during the blank alone', (
+        tester,
+      ) async {
+        await SecureClipboard.copy('the pin is 4821');
+        await tester.pump(const Duration(seconds: 31));
+        clipboard = 'a link from another app';
+
+        await tester.pump(SecureClipboard.blankBeforeClear);
+        expect(clipboard, 'a link from another app');
+        expect(calls.map((call) => call.method), ['copy', 'copy']);
+      });
+
       testWidgets('a note copied during the blank keeps its 30 seconds', (
         tester,
       ) async {

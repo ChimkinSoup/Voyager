@@ -400,6 +400,8 @@ void main() {
     test('Abort voids a proposal, and nothing is committed', () async {
       final result = tools().call('propose_todo', {});
       await pumpEventQueue();
+      // As Abort does: the flag, then the cards.
+      aborted = true;
       cards.voidAll();
       expect(
         await result,
@@ -529,6 +531,7 @@ void main() {
       () async {
         final result = tools().call('ask_user', {'question': 'Q?'});
         await pumpEventQueue();
+        aborted = true;
         cards.voidAll();
         expect(
           await result,
@@ -925,6 +928,7 @@ void main() {
       test('voided while waiting, as by Abort, it refuses', () async {
         final result = tools().call('os_key', {'keys': 'A'});
         await pumpEventQueue();
+        aborted = true;
         cards.voidAll();
         final answer = await result;
         expect(answer.text, contains('aborted'));

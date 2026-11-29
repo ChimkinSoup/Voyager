@@ -110,15 +110,22 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
         : runner.run?.id == launch.runId
         ? runner.run
         : controller.routineRuns.firstWhereOrNull((r) => r.id == launch.runId);
+    final (body, foot) = run == null ? _launch(launch.routine) : _status(run);
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(14, 10, 10, 12),
       decoration: BoxDecoration(
-        color: GaiaInk.hover,
+        // Solid: it floats over the chat's foot, which scrolls under it
+        // (BUG-480).
+        color: Color.alphaBlend(
+          GaiaInk.hover,
+          Theme.of(context).scaffoldBackgroundColor,
+        ),
         borderRadius: BorderRadius.circular(GaiaRadius.panel),
         border: Border.all(color: GaiaInk.hairline),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
@@ -144,13 +151,23 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
             ],
           ),
           const SizedBox(height: 8),
-          if (run == null) ..._launch(launch.routine) else ..._status(run),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: body,
+              ),
+            ),
+          ),
+          // The buttons stay in view under the rows that scroll.
+          ...foot,
         ],
       ),
     );
   }
 
-  List<Widget> _launch(GaiaRoutine routine) {
+  /// The form's rows, and its Start row under them.
+  (List<Widget>, List<Widget>) _launch(GaiaRoutine routine) {
     final urls = _urls;
     final duplicates = gaiaDuplicateUrls(
       urls,
@@ -158,7 +175,7 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
       widget.controller.trackedUrls,
     );
     final count = urls.length - duplicates.length + _kept.length;
-    return [
+    return ([
       CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.enter, control: true): () {
@@ -251,6 +268,7 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
             style: GaiaType.label.copyWith(color: kGaiaStatusRose),
           ),
         ),
+    ], [
       const SizedBox(height: 8),
       Row(
         children: [
@@ -273,10 +291,11 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
           ),
         ],
       ),
-    ];
+    ]);
   }
 
-  List<Widget> _status(GaiaRoutineRun run) {
+  /// The run's rows, and its controls under them while it's live.
+  (List<Widget>, List<Widget>) _status(GaiaRoutineRun run) {
     final controller = widget.controller;
     final runner = controller.routineRunner;
     final live = runner.run?.id == run.id;
@@ -292,7 +311,7 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
       (item) => item.status == GaiaRunItemStatus.running,
     );
     final posting = runner.gate?.posting;
-    return [
+    return ([
       Text(
         '$done of ${run.items.length} · ${gaiaRunCounts(run)}',
         style: GaiaType.label.copyWith(color: GaiaInk.dim),
@@ -354,6 +373,7 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
           ),
         ),
       ],
+    ], [
       if (live) ...[
         const SizedBox(height: 8),
         Row(
@@ -373,7 +393,7 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
           ],
         ),
       ],
-    ];
+    ]);
   }
 
   static String _statusName(GaiaRunItemStatus status) => switch (status) {

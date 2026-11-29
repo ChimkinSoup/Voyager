@@ -452,6 +452,11 @@ class ClaudeCodeRunner
       await _writeRewinds();
       cut = null;
     }
+    // Only an item chat's own tools go by rule (BUG-477).
+    final gated = switch (tools) {
+      GaiaGatedTools(:final gated) => gated,
+      _ => false,
+    };
     var process = _live.remove(chatId);
     String? sessionFile;
     // One that never started a session (a resume that found none) is on
@@ -469,6 +474,7 @@ class ClaudeCodeRunner
             process.model != model ||
             process.effort != effort ||
             process.configDir != configDir ||
+            process.gated != gated ||
             !process.started ||
             (cut != null && process.cut != cut) ||
             !setEquals(process.directories, directories))) {
@@ -500,6 +506,7 @@ class ClaudeCodeRunner
         cut: cut,
         fork: forking,
         toolless: toolless,
+        gated: gated,
         sessionArgs: [
           if (instructions != null) ...[
             '--append-system-prompt-file',
@@ -662,6 +669,7 @@ class ClaudeCodeRunner
         cut: null,
         fork: null,
         toolless: false,
+        gated: false,
         sessionArgs: ['--session-id', sessionId],
       );
     } on ProcessException catch (error) {
@@ -817,6 +825,7 @@ class ClaudeCodeRunner
       cut: cut,
       fork: null,
       toolless: false,
+      gated: process.gated,
       sessionArgs: ['--resume', turn.sessionId, ...cut.args],
     );
     check.tokensFor = process.tokensFor;
@@ -1038,6 +1047,7 @@ class _ClaudeProcess {
     this.sessionId,
     this.cut,
     this.fork,
+    this.gated,
   ) {
     _process.stdout
         .transform(utf8.decoder)
@@ -1075,6 +1085,7 @@ class _ClaudeProcess {
     required _Rewind? cut,
     required GaiaForkCut? fork,
     required bool toolless,
+    required bool gated,
     required List<String> sessionArgs,
   }) async {
     await Directory(workingDirectory).create(recursive: true);
@@ -1110,6 +1121,13 @@ class _ClaudeProcess {
             'stdio',
             '--disallowedTools',
             'AskUserQuestion',
+            // In an item chat, Gaia's own tools by rule, as
+            // [GaiaChatTools.permit] allows them anyway: an account in auto
+            // mode would otherwise have its classifier overrule the item's
+            // gates on a submit or a page step (BUG-477). A rule skips the
+            // classifier (checked on 2.1.332: the decision took 2 ms with it,
+            // 307 ms without). Other chats keep the classifier as a check.
+            if (gated) ...['--allowedTools', 'mcp__$kGaiaMcpServer'],
           ],
           '--model',
           model,
@@ -1137,6 +1155,7 @@ class _ClaudeProcess {
       sessionId,
       cut,
       fork,
+      gated,
     );
     // Registers the `sdk` server the config names; the CLI then lists its
     // tools through [_answer].
@@ -1165,6 +1184,10 @@ class _ClaudeProcess {
 
   /// The session it forked (GAIA_FORKING_HLD.md §5.3), or null.
   final GaiaForkCut? fork;
+
+  /// Started with Gaia's own tools allowed by rule: an item chat's
+  /// (BUG-477).
+  final bool gated;
 
   /// [kill] was called.
   var killed = false;

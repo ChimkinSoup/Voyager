@@ -335,24 +335,34 @@ String gaiaRetryMessage(String? notes, {String? answers}) => [
 ].join('\n');
 
 /// [run] with item [index] back in the queue (§10.2): waiting, after the
-/// items still waiting, with [note] added to its notes.
-GaiaRoutineRun gaiaQueueRetry(GaiaRoutineRun run, int index, {String? note}) {
+/// items still waiting, or before them when [next] (a paused run's Retry,
+/// BUG-478), with [note] added to its notes.
+GaiaRoutineRun gaiaQueueRetry(
+  GaiaRoutineRun run,
+  int index, {
+  String? note,
+  bool next = false,
+}) {
   final item = run.items[index];
   final added = note?.trim() ?? '';
   final notes = [
     if (item.notes case final kept? when kept.trim().isNotEmpty) kept.trim(),
     if (added.isNotEmpty) added,
   ].join('\n');
+  final rest = [...run.items.take(index), ...run.items.skip(index + 1)];
+  final waiting = rest.indexWhere(
+    (kept) => kept.status == GaiaRunItemStatus.waiting,
+  );
   return run.copyWith(
-    items: [
-      ...run.items.take(index),
-      ...run.items.skip(index + 1),
-      item.copyWith(
-        status: GaiaRunItemStatus.waiting,
-        clearReason: true,
-        notes: notes.isEmpty ? null : notes,
+    items: rest
+      ..insert(
+        next && waiting >= 0 ? waiting : rest.length,
+        item.copyWith(
+          status: GaiaRunItemStatus.waiting,
+          clearReason: true,
+          notes: notes.isEmpty ? null : notes,
+        ),
       ),
-    ],
   );
 }
 

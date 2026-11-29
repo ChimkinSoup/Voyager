@@ -7,6 +7,7 @@ import 'package:voyager/features/gaia/companion/gaia_chat_tools.dart';
 import 'package:voyager/features/gaia/companion/gaia_commands.dart';
 import 'package:voyager/features/gaia/companion/gaia_routine_runner.dart';
 import 'package:voyager/features/gaia/companion/gaia_routines.dart';
+import 'package:voyager/features/gaia/companion/settings/gaia_routines_tab.dart';
 import 'package:voyager/features/gaia/host/gaia_actions.dart';
 import 'package:voyager/features/gaia/host/gaia_window_context.dart'
     show gaiaAddressUrl, gaiaTabTitle;
@@ -1009,10 +1010,51 @@ void main() {
       expect(waits, [true, false]);
     });
 
+    test('a question card ended by a stopped turn says so, not that Gaia '
+        'is aborted (BUG-476)', () async {
+      final cards = GaiaCards();
+      var aborted = false;
+      final chat = GaiaChatTools(
+        chatId: 'c1',
+        cards: cards,
+        onCard: (_) {},
+        read: (_, _) async => '',
+        screen: (_, _) async => _ok,
+        proposals: (
+          prepare: (_, _, _) => throw UnimplementedError(),
+          commit: (_, _, _) => throw UnimplementedError(),
+          drop: (_) {},
+        ),
+        control: (
+          plan: (_, _, _) async => {'auto': true, 'steps': const []},
+          run: (_, {required once}) async => {'ran': 0, 'steps': const []},
+          drop: (_) {},
+        ),
+        aborted: () => aborted,
+      );
+      Future<GaiaToolResult> ask() async {
+        final answer = chat.call('ask_user', const {'question': 'Salary?'});
+        await Future<void>.delayed(Duration.zero);
+        cards.voidAll(chatId: 'c1');
+        return answer;
+      }
+
+      expect((await ask()).text, 'stopped: the user stopped this turn.');
+      aborted = true;
+      // Refused up front while aborted, as before.
+      expect((await ask()).text, 'aborted: Gaia is aborted.');
+    });
+
     test('outside an item chat, the routine tools are refused', () async {
       final result = await tools().call('report_posting', const {'fit': 'go'});
       expect(result.isError, isTrue);
       expect(result.text, contains("only for a routine's item chats"));
+    });
+
+    test("only an item chat's tools are gated, so only its CLI allows Gaia's "
+        'own tools by rule (BUG-477)', () {
+      expect(tools(routine: _gate()).gated, isTrue);
+      expect(tools().gated, isFalse);
     });
 
     test("the CLI's shell is refused in an item chat, even in Auto", () async {
@@ -1842,7 +1884,8 @@ void main() {
     });
 
     test(
-      'a retry in a run under way waits its turn after the others',
+      "a paused run's Retry puts the item next, before the waiting ones "
+      '(BUG-478)',
       () async {
         final made = runner((turn, _) async {
           await turn.gate.call('report_posting', {
@@ -1863,10 +1906,10 @@ void main() {
         expect(run.state, GaiaRunState.paused);
         expect(
           [for (final item in run.items) item.url.split('/').last],
-          ['1', '2', '0'],
+          ['0', '1', '2'],
         );
-        expect(run.items.last.status, GaiaRunItemStatus.waiting);
-        expect(run.items.last.notes, 'x');
+        expect(run.items.first.status, GaiaRunItemStatus.waiting);
+        expect(run.items.first.notes, 'x');
       },
     );
   });
@@ -1896,6 +1939,31 @@ void main() {
     expect(queued.items.last.reason, isNull);
     expect(queued.items.last.notes, 'Start: May 4\n30/h');
     expect(gaiaNoteQuestion(run.items.first), 'Salary?');
+    // A paused run's Retry runs it next (BUG-478).
+    final next = gaiaQueueRetry(run, 0, next: true);
+    expect([for (final item in next.items) item.url], [
+      'https://a.io/1',
+      'https://a.io/2',
+    ]);
+    expect(next.items.first.status, GaiaRunItemStatus.waiting);
+  });
+
+  test('the counts take in the running item, so they add up (BUG-483)', () {
+    final now = DateTime.utc(2026, 11, 28);
+    final run = GaiaRoutineRun(
+      id: 'run',
+      createdAt: now,
+      updatedAt: now,
+      routineId: 'r1',
+      deviceId: 'd',
+      startedAt: now,
+      items: const [
+        GaiaRunItem(url: 'https://a.io/1', status: GaiaRunItemStatus.ready),
+        GaiaRunItem(url: 'https://a.io/2', status: GaiaRunItemStatus.running),
+        GaiaRunItem(url: 'https://a.io/3'),
+      ],
+    );
+    expect(gaiaRunCounts(run), '1 ready, 1 running, 1 waiting');
   });
 
   test('an attended ask_user is a handoff: its wait is not the item\'s '

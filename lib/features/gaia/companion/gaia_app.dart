@@ -1126,7 +1126,7 @@ class _Header extends StatelessWidget {
             GaiaButton(
               icon: Icons.close,
               size: 34,
-              onPressed: controller.dismiss,
+              onPressed: () => controller.dismiss(toPanel: true),
             ),
             const SizedBox(width: 12),
           ],
@@ -7455,23 +7455,30 @@ class _ComposerState extends State<_Composer> {
       pasteImage: _pasteImage,
       child: routine == null || routine.chatId != controller.currentChatId
           ? composer
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final side = max(
-                      12.0,
-                      (constraints.maxWidth - _column) / 2 - 12,
-                    );
-                    return Padding(
+          // At most part of the chat's height, scrolling inside past it
+          // (BUG-480).
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                final side = max(
+                  12.0,
+                  (constraints.maxWidth - _column) / 2 - 12,
+                );
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
                       padding: EdgeInsets.fromLTRB(side, 8, side, 0),
-                      child: GaiaRoutineCard(controller: controller),
-                    );
-                  },
-                ),
-                composer,
-              ],
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: max(160, constraints.maxHeight * 0.4),
+                        ),
+                        child: GaiaRoutineCard(controller: controller),
+                      ),
+                    ),
+                    composer,
+                  ],
+                );
+              },
             ),
     );
   }
