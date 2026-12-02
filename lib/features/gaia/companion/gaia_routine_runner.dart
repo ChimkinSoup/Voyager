@@ -40,6 +40,7 @@ class GaiaRoutineRunner extends ChangeNotifier {
     required this.hasChat,
     required this.submittedItem,
     required this.finished,
+    this.contextWindow,
     this.gap = const Duration(seconds: 2),
     this.tick = const Duration(seconds: 15),
     DateTime Function()? clock,
@@ -47,6 +48,10 @@ class GaiaRoutineRunner extends ChangeNotifier {
 
   /// Keeps the run as it is now.
   final Future<void> Function(GaiaRoutineRun run) save;
+
+  /// The context window of the model [GaiaTier] runs on, when known: the
+  /// context ceiling stays under it (§8.5, BUG-516).
+  final int? Function(GaiaTier tier)? contextWindow;
 
   /// Runs an item's turn to its end; its reply's status and the error it
   /// ended on, null when none.
@@ -107,6 +112,9 @@ class GaiaRoutineRunner extends ChangeNotifier {
   ({String chatId, String reason})? handoff;
   Completer<String?>? _handoffAnswer;
 
+  /// Whether the notes [_handoffAnswer] got went to the answer bank.
+  var _handoffSaved = false;
+
   /// What the run waits on the user for, attended (§9.3): a handoff, or an
   /// item's `ask_user`; null when it isn't.
   String? get waitingOnYou => handoff?.reason ?? gate?.asking;
@@ -140,8 +148,13 @@ class GaiaRoutineRunner extends ChangeNotifier {
   /// Runs on from where the paused run stopped, with a [tokenCap] for this
   /// run only when given (§8.8.1). In an attended handoff, the item goes on
   /// in its own chat with [notes] (§9.3).
-  Future<void> resume({int? tokenCap, String? notes}) async {
+  Future<void> resume({
+    int? tokenCap,
+    String? notes,
+    bool saved = false,
+  }) async {
     if (_handoffAnswer case final answer? when !answer.isCompleted) {
+      _handoffSaved = saved;
       answer.complete(notes ?? '');
       return;
     }
@@ -373,7 +386,8 @@ class GaiaRoutineRunner extends ChangeNotifier {
       }
       final notes = await _handoff(chatId, ended.reason ?? '');
       if (notes == null) return;
-      resume = gaiaResumeMessage(notes);
+      resume = gaiaResumeMessage(notes, saved: _handoffSaved);
+      _handoffSaved = false;
       posting = gate.posting;
       await _setItemOf(
         chatId,
@@ -411,6 +425,7 @@ class GaiaRoutineRunner extends ChangeNotifier {
       focused: () => focused(chatId),
       stopTurn: (why) => unawaited(stopItem(chatId, why)),
       posting: posting,
+      window: contextWindow?.call(routine.tier),
       idle: idle,
       clock: _clock,
     )..changed = notifyListeners;

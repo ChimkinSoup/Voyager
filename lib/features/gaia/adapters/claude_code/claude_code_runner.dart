@@ -1128,6 +1128,11 @@ class _ClaudeProcess {
             // classifier (checked on 2.1.332: the decision took 2 ms with it,
             // 307 ms without). Other chats keep the classifier as a check.
             if (gated) ...['--allowedTools', 'mcp__$kGaiaMcpServer'],
+            // An item chat's only built-in is Read, for an upload (§14).
+            // `Agent` asks no permission, so [GaiaChatTools.permit] never
+            // saw it, nor its subagent's WebFetch (BUG-491). Gaia's MCP
+            // tools aren't built-ins, so they stay.
+            if (gated) ...['--tools', 'Read'],
           ],
           '--model',
           model,
@@ -1370,8 +1375,10 @@ class _ClaudeProcess {
       if (error != null) _settle(error);
     }
     // A result before any turn: the resume was refused.
-    if (event case ClaudeResult(:final text, cliStarted: false)
-        when _turn == null) {
+    if (event case ClaudeResult(
+      :final text,
+      cliStarted: false,
+    ) when _turn == null) {
       _settle(text.isEmpty ? 'it ended the session' : text);
     }
     if (event is ClaudeResult && !_ends(event)) return;

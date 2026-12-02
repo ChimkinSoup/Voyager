@@ -41,6 +41,7 @@ class GaiaOsReads {
     GaiaForegroundWindow? Function(int hwnd)? describe,
     Future<void> Function(Duration)? wait,
     DateTime Function()? now,
+    bool Function(int hwnd)? dialog,
   }) : _voyagerPid = voyagerPid ?? pid,
        _target = target ?? gaiaOsTarget,
        _scan = scan ?? _scanWindow,
@@ -51,7 +52,8 @@ class GaiaOsReads {
        _clipboard = clipboard ?? gaiaReadClipboard,
        _describe = describe ?? _describeWindow,
        _wait = wait ?? Future<void>.delayed,
-       _now = now ?? DateTime.now;
+       _now = now ?? DateTime.now,
+       _dialog = dialog ?? gaiaShowsDialog;
 
   final int Function() companionPid;
   final List<String> Function() exclusions;
@@ -79,6 +81,7 @@ class GaiaOsReads {
   final GaiaForegroundWindow? Function(int hwnd) _describe;
   final Future<void> Function(Duration) _wait;
   final DateTime Function() _now;
+  final bool Function(int hwnd) _dialog;
 
   /// How often a read waiting on `until` or `gone` looks again.
   static const _pollEvery = Duration(milliseconds: 500);
@@ -274,7 +277,8 @@ class GaiaOsReads {
         'Each control: its type, its name, = its value, then '
             '[left,top widthxheight] in physical screen pixels. Indented '
             "under what it's in, and with no name when it has the name of "
-            "what it's in. (checked), (mixed) or (selected) when it is.",
+            "what it's in. (checked), (mixed) or (selected) when it is, and "
+            "(disabled) for a field that can't be used yet.",
         ?waited,
         if (filtered) 'Only the controls that match, each under what it\'s in.',
         if (offscreen)
@@ -313,7 +317,9 @@ class GaiaOsReads {
             browser: browser,
             region: region,
             matching: text,
-            pageOnly: browser,
+            // A browser's own dialog, as its file dialog over its window,
+            // has no page (BUG-561).
+            pageOnly: browser && !_dialog(window.hwnd),
           ) ??
           (throw GaiaReadException(_stuck));
       _checkAddress(window, scan.url, browser: browser);
@@ -602,10 +608,9 @@ class GaiaOsReads {
     if (timeout != null && (timeout is! num || timeout <= 0)) {
       throw GaiaReadException('timeout needs a number of seconds above 0.');
     }
-    if (until == null && gone == null) {
-      if (timeout == null) return null;
-      throw GaiaReadException('timeout needs until or gone to wait for.');
-    }
+    // A timeout with nothing to wait for is a plain read: failing it cost a
+    // read each time (BUG-514).
+    if (until == null && gone == null) return null;
     final seconds = ((timeout as num?) ?? 10).clamp(0, 30);
     return (
       until: until,

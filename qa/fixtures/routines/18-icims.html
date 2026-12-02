@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Talentish — QA Analyst Co-op</title>
+<style>
+body{font-family:sans-serif;max-width:680px;margin:30px auto}
+label,.lbl{display:block;margin:16px 0 4px}
+input,select{padding:6px;width:100%;box-sizing:border-box}
+.popup{position:absolute;background:#fff;border:1px solid #666;box-shadow:0 2px 8px #0005;z-index:9;list-style:none;margin:0;padding:0}
+.popup [role=option]{padding:6px 10px;cursor:pointer}
+.chip{display:inline-block;background:#ddd;border-radius:10px;padding:2px 8px;margin:4px 4px 0 0}
+#actions{margin-top:24px}
+</style></head><body>
+<h1>QA Analyst Co-op, Talentish</h1>
+<p>Location: Toronto, Ontario, Canada. Summer 2027, 4 months. Open to students enrolled in a Canadian post-secondary program.</p>
+<p>Test our hiring tools by hand and with scripts. Fields marked * are required.</p>
+<form id="f" onsubmit="event.preventDefault();done()">
+<h2>Candidate Profile</h2>
+<label for="first">First Name *</label><input id="first" required>
+<label for="industry">Current Industry *</label>
+<select id="industry" required>
+<option value="">Select...</option>
+<option selected>Software &amp; IT Services</option>
+<option>Healthcare</option>
+<option>Retail</option>
+<option>Education</option>
+</select>
+<span class="lbl" id="deg-l">Highest Degree *</span>
+<input id="deg" role="combobox" aria-autocomplete="list" aria-label="— Type to Search —" autocomplete="off">
+<span class="lbl">Start year *</span>
+<select id="year"><option value=""></option><option>2023</option><option>2024</option><option>2025</option></select>
+<h2>Social Network URLs</h2>
+<input type="text" id="socialNetworkAccounts--linkedInAccount" name="linkedInAccount" aria-label="Please provide the URL to your LinkedIn profile.">
+<h2>Skills</h2>
+<div id="skills-box"><input id="skills" aria-label="Type to Add Skills" placeholder="Search" autocomplete="off"></div>
+<div id="chips"></div>
+<div id="actions"><button type="submit">Submit application</button></div>
+</form>
+<p id="log"></p>
+<p id="result" role="status"></p>
+<script>
+// What reached the page, for the live checks: keys with their target, the
+// select's changes, and whether a Ctrl+A selected the page.
+window.qaLog=[];
+function log(s){qaLog.push(s);document.getElementById('log').textContent=qaLog.slice(-12).join(' | ');}
+document.addEventListener('keydown',e=>log('key '+(e.ctrlKey?'Ctrl+':'')+e.key+' @'+(e.target.id||e.target.tagName)),true);
+document.addEventListener('keyup',e=>{if(e.ctrlKey&&e.key.toLowerCase()==='a'){const s=String(getSelection());log('selection '+s.length);}},true);
+const ind=document.getElementById('industry');ind.addEventListener('change',()=>log('industry='+ind.value));
+document.getElementById('year').addEventListener('change',e=>log('year='+e.target.value));
+// Highest Degree: iCIMS shows its options with the entity left in the text.
+const degrees=['— Make a Selection —',"Bachelor&#039;s Degree","Master&#039;s Degree",'High School'];
+let open=null;function close(){if(open){open.remove();open=null;}}
+const deg=document.getElementById('deg');
+function showDegrees(){close();const q=deg.value.trim().toLowerCase().replace("'","&#039;");const ul=document.createElement('ul');ul.className='popup';ul.setAttribute('role','listbox');
+ for(const name of degrees.filter(d=>!q||d.toLowerCase().includes(q))){const li=document.createElement('li');li.setAttribute('role','option');li.textContent=name;
+  li.addEventListener('mousedown',ev=>{ev.preventDefault();deg.value=name.replace('&#039;',"'");log('degree='+deg.value);close();});ul.appendChild(li);}
+ const r=deg.getBoundingClientRect();ul.style.left=(r.left+scrollX)+'px';ul.style.top=(r.bottom+scrollY+2)+'px';ul.style.width=r.width+'px';document.body.appendChild(ul);open=ul;}
+deg.addEventListener('focus',showDegrees);deg.addEventListener('input',showDegrees);deg.addEventListener('blur',()=>setTimeout(close,150));
+// Skills: like Workday's, the box is re-mounted on its first input into an
+// empty box, keeping that input (a letter typed, or all of a paste: BUG-517),
+// and the new one takes the focus 400 ms later, so keys sent in
+// between go nowhere. Matches list only on Enter, and only for 2 letters or
+// more, as Workday's found nothing for "P".
+const skills=['Java','JavaScript','Python','SQL','TypeScript'];let chosen=[];
+function wire(sk){
+ sk.addEventListener('input',()=>{if(sk.dataset.fresh!=='0'&&sk.value){const v=sk.value;const nu=document.createElement('input');nu.id='skills';nu.setAttribute('aria-label','Type to Add Skills');nu.placeholder='Search';nu.autocomplete='off';nu.value=v;nu.dataset.fresh='0';
+   sk.replaceWith(nu);wire(nu);log('skills remounted with '+v);setTimeout(()=>{nu.focus();nu.setSelectionRange(v.length,v.length);},400);}});
+ sk.addEventListener('blur',()=>{if(!sk.value)sk.dataset.fresh='';});
+ sk.addEventListener('keydown',e=>{if(e.key!=='Enter')return;e.preventDefault();close();const q=sk.value.trim().toLowerCase();
+  const ul=document.createElement('div');ul.className='popup';ul.setAttribute('role','listbox');
+  const hits=q.length<2?[]:skills.filter(s=>s.toLowerCase().includes(q));
+  if(!hits.length){const d=document.createElement('div');d.textContent='No Items.';ul.appendChild(d);}
+  for(const name of hits){const d=document.createElement('div');d.setAttribute('role','option');d.textContent=name;d.addEventListener('mousedown',ev=>{ev.preventDefault();if(!chosen.includes(name))chosen.push(name);drawChips();sk.value='';sk.dataset.fresh='';log('skill '+name);close();});ul.appendChild(d);}
+  const r=sk.getBoundingClientRect();ul.style.left=(r.left+scrollX)+'px';ul.style.top=(r.bottom+scrollY+2)+'px';ul.style.width=r.width+'px';document.body.appendChild(ul);open=ul;});
+}
+wire(document.getElementById('skills'));
+function drawChips(){document.getElementById('chips').innerHTML=chosen.map(c=>'<span class="chip">'+c+'</span>').join('');}
+function v(id){return document.getElementById(id).value;}
+function done(){const missing=['first','industry','deg','year'].filter(i=>!v(i));
+ document.getElementById('result').textContent=missing.length?'MISSING '+missing.join(', '):'SUBMITTED icims: industry='+v('industry')+' degree='+v('deg')+' year='+v('year')+' linkedin='+v('socialNetworkAccounts--linkedInAccount')+' skills='+chosen.join('|');}
+</script>
+</body></html>

@@ -3530,7 +3530,7 @@ class GaiaRoutine extends SoftDeletable {
     this.skipRules = '',
     this.submit = GaiaRoutineSubmit.review,
     this.tier = GaiaTier.standard,
-    this.budgetCalls = 80,
+    this.budgetCalls = 150,
     this.budgetMinutes = 15,
     this.budgetContext = 400000,
     this.googleAccount,
@@ -3678,7 +3678,7 @@ class GaiaRoutine extends SoftDeletable {
       tier:
           GaiaTier.values.where((t) => t.name == json['tier']).firstOrNull ??
           GaiaTier.standard,
-      budgetCalls: number('budgetCalls', 80),
+      budgetCalls: number('budgetCalls', 150),
       budgetMinutes: number('budgetMinutes', 15),
       budgetContext: number('budgetContext', 400000),
       googleAccount: json['googleAccount'] as String?,

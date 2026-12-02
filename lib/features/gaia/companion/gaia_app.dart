@@ -1006,8 +1006,12 @@ class _Header extends StatelessWidget {
                     Flexible(child: _ChatSwitcher(controller: controller)),
                     // A click makes it an ordinary chat, as /temp
                     // does (GAIA_TEMP_HLD.md §4). Narrow, as in the
-                    // floaters: the icon alone.
-                    if (controller.currentChat?.temporary ?? false) ...[
+                    // floaters: the icon alone. In a new chat, after
+                    // /temp, it stands for what the first send makes
+                    // (§3.2).
+                    if (controller.currentChat == null
+                        ? controller.newChatTemporary
+                        : controller.currentChat!.temporary) ...[
                       const SizedBox(width: 8),
                       GaiaButton(
                         icon: Icons.hourglass_empty,
@@ -1015,10 +1019,17 @@ class _Header extends StatelessWidget {
                         size: 28,
                         padding: 10,
                         iconSize: 14,
-                        tooltip: constraints.maxWidth < 320
+                        tooltip: controller.currentChat == null
+                            ? constraints.maxWidth < 320
+                                  ? 'Temporary: turn off'
+                                  : 'Turn off temporary'
+                            : constraints.maxWidth < 320
                             ? 'Temporary: keep this chat'
                             : 'Keep this chat',
                         onPressed: () async {
+                          // A new chat's turns off silently: there's no chat
+                          // yet for the note to speak of.
+                          final fresh = controller.currentChat == null;
                           final List<String>? thrown;
                           try {
                             thrown = await controller.toggleTemporary();
@@ -1032,6 +1043,7 @@ class _Header extends StatelessWidget {
                             );
                             return;
                           }
+                          if (fresh) return;
                           final note = controller.temporaryNote(thrown);
                           if (!context.mounted) return;
                           showGaiaToast(
@@ -1126,7 +1138,7 @@ class _Header extends StatelessWidget {
             GaiaButton(
               icon: Icons.close,
               size: 34,
-              onPressed: () => controller.dismiss(toPanel: true),
+              onPressed: controller.dismiss,
             ),
             const SizedBox(width: 12),
           ],
@@ -7156,23 +7168,6 @@ class _ComposerState extends State<_Composer> {
                                     ),
                                   ),
                                 ),
-                              // `/temp` in a new chat, which its first send
-                              // makes temporary (GAIA_TEMP_HLD.md §3.2).
-                              if (controller.currentChat == null &&
-                                  controller.newChatTemporary)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 8),
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: _ContextChip(
-                                      label: 'Temporary chat',
-                                      icon: Icons.hourglass_empty,
-                                      onRemove: () => unawaited(
-                                        controller.toggleTemporary(),
-                                      ),
-                                    ),
-                                  ),
-                                ),
                               // An Ask Gaia chat's memory, which its first
                               // message carries (GAIA_SETTINGS_HLD.md §7.1).
                               if (controller.draftAbout case final about?)
@@ -7451,35 +7446,37 @@ class _ComposerState extends State<_Composer> {
     // `/routine`'s card, above the composer of the chat it was typed in
     // (GAIA_ROUTINES_HLD.md §7.1).
     final routine = controller.routineLaunch;
+    final routineCard =
+        routine != null && routine.chatId == controller.currentChatId;
+    // One shape with the card or without it, so the composer stays where it
+    // is as the card comes and goes. Rebuilt, its portals would be shown
+    // and hidden by controllers the old ones' dispose has detached, and
+    // the palette would never show again.
     return MediaPasteOwnerScope(
       pasteImage: _pasteImage,
-      child: routine == null || routine.chatId != controller.currentChatId
-          ? composer
-          // At most part of the chat's height, scrolling inside past it
-          // (BUG-480).
-          : LayoutBuilder(
-              builder: (context, constraints) {
-                final side = max(
-                  12.0,
-                  (constraints.maxWidth - _column) / 2 - 12,
-                );
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(side, 8, side, 0),
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: max(160, constraints.maxHeight * 0.4),
-                        ),
-                        child: GaiaRoutineCard(controller: controller),
-                      ),
+      // At most part of the chat's height, scrolling inside past it
+      // (BUG-480).
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final side = max(12.0, (constraints.maxWidth - _column) / 2 - 12);
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (routineCard)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(side, 8, side, 0),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: max(160, constraints.maxHeight * 0.4),
                     ),
-                    composer,
-                  ],
-                );
-              },
-            ),
+                    child: GaiaRoutineCard(controller: controller),
+                  ),
+                ),
+              KeyedSubtree(key: const ValueKey('composer'), child: composer),
+            ],
+          );
+        },
+      ),
     );
   }
 }

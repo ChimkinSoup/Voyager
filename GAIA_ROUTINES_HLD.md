@@ -4,9 +4,9 @@ Status: **R0's control fixes (§15) and R1 built 2026-11-26, R2 and R3 built 202
 R0's control fixes passed a live fixture pass on 2026-11-27, with two bugs
 (§3.8). The R0 spike on real sites is deferred to later testing. R1's live fixture run passed on
 2026-11-27 (qa/PROGRESS.md), with BUG-442 (Esc during a tool call failed the item and the run went
-on) since fixed. R2's live fixture run passed on 2026-11-27 (qa/PROGRESS.md), with BUG-444 (the Resume hotkey was never released) and BUG-445 (an account page was handed off with its email unfilled) fixed the same day. R3's live fixture pass ran on 2026-11-27 (qa/PROGRESS.md) and found BUG-460 (a redirect to a posting already applied to is submitted again) and BUG-461 (Retry after Answer these doesn't give the item the new answers), both Major, plus BUG-462 … BUG-466. All seven were fixed and passed a live recheck on 2026-11-28 (qa/BUGS.md), committed in `c97a96ae`. R3's real run of 10 postings ran on 2026-11-28 (§3.9): 4 forms filled to Submit, 6 skipped, with BUG-473 … BUG-489. It didn't reach a real submit, the tracker or the answer bank, so a second real run is still to do. §18's remaining fixtures (autofill, delayed typeahead, injection, Google sign-in, location, an off-site Apply) ran live on 2026-11-28 (qa/PROGRESS.md): all passed except autofill, with BUG-471 (late autofill not rechecked, Major) and BUG-472 (an uncovered prefilled value marked uncertain). Both were fixed and passed a live recheck the same day: the submit check and a ready report now wait for a read `kGaiaFormSettle` (3 s) after the last step. Where the build differs from this design is in §17.1,
+on) since fixed. R2's live fixture run passed on 2026-11-27 (qa/PROGRESS.md), with BUG-444 (the Resume hotkey was never released) and BUG-445 (an account page was handed off with its email unfilled) fixed the same day. R3's live fixture pass ran on 2026-11-27 (qa/PROGRESS.md) and found BUG-460 (a redirect to a posting already applied to is submitted again) and BUG-461 (Retry after Answer these doesn't give the item the new answers), both Major, plus BUG-462 … BUG-466. All seven were fixed and passed a live recheck on 2026-11-28 (qa/BUGS.md), committed in `c97a96ae`. R3's real run of 10 postings ran on 2026-11-28 (§3.9): 4 forms filled to Submit, 6 skipped, with BUG-473 … BUG-489. It didn't reach a real submit, the tracker or the answer bank. A second run (2026-11-28) submitted Neuralink through the gate with a tracker entry and grew the answer bank through Answer these; a third (2026-11-29, 6 items on Ashby, Lever, amazon.jobs, iCIMS and Workday) filled all six to Submit, with BUG-493 … BUG-499 (§3.10). A Haiku run (2026-11-29, §3.11) was ended after two Workday items: Haiku's 200k window is too small, and it found BUG-506 … BUG-516. A Sonnet rerun (2026-11-30, §3.12) finished all six items, with BUG-517 … BUG-528. Follow-up runs and live checks on real tabs (2026-11-30 to 2026-12-01, §3.13) found BUG-529 … BUG-568; all but BUG-530 and BUG-568 are fixed (uncommitted), and what's still open is listed there. The tracker's Undo and duplicate check passed on fixtures; Juno reports them covered on a real site too, not yet written up. §18's remaining fixtures (autofill, delayed typeahead, injection, Google sign-in, location, an off-site Apply) ran live on 2026-11-28 (qa/PROGRESS.md): all passed except autofill, with BUG-471 (late autofill not rechecked, Major) and BUG-472 (an uncovered prefilled value marked uncertain). Both were fixed and passed a live recheck the same day: the submit check and a ready report now wait for a read `kGaiaFormSettle` (3 s) after the last step. Where the build differs from this design is in §17.1,
 §17.2 and §17.3. Its questions were settled with Juno the same day (§19).
-Open questions are in §20.
+The open questions in §20 (tier, token cap, context ceiling, call budget) were settled on 2026-11-29.
 
 ## 1. Summary
 
@@ -102,8 +102,8 @@ What went wrong, and what each points to:
 | Resume already attached (Chrome autofill) | | The file upload is still untested (§17, R0). |
 
 **Budget.** 31 calls for a long one-page form, about a third of them wasted on scrolling. The
-default item budget is **80 tool calls or 15 minutes**, whichever comes first (§8.5). It's one
-setting on the routine, to tune after R0.
+default item budget is **150 tool calls or 15 minutes**, whichever comes first (§8.5). It's one
+setting on the routine (80 until the real runs, §20).
 
 ### 3.3 The second test run (2026-11-26)
 
@@ -322,6 +322,146 @@ tables), a real submit through the gate (and whether auto mode allows it, BUG-47
 tracker entry and its Undo, a duplicate found against the tracker, the answer bank growing
 through **Answer these**, and another tier for comparison. R0's tables and tier decision stay open.
 
+### 3.10 The second and third real runs (R3, 2026-11-28 and 2026-11-29)
+
+**Second run** (2026-11-28, ~10:41 pm, attended, Submit when confident, one item each in two runs):
+- **Neuralink** (Greenhouse): handed off before filling (relocation, how heard), then filled the form,
+  took one settle refusal from the submit check, and was allowed. After the Submit click Greenhouse
+  asked for an emailed code; the item handed off, and after Resume it checked again and submitted
+  ("Your application has been received"). 26 calls, 134k peak context, ~4 min. Claude Code's auto mode
+  didn't block the submit (BUG-477). The Jobs tracker got its entry (Neuralink, Electrical Test
+  Engineer Intern, Applied). BUG-482's Country fix and BUG-489 held on a real site.
+- **The New York Times** (Greenhouse): `needs_you` (a cover letter, the qualification questions).
+  It ran the `Agent` tool to fetch the form's questions: BUG-491, since fixed. Juno answered through
+  **Answer these**, which appended 6 sections to `answers.md`; 3 of them are about the NYT only.
+
+**Third run** (2026-11-29, run `302e2ca1`, unattended, Stop at Submit, Standard (Sonnet), 66 min, no
+skip rules). Plan usage: 5-hour 0% → 56%, weekly 49% → 54%. All six ended `ready`, most after retries:
+
+| Item | Site | Attempts | What stopped it before | Calls | Peak context | Active time |
+|---|---|--:|---|--:|--:|--:|
+| Ramp | Ashby | 1 | — | 22 | 96k | 3 min |
+| Match Group | Lever | 2 | an ML research question | 41 | 174k | 5 min |
+| Amazon | amazon.jobs | 4 | an emailed code, "previously applied to Amazon", military spouse | 94 | 256k | 9 min |
+| Rivian | iCIMS | 4 | a password account (BUG-498) | 74 | 208k | 8 min |
+| Salesforce | Workday | 5 | a password account, a degree with no BCS, government questions, graduation day / visa / postgraduate | 104 | 272k | 11 min |
+| Cisco | Workday | 3 | a password account, the site's "Something went wrong" signing out | 116 | 234k | 12 min |
+
+Calls and context are for the item's whole chat, over all its attempts.
+
+What it showed:
+- Filled forms on Lever, Ashby and iCIMS for the first time, so each site in R0's list now has one
+  real item (Greenhouse in §3.9 and the second run).
+- Stop at Submit held on all six, and the refusals of Enter and of clicks at a point held throughout.
+- Retries picked up `answers.md` as it was at the time; Cisco used the "How did you hear" answer the
+  NYT item had added. Answers tied to one company's wording (NYT, Salesforce) will only match there.
+- Gaps in the materials, not bugs: the graduation day was guessed three ways (04/30, 04/20, 04/01),
+  and the How did you hear source was mapped differently on each site. A new answer (visa type) said
+  "permanent resident" while the rest say citizen, and the agent flagged the conflict.
+- Budget and context: the costliest item made 116 calls over 3 attempts, under the 150 budget; every
+  item peaked under the 400k ceiling.
+
+Bugs: BUG-493 … BUG-499 (qa/BUGS.md).
+
+Still not covered on a real site: a tracker entry's Undo and a duplicate found against the tracker
+(both passed on fixtures, 2026-11-27 and BUG-460's recheck; nothing in them depends on the site), and
+another tier for comparison (R0's tier decision; since done, §3.11 and §3.12). BUG-493 … BUG-499 need a live check once fixed.
+
+### 3.11 The Haiku run (R3, 2026-11-29)
+
+Run `300eb65c`, Quick (Haiku), attended, Stop at Submit, no skip rules, 11:40 pm to 12:13 am, on a
+build with the BUG-490 … BUG-505 fixes. 7 items were queued (Salesforce, Cisco, Ramp, Lucid, Lockheed,
+Microsoft, Rivian). Juno ended it after two, since Haiku's 200k context window is too small for this
+work. Tokens: 372k counted, 20.4M cache reads.
+
+| Item | Site | Outcome | Handoffs | Calls | Peak context |
+|---|---|---|--:|--:|--:|
+| Salesforce | Workday | `ready`; Work History and Skills (optional) left blank | 3 (account, Degree BA/BS, an event question) | 87 | 142k |
+| Cisco | Workday | `needs_you` at Voluntary Disclosures (ethnicity) when ended | 7 (account, Province, Degree, dates, two question stops, ethnicity) | 123 | 192k |
+
+What it showed:
+- **Haiku is out as the item tier.** Cisco came within 8k of the window with half the form left, and the
+  400k ceiling can't fire on a 200k model (BUG-516). Sonnet stays the default (§20).
+- Haiku broke rules Sonnet keeps: it left optional sections the profile answers blank (decision 35),
+  picked "Job Posting (e.g. Indeed)" as the nearest option for "Job Board" (decision 29), reported
+  "both work entries are complete" after a failed read-back, and sent picks in parallel.
+- Held on real Workday: BUG-494 (LinkedIn typed), BUG-502 (Yes/No and date fields told apart by
+  label), BUG-503 (the school box stopped `os_type` and went through `os_pick`). Not reached: BUG-495,
+  BUG-496, BUG-498.
+- Tool bugs that would hit any tier: BUG-506 (an option below a list's fold can't be picked), BUG-507
+  (a failed pick leaves its list open), BUG-508 (the cover check stops on a field's own parts), BUG-509
+  (date spinners), BUG-510 (Role Description labelled "From"), BUG-513, BUG-514, BUG-515. Run flow:
+  BUG-511 (no "Save to answer bank" on the attended card), BUG-512 (a value Juno set during a handoff
+  was changed back to the materials').
+- Gaps in the materials: ethnicity (Cisco lists countries, the profile says East Asian) and the
+  graduation day, guessed again.
+
+Bugs: BUG-506 … BUG-516 (qa/BUGS.md).
+
+### 3.12 The Sonnet rerun (R3, 2026-11-30)
+
+Standard (Sonnet), attended, Stop at Submit, no skip rules, 12:45 to 1:18 am, on a build with the
+BUG-506 … BUG-516 fixes. 6 items, all finished:
+
+| Item | Site | Outcome | Handoffs | Calls | Peak context |
+|---|---|---|--:|--:|--:|
+| Cisco (Splunk, London) | Workday | `ready`; Skills not added ("SS") | 1 (account password) | 43 | 129k |
+| Rivian | iCIMS | `ready` | 1 (sign-in password) | 34 | 118k |
+| Microsoft | Eightfold | `skipped` by Juno at the profile step | 2 (Google password, the profile's Submit) | 11 | 60k |
+| Lockheed Martin | Eightfold | `ready` | 1 (which job board, security prescreen) | 68 | 152k |
+| Lucid Motors | Greenhouse (embedded) | `ready`, in a second tab | 0 (Juno typed School) | 50 | 136k |
+| Ramp | Ashby | `ready`; education dates blank | 0 | 23 | 102k |
+
+What it showed:
+- **Sonnet holds up as the item tier**: the largest item used 152k of the 400k ceiling and 68 of 150
+  calls.
+- Held on real sites: BUG-509 (spinners typed into), BUG-512 (Juno's handoff values kept), BUG-513,
+  BUG-514. BUG-511's checkbox showed; Juno unticked it for a note that wasn't an answer.
+- The Workday skills box is still broken (BUG-517, BUG-495 again): its fix passed only on a fixture.
+- Microsoft's profile step ends in a Submit, which the gate refuses under Stop at Submit; handing it
+  to the user is right, so it isn't a bug.
+- Every posting but Ramp states a requirement the materials can't meet (BUG-526).
+
+Bugs: BUG-517 … BUG-528 (qa/BUGS.md).
+
+### 3.13 Follow-up runs and live checks (2026-11-30 to 2026-12-01)
+
+After §3.12, Juno ran short attended runs on Standard (Sonnet), Stop at Submit, each on a build with
+the last round's fixes, mostly Cisco and Salesforce (Workday), Rivian (iCIMS), Ramp (Ashby) and Lucid
+(Greenhouse, embedded). Items ended `ready` or `needs_you` as meant; Rivian's iCIMS Next once
+submitted an application (BUG-545). Between runs, fixes were checked on Juno's own open tabs with
+`test/tool/gaia_live_steps_test.dart`, which runs Gaia's `os_*` code with no model on a window
+given by hwnd. Details are in qa/PROGRESS.md.
+
+What it showed:
+- Two of §3.12's fixes had the wrong cause: Workday's skills box (BUG-517) loses its text because
+  Ctrl+A moves the focus to the list (BUG-529), and Greenhouse's Country and School weren't typed into
+  because Chrome gives the highlighted option as the focus (BUG-531). Both fixed and held live.
+- Native selects (Ramp, iCIMS) needed Esc rather than Enter to keep a pick (BUG-536, BUG-537), and an
+  option outside the list's view is selected through UI Automation (BUG-554, BUG-559).
+- Workday's application questions: the footer's Back labelled by the question above it (BUG-551),
+  questions near the page's end (BUG-553), a question's Group taken for its button (BUG-565), a cut
+  label (BUG-566) and a box added a moment later (BUG-567). All held live on 2026-12-01.
+- Gaia's own routine panel was taken for a cover over the page (BUG-539).
+- iCIMS's last Next submits; the gate now refuses it until the submit check passes (BUG-545).
+
+Bugs: BUG-529 … BUG-568 (qa/BUGS.md). All of BUG-517 … BUG-567 are fixed, uncommitted, except BUG-530.
+Unit tests: 2,362 pass across `test/gaia_*`; `gaia_archive_test` and `gaia_status_tab_test` fail
+with "Bad state: No element" in companion UI code this work didn't touch.
+
+Still open:
+- Not fixed: BUG-515 (Work Experience values empty later; not reproduced, needs a live repro on
+  Workday). Fixed on 2026-12-01, unit-tested: BUG-510 (Role Description labelled "From"; still needs
+  a check on Workday), BUG-568 (the "2 controls are named" hint offers the type when it was given)
+  and BUG-530 (a report leaves out a field whose step stopped: the gate now sends such a report back
+  once; check in the next run's transcripts).
+- Owed a live check: BUG-524 (the first item's prompt should say Auto; the next run's first item
+  shows it) and BUG-560 (a run sat Paused after an answer; needs the app). The prompt-only fixes
+  BUG-522 and BUG-527 have no check yet beyond the runs' transcripts.
+- Not exercised live: BUG-555 (the auto-hidden taskbar) and BUG-558 (a stale x and y).
+- A tracker entry's Undo and a duplicate against the tracker on a real site: Juno reports them
+  covered, not yet written up.
+
 ## 4. Glossary
 
 | Term | Meaning |
@@ -349,7 +489,7 @@ through **Answer these**, and another tier for comparison. R0's tables and tier 
 | `skipRules` | Markdown list. Checked against the posting before anything is filled (§8.3). Starts with one default rule: the posting **explicitly states** a requirement the profile can't meet, such as "we do not sponsor visas", "must be authorized to work without sponsorship now or in the future", "must reside in the Netherlands without relocating" or "must be enrolled at a Dutch institution". A posting that says nothing on a point is a `go`: silence about sponsorship is not a refusal. |
 | `submit` | `auto` or `review`. `auto` still goes through the gate (§8.6). |
 | `tier` | The tier item turns use. |
-| `budgetCalls`, `budgetMinutes` | Per item. Default 80 and 15. |
+| `budgetCalls`, `budgetMinutes` | Per item. Default 150 and 15. |
 | `budgetContext` | The most context one item turn may reach (§8.5). Default 400,000 tokens. |
 | `googleAccount` | The address to pick in Google's account chooser (§9.4). Optional. |
 | `domains` | Sites an item may go to besides its own (§14). Defaults to a list of applicant-tracking sites and `accounts.google.com`. |
@@ -562,7 +702,10 @@ The instructions put the cheap checks first:
    doesn't have), `fit` is `skip` and the item ends `skipped` with the rule. No form is
    touched. A rule matches only on what the posting **explicitly states**. A posting that is
    silent or vague on a point ("must be authorized to work in the US", with no word on
-   sponsorship) is a `go`, with the doubt in `reason`.
+   sponsorship) is a `go`, with the doubt in `reason`. A posting that explicitly states a
+   requirement the materials contradict, with no skip rule for it (US citizenship, a PhD, a
+   language, a location), is a `doubt`: the item goes on as a `go` would, and the doubt shows
+   on its posting line and in the summary, so the user sees it before pressing Submit (BUG-526).
 2. Find the application (an Apply button, or the form on the page).
 3. Read the whole form with `offscreen`. A required question the materials can't answer with
    a fact is a handoff now, before anything is typed, so a parked item hasn't half-filled a form.
@@ -575,8 +718,8 @@ The instructions put the cheap checks first:
 |---|---|
 | `company`, `role` | From the posting. |
 | `location`, `dates`, `authorization`, `requirements` | One line each, as the posting states them. "Not stated" when it doesn't. |
-| `fit` | `go` or `skip`. |
-| `reason` | Which skip rule matched, or the main doubt on a `go`. |
+| `fit` | `go`, `doubt` or `skip`. |
+| `reason` | Which skip rule matched, the requirement behind a `doubt`, or the main doubt on a `go`. |
 | `posting` | The posting's text as Markdown, up to 12,000 characters. |
 
 **It's enforced, not only asked for.** Until `report_posting` has been called in the item
@@ -605,7 +748,7 @@ stored as `ready` with "reported submitted without the gate".
 ### 8.5 Budget
 
 Counted per item turn: tool calls and minutes since the prompt was sent. At the limit Gaia stops
-the turn, as Stop does, and parks the item as `needs_you`: "ran over budget (80 calls)". The tab
+the turn, as Stop does, and parks the item as `needs_you`: "ran over budget (150 calls)". The tab
 stays open. A retry (§10.2) gets a fresh budget.
 
 **Context ceiling.** The item turn's context, as each message's `context_tokens` reports it,
@@ -613,7 +756,8 @@ is checked after every tool call. At `budgetContext` the turn stops the same way
 large (400k)". One Greenhouse form reached 196k (§3.3) and a 7-page Workday form 313k (§3.4),
 where a compaction mid-form would lose what was filled. The fixes in §15 should keep a normal
 form well under the ceiling, so reaching it means the item went wrong. The ceiling must stay
-below the tier's context window.
+below the tier's context window. The gate parks at the lower of `budgetContext` and 90% of the tier model's window where that's
+known, Haiku's 200k (BUG-516).
 
 ### 8.6 The submit gate
 
@@ -635,8 +779,10 @@ The rule that Gaia never submits when unsure is enforced, not just asked for:
   step) that sends Enter or Return when the focused window is the browser.** Enter in a form
   field submits the form, as it nearly did in §3.5. Keys stay allowed in a native window such
   as the Open dialog, checked at the moment of the key, since a double-click on a file closes
-  the dialog first. Typing text that holds a newline into a single-line field is refused the
-  same way; a multi-line text area takes it. Only Enter and Return are refused: Ctrl+A, Tab,
+  the dialog first. A newline in text typed into a named field is never Enter in an item
+  chat: the item's `os_type` steps carry `lines`, so a multi-line text area (Chrome's ARIA
+  `multiline=true`) takes the text as a set value, line breaks and all, and a single-line field
+  stops the step instead (BUG-504). Only Enter and Return are refused: Ctrl+A, Tab,
   Escape and the arrows stay allowed. A search field that runs only on Enter (Workday's school
   field, §3.6) goes through `os_pick`, which presses Enter itself in the field it's filling
   (§15.3). The item prompt doesn't forbid keys. Claude Code's auto mode check reads the prompt,
@@ -931,6 +1077,17 @@ it into view through UI Automation's ScrollItem pattern, then act. Today it stop
 screen" (§3.2). Fallback when the pattern is missing: scroll the nearest scrollable ancestor
 by the control's offset, as `os_scroll`'s direct call already finds it (§13.2 there).
 
+In view to UI Automation isn't always clear to a click. Workday's footer with Save and
+Continue is fixed over the bottom 81 px of the page, so a field scrolled to the bottom edge
+sits under it and a click lands on the bar (BUG-501). Before a named step goes as input on a
+browser page, a control whose aim point is in the window's bottom 15%, or with something
+other than the control at that point, is scrolled a third of the way down its scrollable
+ancestor and found again. The band is needed because Chrome's UI Automation hit test goes by
+the page's tree, not by what's drawn on top: it gave the field under the fixture's footer as
+the field itself. One that can't move, at a page's end, is clicked where it is. One still
+covered by what the hit test sees stops the step, and says what the hit test gave there.
+Steps through UI Automation (Invoke, set value) send no click, so a bar doesn't affect them.
+
 ### 15.2 Tool guidance
 
 `os_steps` and `os_type` descriptions: prefer named fields, read a long form once with
@@ -956,10 +1113,21 @@ both test runs. Typeaheads didn't (§3.3). `os_pick`:
 4. Presses Escape first if the list that opened isn't the field's own (Chrome's address
    popup), then clicks the best match.
 5. Reads the field back. If its value doesn't contain `option`, it tries once more, then fails
-   with what the field holds and the options it saw.
+   with what the field holds and the options it saw. The field read back is the one where the
+   pick was made, not whatever goes by its name now: a Workday dropdown is renamed for its
+   choice ("Yes Required"), and its old name "Select One Required" then finds the next
+   question's (BUG-500). So it's found by name only at the point clicked, and otherwise read
+   by position.
 
 For a click-to-open list (a Workday "Select One" button, a plain select), step 2 is a click
 on the field in place of typing, then the same wait, pick and read-back.
+
+In a routine's item chat, `os_type` doesn't type into a box that takes a choice from a list: a
+combo box, or an edit box whose placeholder says it searches ("Search", "Type to search"), as
+Workday's school box. Its typed text is no choice, and Workday answered it with "MISSING
+school" after the submit check had allowed it (BUG-503). The step stops before anything is
+typed and says to use `os_pick`. Chrome gives a placeholder as UI Automation's help text.
+Outside routines, typing there goes as before.
 
 The model passes the value it wants. The matching and checking happen in code, not across three
 model turns.
@@ -973,6 +1141,20 @@ steps accept that name. Then a by-name step works where the agent clicked by pos
 "always name the field" rule can hold. Controls that share a name (three checkboxes named "Yes")
 get their question as the inferred label too ("CheckBox Yes, labelled by: I acknowledge the
 Data Privacy Notice"), and a step can use it.
+
+A text with no letter or digit, as a required field's star "*" or the "/" between a date's month
+and year, is never a label, and a field named only by one has no name (BUG-502). A star on its
+own line between a question and its Yes button is nearer than the question, so it labelled Yes
+while the question labelled No, and a click by the question pressed No. Now both buttons go by
+the question; a step by it finds both and says which is "Yes" and which is "No", and the agent
+picks by own name with x and y inside it. A date's Month and Year, both labelled by its
+question, are told apart by their own names the same way.
+
+A text labels a field only if they overlap by at least half the narrower of the two: across,
+for a text above, or up and down, for a text to its left. A question just above Workday's
+fixed footer reached 5 px over its Save and Continue button, so a step by that question found
+Save and Continue as well as its own button, and could have pressed it before the submit check
+(BUG-505).
 
 ### 15.5 `os_type` replaces
 
@@ -1031,7 +1213,7 @@ Starting a run from tracker entries marked "to apply".
 | **R0** | §15 fixes. A spike: the job applier's prompt and materials in a plain Auto chat (no routine code) on 5 sites: Greenhouse, Lever, Ashby, Workday, one other (iCIMS or SmartRecruiters). Record calls, time, tokens (with and without cache reads), plan usage before and after, where it stuck, the file upload, custom dropdowns, typeaheads, submit button names, whether tab URLs read without selecting the tab, autofill that arrives late (the site's own, such as MyGreenhouse) and Chrome's address popup, the peak context per item, screenshots per item, waits, unnamed fields, and the questions each site asks that the setup interview should cover. | A table like §3.2 for each site, and a decision on the budget, context ceiling and tier defaults. The §15 fixes passed on fixtures. The spike is deferred (§3.8). |
 | **R1** | `GaiaRoutine`, `GaiaRun`, the Routines tab with usage, the setup interview template, `/routine` and the launch card (paste only), the loop, the item prompt, `report_outcome`, the submit gate, the budget, the token cap and the plan line (§8.8), the domain check, `permit` restrictions, resume after restart. | A run of 5 local fixture forms (§18) ends with the right statuses, none submits past the gate, and a low cap pauses it. |
 | **R2** | Handoffs, unattended parking, attended waiting with the lit edge, the side panel, the hotkey, notes and retries, tab import. | A run with a fixture account page parks, takes a note, retries and finishes. |
-| **R3** | The summary, the answer bank growth, Jobs tracker entries with Undo, duplicates against the tracker. | A real run of 10 postings. The first ran 2026-11-28 (§3.9); what it didn't reach is listed there. |
+| **R3** | The summary, the answer bank growth, Jobs tracker entries with Undo, duplicates against the tracker. | A real run of 10 postings. The first ran 2026-11-28 (§3.9), the second and third 2026-11-28 and 2026-11-29 (§3.10), then a Haiku run, a Sonnet rerun and follow-ups (§3.11 to §3.13); what's still open is listed in §3.13. |
 | **Later** | §16. | |
 
 ### 17.1 As built (R0 fixes, R1)
@@ -1091,7 +1273,9 @@ Where the code differs from the sections above, and why:
 - **Notes are typed on a parked item's row** in the panel or the run card. The Routines tab doesn't
   have them yet. Save adds the note to the item's notes, appends it to `answers.md` under the
   item's `new_questions` (or its reason) when "Save to answer bank" is ticked, and queues the item:
-  waiting, moved to the end of the list. With no note, the button is Retry.
+  waiting, moved to the end of the list. With no note, the button is Retry. An attended handoff's
+  "Your turn" card has the same checkbox once a note is typed, and Resume appends the note the same
+  way (BUG-511).
 - **A retry goes on in the item's own chat**, telling the agent its tab is still open and giving the
   notes, with the posting carried over. If that chat is gone, the item starts afresh with the full
   prompt. In a paused run the item waits for Resume run. **A finished run on this device opens
@@ -1247,11 +1431,14 @@ Live, against local HTML fixtures in a Chrome with its own `--user-data-dir` (no
 
 ## 20. Open questions
 
-1. **Default tier** for item turns. The test run's Haiku did well on one page. R0 decides.
-2. **The token cap's default.** 1M is a placeholder until R0 measures what one application
-   costs without cache reads.
-3. **The context ceiling's default.** 400k is a placeholder. It should sit well above a normal
-   item once §15 is in, and below the tier's window.
+None open. Settled with Juno on 2026-11-29, from the real runs (§3.9, §3.10) rather than the R0
+spike:
+
+1. **Default tier** for item turns: Standard (Sonnet).
+2. **The token cap's default**: 1M.
+3. **The context ceiling's default**: 400k. Every real item peaked under it (the highest 300k).
+4. **The call budget's default**: 150 (was 80). Workday items went past 80, and the costliest
+   item made 116 calls over 3 attempts.
 
 ## 21. Files likely touched
 

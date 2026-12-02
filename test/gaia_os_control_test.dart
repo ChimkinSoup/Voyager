@@ -31,7 +31,10 @@ GaiaControlMatch _button({bool sensitive = false, int left = 10}) => (
   focused: false,
   text: null,
   label: null,
+  name: null,
+  picks: false,
   browserUi: false,
+  expanded: false,
 );
 
 /// A field as [_Backend.find] gives it: [text] what it holds.
@@ -43,7 +46,10 @@ GaiaControlMatch _field({
   bool focused = true,
   int top = 10,
   String? label,
+  String? name,
+  bool picks = false,
   bool browserUi = false,
+  bool expanded = false,
 }) => (
   type: type,
   sensitive: false,
@@ -56,7 +62,10 @@ GaiaControlMatch _field({
   focused: focused,
   text: text,
   label: label,
+  name: name,
+  picks: picks,
   browserUi: browserUi,
+  expanded: expanded,
 );
 
 class _Backend implements GaiaInputBackend {
@@ -68,6 +77,9 @@ class _Backend implements GaiaInputBackend {
   var matches = <GaiaControlMatch>[_button()];
   String? url;
   bool? sensitiveFocus = false;
+
+  /// Whether what has focus is a text box (BUG-493).
+  bool editableFocus = true;
   var modifiers = false;
   var escape = false;
   var swapped = false;
@@ -298,8 +310,13 @@ class _Backend implements GaiaInputBackend {
   }) async => pumps.add((hwnd, calls.length));
 
   @override
-  int rootAt(int x, int y) =>
-      gaiaOver != null && !seeingThrough ? gaiaOver! : rootUnder;
+  int rootAt(int x, int y) => gaiaOver != null && !seeingThrough
+      ? gaiaOver!
+      : rootAtPoint?.call(x, y) ?? rootUnder;
+
+  /// The top-level window at each point, where it isn't [rootUnder] for all,
+  /// as the taskbar over the bottom (BUG-555).
+  int Function(int x, int y)? rootAtPoint;
 
   /// A Gaia window over the target, which [seeThrough] lets the mouse
   /// through; and each send, as whether it went while it did.
@@ -352,6 +369,7 @@ class _Backend implements GaiaInputBackend {
     hasDocument: false,
     sensitiveFocused: false,
     anyFocused: false,
+    editableFocused: false,
   );
   @override
   Future<String?> address(int hwnd) async => url;
@@ -361,9 +379,18 @@ class _Backend implements GaiaInputBackend {
 
   /// Whether the browser's own list, as Chrome's autofill, is open.
   var browserList = false;
+
+  /// [items] with those out of the list's view, when set.
+  List<String>? allItems;
   @override
-  Future<GaiaListScan?> listItems(int hwnd, {required bool browser}) async =>
-      (options: items, browserList: browserList);
+  Future<GaiaListScan?> listItems(
+    int hwnd, {
+    required bool browser,
+    bool offscreen = false,
+  }) async => (
+    options: offscreen ? allItems ?? items : items,
+    browserList: browserList,
+  );
 
   /// What each [scrollList] does to [items]; it answers whether it scrolled.
   bool Function()? onScrollList;
@@ -378,6 +405,28 @@ class _Backend implements GaiaInputBackend {
   final texts = <int, String>{};
   @override
   Future<String?> readText(int hwnd) async => texts[hwnd];
+
+  /// What [controlAt] gives, for any point (BUG-500); [gaiaPointed] when
+  /// [gaiaOver] isn't let through (BUG-539).
+  GaiaPointedControl? pointed;
+  GaiaPointedControl? gaiaPointed;
+  @override
+  Future<GaiaPointedControl?> controlAt(
+    GaiaForegroundWindow window,
+    ({int x, int y}) at,
+  ) async {
+    final there = gaiaOver != null && !seeingThrough
+        ? gaiaPointed
+        : pointedAt?.call(at) ?? pointed;
+    onControlAt?.call();
+    return there;
+  }
+
+  /// What [controlAt] gives at a point, where it gives anything (BUG-564).
+  GaiaPointedControl? Function(({int x, int y}) at)? pointedAt;
+
+  /// Runs after each [controlAt]: a page that moves on (BUG-553).
+  void Function()? onControlAt;
 
   /// What [direct] answers (GAIA_AUTONOMY_HLD.md §13.3); null for an app that
   /// didn't answer in time. No pattern by default, so a step goes as input.
@@ -424,8 +473,11 @@ class _Backend implements GaiaInputBackend {
   @override
   int owner(int hwnd) => owners[hwnd] ?? 0;
   @override
-  Future<bool?> focusSensitive(int hwnd, {required bool browser}) async =>
-      sensitiveFocus;
+  Future<GaiaFocusState?> focus(int hwnd, {required bool browser}) async =>
+      switch (sensitiveFocus) {
+        final sensitive? => (sensitive: sensitive, editable: editableFocus),
+        null => null,
+      };
   @override
   bool modifiersDown() => modifiers;
   @override
@@ -924,6 +976,20 @@ void main() {
       },
     );
 
+    test('a shortcut with a character, as Ctrl+- to zoom out, types nothing, '
+        'so goes whatever has focus; Ctrl+Alt, AltGr, still types '
+        '(BUG-547)', () async {
+      backend.sensitiveFocus = null;
+      await plan('os_key', {'keys': 'Ctrl+-'});
+      expect((await run())['stopped'], isNull);
+      expect(backend.calls, hasLength(1));
+      for (final keys in ['Ctrl+Alt+e', 'Ctrl+V', 'a']) {
+        await plan('os_key', {'keys': keys});
+        expect((await run())['stopped'], isNotNull, reason: keys);
+      }
+      expect(backend.calls, hasLength(1));
+    });
+
     test('waits for a held modifier, as approving with Ctrl+Enter', () async {
       backend.modifiers = true;
       await plan('os_key', {'keys': 'A'});
@@ -1084,6 +1150,26 @@ void main() {
       expect(second['ran'], 2);
       expect(backend.activated, 1);
       await expectLater(run(once: false), refused('no longer waiting'));
+    });
+
+    test('a control an earlier step adds a moment later, as a question '
+        "Workday adds for an answer, is waited for", () async {
+      backend.matches = [];
+      await plan('os_steps', {
+        'steps': [
+          {'action': 'key', 'keys': 'A'},
+          {'action': 'click', 'name': 'Save'},
+        ],
+      });
+      backend.onSend = () => Timer(
+        const Duration(milliseconds: 300),
+        () => backend.matches = [_button()],
+      );
+      final first = await run(once: false);
+      expect(stepsOf(first)[1]['resolved'], false);
+      final second = await run(once: false);
+      expect(second['stopped'], isNull);
+      expect(second['ran'], 2);
     });
 
     test('one run at a time, and a dropped plan is gone', () async {
@@ -1818,6 +1904,36 @@ void main() {
         expect((result['how']! as List).single, startsWith('brought Notepad'));
       });
 
+      test("a page's option is clicked as real input, not selected through "
+          'UI Automation, which takes the focus from its list first; a chip '
+          'still is (BUG-533)', () async {
+        backend.window = (
+          hwnd: 7,
+          pid: 70,
+          exe: 'chrome',
+          app: 'Chrome',
+          title: 'Workday',
+          console: false,
+        );
+        backend.directAnswer = (ran: GaiaDirectRan.select, miss: null);
+        backend.matches = [
+          _field(type: 'ListItem', name: 'SQL not checked', focused: false),
+        ];
+        backend.rootUnder = _target.hwnd;
+        var result = await act('os_click', {'name': 'SQL not checked'});
+        expect(result['stopped'], isNull);
+        expect(backend.directs, isEmpty);
+        expect(backend.cursor, [(20, 20)]);
+        const chip = 'Java, press delete to clear value.';
+        backend.matches = [
+          _field(type: 'ListItem', name: chip, focused: false),
+        ];
+        result = await act('os_click', {'name': chip});
+        expect(result['stopped'], isNull);
+        expect(backend.directs, hasLength(1));
+        expect(backend.cursor, hasLength(1));
+      });
+
       test(
         'a field with text is typed into as real input (§13.10 q4)',
         () async {
@@ -1832,6 +1948,98 @@ void main() {
           expect(backend.sent.whereType<GaiaUnicodeEvent>(), hasLength(4));
         },
       );
+
+      group('a line break (BUG-504)', () {
+        setUp(() {
+          backend.matches = [_field(focused: false)];
+          backend.onDirect = () => backend.rootUnder = _target.hwnd;
+        });
+
+        test('is set as a new line in a box of several lines', () async {
+          backend.directAnswer = (ran: GaiaDirectRan.setValue, miss: null);
+          final result = await act('os_type', {
+            'name': 'Subject',
+            'text': 'one\ntwo',
+            'lines': true,
+          });
+          expect(result['stopped'], isNull);
+          expect(backend.directs.single.$1, GaiaDirectKind.type);
+          expect(backend.calls, isEmpty);
+        });
+
+        test(
+          'in a field of one line, is typed as Enter outside a routine',
+          () async {
+            backend.directAnswer = (ran: null, miss: GaiaDirectMiss.oneLine);
+            final result = await act('os_type', {
+              'name': 'Subject',
+              'text': 'ab\n',
+            });
+            expect(result['stopped'], isNull);
+            expect(
+              backend.sent,
+              contains(const GaiaKeyEvent(VK_RETURN, up: false)),
+            );
+          },
+        );
+
+        test('in a routine, stops for a field of one line, or with a Tab, '
+            'with nothing sent', () async {
+          backend.directAnswer = (ran: null, miss: GaiaDirectMiss.oneLine);
+          final oneLine = await act('os_type', {
+            'name': 'Subject',
+            'text': 'ab\n',
+            'lines': true,
+          });
+          expect(oneLine['stopped'], contains('one line'));
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+          final tab = await act('os_type', {
+            'name': 'Subject',
+            'text': 'a\tb\nc',
+            'lines': true,
+          });
+          expect(tab['stopped'], contains('one line'));
+          expect(backend.directs, hasLength(1));
+          expect(backend.sent, isEmpty);
+        });
+
+        test('in a routine, into a box of several lines that holds text, is '
+            'typed', () async {
+          backend.directAnswer = (ran: null, miss: GaiaDirectMiss.hasText);
+          final result = await act('os_type', {
+            'name': 'Subject',
+            'text': 'a\nb',
+            'lines': true,
+          });
+          expect(result['stopped'], isNull);
+          expect(
+            backend.sent,
+            contains(const GaiaKeyEvent(VK_RETURN, up: false)),
+          );
+        });
+      });
+
+      test('in a routine, a box that takes a choice from its list is not '
+          'typed into, and out of one it is (BUG-503)', () async {
+        backend.matches = [_field(focused: false, picks: true)];
+        backend.onDirect = () => backend.rootUnder = _target.hwnd;
+        backend.directAnswer = (ran: GaiaDirectRan.setValue, miss: null);
+        final routine = await act('os_type', {
+          'name': 'School or University',
+          'text': 'University of Toronto',
+          'picks': true,
+        });
+        expect(routine['stopped'], contains('Use os_pick'));
+        expect(backend.directs, isEmpty);
+        expect(backend.sent, isEmpty);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        final plain = await act('os_type', {
+          'name': 'School or University',
+          'text': 'University of Toronto',
+        });
+        expect(plain['stopped'], isNull);
+        expect(backend.directs.single.$1, GaiaDirectKind.type);
+      });
 
       test('refusals stop the run with nothing sent', () async {
         for (final (miss, words) in [
@@ -2228,21 +2436,17 @@ void main() {
         expect(auto.session('chat', auto: true, onUserStop: () {})?.hwnd, 72);
       });
 
-      test(
-        'a scroll at a point, and text with Enter or Tab, go as input',
-        () async {
-          await act('os_scroll', {'x': 120, 'y': 400, 'direction': 'down'});
-          await act('os_type', {'name': 'Save', 'text': 'invoices\n'});
-          await act('os_type', {'name': 'Save', 'text': 'a\tb'});
-          expect(backend.directs, isEmpty);
-          await act('os_scroll', {'direction': 'down'});
-          await act('os_type', {'name': 'Save', 'text': 'invoices'});
-          expect(backend.directs.map((call) => call.$1), [
-            GaiaDirectKind.scroll,
-            GaiaDirectKind.type,
-          ]);
-        },
-      );
+      test('a scroll at a point, and text with Tab, go as input', () async {
+        await act('os_scroll', {'x': 120, 'y': 400, 'direction': 'down'});
+        await act('os_type', {'name': 'Save', 'text': 'a\tb'});
+        expect(backend.directs, isEmpty);
+        await act('os_scroll', {'direction': 'down'});
+        await act('os_type', {'name': 'Save', 'text': 'invoices'});
+        expect(backend.directs.map((call) => call.$1), [
+          GaiaDirectKind.scroll,
+          GaiaDirectKind.type,
+        ]);
+      });
 
       test(
         "a window the user's own work opens elsewhere isn't adopted",
@@ -2498,6 +2702,20 @@ void main() {
       expect(stops, 0);
       auto.endTurn();
       expect(told, 4);
+    });
+
+    test('an answer that reaches Gaia before its look has seen Gaia come in '
+        "front leaves no pause behind (BUG-560)", () async {
+      await act('os_key', {'keys': 'A'});
+      // The click on the card brings Gaia up, and its answer comes in before
+      // the next look.
+      backend.front = gaia.hwnd;
+      backend.gaiaInFront = true;
+      auto.resume('chat');
+      await Future<void>.delayed(look);
+      expect(auto.sessionPaused, isFalse);
+      expect((await act('os_key', {'keys': 'B'}))['stopped'], isNull);
+      expect(stops, 0);
     });
 
     test('dragging Gaia resumes the session, whichever chat holds it '
@@ -4085,6 +4303,101 @@ void main() {
         expect(backend.calls.first.first, isA<GaiaMouseEvent>());
       });
 
+      test("a spinner found by a date's heading, not its own name, isn't "
+          'typed the whole date (BUG-528)', () async {
+        backend.matches = [
+          _field(type: 'Spinner', text: '', name: 'Month', label: 'From'),
+        ];
+        // Its Year beside it.
+        backend.named['Year/Spinner'] = [
+          _field(type: 'Spinner', text: '', name: 'Year'),
+        ];
+        final result = await go('os_type', {
+          'name': 'From',
+          'text': '092025',
+          'append': false,
+        });
+        expect(result['stopped'], contains('one part of a date'));
+        expect(backend.sent.whereType<GaiaUnicodeEvent>(), isEmpty);
+        backend.matches = [_field(type: 'Spinner', text: '', name: 'Month')];
+        backend.onSend = () => backend.matches = [
+          _field(type: 'Spinner', text: '9', name: 'Month'),
+        ];
+        final typed = await go('os_type', {
+          'name': 'Month',
+          'text': '09',
+          'append': false,
+        });
+        expect(typed['stopped'], isNull);
+      });
+
+      test("a date's only spinner, as Workday's year-only \"To (Actual or "
+          'Expected)", is typed into by its label, though the "From" year is '
+          'on its row (BUG-583)', () async {
+        backend.matches = [
+          _field(
+            type: 'Spinner',
+            text: '',
+            name: 'Year',
+            label: 'To (Actual or Expected)',
+          ),
+        ];
+        backend.named['Month/Spinner'] = [];
+        backend.named['Day/Spinner'] = [];
+        backend.onSend = () => backend.matches = [
+          _field(
+            type: 'Spinner',
+            text: '2029',
+            name: 'Year',
+            label: 'To (Actual or Expected)',
+          ),
+        ];
+        final result = await go('os_type', {
+          'name': 'To (Actual or Expected)',
+          'text': '2029',
+          'append': false,
+        });
+        expect(result['stopped'], isNull);
+      });
+
+      test('empty text clears a named field; with no name it is refused '
+          '(BUG-523)', () async {
+        backend.matches = [_field(text: 'SS')];
+        backend.onSend = () {
+          if (backend.sent.contains(const GaiaKeyEvent(VK_DELETE, up: false))) {
+            backend.matches = [_field(text: '')];
+          }
+        };
+        final result = await go('os_type', {
+          'name': 'Type to Add Skills',
+          'text': '',
+          'append': false,
+        });
+        expect(result['stopped'], isNull);
+        expect(pressed(VK_CONTROL) && pressed(0x41), isTrue);
+        expect(pressed(VK_DELETE), isTrue);
+        expect(backend.sent.whereType<GaiaUnicodeEvent>(), isEmpty);
+        await expectLater(
+          fixes.plan('chat', 'card2', 'os_type', {'text': ''}),
+          throwsA(isA<GaiaReadException>()),
+        );
+      });
+
+      test('nothing is selected or typed when the focus after the click is no '
+          'text box, as a native select or the page (BUG-493)', () async {
+        backend
+          ..matches = [_field(text: 'Juno Sung')]
+          ..editableFocus = false;
+        final result = await go('os_type', {
+          'name': 'Name',
+          'text': 'Alex',
+          'append': false,
+        });
+        expect(result['stopped'], contains("isn't a text box"));
+        expect(pressed(0x41), isFalse);
+        expect(backend.sent.whereType<GaiaUnicodeEvent>(), isEmpty);
+      });
+
       test(
         'a field that holds something else stops with what it holds',
         () async {
@@ -4333,6 +4646,715 @@ void main() {
         expect(backend.cursor.last, (20, 110));
       });
 
+      test('a native select, a ComboBox whose focus is no text box, is opened '
+          'by the click and its option picked, with no Ctrl+A or typing '
+          '(BUG-493)', () async {
+        backend
+          ..matches = [_field(type: 'ComboBox', text: 'Software')]
+          ..editableFocus = false
+          ..items = ['Software', 'Student'];
+        backend.named['Student'] = [option()];
+        backend.onSend = () {
+          if (backend.cursor.last == (20, 110)) {
+            backend.matches = [_field(type: 'ComboBox', text: 'Student')];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Current Industry',
+          'option': 'Student',
+        });
+        expect(result['stopped'], isNull);
+        expect(backend.sent.whereType<GaiaUnicodeEvent>(), isEmpty);
+        expect(pressed(0x41), isFalse);
+        expect(backend.cursor.last, (20, 110));
+      });
+
+      test('a combo box whose focus takes text only after the first look is '
+          'typed into, not scrolled through (BUG-518)', () async {
+        backend
+          ..matches = [_field(type: 'ComboBox', text: '')]
+          ..editableFocus = false
+          ..items = ['Aalborg University', 'Aalto University'];
+        backend.named['University of Waterloo'] = [option()];
+        backend.onScrollList = () {
+          backend.items = ['Abertay University'];
+          return true;
+        };
+        var looks = 0;
+        backend.onSend = () {
+          final last = backend.calls.last;
+          if (last.contains(const GaiaKeyEvent(0x56, up: false))) {
+            backend
+              ..matches = [
+                _field(type: 'ComboBox', text: backend.clipboard.last),
+              ]
+              ..items = ['University of Waterloo'];
+          } else if (backend.cursor.last == (20, 110)) {
+            backend.matches = [
+              _field(type: 'ComboBox', text: 'University of Waterloo'),
+            ];
+          }
+          // Its input takes the focus a moment after the click.
+          if (++looks == 1) {
+            Timer(const Duration(milliseconds: 20), () {
+              backend.editableFocus = true;
+            });
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'School',
+          'option': 'University of Waterloo',
+        });
+        expect(result['stopped'], isNull);
+        expect(backend.listScrolls, 0);
+        expect(backend.clipboard, ['University of Waterloo']);
+        expect(backend.cursor.last, (20, 110));
+      });
+
+      test('a box that keeps only the first typed letter is clicked and typed '
+          'again before its options are waited for (BUG-495)', () async {
+        // Typed, as when another app holds the clipboard.
+        backend.clipboardBusy = true;
+        backend.matches = [_field(text: 'Java')];
+        backend.named['Java'] = [option()];
+        var rounds = 0;
+        backend.onSend = () {
+          final last = backend.calls.last;
+          if (last.contains(const GaiaKeyEvent(VK_RETURN, up: false))) {
+            backend.items = ['Java', 'JavaScript'];
+          } else if (last.any((e) => e is GaiaUnicodeEvent && !e.up) &&
+              (last.first as GaiaUnicodeEvent).unit == 0x4A) {
+            // The box re-renders on its first key, the first time only.
+            rounds++;
+            backend.matches = [_field(text: rounds == 1 ? 'JavaJ' : 'J')];
+          } else if (last.any((e) => e is GaiaUnicodeEvent) && rounds == 2) {
+            backend.matches = [_field(text: 'Java')];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Type to Add Skills',
+          'option': 'Java',
+        });
+        expect(result['stopped'], isNull);
+        expect(rounds, 2);
+        expect(backend.cursor.last, (20, 110));
+      });
+
+      test("a box's option is pasted, as one input, so a box that keeps only "
+          'its first input holds it all (BUG-517)', () async {
+        backend.matches = [_field(text: '')];
+        backend.named['Splunk'] = [option()];
+        backend.onSend = () {
+          final last = backend.calls.last;
+          if (last.contains(const GaiaKeyEvent(VK_RETURN, up: false))) {
+            backend.items = ['Splunk'];
+          } else if (last.contains(const GaiaKeyEvent(0x56, up: false))) {
+            backend.matches = [_field(text: backend.clipboard.last)];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Type to Add Skills',
+          'option': 'Splunk',
+        });
+        expect(result['stopped'], isNull);
+        expect(backend.clipboard, ['Splunk']);
+        expect(backend.sent.whereType<GaiaUnicodeEvent>(), isEmpty);
+        expect(backend.cursor.last, (20, 110));
+      });
+
+      test("a box whose first chip lies over its middle, as Workday's skills, "
+          'is clicked at its free right end (BUG-564)', () async {
+        backend
+          ..window = (
+            hwnd: 7,
+            pid: 71,
+            exe: 'chrome',
+            app: 'Chrome',
+            title: 'Workday',
+            console: false,
+          )
+          ..url = 'https://example.myworkdayjobs.com/apply'
+          ..matches = [_field(text: '')]
+          ..pointedAt = (at) => at.x >= 19 && at.x <= 22
+              ? (
+                  type: 'ListItem',
+                  name:
+                      'Amazon Web Services (AWS), press delete to clear '
+                      'value.',
+                  value: null,
+                  sensitive: false,
+                  left: 19,
+                  top: 10,
+                  width: 4,
+                  height: 20,
+                  url: null,
+                )
+              : null;
+        backend.named['Splunk'] = [option()];
+        backend.onSend = () {
+          final last = backend.calls.last;
+          if (last.contains(const GaiaKeyEvent(VK_RETURN, up: false))) {
+            backend.items = ['Splunk'];
+          } else if (last.contains(const GaiaKeyEvent(0x56, up: false))) {
+            backend.matches = [_field(text: backend.clipboard.last)];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Type to Add Skills',
+          'option': 'Splunk',
+        });
+        expect(result['stopped'], isNull);
+        expect(backend.cursor.first, (18, 20));
+        expect(backend.cursor, isNot(contains((20, 20))));
+      });
+
+      test(
+        "a box's text is deleted key by key before the paste, not by "
+        "Ctrl+A, which moves Workday's focus to its list (BUG-529)",
+        () async {
+          backend.matches = [_field(text: 'Java')];
+          backend.named['Python'] = [option()];
+          backend.onSend = () {
+            final last = backend.calls.last;
+            if (last.contains(const GaiaKeyEvent(VK_RETURN, up: false))) {
+              backend.items = ['Python'];
+            } else if (last.contains(const GaiaKeyEvent(0x56, up: false))) {
+              backend.matches = [_field(text: backend.clipboard.last)];
+            }
+          };
+          final result = await go('os_pick', {
+            'name': 'Type to Add Skills',
+            'option': 'Python',
+          });
+          expect(result['stopped'], isNull);
+          expect(
+            backend.sent,
+            isNot(contains(const GaiaKeyEvent(0x41, up: false))),
+          );
+          expect(
+            backend.sent.where(
+              (e) => e == const GaiaKeyEvent(VK_BACK, up: false),
+            ),
+            hasLength(4),
+          );
+          expect(backend.clipboard, ['Python']);
+        },
+      );
+
+      test('a box pushed down by the chip its pick added is read back where '
+          'it went, so the pick is done once (BUG-529)', () async {
+        backend.matches = [_field(text: '')];
+        backend.named['Python (Programming Language)'] = [option()];
+        var picks = 0;
+        backend.onSend = () {
+          final last = backend.calls.last;
+          if (last.contains(const GaiaKeyEvent(VK_RETURN, up: false))) {
+            backend.items = ['Python IDLE', 'Python (Programming Language)'];
+          } else if (last.contains(const GaiaKeyEvent(0x56, up: false))) {
+            backend.matches = [_field(text: backend.clipboard.last)];
+          } else if (backend.cursor.last == (20, 110)) {
+            picks++;
+            // The chip row now where the box was, the box below it.
+            backend
+              ..matches = [_field(top: 60, text: 'Python')]
+              ..pointed = (
+                type: 'Group',
+                name: 'items selected',
+                value: null,
+                sensitive: false,
+                left: 10,
+                top: 10,
+                width: 20,
+                height: 20,
+                url: null,
+              );
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Type to Add Skills',
+          'option': 'Python',
+        });
+        expect(result['stopped'], isNull);
+        expect(picks, 1);
+      });
+
+      test('an option the Enter already checked, as Workday\'s first match, '
+          'is not clicked off again (BUG-543)', () async {
+        backend.matches = [_field(text: '')];
+        backend.named['Python (Programming Language) checked'] = [option()];
+        var clicks = 0;
+        backend.onSend = () {
+          final last = backend.calls.last;
+          if (last.contains(const GaiaKeyEvent(VK_RETURN, up: false))) {
+            backend.items = [
+              'Python (Programming Language) checked',
+              'Python IDLE not checked',
+            ];
+          } else if (last.contains(const GaiaKeyEvent(0x56, up: false))) {
+            backend.matches = [_field(text: backend.clipboard.last)];
+          } else if (backend.cursor.last == (20, 110)) {
+            clicks++;
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Type to Add Skills',
+          'option': 'Python',
+        });
+        expect(result['stopped'], isNull);
+        expect(clicks, 0);
+      });
+
+      test('a box already holding the option as its chip, as from a saved '
+          'draft, is left as it is (BUG-548)', () async {
+        backend
+          ..window = (
+            hwnd: 7,
+            pid: 71,
+            exe: 'chrome',
+            app: 'Chrome',
+            title: 'Page',
+            console: false,
+          )
+          ..url = 'https://jobs.example/apply'
+          ..matches = [_field(text: '')]
+          // Inside the box.
+          ..named['Job Board, press delete to clear value./ListItem'] = [
+            (
+              type: 'ListItem',
+              sensitive: false,
+              left: 12,
+              top: 12,
+              right: 28,
+              bottom: 28,
+              offscreen: false,
+              exact: true,
+              focused: false,
+              text: null,
+              label: null,
+              name: null,
+              picks: false,
+              browserUi: false,
+              expanded: false,
+            ),
+          ];
+        final result = await go('os_pick', {
+          'name': 'How Did You Hear About Us?',
+          'option': 'Job Board',
+        });
+        expect(result['stopped'], isNull);
+        expect(backend.calls, isEmpty);
+        expect(
+          '${result['how']}',
+          contains('"How Did You Hear About Us?" already holds "Job Board"'),
+        );
+      });
+
+      test('a box that takes its only match on Enter, showing its categories '
+          'again, is done, not stopped (BUG-552)', () async {
+        backend.matches = [_field(text: '')];
+        var clicks = 0;
+        backend.onSend = () {
+          final last = backend.calls.last;
+          if (last.contains(const GaiaKeyEvent(VK_RETURN, up: false))) {
+            // The search text goes as the chip comes.
+            backend.matches = [_field(text: '')];
+            backend.items = [
+              'Job Board, press delete to clear value.',
+              'Current or Former Employee not checked',
+              'External Career Site Sources not checked',
+              'Referral not checked',
+            ];
+          } else if (last.contains(const GaiaKeyEvent(0x56, up: false))) {
+            backend.matches = [_field(text: backend.clipboard.last)];
+          } else if (backend.cursor.last == (20, 110)) {
+            clicks++;
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'How Did You Hear About Us?',
+          'option': 'Job Board',
+        });
+        expect(result['stopped'], isNull);
+        expect(clicks, 0);
+        expect(
+          '${result['how']}',
+          contains('"How Did You Hear About Us?" took "Job Board" itself'),
+        );
+        // Not also said to show it outside the field (run 209ba960 #7).
+        expect('${result['how']}', isNot(contains('outside the field')));
+      });
+
+      test('a pick only containing the option is named in how it ran, to be '
+          'checked (BUG-529)', () async {
+        backend.matches = [_field(text: '')];
+        backend.named['Symbian C++'] = [option()];
+        backend.onSend = () {
+          final last = backend.calls.last;
+          if (last.contains(const GaiaKeyEvent(VK_RETURN, up: false))) {
+            backend.items = ['C-Arm', 'Symbian C++'];
+          } else if (last.contains(const GaiaKeyEvent(0x56, up: false))) {
+            backend.matches = [_field(text: backend.clipboard.last)];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Type to Add Skills',
+          'option': 'C++',
+        });
+        expect(result['stopped'], isNull);
+        expect('${result['how']}', contains('picked "Symbian C++" for "C++"'));
+      });
+
+      test("a form's frame where the picked field was isn't read back as it, "
+          'so the pick is done once (BUG-532)', () async {
+        backend.matches = [_field(type: 'Button', text: 'Select One')];
+        backend.items = ['Man', 'Non-binary', 'Woman'];
+        backend.named['Man'] = [option()];
+        var picks = 0;
+        backend.onSend = () {
+          if (backend.cursor.last == (20, 110)) {
+            picks++;
+            // Gone from under its name, and the frame's Document there.
+            backend
+              ..matches = []
+              ..items = ['Non-binary', 'Woman']
+              ..pointed = (
+                type: 'Document',
+                name: 'Job Application',
+                value: 'https://job-boards.greenhouse.io/embed/job_app',
+                sensitive: false,
+                left: 0,
+                top: 0,
+                width: 800,
+                height: 600,
+                url: null,
+              );
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'How would you describe your gender identity?',
+          'option': 'Man',
+        });
+        expect(result['stopped'], isNull);
+        expect(picks, 1);
+        expect('${result['how']}', contains('outside the field'));
+      });
+
+      test("a native select's option out of its list's view is typed into "
+          'the select, its list closed, not scrolled for (BUG-536)', () async {
+        backend.window = (
+          hwnd: 7,
+          pid: 70,
+          exe: 'chrome',
+          app: 'Chrome',
+          title: 'Ashby',
+          console: false,
+        );
+        backend.editableFocus = false;
+        backend.matches = [_field(type: 'ComboBox', text: 'Year...')];
+        backend.items = ['2023', '2022', '2021'];
+        // Above what the list shows, under the select.
+        backend.named['2025'] = [
+          _field(type: 'ListItem', top: -100, offscreen: true),
+        ];
+        backend.onSend = () {
+          if (backend.sent.whereType<GaiaUnicodeEvent>().length == 8) {
+            backend.matches = [_field(type: 'ComboBox', text: '2025')];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Start Date',
+          'option': '2025',
+        });
+        expect(result['stopped'], isNull);
+        expect(pressed(VK_ESCAPE), isTrue);
+        expect(
+          String.fromCharCodes([
+            for (final e in backend.sent.whereType<GaiaUnicodeEvent>())
+              if (!e.up) e.unit,
+          ]),
+          '2025',
+        );
+        expect(backend.listScrolls, 0);
+      });
+
+      test("a page list's option out of its view, as Workday's \"Singapore\" "
+          'in "Preferred Location 1", is scrolled into view and clicked '
+          '(BUG-571)', () async {
+        backend.window = (
+          hwnd: 7,
+          pid: 70,
+          exe: 'chrome',
+          app: 'Chrome',
+          title: 'Workday',
+          console: false,
+        );
+        backend.editableFocus = false;
+        backend.matches = [_field(type: 'Button', text: 'Select One')];
+        backend.items = ['Select One', 'Sydney', 'Hong Kong'];
+        // Below what the list shows, under the field.
+        backend.named['Singapore'] = [
+          _field(type: 'ListItem', top: 400, offscreen: true),
+        ];
+        backend.directAnswer = (ran: GaiaDirectRan.scroll, miss: null);
+        backend.onDirect = () =>
+            backend.named['Singapore'] = [_field(type: 'ListItem', top: 100)];
+        backend.onSend = () {
+          if (backend.cursor.isNotEmpty && backend.cursor.last == (20, 110)) {
+            backend.matches = [_field(type: 'Button', text: 'Singapore')];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Preferred Location 1',
+          'option': 'Singapore',
+        });
+        expect(result['stopped'], isNull);
+        expect(backend.cursor.last, (20, 110));
+      });
+
+      test('a box whose click left the focus elsewhere, as on a chip, is '
+          'clicked once more before typing (BUG-534)', () async {
+        backend.editableFocus = false;
+        backend.matches = [_field(text: '')];
+        backend.named['SQL'] = [option()];
+        var boxClicks = 0;
+        backend.onSend = () {
+          final last = backend.calls.last;
+          if (last.contains(const GaiaKeyEvent(VK_RETURN, up: false))) {
+            backend.items = ['SQL'];
+          } else if (last.contains(const GaiaKeyEvent(0x56, up: false))) {
+            backend.matches = [_field(text: backend.clipboard.last)];
+          } else if (last.first is GaiaMouseEvent &&
+              backend.cursor.last == (20, 20) &&
+              ++boxClicks == 2) {
+            backend.editableFocus = true;
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Type to Add Skills',
+          'option': 'SQL',
+        });
+        expect(result['stopped'], isNull);
+        expect(boxClicks, 2);
+        expect(backend.clipboard, ['SQL']);
+      });
+
+      test('a Workday dropdown renamed for its choice is read back where it '
+          "was picked, not by its old name, which is the next question's "
+          '(BUG-500)', () async {
+        GaiaControlMatch dropdown(int top) =>
+            _field(type: 'Button', top: top, text: 'Select One Required');
+        backend.matches = [dropdown(10), dropdown(50)];
+        backend.items = ['Select One', 'Yes', 'No'];
+        backend.named['Yes'] = [option()];
+        var picks = 0;
+        backend.onSend = () {
+          if (backend.cursor.last == (20, 110)) {
+            picks++;
+            // Only the next question's still goes by the old name.
+            backend
+              ..matches = [dropdown(50)]
+              ..pointed = (
+                type: 'Button',
+                name: 'Yes Required',
+                value: null,
+                sensitive: false,
+                left: 10,
+                top: 10,
+                width: 20,
+                height: 20,
+                url: null,
+              );
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Select One Required',
+          'option': 'Yes',
+          'x': 20,
+          'y': 20,
+        });
+        expect(result['stopped'], isNull);
+        expect(picks, 1);
+      });
+
+      test(
+        "a Workday dropdown is read back as itself, not the question's group "
+        'around it, named as the question with its star',
+        () async {
+          const question = 'Do you intend to enroll in a postgraduate degree?';
+          const group = (
+            type: 'Group',
+            sensitive: false,
+            left: 0,
+            top: 0,
+            right: 700,
+            bottom: 60,
+            offscreen: false,
+            exact: true,
+            focused: false,
+            text: '$question*',
+            label: null,
+            name: '$question*',
+            picks: false,
+            browserUi: false,
+            expanded: false,
+          );
+          GaiaControlMatch dropdown(String text) => _field(
+            type: 'Button',
+            exact: false,
+            text: text,
+            label: question,
+            name: text,
+          );
+          backend.matches = [group, dropdown('Select One Required')];
+          backend.items = ['Select One', 'Yes', 'No'];
+          backend.named['No'] = [option()];
+          backend.onSend = () {
+            if (backend.cursor.last == (20, 110)) {
+              backend.matches = [group, dropdown('No Required')];
+            }
+          };
+          final result = await go('os_pick', {
+            'name': question,
+            'option': 'No',
+          });
+          expect(result['stopped'], isNull);
+        },
+      );
+
+      test("a spinner, as Workday's date Month, isn't picked from: it takes "
+          'its number typed (BUG-509)', () async {
+        backend.matches = [_field(type: 'Spinner', text: '')];
+        final result = await go('os_pick', {
+          'name': 'Month',
+          'option': 'September',
+        });
+        expect(result['stopped'], contains('spinner'));
+        expect(backend.calls, isEmpty);
+      });
+
+      test(
+        'a pick that fails closes the list it opened with Esc (BUG-507)',
+        () async {
+          backend.matches = [_field(type: 'Button', text: 'Select One')];
+          backend.items = ['Select One', '1. Woman', '2. Man'];
+          final result = await go('os_pick', {
+            'name': 'Gender',
+            'option': 'Male',
+          });
+          expect(result['stopped'], contains('No option'));
+          expect(pressed(VK_ESCAPE), isTrue);
+        },
+      );
+
+      test("a multiselect's choice shown in its pill list, read back as the "
+          'list "items selected", counts as picked (BUG-513)', () async {
+        backend.matches = [
+          _field(type: 'Button', text: 'How Did You Hear About Us?'),
+        ];
+        backend.items = ['Referral', 'Job Board'];
+        backend.named['Job Board'] = [option()];
+        var picks = 0;
+        backend.onSend = () {
+          if (backend.cursor.last == (20, 110)) {
+            picks++;
+            backend
+              ..matches = []
+              ..pointed = (
+                type: 'List',
+                name: 'items selected',
+                value: null,
+                sensitive: false,
+                left: 10,
+                top: 10,
+                width: 20,
+                height: 20,
+                url: null,
+              );
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'How Did You Hear About Us?',
+          'option': 'Job Board',
+          'x': 20,
+          'y': 20,
+        });
+        expect(result['stopped'], isNull);
+        expect(picks, 1);
+      });
+
+      test('a list whose scroller UI Automation can\'t reach gets the wheel '
+          'over its last option, and shows the rest (BUG-506)', () async {
+        backend.matches = [_field(type: 'Button', text: 'Select One')];
+        backend.items = ['Alberta', 'Nova Scotia'];
+        backend.named['Nova Scotia'] = [_field(type: 'ListItem', top: 60)];
+        backend.named['Ontario'] = [option()];
+        backend.onScrollList = () => false;
+        var wheels = 0;
+        backend.onSend = () {
+          final first = backend.calls.last.first;
+          if (first is GaiaMouseEvent && first.flags == MOUSEEVENTF_WHEEL) {
+            wheels++;
+            backend.items = ['Nova Scotia', 'Ontario'];
+          } else if (backend.cursor.last == (20, 110)) {
+            backend.matches = [_field(type: 'Button', text: 'Ontario')];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Province or Territory',
+          'option': 'Ontario',
+        });
+        expect(result['stopped'], isNull);
+        expect(wheels, 1);
+      });
+
+      test('on a page, an option cut off by its list\'s edge is scrolled into '
+          'the list before the click (BUG-506)', () async {
+        backend.window = (
+          hwnd: 7,
+          pid: 70,
+          exe: 'chrome',
+          app: 'Chrome',
+          title: 'Workday',
+          console: false,
+        );
+        backend.matches = [_field(type: 'Button', text: 'Select One')];
+        backend.items = ['Nova Scotia', 'Ontario'];
+        backend.named['Ontario'] = [option()];
+        backend.directAnswer = (ran: GaiaDirectRan.scroll, miss: null);
+        backend.onDirect = () => backend.pointed = null;
+        var opened = false;
+        backend.onSend = () {
+          // The Esc that closes the list, set open here before the click.
+          if (backend.calls.last.first is! GaiaMouseEvent) return;
+          if (backend.cursor.last == (20, 110)) {
+            backend.matches = [_field(type: 'Button', text: 'Ontario')];
+          } else if (!opened) {
+            opened = true;
+            // Where the click on Ontario would aim is the list's border.
+            backend.pointed = (
+              type: 'List',
+              name: 'Province',
+              value: null,
+              sensitive: false,
+              left: 0,
+              top: 0,
+              width: 300,
+              height: 105,
+              url: null,
+            );
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Province or Territory',
+          'option': 'Ontario',
+        });
+        expect(result['stopped'], isNull);
+        expect(
+          backend.directs.where((d) => d.$1 == GaiaDirectKind.reveal),
+          hasLength(1),
+        );
+      });
+
       test('a list already open, which the click closes, is clicked open '
           'again (BUG-487)', () async {
         backend.matches = [_field(type: 'Button', text: 'Select One')];
@@ -4355,6 +5377,31 @@ void main() {
         expect(clicks, 2);
       });
 
+      test("another field's chip isn't an option: a list that didn't open "
+          'with one showing is still clicked open again (BUG-520)', () async {
+        backend.matches = [
+          _field(type: 'Button', text: 'Degree Select One Required'),
+        ];
+        backend.items = [
+          'University of Waterloo, press delete to clear value.',
+        ];
+        backend.named['Bachelor'] = [option()];
+        var clicks = 0;
+        backend.onSend = () {
+          if (backend.cursor.last == (20, 110)) {
+            backend.matches = [_field(type: 'Button', text: 'Bachelor')];
+          } else if (++clicks == 2) {
+            backend.items = ['Bachelor', 'Master'];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Degree Select One Required',
+          'option': 'Bachelor',
+        });
+        expect(result['stopped'], isNull);
+        expect(clicks, 2);
+      });
+
       test('the reopen of a list already open leaves the retry its own '
           'round (BUG-487)', () async {
         backend.matches = [_field(type: 'Button', text: 'Select One')];
@@ -4362,6 +5409,8 @@ void main() {
         var clicks = 0;
         var picks = 0;
         backend.onSend = () {
+          // The Esc that closes the list after (BUG-507) isn't a pick.
+          if (backend.calls.last.first is! GaiaMouseEvent) return;
           if (backend.cursor.last == (20, 110)) {
             picks++;
           } else if (++clicks == 2) {
@@ -4376,6 +5425,598 @@ void main() {
         expect(picks, 2);
       });
 
+      test('a select whose list the agent left open has it closed before the '
+          'click that opens it (BUG-559)', () async {
+        backend.matches = [
+          _field(type: 'ComboBox', text: 'Select One', expanded: true),
+        ];
+        backend.items = ['Select One', 'Yes', 'No'];
+        backend.named['Yes'] = [option()];
+        backend.onSend = () {
+          if (backend.cursor.isNotEmpty && backend.cursor.last == (20, 110)) {
+            backend.matches = [_field(type: 'ComboBox', text: 'Yes')];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Authorized to work?',
+          'option': 'Yes',
+        });
+        expect(result['stopped'], isNull);
+        expect(
+          backend.calls.first,
+          contains(const GaiaKeyEvent(VK_ESCAPE, up: false)),
+        );
+        expect(backend.calls[1].first, isA<GaiaMouseEvent>());
+      });
+
+      test('a select still empty after its option was clicked has no choice '
+          'shown elsewhere: no "picked" (BUG-559)', () async {
+        backend.matches = [_field(type: 'ComboBox', text: 'Select One')];
+        backend.items = ['Select One', 'Yes', 'No'];
+        backend.named['Yes'] = [option()];
+        backend.onSend = () {
+          if (backend.cursor.isNotEmpty && backend.cursor.last == (20, 110)) {
+            backend.matches = [_field(type: 'ComboBox', text: '')];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Authorized to work?',
+          'option': 'Yes',
+        });
+        expect(result['stopped'], contains('holds ""'));
+        expect('$result', isNot(contains('outside the field')));
+      });
+
+      test('a combo box whose input stays empty, its choice a text over it, '
+          "as Greenhouse's on Lucid's page, took it (BUG-569)", () async {
+        backend.matches = [_field(type: 'ComboBox', text: '')];
+        backend.items = [
+          'Wilfrid Laurier University',
+          'University of Waterloo',
+        ];
+        backend.named['University of Waterloo'] = [option()];
+        backend.onSend = () {
+          if (backend.cursor.isNotEmpty && backend.cursor.last == (20, 110)) {
+            backend.named['University of Waterloo/Text'] = [
+              _field(type: 'Text'),
+            ];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'School',
+          'option': 'University of Waterloo',
+        });
+        expect(result['stopped'], isNull);
+        expect(backend.cursor.where((at) => at == (20, 110)), hasLength(1));
+      });
+
+      test('a combo box the page scrolled as its list opened, as Greenhouse\'s '
+          'on SpaceX\'s page, is read where it is now, not where the next '
+          'field took its place, and not picked again (BUG-588)', () async {
+        backend.matches = [_field(type: 'ComboBox', text: '')];
+        backend.items = ['Other/Not Applicable', '3.7 out of 4.0'];
+        backend.named['Other/Not Applicable'] = [option()];
+        backend.onSend = () {
+          if (backend.cursor.isNotEmpty && backend.cursor.last == (20, 110)) {
+            backend
+              ..matches = [_field(type: 'ComboBox', text: '', top: 300)]
+              ..named['Other/Not Applicable/Text'] = [
+                _field(type: 'Text', top: 300),
+              ];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'GPA (Graduate)',
+          'option': 'Other/Not Applicable',
+        });
+        expect(result['stopped'], isNull);
+        expect(backend.cursor.where((at) => at == (20, 20)), hasLength(1));
+      });
+
+      test('a combo box the page scrolled as its list opened, typed into with '
+          "nothing matching, as Greenhouse's GPA (Graduate) on SpaceX's page, "
+          'has the text taken out again where it is now, and its list said '
+          '(BUG-592)', () async {
+        backend.matches = [_field(type: 'ComboBox', text: '')];
+        backend.items = [];
+        var typed = '';
+        backend.onSend = () {
+          final last = backend.calls.last;
+          if (last.contains(const GaiaKeyEvent(0x56, up: false))) {
+            typed = backend.clipboard.last;
+          }
+          final backs = last
+              .where((e) => e == const GaiaKeyEvent(VK_BACK, up: false))
+              .length;
+          if (backs > 0) typed = typed.substring(0, typed.length - backs);
+          // Scrolled up as its list opened: its label above it, by its name.
+          backend.matches = [
+            _field(type: 'Text', text: 'GPA (Graduate)', top: 250),
+            _field(type: 'ComboBox', text: typed, top: 300),
+          ];
+          backend.items = typed.isEmpty
+              ? ['Other/Not Applicable', '3.7 out of 4.0']
+              : [];
+        };
+        final result = await go('os_pick', {
+          'name': 'GPA (Graduate)',
+          'option': 'Not applicable/Do not recall',
+        });
+        expect(result['stopped'], contains('taken out again'));
+        expect(result['stopped'], contains('"Other/Not Applicable"'));
+        expect(typed, isEmpty);
+      });
+
+      test("another field's list left open on a page, as Workday's, is closed "
+          'before the click that opens this one: its options and the catcher '
+          'over the page would be taken for this one (BUG-576)', () async {
+        backend
+          ..window = (
+            hwnd: 7,
+            pid: 71,
+            exe: 'chrome',
+            app: 'Chrome',
+            title: 'Page',
+            console: false,
+          )
+          ..url = 'https://jobs.example/apply'
+          ..editableFocus = false
+          ..matches = [_field(type: 'Button', text: 'Select One')]
+          // The question above's list, still open.
+          ..items = ['Select One', 'Yes', 'No']
+          ..named['Yes'] = [_field(type: 'ListItem', top: 60)];
+        backend.onSend = () {
+          final last = backend.calls.last;
+          if (last.contains(const GaiaKeyEvent(VK_ESCAPE, up: false))) {
+            backend
+              ..items = []
+              ..named['Yes'] = [];
+          } else if (backend.cursor.last == (20, 20)) {
+            // This one's list opens, beside any still open.
+            backend
+              ..items = ['Select One', 'Yes', 'No']
+              ..named['Yes'] = [...?backend.named['Yes'], option()];
+          } else if (backend.cursor.last == (20, 110)) {
+            backend.matches = [_field(type: 'Button', text: 'Yes')];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Will you require sponsorship?',
+          'option': 'Yes',
+        });
+        expect(result['stopped'], isNull);
+        expect(pressed(VK_ESCAPE), isTrue);
+        expect(backend.cursor.last, (20, 110));
+      });
+
+      test(
+        'a field moved down from under the click, as Workday\'s next '
+        'question when the answer before adds a follow-up, has the list '
+        'the click opened closed, and is clicked where it is now (BUG-580)',
+        () async {
+          backend
+            ..window = (
+              hwnd: 7,
+              pid: 71,
+              exe: 'chrome',
+              app: 'Chrome',
+              title: 'Page',
+              console: false,
+            )
+            ..url = 'https://jobs.example/apply'
+            ..editableFocus = false
+            ..matches = [_field(type: 'Button', text: 'Select One')]
+            ..items = [];
+          backend.onSend = () {
+            final last = backend.calls.last;
+            if (last.contains(const GaiaKeyEvent(VK_ESCAPE, up: false))) {
+              backend.items = [];
+            } else if (backend.cursor.last == (20, 20)) {
+              // The visa type's list, where the field was.
+              backend
+                ..matches = [
+                  _field(type: 'Button', text: 'Select One', top: 50),
+                ]
+                ..items = ['Select One', 'J-1', 'J-2'];
+            } else if (backend.cursor.last == (20, 60)) {
+              backend
+                ..items = ['Select One', 'Yes', 'No']
+                ..named['No'] = [option()];
+            } else if (backend.cursor.last == (20, 110)) {
+              backend.matches = [_field(type: 'Button', text: 'No', top: 50)];
+            }
+          };
+          final result = await go('os_pick', {
+            'name': 'Do you intend to enroll in a postgraduate degree?',
+            'option': 'No',
+          });
+          expect(result['stopped'], isNull);
+          expect(pressed(VK_ESCAPE), isTrue);
+          expect(backend.cursor, contains((20, 60)));
+        },
+      );
+
+      test('a field the tree still gives where another now is, as the visa '
+          'type Workday adds above the next question, is looked for again '
+          'until it moves on (BUG-580, live)', () async {
+        backend
+          ..window = (
+            hwnd: 7,
+            pid: 71,
+            exe: 'chrome',
+            app: 'Chrome',
+            title: 'Page',
+            console: false,
+          )
+          ..url = 'https://jobs.example/apply'
+          ..editableFocus = false
+          ..matches = [_field(type: 'Button', text: 'Select One', top: 200)]
+          ..items = []
+          // The new question's button, drawn where the tree has this one.
+          ..pointedAt = (at) => at == (x: 20, y: 210)
+              ? (
+                  type: 'Button',
+                  name: 'Select One Required',
+                  value: '',
+                  sensitive: false,
+                  left: 10,
+                  top: 205,
+                  width: 20,
+                  height: 20,
+                  url: null,
+                )
+              : null;
+        // The tree catches up a moment later.
+        Timer(const Duration(milliseconds: 300), () {
+          backend.matches = [
+            _field(type: 'Button', text: 'Select One', top: 300),
+          ];
+        });
+        backend.onSend = () {
+          if (backend.cursor.last == (20, 310)) {
+            backend
+              ..items = ['Select One', 'Yes', 'No']
+              ..named['No'] = [option()];
+          } else if (backend.cursor.last == (20, 110)) {
+            backend.matches = [_field(type: 'Button', text: 'No', top: 300)];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Do you intend to enroll in a postgraduate degree?',
+          'option': 'No',
+        });
+        expect(result['stopped'], isNull);
+        expect(backend.cursor, isNot(contains((20, 210))));
+      });
+
+      test("a list still open from the call before, its catcher over the page "
+          "given as the form's Group, is closed before the pick, not taken "
+          'for a bar over the field (BUG-581)', () async {
+        backend
+          ..window = (
+            hwnd: 7,
+            pid: 71,
+            exe: 'chrome',
+            app: 'Chrome',
+            title: 'Page',
+            console: false,
+          )
+          ..url = 'https://jobs.example/apply'
+          ..editableFocus = false
+          ..matches = [_field(type: 'Button', text: 'Select One')]
+          ..items = ['Select One', 'Yes', 'No']
+          ..pointed = (
+            type: 'Group',
+            name: 'Application Questions',
+            value: '',
+            sensitive: false,
+            left: 0,
+            top: -500,
+            width: 800,
+            height: 3000,
+            url: null,
+          );
+        backend.onSend = () {
+          final last = backend.calls.last;
+          if (last.contains(const GaiaKeyEvent(VK_ESCAPE, up: false))) {
+            backend
+              ..items = []
+              ..pointed = null;
+          } else if (backend.cursor.last == (20, 20)) {
+            backend
+              ..items = ['Select One', 'Yes', 'No']
+              ..named['Yes'] = [option()];
+          } else if (backend.cursor.last == (20, 110)) {
+            backend.matches = [_field(type: 'Button', text: 'Yes')];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Government Responsibilities',
+          'option': 'Yes',
+        });
+        expect(result['stopped'], isNull);
+        expect(pressed(VK_ESCAPE), isTrue);
+      });
+
+      test("a list still open, with the field in the window's bottom band, "
+          'where the hit test gives the field itself, is closed before the '
+          'field is scrolled clear (BUG-581, live)', () async {
+        backend
+          ..window = (
+            hwnd: 7,
+            pid: 71,
+            exe: 'chrome',
+            app: 'Chrome',
+            title: 'Page',
+            console: false,
+          )
+          ..url = 'https://jobs.example/apply'
+          ..editableFocus = false
+          ..matches = [_field(type: 'Button', text: 'Select One', top: 520)]
+          ..items = ['Select One', 'Yes', 'No']
+          ..directAnswer = (ran: GaiaDirectRan.scroll, miss: null);
+        bool? closedFirst;
+        backend.onDirect = () {
+          if (backend.directs.last.$1 == GaiaDirectKind.clear) {
+            closedFirst ??= pressed(VK_ESCAPE);
+            backend.matches = [
+              _field(type: 'Button', text: 'Select One', top: 200),
+            ];
+          }
+        };
+        backend.onSend = () {
+          final last = backend.calls.last;
+          if (last.contains(const GaiaKeyEvent(VK_ESCAPE, up: false))) {
+            backend.items = [];
+          } else if (backend.cursor.last == (20, 210)) {
+            backend
+              ..items = ['Select One', 'Yes', 'No']
+              ..named['Yes'] = [option()];
+          } else if (backend.cursor.last == (20, 110)) {
+            backend.matches = [_field(type: 'Button', text: 'Yes', top: 200)];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'I attest/confirm?',
+          'option': 'Yes',
+        });
+        expect(result['stopped'], isNull);
+        expect(closedFirst, isTrue);
+      });
+
+      test("a plain text box, as Workday's \"School or University\" on "
+          "Salesforce's form, that shows no list and holds the option as "
+          'typed, took it (BUG-575)', () async {
+        backend.matches = [_field(text: '')];
+        backend.items = [];
+        backend.onSend = () {
+          if (backend.calls.last.contains(
+            const GaiaKeyEvent(0x56, up: false),
+          )) {
+            backend.matches = [_field(text: backend.clipboard.last)];
+          }
+        };
+        var result = await go('os_pick', {
+          'name': 'School or University',
+          'option': 'University of Waterloo',
+        });
+        expect(result['stopped'], isNull);
+        expect('${result['how']}', contains('showed no list'));
+
+        // A search box, as Workday's "Search" one for a school, still stops.
+        backend.matches = [_field(text: '', picks: true)];
+        await fixes.plan('chat', 'card2', 'os_pick', {
+          'name': 'Field of Study',
+          'option': 'Computer Science',
+        });
+        result = await fixes.run('card2', once: true, check: () async {});
+        expect(result['stopped'], contains('No option'));
+      });
+
+      test('a combo box typed into gets no Enter when no option shows: '
+          "React-Select leaves it to the form, which sends it, as Greenhouse's "
+          "on Lucid's page did (BUG-577)", () async {
+        backend.matches = [_field(type: 'ComboBox', text: '')];
+        backend.items = [];
+        final result = await go('os_pick', {
+          'name': 'How would you describe your sexual orientation?',
+          'option': 'Prefer not to say',
+        });
+        expect(result['stopped'], contains('No option'));
+        expect(pressed(VK_RETURN), isFalse);
+      });
+
+      test("a click that opens a page's list says all its options, those out "
+          "of its view too, as Workday's Toronto below its US cities "
+          '(BUG-579)', () async {
+        backend
+          ..window = (
+            hwnd: 7,
+            pid: 71,
+            exe: 'chrome',
+            app: 'Chrome',
+            title: 'Page',
+            console: false,
+          )
+          ..url = 'https://jobs.example/apply'
+          ..matches = [_field(type: 'Button', text: 'Select One')]
+          ..items = [];
+        backend.onSend = () {
+          backend
+            ..matches = [
+              _field(type: 'Button', text: 'Select One', expanded: true),
+            ]
+            ..items = ['Atlanta, Georgia', 'Austin, Texas']
+            ..allItems = [
+              'Atlanta, Georgia',
+              'Austin, Texas',
+              'Toronto, Canada',
+              'Vancouver, Canada',
+            ];
+        };
+        var result = await go('os_click', {
+          'name': 'Preferred Location 1:',
+          'x': 20,
+          'y': 20,
+        });
+        expect(result['stopped'], isNull);
+        expect('${result['how']}', contains('4 options'));
+        expect('${result['how']}', contains('"Vancouver, Canada"'));
+
+        // A click that opens no list says nothing of one, though a list shows
+        // on the page, as the next page's after Save and Continue.
+        backend
+          ..onSend = null
+          ..matches = [_field(type: 'Button', text: 'Save and Continue')];
+        await fixes.plan('chat', 'card2', 'os_click', {
+          'name': 'Save and Continue',
+          'x': 20,
+          'y': 20,
+        });
+        result = await fixes.run('card2', once: true, check: () async {});
+        expect('${result['how']}', isNot(contains('option')));
+      });
+
+      test("an option said with its state, as Workday's \"Computer Science not "
+          'checked", is named without it in the note', () async {
+        backend.matches = [_field(text: '', picks: true)];
+        backend.items = ['Computer Science not checked'];
+        backend.named['Computer Science not checked'] = [option()];
+        backend.onSend = () {
+          if (backend.cursor.isNotEmpty && backend.cursor.last == (20, 110)) {
+            backend.matches = [];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Field of Study',
+          'option': 'Computer Science',
+        });
+        expect(result['stopped'], isNull);
+        expect('${result['how']}', contains('picked "Computer Science" for'));
+        expect('${result['how']}', isNot(contains('not checked')));
+      });
+
+      test('a combo box typed into that matches nothing, as Greenhouse\'s '
+          'Degree on Lucid\'s page, has the text taken out again, and its whole '
+          'list said (BUG-578)', () async {
+        backend.matches = [_field(type: 'ComboBox', text: '')];
+        backend.items = [];
+        var typed = '';
+        backend.onSend = () {
+          final last = backend.calls.last;
+          if (last.contains(const GaiaKeyEvent(0x56, up: false))) {
+            typed = backend.clipboard.last;
+          }
+          final backs = last
+              .where((e) => e == const GaiaKeyEvent(VK_BACK, up: false))
+              .length;
+          if (backs > 0) typed = typed.substring(0, typed.length - backs);
+          backend.matches = [_field(type: 'ComboBox', text: typed)];
+          // With nothing typed, the whole list shows.
+          backend.items = typed.isEmpty
+              ? ['BA', 'BS', "Bachelor's Degree"]
+              : [];
+        };
+        final result = await go('os_pick', {
+          'name': 'Degree',
+          'option': 'Bachelor of Computer Science',
+        });
+        expect(result['stopped'], contains('taken out again'));
+        expect(result['stopped'], contains('"Bachelor\'s Degree"'));
+        expect(typed, isEmpty);
+      });
+
+      test('a combo box typed into whose list then shows only options with '
+          'the text inside, as "No" in "another employer" on SpaceX\'s '
+          'Employment History, has the text taken out again, and its whole '
+          'list said (BUG-593)', () async {
+        const other =
+            'I am currently working or have worked at a SpaceX facility for '
+            'another employer';
+        backend.matches = [_field(type: 'ComboBox', text: '')];
+        backend.items = [];
+        var typed = '';
+        backend.onSend = () {
+          final last = backend.calls.last;
+          if (last.contains(const GaiaKeyEvent(0x56, up: false))) {
+            typed = backend.clipboard.last;
+          }
+          final backs = last
+              .where((e) => e == const GaiaKeyEvent(VK_BACK, up: false))
+              .length;
+          if (backs > 0) typed = typed.substring(0, typed.length - backs);
+          backend.matches = [_field(type: 'ComboBox', text: typed)];
+          backend.items = typed.isEmpty
+              ? [other, 'I have never worked at a SpaceX facility']
+              : [other];
+        };
+        final result = await go('os_pick', {
+          'name': 'SpaceX Employment History',
+          'option': 'No',
+        });
+        expect(result['stopped'], contains('taken out again'));
+        expect(result['stopped'], contains('"I have never worked'));
+        expect(typed, isEmpty);
+      });
+
+      test('a multi-select whose choice shows as a chip before its input, as '
+          "Greenhouse's on Lucid's page, took it (BUG-573)", () async {
+        GaiaControlMatch chip(int left, int right) => (
+          type: 'Text',
+          sensitive: false,
+          left: left,
+          top: 10,
+          right: right,
+          bottom: 30,
+          offscreen: false,
+          exact: true,
+          focused: false,
+          text: null,
+          label: null,
+          name: null,
+          picks: false,
+          browserUi: false,
+          expanded: false,
+        );
+        backend.matches = [_field(type: 'ComboBox', text: '')];
+        backend.items = ['Man', 'Woman'];
+        backend.named['Man'] = [option()];
+        backend.onSend = () {
+          if (backend.cursor.isNotEmpty && backend.cursor.last == (20, 110)) {
+            // Then the list no longer has it.
+            backend.items = ['Woman'];
+            // Where the input was, which moves on past it.
+            backend.named['Man/Text'] = [chip(25, 70)];
+          }
+        };
+        var result = await go('os_pick', {
+          'name':
+              'How would you describe your gender identity? (mark all '
+              'that apply)',
+          'option': 'Man',
+        });
+        expect(result['stopped'], isNull);
+        expect(backend.cursor.where((at) => at == (20, 110)), hasLength(1));
+
+        // A phone's country box shows only the option's dial code after it.
+        backend.cursor.clear();
+        backend.items = ['Canada +1', 'United States +1'];
+        backend.named['Canada +1'] = [option()];
+        backend.onSend = () {
+          if (backend.cursor.isNotEmpty && backend.cursor.last == (20, 110)) {
+            backend.named['+/Text'] = [chip(40, 50)];
+            backend.named['1/Text'] = [chip(50, 60)];
+          }
+        };
+        await fixes.plan('chat', 'card2', 'os_pick', {
+          'name': 'Country',
+          'option': 'Canada',
+        });
+        result = await fixes.run('card2', once: true, check: () async {});
+        expect(result['stopped'], isNull);
+        expect(backend.cursor.where((at) => at == (20, 110)), hasLength(1));
+      });
+
       test("an option in the app's own list window, as a browser's for a "
           'native select, is selected directly, with no Esc', () async {
         backend.matches = [_field(type: 'ComboBox', text: 'Select One')];
@@ -4384,8 +6025,11 @@ void main() {
         // The click opens the list, a window of the app's over the page.
         backend.onSend = () => backend.rootUnder = 99;
         backend.directAnswer = (ran: GaiaDirectRan.select, miss: null);
-        backend.onDirect = () =>
-            backend.matches = [_field(type: 'ComboBox', text: 'Yes')];
+        backend.onDirect = () {
+          backend
+            ..matches = [_field(type: 'ComboBox', text: 'Yes')]
+            ..rootUnder = _target.hwnd;
+        };
         final result = await go('os_pick', {
           'name': 'Authorized to work?',
           'option': 'Yes',
@@ -4395,6 +6039,272 @@ void main() {
           (GaiaDirectKind.click, 'Yes'),
         ]);
         expect(pressed(VK_ESCAPE), isFalse);
+        expect(pressed(VK_RETURN), isFalse);
+      });
+
+      test('a native select whose list stays open after the option is '
+          'selected directly gets Esc, which keeps it, not Enter, which takes '
+          'the option still highlighted (BUG-525, BUG-537)', () async {
+        backend.matches = [_field(type: 'ComboBox', text: 'Select One')];
+        backend.items = ['Select One', 'Yes', 'No'];
+        backend.named['No'] = [option()];
+        backend.onSend = () {
+          if (backend.sent.contains(const GaiaKeyEvent(VK_ESCAPE, up: false))) {
+            backend
+              ..rootUnder = _target.hwnd
+              ..matches = [_field(type: 'ComboBox', text: 'No')];
+          } else {
+            backend.rootUnder = 99;
+          }
+        };
+        backend.directAnswer = (ran: GaiaDirectRan.select, miss: null);
+        final result = await go('os_pick', {
+          'name': 'Are you pursuing post-graduate education?*',
+          'option': 'No',
+        });
+        expect(result['stopped'], isNull);
+        expect(pressed(VK_ESCAPE), isTrue);
+        expect(pressed(VK_RETURN), isFalse);
+        expect(backend.rootUnder, _target.hwnd);
+      });
+
+      test("os_click on an option in Chrome's list for a native select, a "
+          'window of its own, selects it directly and closes the list with '
+          'Esc; under the autofill list it still stops (BUG-554)', () async {
+        backend
+          ..window = (
+            hwnd: 7,
+            pid: 71,
+            exe: 'chrome',
+            app: 'Chrome',
+            title: 'Page',
+            console: false,
+          )
+          ..url = 'https://jobs.example/apply'
+          ..named['Spring and Summer'] = [option()]
+          // The select's list, open over the page.
+          ..rootUnder = 99
+          ..directAnswer = (ran: GaiaDirectRan.select, miss: null);
+        backend.onSend = () {
+          if (pressed(VK_ESCAPE)) backend.rootUnder = 7;
+        };
+        var result = await go('os_click', {
+          'name': 'Spring and Summer',
+          'type': 'ListItem',
+        });
+        expect(result['stopped'], isNull);
+        expect(backend.directs.map((d) => (d.$1, d.$2)), [
+          (GaiaDirectKind.click, 'Spring and Summer'),
+        ]);
+        expect(pressed(VK_ESCAPE), isTrue);
+        expect(backend.cursor, isEmpty);
+
+        backend
+          ..rootUnder = 99
+          ..browserList = true;
+        await fixes.plan('chat', 'card2', 'os_click', {
+          'name': 'Spring and Summer',
+          'type': 'ListItem',
+        });
+        result = await fixes.run('card2', once: true, check: () async {});
+        expect(result['stopped'], contains('Another window is covering'));
+      });
+
+      group('an option hidden below where Chrome\'s list is scrolled to, its '
+          'point on the page under the list (BUG-554)', () {
+        GaiaPointedControl label(String name) => (
+          type: 'Text',
+          name: name,
+          value: null,
+          sensitive: false,
+          left: 10,
+          top: 102,
+          width: 18,
+          height: 14,
+          url: null,
+        );
+
+        setUp(() {
+          backend
+            ..window = (
+              hwnd: 7,
+              pid: 71,
+              exe: 'chrome',
+              app: 'Chrome',
+              title: 'Page',
+              console: false,
+            )
+            ..url = 'https://careers.example/candidate'
+            ..named['Software & IT Services'] = [option()]
+            // As on iCIMS: the upload field's label under the list, which a
+            // click would open the file dialog with, at the option's point.
+            ..pointedAt = ((at) => at == (x: 20, y: 110)
+                ? label('Portfolio (if applicable)')
+                : null)
+            ..directAnswer = (ran: GaiaDirectRan.select, miss: null);
+        });
+
+        test(
+          'os_click selects it directly, with no click on the page',
+          () async {
+            final result = await go('os_click', {
+              'name': 'Software & IT Services',
+              'type': 'ListItem',
+            });
+            expect(result['stopped'], isNull);
+            expect(backend.directs.map((d) => (d.$1, d.$2)), [
+              (GaiaDirectKind.click, 'Software & IT Services'),
+            ]);
+            expect(backend.cursor, isEmpty);
+            expect(pressed(VK_ESCAPE), isTrue);
+          },
+        );
+
+        test(
+          "os_pick selects it directly, with no click on the page",
+          () async {
+            backend
+              ..matches = [_field(type: 'ComboBox', text: '')]
+              ..items = ['Agriculture', 'Software & IT Services'];
+            backend.onDirect = () => backend.matches = [
+              _field(type: 'ComboBox', text: 'Software & IT Services'),
+            ];
+            final result = await go('os_pick', {
+              'name': 'Current Industry',
+              'option': 'Software & IT Services',
+            });
+            expect(result['stopped'], isNull);
+            expect(backend.directs.map((d) => (d.$1, d.$2)), [
+              (GaiaDirectKind.click, 'Software & IT Services'),
+            ]);
+            // Only the click on the select, which opens its list.
+            expect(backend.cursor, [(20, 20)]);
+          },
+        );
+
+        test("an option's own text there is no sign of it hidden: clicked, as "
+            "Workday's are (BUG-533)", () async {
+          backend
+            ..named['Python (Programming Language) not checked'] = [option()]
+            ..pointedAt = (at) => at == (x: 20, y: 110)
+                ? label('Python (Programming Language)')
+                : null;
+          final result = await go('os_click', {
+            'name': 'Python (Programming Language) not checked',
+            'type': 'ListItem',
+          });
+          expect(result['stopped'], isNull);
+          expect(backend.directs, isEmpty);
+          expect(backend.cursor, [(20, 110)]);
+        });
+
+        test("a frame's Document there, as Greenhouse's embedded in Lucid's "
+            'page, is no sign of it hidden: clicked (BUG-569)', () async {
+          backend
+            ..named['University of Waterloo'] = [option()]
+            ..pointedAt = (at) => at == (x: 20, y: 110)
+                ? (
+                    type: 'Document',
+                    name: 'Job Application for Salesforce Engineer Intern',
+                    value: 'https://job-boards.greenhouse.io/embed/job_app',
+                    sensitive: false,
+                    left: 0,
+                    top: 0,
+                    width: 1000,
+                    height: 1000,
+                    url: null,
+                  )
+                : null;
+          final result = await go('os_click', {
+            'name': 'University of Waterloo',
+            'type': 'ListItem',
+          });
+          expect(result['stopped'], isNull);
+          expect(backend.directs, isEmpty);
+          expect(backend.cursor, [(20, 110)]);
+        });
+      });
+
+      test('an option under the taskbar, auto-hidden but shown, is scrolled up '
+          'clear of it and clicked, not stopped at as another window '
+          '(BUG-555)', () async {
+        backend
+          ..window = (
+            hwnd: 7,
+            pid: 71,
+            exe: 'chrome',
+            app: 'Chrome',
+            title: 'Page',
+            console: false,
+          )
+          ..url = 'https://jobs.example/apply'
+          ..classes[50] = 'Shell_TrayWnd'
+          ..rootAtPoint = ((x, y) => y >= 100 ? 50 : 7)
+          ..editableFocus = false
+          ..matches = [_field(type: 'Button', text: 'Select One')]
+          ..items = ['Select One', 'Male']
+          ..named['Male'] = [option()]
+          ..directAnswer = (ran: GaiaDirectRan.scroll, miss: null);
+        backend.onDirect = () {
+          if (backend.directs.last.$1 == GaiaDirectKind.clear) {
+            backend.named['Male'] = [_field(type: 'ListItem', top: 60)];
+          }
+        };
+        backend.onSend = () {
+          // The Esc that closes the list, set open here before the click.
+          if (backend.calls.last.first is! GaiaMouseEvent) return;
+          if (backend.cursor.last == (20, 70)) {
+            backend.matches = [_field(type: 'Button', text: 'Male')];
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Gender Select One Required',
+          'option': 'Male',
+        });
+        expect(result['stopped'], isNull);
+        expect(backend.directs.map((d) => (d.$1, d.$2)), [
+          (GaiaDirectKind.clear, 'Male'),
+        ]);
+        expect(backend.cursor.last, (20, 70));
+      });
+
+      test("a combo box that opens a search box of its own, as iCIMS's, gets "
+          'the option typed there and isn\'t clicked again, which would close '
+          'its list (BUG-556)', () async {
+        backend
+          ..matches = [_field(type: 'ComboBox', text: '— Make a Selection —')]
+          ..named['Bachelor&#039;s Degree'] = [option()];
+        var fieldClicks = 0;
+        backend.onSend = () {
+          final last = backend.calls.last;
+          if (last.contains(const GaiaKeyEvent(0x56, up: false))) {
+            // The search box took it; the combo box shows its choice still.
+            backend.items = [
+              '— Make a Selection —',
+              'Bachelor&#039;s Degree',
+              'Bachelor of Science (BS)',
+            ];
+          } else if (last.first is GaiaMouseEvent) {
+            if (backend.cursor.last == (20, 110)) {
+              backend.matches = [
+                _field(type: 'ComboBox', text: 'Bachelor&#039;s Degree'),
+              ];
+            } else if (++fieldClicks > 1) {
+              // Clicked again, it closes its list, the focus on itself.
+              backend
+                ..items = []
+                ..editableFocus = false;
+            }
+          }
+        };
+        final result = await go('os_pick', {
+          'name': 'Degree',
+          'option': 'Bachelor',
+        });
+        expect(result['stopped'], isNull);
+        expect(fieldClicks, 1);
+        expect(backend.clipboard, ['Bachelor']);
+        expect(backend.cursor.last, (20, 110));
       });
 
       test('needs a name and a one-line option', () async {
@@ -4493,6 +6403,52 @@ void main() {
       expect(result['how'], contains('scrolled "Submit" into view'));
     });
 
+    test("a question's field just out of view, its Text and Group in it, as "
+        "Workday's \"debarred\" question's button, is the one meant, and "
+        'scrolled into view (BUG-582)', () async {
+      backend.matches = [
+        _field(type: 'Group', top: 10, exact: false),
+        _field(type: 'Text', top: 12),
+        _field(offscreen: true, top: 900, exact: false),
+      ];
+      backend.directAnswer = (ran: GaiaDirectRan.invoke, miss: null);
+      backend.onDirect = () {
+        if (backend.directs.last.$1 == GaiaDirectKind.reveal) {
+          backend.matches = [
+            _field(type: 'Group', top: 10, exact: false),
+            _field(type: 'Text', top: 12),
+            _field(top: 300, exact: false),
+          ];
+        }
+      };
+      final card = await fixes.plan('chat', 'card', 'os_type', {
+        'name': 'Are you currently debarred?',
+        'text': 'No',
+      });
+      expect(stepsOf(card).single['resolved'], isFalse);
+      final result = await fixes.run('card', once: false, check: () async {});
+      expect(result['stopped'], isNull);
+      expect(backend.directs.first.$1, GaiaDirectKind.reveal);
+      expect('${result['how']}', contains('into view'));
+    });
+
+    test("a question's field is the one in its Group, not a footer's button "
+        'a label also names, as Workday\'s "Save and Continue" under the last '
+        'question (BUG-580, live)', () async {
+      backend.matches = [
+        _field(type: 'Group', top: 0, exact: false),
+        _field(type: 'Text', top: 2),
+        _field(top: 0, exact: false),
+        _field(type: 'Button', top: 500, exact: false),
+      ];
+      final card = await fixes.plan('chat', 'card', 'os_type', {
+        'name': 'Current School Location',
+        'text': 'Waterloo, ON',
+      });
+      expect(stepsOf(card).single['label'], contains('Edit'));
+      expect(stepsOf(card).single['label'], contains('[10,0 '));
+    });
+
     test('a control only partly in view, its middle past the window, is '
         'scrolled into it first (BUG-486)', () async {
       backend.matches = [_field(type: 'Button', top: 590)];
@@ -4510,6 +6466,448 @@ void main() {
         GaiaDirectKind.click,
       ]);
       expect(backend.directs.first.$3, (x: 20, y: 600));
+    });
+
+    test('one of several by its point, scrolled into view, is found by its '
+        'place among them, not at the point it was (BUG-550)', () async {
+      backend.matches = [
+        _field(type: 'Button', top: 100),
+        _field(type: 'Button', offscreen: true, top: 900),
+      ];
+      backend.directAnswer = (ran: GaiaDirectRan.invoke, miss: null);
+      backend.onDirect = () {
+        if (backend.directs.last.$1 == GaiaDirectKind.reveal) {
+          backend.matches = [
+            _field(type: 'Button', offscreen: true, top: -500),
+            _field(type: 'Button', top: 300),
+          ];
+        }
+      };
+      await fixes.plan('chat', 'card', 'os_click', {
+        'name': 'Role Description',
+        'x': 20,
+        'y': 910,
+      });
+      final result = await fixes.run('card', once: false, check: () async {});
+      expect(result['stopped'], isNull);
+      expect(backend.directs.map((d) => d.$1), [
+        GaiaDirectKind.reveal,
+        GaiaDirectKind.click,
+      ]);
+      expect(backend.directs.last.$3, (x: 20, y: 310));
+    });
+
+    test('a control UI Automation still calls offscreen after the scroll is '
+        "acted on where it's what is at its point; not where something else "
+        'is (BUG-521)', () async {
+      GaiaPointedControl at(String type, int top) => (
+        type: type,
+        name: 'Education',
+        value: null,
+        sensitive: false,
+        left: 10,
+        top: top,
+        width: 20,
+        height: 20,
+        url: null,
+      );
+      backend.matches = [_field(type: 'Button', offscreen: true, top: 300)];
+      backend.directAnswer = (ran: GaiaDirectRan.invoke, miss: null);
+      backend.pointed = at('Button', 300);
+      await fixes.plan('chat', 'card', 'os_click', {'name': 'Education'});
+      var result = await fixes.run('card', once: false, check: () async {});
+      expect(result['stopped'], isNull);
+      expect(backend.directs.map((d) => d.$1), [
+        GaiaDirectKind.reveal,
+        GaiaDirectKind.click,
+      ]);
+
+      backend.pointed = at('Document', 0);
+      await fixes.plan('chat', 'card2', 'os_click', {'name': 'Education'});
+      result = await fixes.run('card2', once: false, check: () async {});
+      expect(result['stopped'], contains('still out of view'));
+    });
+
+    test('given a point none is at now, as one an earlier step moved, the stop '
+        'says where they are, not that none is on screen (BUG-558)', () async {
+      backend.matches = [_field(type: 'Spinner', text: '', top: 300)];
+      await fixes.plan('chat', 'card', 'os_type', {
+        'name': 'Month',
+        'type': 'Spinner',
+        'x': 20,
+        'y': 20,
+        'text': '09',
+      });
+      final result = await fixes.run('card', once: false, check: () async {});
+      expect(
+        result['stopped'],
+        contains(
+          'No control "Month" is at 20,20 now, though 1 is on the page, at '
+          '20,310: an earlier step may have moved it.',
+        ),
+      );
+      expect(backend.calls, isEmpty);
+    });
+
+    group("a field under a page's fixed bar (BUG-501)", () {
+      GaiaPointedControl at(int left, int top, int width, int height) => (
+        type: 'Group',
+        name: '',
+        value: null,
+        sensitive: false,
+        left: left,
+        top: top,
+        width: width,
+        height: height,
+        url: null,
+      );
+
+      setUp(() {
+        backend.window = (
+          hwnd: 7,
+          pid: 71,
+          exe: 'chrome',
+          app: 'Chrome',
+          title: 'Page',
+          console: false,
+        );
+        backend.url = 'https://jobs.example/apply';
+        backend.matches = [_field(text: '')];
+        // Workday's footer, across the bottom, over the box.
+        backend.pointed = at(0, 5, 400, 81);
+      });
+
+      Future<Map<String, Object?>> typeLines() async {
+        // As input, as into a box that holds text already (§13.10 q4).
+        final then = backend.onDirect;
+        final answer = backend.directAnswer;
+        backend.onDirect = () {
+          backend.directAnswer = backend.directs.last.$1 == GaiaDirectKind.type
+              ? (ran: null, miss: GaiaDirectMiss.hasText)
+              : answer;
+          then?.call();
+        };
+        await fixes.plan('chat', 'card', 'os_type', {
+          'name': 'Role Description',
+          'text': '- Wrote tests\n- Filed bugs',
+          'append': true,
+        });
+        return fixes.run('card', once: false, check: () async {});
+      }
+
+      test('one Chrome first answers nothing for, as under Rivian\'s sticky '
+          'header on iCIMS, is looked at again and scrolled clear '
+          '(BUG-563)', () async {
+        var looks = 0;
+        backend
+          ..pointed = null
+          ..pointedAt = (_) => ++looks == 1 ? null : at(0, 5, 400, 81);
+        backend.directAnswer = (ran: GaiaDirectRan.scroll, miss: null);
+        backend.onDirect = () {
+          if (backend.directs.last.$1 == GaiaDirectKind.clear) {
+            backend
+              ..matches = [_field(text: '', top: 100)]
+              ..pointedAt = (_) => at(10, 100, 20, 20);
+          }
+        };
+        final result = await typeLines();
+        expect(result['stopped'], isNull);
+        expect(backend.directs.map((d) => d.$1), [
+          GaiaDirectKind.type,
+          GaiaDirectKind.clear,
+        ]);
+        expect(backend.cursor.first, (20, 110));
+      });
+
+      test('is scrolled clear of it, then clicked', () async {
+        backend.directAnswer = (ran: GaiaDirectRan.scroll, miss: null);
+        backend.onDirect = () {
+          if (backend.directs.last.$1 == GaiaDirectKind.clear) {
+            backend
+              ..matches = [_field(text: '', top: 100)]
+              ..pointed = at(10, 100, 20, 20);
+          }
+        };
+        final result = await typeLines();
+        expect(result['stopped'], isNull);
+        expect(backend.directs.map((d) => d.$1), [
+          GaiaDirectKind.type,
+          GaiaDirectKind.clear,
+        ]);
+        expect(backend.cursor.first, (20, 110));
+        expect(
+          result['how'],
+          contains(
+            'scrolled "Role Description" up from the window\'s edge, clear of '
+            'what a page can fix over it',
+          ),
+        );
+      });
+
+      test("a scroll that didn't move it, as Workday's page held still a "
+          'moment by the catcher of a list just closed, is tried once more '
+          '(BUG-586)', () async {
+        backend.directAnswer = (ran: GaiaDirectRan.scroll, miss: null);
+        var clears = 0;
+        backend.onDirect = () {
+          if (backend.directs.last.$1 == GaiaDirectKind.clear &&
+              ++clears == 2) {
+            backend
+              ..matches = [_field(text: '', top: 100)]
+              ..pointed = at(10, 100, 20, 20);
+          }
+        };
+        final result = await typeLines();
+        expect(result['stopped'], isNull);
+        expect(backend.directs.map((d) => d.$1), [
+          GaiaDirectKind.type,
+          GaiaDirectKind.clear,
+          GaiaDirectKind.clear,
+        ]);
+        expect(backend.cursor.first, (20, 110));
+      });
+
+      test('in the bottom band, though the hit test gives the field itself, '
+          'is scrolled up first, as Chrome misses a fixed bar', () async {
+        backend
+          ..matches = [_field(text: '', top: 560)]
+          ..pointed = at(10, 560, 20, 20)
+          ..directAnswer = (ran: GaiaDirectRan.scroll, miss: null)
+          ..onDirect = () {
+            if (backend.directs.last.$1 == GaiaDirectKind.clear) {
+              backend
+                ..matches = [_field(text: '', top: 200)]
+                ..pointed = at(10, 200, 20, 20);
+            }
+          };
+        final result = await typeLines();
+        expect(result['stopped'], isNull);
+        expect(backend.directs.map((d) => d.$1), [
+          GaiaDirectKind.type,
+          GaiaDirectKind.clear,
+        ]);
+        expect(backend.cursor.first, (20, 210));
+      });
+
+      test('one of several by its point, scrolled clear, is found by its '
+          'place, not by the point where another now is (BUG-550)', () async {
+        backend
+          ..matches = [
+            _field(text: '', top: 300),
+            _field(text: '', top: 560),
+            _field(text: '', top: 920, offscreen: true),
+          ]
+          ..pointed = at(10, 560, 20, 20)
+          ..onDirect = () {
+            // A click as input, as on a Workday dropdown.
+            backend.directAnswer =
+                backend.directs.last.$1 == GaiaDirectKind.click
+                ? (ran: null, miss: GaiaDirectMiss.noPattern)
+                : (ran: GaiaDirectRan.scroll, miss: null);
+            if (backend.directs.last.$1 == GaiaDirectKind.clear) {
+              backend
+                ..matches = [
+                  _field(text: '', top: -60, offscreen: true),
+                  _field(text: '', top: 200),
+                  _field(text: '', top: 560),
+                ]
+                ..pointed = at(10, 200, 20, 20);
+            }
+          };
+        await fixes.plan('chat', 'card', 'os_click', {
+          'name': 'Select One Required',
+          'x': 20,
+          'y': 570,
+        });
+        final result = await fixes.run('card', once: false, check: () async {});
+        expect(result['stopped'], isNull);
+        expect(backend.cursor.first, (20, 210));
+      });
+
+      test("in the bottom band at a page's end, where it can't go up, is "
+          'clicked where it is', () async {
+        backend
+          ..matches = [_field(text: '', top: 560)]
+          ..pointed = at(10, 560, 20, 20)
+          ..directAnswer = (ran: GaiaDirectRan.scroll, miss: null);
+        final result = await typeLines();
+        expect(result['stopped'], isNull);
+        expect(backend.cursor.first, (20, 570));
+      });
+
+      test('still covered, stops before any click', () async {
+        backend.directAnswer = (ran: GaiaDirectRan.scroll, miss: null);
+        final result = await typeLines();
+        expect(result['stopped'], contains('Something on the page covers'));
+        expect(
+          result['stopped'],
+          contains(
+            '(UI Automation gives Group [0,5 400x81] there, over it at '
+            '[10,10 20x20])',
+          ),
+        );
+        expect(backend.calls, isEmpty);
+      });
+
+      test('one the page is still moving, as when a question shows above it, '
+          'is found again where it stays, not judged where it was '
+          '(BUG-553)', () async {
+        backend
+          ..matches = [_field(text: '', top: 100)]
+          // The page itself where it was.
+          ..pointed = at(0, 0, 800, 600);
+        var moved = false;
+        backend.onControlAt = () {
+          if (moved) return;
+          moved = true;
+          backend
+            ..matches = [_field(text: '', top: 140)]
+            ..pointed = at(12, 144, 10, 12);
+        };
+        final result = await typeLines();
+        expect(result['stopped'], isNull);
+        expect(backend.directs.map((d) => d.$1), [GaiaDirectKind.type]);
+        expect(backend.cursor.first, (20, 150));
+      });
+
+      group('under the taskbar, auto-hidden but shown (BUG-555)', () {
+        const taskbar = 50;
+        setUp(() {
+          backend
+            ..classes[taskbar] = 'Shell_TrayWnd'
+            ..matches = [_field(text: '', top: 300)]
+            ..pointed = at(12, 304, 10, 12)
+            ..directAnswer = (ran: GaiaDirectRan.scroll, miss: null)
+            ..rootAtPoint = (x, y) => y >= 300 ? taskbar : 7;
+        });
+
+        test('is scrolled up clear of it, then clicked', () async {
+          backend.onDirect = () {
+            if (backend.directs.last.$1 == GaiaDirectKind.clear) {
+              backend
+                ..matches = [_field(text: '', top: 100)]
+                ..pointed = at(12, 104, 10, 12);
+            }
+          };
+          final result = await typeLines();
+          expect(result['stopped'], isNull);
+          expect(backend.directs.map((d) => d.$1), [
+            GaiaDirectKind.type,
+            GaiaDirectKind.clear,
+          ]);
+          expect(backend.cursor.first, (20, 110));
+        });
+
+        test("at a page's end, where it can't go up, stops naming the "
+            'taskbar', () async {
+          final result = await typeLines();
+          expect(
+            result['stopped'],
+            contains('The Windows taskbar is covering 20,310'),
+          );
+          expect(backend.calls, isEmpty);
+        });
+      });
+
+      test('a part of it at the point, as its text, is no cover', () async {
+        backend.pointed = at(12, 14, 10, 12);
+        final result = await typeLines();
+        expect(result['stopped'], isNull);
+        expect(backend.directs.map((d) => d.$1), [GaiaDirectKind.type]);
+      });
+
+      test("Gaia's routine panel docked over it is no cover: the point is "
+          'read through it, as the click goes (BUG-539)', () async {
+        backend
+          ..pointed = at(12, 14, 10, 12)
+          ..gaiaOver = 99
+          ..gaiaPointed = (
+            type: 'Pane',
+            name: 'FLUTTERVIEW',
+            value: null,
+            sensitive: false,
+            left: 0,
+            top: 0,
+            width: 340,
+            height: 600,
+            url: null,
+          );
+        final result = await typeLines();
+        expect(result['stopped'], isNull);
+        expect(backend.directs.map((d) => d.$1), [GaiaDirectKind.type]);
+        // The click, through it; the typing goes to the focus.
+        expect(backend.sentThrough.first, isTrue);
+      });
+
+      test(
+        'a list left open over it by the field before, as a typeahead\'s '
+        'suggestions, is closed with Esc, not scrolled from (BUG-549)',
+        () async {
+          backend.pointed = (
+            type: 'ListItem',
+            name: 'Toronto Island',
+            value: null,
+            sensitive: false,
+            left: 0,
+            top: 5,
+            width: 400,
+            height: 30,
+            url: null,
+          );
+          backend.onSend = () {
+            if (backend.calls.last.contains(
+              const GaiaKeyEvent(VK_ESCAPE, up: false),
+            )) {
+              backend.pointed = at(12, 14, 10, 12);
+            }
+          };
+          final result = await typeLines();
+          expect(result['stopped'], isNull);
+          expect(
+            backend.calls.first,
+            contains(const GaiaKeyEvent(VK_ESCAPE, up: false)),
+          );
+          expect(backend.directs.map((d) => d.$1), [GaiaDirectKind.type]);
+          expect('${result['how']}', contains('closed the list open over'));
+        },
+      );
+    });
+
+    test('one stretched far past the window\'s side, as iCIMS\'s file button, '
+        'is clicked in its part in view (BUG-546)', () async {
+      backend
+        ..window = (
+          hwnd: 7,
+          pid: 71,
+          exe: 'chrome',
+          app: 'Chrome',
+          title: 'Page',
+          console: false,
+        )
+        ..url = 'https://jobs.example/apply'
+        ..matches = [
+          (
+            type: 'Button',
+            sensitive: false,
+            left: -5000,
+            top: 10,
+            right: 300,
+            bottom: 30,
+            offscreen: false,
+            exact: true,
+            focused: false,
+            text: null,
+            label: null,
+            name: null,
+            picks: false,
+            browserUi: false,
+            expanded: false,
+          ),
+        ];
+      await fixes.plan('chat', 'card', 'os_click', {'name': 'My Computer'});
+      final result = await fixes.run('card', once: false, check: () async {});
+      expect(result['stopped'], isNull);
+      expect(backend.cursor.first, (150, 20));
     });
 
     test('one that can not be scrolled to says so', () async {
@@ -4535,7 +6933,10 @@ void main() {
           focused: false,
           text: '9a) Countries of citizenship',
           label: null,
+          name: '9a) Countries of citizenship',
+          picks: false,
           browserUi: false,
+          expanded: false,
         ),
         _field(exact: false),
       ];
@@ -4549,6 +6950,33 @@ void main() {
         'name': '9a) Countries of citizenship',
       });
       expect(stepsOf(click).single['label'], contains('Text'));
+    });
+
+    test("a question's own group, named as it with its star, isn't picked "
+        'over the button it labels', () async {
+      const question = 'Do you intend to enroll in a postgraduate degree?';
+      backend.matches = [
+        (
+          type: 'Group',
+          sensitive: false,
+          left: 10,
+          top: 0,
+          right: 700,
+          bottom: 130,
+          offscreen: false,
+          exact: true,
+          focused: false,
+          text: '$question*',
+          label: null,
+          name: '$question*',
+          picks: false,
+          browserUi: false,
+          expanded: false,
+        ),
+        _field(type: 'Button', exact: false, label: question),
+      ];
+      final card = await plan('os_pick', {'name': question, 'option': 'No'});
+      expect(stepsOf(card).single['label'], contains('in Button'));
     });
 
     test('several cut-off or labelled matches with none exact need a '
@@ -4581,11 +7009,107 @@ void main() {
           'Pass the label of the one you mean as its name',
         ),
       );
-      // With no labels, the message is as before.
+      // With no labels, x and y; a type only where theirs differ (BUG-568).
       backend.matches = [_button(), _button(left: 50)];
+      await expectLater(
+        plan('os_click', {'name': 'Back', 'type': 'Button'}),
+        refused('Pass x and y inside the one you mean.'),
+      );
+      backend.matches = [_button(), _field(type: 'Text', top: 50)];
       await expectLater(
         plan('os_click', {'name': 'Yes'}),
         refused('Pass x and y inside the one you mean, or its type.'),
+      );
+    });
+
+    test("a question's Yes and No, both labelled by it, say their own names "
+        '(BUG-502)', () async {
+      const question = 'Are you willing to relocate?';
+      backend.matches = [
+        _field(
+          type: 'Button',
+          exact: false,
+          text: 'Yes',
+          label: question,
+          name: 'Yes',
+        ),
+        _field(
+          type: 'Button',
+          exact: false,
+          top: 50,
+          text: 'No',
+          label: question,
+          name: 'No',
+        ),
+      ];
+      await expectLater(
+        plan('os_click', {'name': question}),
+        refused(
+          '2 controls are named "$question": '
+          'Button "Yes" labelled by "$question" at 10,10; '
+          'Button "No" labelled by "$question" at 10,50. '
+          'Pass the own name of the one you mean, with x and y inside it.',
+        ),
+      );
+      // A date's boxes too, whose text is what they hold, and not a name
+      // with no letter in it.
+      const date = 'Please input your anticipated graduation date';
+      backend.matches = [
+        _field(
+          type: 'Spinner',
+          exact: false,
+          text: '',
+          label: date,
+          name: 'Month',
+        ),
+        _field(
+          type: 'Spinner',
+          exact: false,
+          top: 50,
+          text: '',
+          label: date,
+          name: 'Year',
+        ),
+        _field(exact: false, top: 90, text: '', label: date, name: '*'),
+      ];
+      await expectLater(
+        plan('os_type', {'name': date, 'text': '2027'}),
+        refused(
+          'Spinner "Month" labelled by "$date" at 10,10; '
+          'Spinner "Year" labelled by "$date" at 10,50; '
+          'Edit labelled by "$date" at 10,90.',
+        ),
+      );
+    });
+
+    test('boxes sharing a label with no names of their own, as Ashby\'s End '
+        'Date month and year, are told apart by x and y, not by a name '
+        '(BUG-540)', () async {
+      backend.matches = [
+        _field(
+          type: 'ComboBox',
+          exact: false,
+          text: 'April',
+          label: 'End Date',
+          name: '',
+        ),
+        _field(
+          type: 'ComboBox',
+          exact: false,
+          top: 50,
+          text: '2027',
+          label: 'End Date',
+          name: '',
+        ),
+      ];
+      await expectLater(
+        plan('os_pick', {'name': 'End Date', 'option': '2029'}),
+        refused(
+          '2 controls are named "End Date": '
+          'ComboBox labelled by "End Date" at 10,10; '
+          'ComboBox labelled by "End Date" at 10,50. '
+          'Pass this name with x and y inside the one you mean.',
+        ),
       );
     });
   });
@@ -4609,6 +7133,68 @@ void main() {
     expect(cut('Anything', '…'), isFalse);
     expect(cut('x' * 300, 'x' * 300), isTrue);
     expect(cut('Are you', 'Are you legally'), isFalse);
+    // A question given without the note after it (BUG-587), at a word's end.
+    const question =
+        "Do you have the unrestricted right to work in the country to which "
+        "you're applying? (You must answer “No” if you are on any visa…";
+    expect(
+      cut(
+        "Do you have the unrestricted right to work in the country to which "
+        "you're applying?",
+        question,
+      ),
+      isTrue,
+    );
+    expect(
+      cut(
+        'Will you now or could you in the future require sponsorship',
+        'Will you now or could you in the future require sponsorship to '
+            'obtain work authorization',
+      ),
+      isTrue,
+    );
+    expect(cut('Do you have the unrestricted right to wo', question), isFalse);
+    expect(cut('Do you have a right to work here', question), isFalse);
+  });
+
+  test("a page's combo box reading only its object mark holds the text drawn "
+      'over it, or nothing (BUG-589)', () {
+    ({int left, int top, int right, int bottom}) box(
+      int left,
+      int top,
+      int right,
+      int bottom,
+    ) => (left: left, top: top, right: right, bottom: bottom);
+    // SpaceX's Greenhouse form: Location (City) chosen, the phone's Country
+    // not, its label just above it.
+    final texts = [
+      (text: 'Country', bounds: box(661, 965, 758, 995)),
+      (text: 'Phone', bounds: box(963, 965, 1042, 995)),
+      (text: 'Location (City)', bounds: box(661, 1117, 841, 1147)),
+      (text: 'Waterloo, Ontario, Canada', bounds: box(665, 1159, 1040, 1197)),
+      // What React-Select announces for a moment after a pick or a clear.
+      (
+        text: 'option Waterloo, Ontario, Canada, selected.',
+        bounds: box(629, 1150, 1061, 1188),
+      ),
+      (
+        text: 'All selected options have been cleared.',
+        bounds: box(629, 1150, 1061, 1188),
+      ),
+    ];
+    expect(
+      gaiaComboShown(box(661, 1159, 669, 1197), texts),
+      'Waterloo, Ontario, Canada',
+    );
+    expect(gaiaComboShown(box(661, 1007, 669, 1045), texts), '');
+    // A multi-select's chips, before its input.
+    expect(
+      gaiaComboShown(box(1100, 300, 1108, 338), [
+        (text: 'Secret', bounds: box(800, 302, 960, 336)),
+        (text: 'Never held a clearance', bounds: box(970, 302, 1090, 336)),
+      ]),
+      'Secret, Never held a clearance',
+    );
   });
 
   test('an unnamed field is labelled by the nearest text above or left of '
@@ -4649,6 +7235,179 @@ void main() {
     );
   });
 
+  test('an unnamed field with no text near it takes the label of the '
+      "labelled field just before it in its row, as Ashby's year after its "
+      'month (BUG-535)', () {
+    ({int left, int top, int right, int bottom}) box(
+      int left,
+      int top,
+      int right,
+      int bottom,
+    ) => (left: left, top: top, right: right, bottom: bottom);
+    final month = box(1057, 1104, 1377, 1214);
+    final year = box(1393, 1104, 1713, 1214);
+    final labelled = [
+      (text: 'Degree', bounds: box(1057, 909, 1713, 1019)),
+      (text: 'Start Date', bounds: month),
+    ];
+    expect(gaiaBesideLabel(year, labelled), 'Start Date');
+    // Not one below it, nor one too far before it.
+    expect(gaiaBesideLabel(box(1393, 1300, 1713, 1410), labelled), isNull);
+    expect(gaiaBesideLabel(box(1600, 1104, 1900, 1214), labelled), isNull);
+  });
+
+  test('a required star or a date\'s "/" is never a label, and a field named '
+      'only by one has no name (BUG-502)', () {
+    ({int left, int top, int right, int bottom}) box(
+      int left,
+      int top,
+      int right,
+      int bottom,
+    ) => (left: left, top: top, right: right, bottom: bottom);
+    // Ashby: the star on a line of its own between the question and Yes.
+    final question = (
+      text: 'Are you willing to relocate?',
+      bounds: box(100, 140, 600, 160),
+    );
+    final star = (text: '*', bounds: box(100, 165, 108, 180));
+    expect(
+      gaiaInferLabel(box(100, 190, 190, 230), [question, star], own: 'Yes'),
+      question.text,
+    );
+    expect(
+      gaiaInferLabel(box(194, 190, 284, 230), [question, star], own: 'No'),
+      question.text,
+    );
+    // Workday: the year box after the month's "/".
+    expect(
+      gaiaInferLabel(box(160, 200, 240, 230), [
+        (text: 'Anticipated Graduation', bounds: box(100, 170, 300, 190)),
+        (text: '/', bounds: box(145, 205, 152, 225)),
+      ], own: 'Year'),
+      'Anticipated Graduation',
+    );
+    expect(gaiaFieldUnjudged('Edit', '*'), isTrue);
+    expect(gaiaFieldUnjudged('Edit', ' / '), isTrue);
+    expect(gaiaFieldUnjudged('Edit', 'City *'), isFalse);
+    expect(gaiaFieldUnjudged('Edit', '1'), isFalse);
+    expect(gaiaFieldUnjudged('Button', '*'), isFalse);
+  });
+
+  test('a combo box, or a box whose placeholder says it searches, takes a '
+      'choice from a list (BUG-503)', () {
+    expect(gaiaTakesPick('ComboBox', placeholder: ''), isTrue);
+    expect(gaiaTakesPick('Edit', placeholder: 'Search'), isTrue);
+    expect(gaiaTakesPick('Edit', placeholder: 'Type to search'), isTrue);
+    expect(gaiaTakesPick('Edit', placeholder: 'Search schools...'), isTrue);
+    expect(gaiaTakesPick('Edit', placeholder: ''), isFalse);
+    expect(gaiaTakesPick('Edit', placeholder: 'Searchlight Ltd.'), isFalse);
+    expect(
+      gaiaTakesPick('Edit', placeholder: 'e.g. Research assistant'),
+      isFalse,
+    );
+    expect(gaiaTakesPick('Spinner', placeholder: 'Search'), isFalse);
+  });
+
+  test("a page's fixed footer button isn't labelled by the question just "
+      'above it, which overlaps it by a few pixels (BUG-505)', () {
+    ({int left, int top, int right, int bottom}) box(
+      int left,
+      int top,
+      int right,
+      int bottom,
+    ) => (left: left, top: top, right: right, bottom: bottom);
+    // As read in run x6: the question's text, its own button, and the
+    // footer's Save and Continue, whose right edge reaches 5 px under it.
+    final question = (
+      text: 'Are you legally authorized to work in Canada?',
+      bounds: box(336, 1603, 956, 1640),
+    );
+    expect(
+      gaiaInferLabel(box(82, 1648, 341, 1691), [
+        question,
+      ], own: 'Save and Continue'),
+      isNull,
+    );
+    expect(
+      gaiaInferLabel(box(336, 1660, 1776, 1720), [
+        question,
+      ], own: 'Select One Required'),
+      question.text,
+    );
+    // Beside it, a label must share half the height of the narrower too.
+    expect(
+      gaiaInferLabel(box(400, 100, 600, 140), [
+        (text: 'Above-left', bounds: box(100, 60, 380, 104)),
+      ]),
+      isNull,
+    );
+  });
+
+  test("a fixed footer's Back, read after questions that lie below it, isn't "
+      'labelled by the question just above it (BUG-551)', () {
+    ({int left, int top, int right, int bottom}) box(
+      int left,
+      int top,
+      int right,
+      int bottom,
+    ) => (left: left, top: top, right: right, bottom: bottom);
+    // As read on Salesforce's Workday (run cca520b4 #32): the question's text
+    // reaches across over Back, and the next question is under the footer.
+    final question = (
+      text: 'Do you have the unrestricted right to work in the country?',
+      bounds: box(721, 1530, 2129, 1564),
+    );
+    final next = (
+      text: 'Government Employment: In the last 5 years…',
+      bounds: box(721, 1780, 2129, 1814),
+    );
+    final back = box(1870, 1670, 2063, 1750);
+    expect(gaiaInferLabel(back, [question, next], own: 'Back'), isNull);
+    // At the page's end, with no question under the footer, the text starts
+    // far to the left of Back and Save and Continue (run 209ba960 #39, #40).
+    expect(gaiaInferLabel(back, [question], own: 'Back'), isNull);
+    expect(
+      gaiaInferLabel(box(2094, 1670, 2401, 1750), [
+        question,
+      ], own: 'Save and Continue'),
+      isNull,
+    );
+    // In the page's flow, the question's own button still has it.
+    expect(
+      gaiaInferLabel(box(721, 1574, 1409, 1654), [question]),
+      question.text,
+    );
+  });
+
+  test("a field whose own label is the text nearest above it isn't labelled "
+      'by a text further up (BUG-510)', () {
+    ({int left, int top, int right, int bottom}) box(
+      int left,
+      int top,
+      int right,
+      int bottom,
+    ) => (left: left, top: top, right: right, bottom: bottom);
+    // As read on Cisco's Workday Work Experience (run 300eb65c): the dates'
+    // "From" heading, then the box's own "Role Description" over it.
+    final from = (text: 'From', bounds: box(721, 600, 790, 630));
+    final own = (text: 'Role Description', bounds: box(721, 715, 900, 745));
+    final description = box(721, 760, 1409, 900);
+    expect(
+      gaiaInferLabel(description, [from, own], own: 'Role Description'),
+      isNull,
+    );
+    // A box with no name of its own still takes the nearest text above.
+    expect(gaiaInferLabel(description, [from, own]), 'Role Description');
+    // Its own name to its left doesn't stop a question above labelling it.
+    expect(
+      gaiaInferLabel(box(200, 760, 240, 790), [
+        (text: 'Are you willing to relocate?', bounds: box(100, 700, 600, 730)),
+        (text: 'Yes', bounds: box(100, 760, 190, 790)),
+      ], own: 'Yes'),
+      'Are you willing to relocate?',
+    );
+  });
+
   test(
     'the best option is the same text, else one starting with it (§15.3)',
     () {
@@ -4660,6 +7419,158 @@ void main() {
       expect(gaiaBestOption('Toronto', ['Ottawa']), isNull);
     },
   );
+
+  test('the same text with a qualifier in brackets, and Workday\'s "checked" '
+      'state, beats a shorter name starting with it (BUG-529)', () {
+    expect(
+      gaiaBestOption('Python', [
+        'Python IDLE not checked',
+        'Python (Programming Language) not checked',
+      ]),
+      'Python (Programming Language) not checked',
+    );
+  });
+
+  test('an option is found only where a word starts: "Woman" is no "Man" '
+      '(BUG-532)', () {
+    expect(gaiaBestOption('Man', ['Woman', 'Non-binary']), isNull);
+    expect(gaiaBestOption('East Asian', ['Southeast Asian']), isNull);
+    expect(
+      gaiaBestOption('SQL', ['PL/SQL (Programming Language) not checked']),
+      'PL/SQL (Programming Language) not checked',
+    );
+    expect(gaiaBestOption('C++', ['Symbian C++']), 'Symbian C++');
+  });
+
+  test('the same but for brackets, or for the option\'s own qualifier, beats '
+      'a name with it inside (BUG-557)', () {
+    expect(
+      gaiaBestOption('C++ (Programming Language)', [
+        'C (Programming Language) not checked',
+        'C++ Programming Language not checked',
+      ]),
+      'C++ Programming Language not checked',
+    );
+    expect(
+      gaiaBestOption('JavaScript (Programming Language)', [
+        'TypeScript checked',
+        'JavaScript Programming not checked',
+        'JavaScript not checked',
+      ]),
+      'JavaScript not checked',
+    );
+    expect(
+      gaiaBestOption('SQL (Programming Language)', [
+        'PL/SQL (Programming Language) not checked',
+        'SQL not checked',
+      ]),
+      'SQL not checked',
+    );
+    // With none of those, still the nearest with it in.
+    expect(
+      gaiaBestOption('SQL (Programming Language)', [
+        'PL/SQL (Programming Language) not checked',
+      ]),
+      'PL/SQL (Programming Language) not checked',
+    );
+  });
+
+  test('one naming the option in its brackets beats a name with it inside '
+      '(BUG-562)', () {
+    for (final option in ['SQL (Programming Language)', 'SQL']) {
+      expect(
+        gaiaBestOption(option, [
+          'PL/SQL (Programming Language) not checked',
+          'SQL Server not checked',
+          'Structured Query Language (SQL) not checked',
+        ]),
+        'Structured Query Language (SQL) not checked',
+        reason: option,
+      );
+    }
+  });
+
+  test("a field's own label, its question's group and Workday's pill list "
+      "aren't covers; a footer's button is (BUG-508)", () {
+    GaiaPointedControl at(String type, String name, {int top = 200}) => (
+      type: type,
+      name: name,
+      value: null,
+      sensitive: false,
+      left: 0,
+      top: top,
+      width: 800,
+      height: 60,
+      url: null,
+    );
+    final box = _field(
+      type: 'Edit',
+      top: 200,
+      name: 'Role Description',
+      label: 'What post-secondary education opportunity are you pursuing?',
+    );
+    expect(
+      gaiaPartOfField(
+        at('Text', 'Role Description'),
+        box,
+        step:
+            'Role '
+            'Description',
+      ),
+      isTrue,
+    );
+    expect(
+      gaiaPartOfField(
+        at(
+          'Group',
+          'What post-secondary education opportunity are you '
+              'pursuing?*',
+        ),
+        box,
+      ),
+      isTrue,
+    );
+    expect(gaiaPartOfField(at('List', 'items selected'), box), isTrue);
+    expect(gaiaPartOfField(at('Button', 'Save and Continue'), box), isFalse);
+    expect(gaiaPartOfField(at('Text', 'Something else'), box), isFalse);
+  });
+
+  test("the document of a frame the field is in isn't a cover; a document "
+      "beside it is (BUG-519)", () {
+    GaiaPointedControl document(int top) => (
+      type: 'Document',
+      name: 'Job Application for Salesforce Engineer Intern at Lucid Motors',
+      value: null,
+      sensitive: false,
+      left: 0,
+      top: top,
+      width: 1000,
+      height: 900,
+      url: null,
+    );
+    final box = _field(type: 'ComboBox', top: 400, name: 'School');
+    expect(gaiaPartOfField(document(100), box), isTrue);
+    expect(gaiaPartOfField(document(1000), box), isFalse);
+  });
+
+  test("an option's name with HTML entities left in it matches its text, "
+      'and is picked by its own name (BUG-496)', () {
+    expect(
+      gaiaBestOption("Bachelor's Degree", [
+        '— Make a Selection —',
+        'Bachelor&#039;s Degree',
+      ]),
+      'Bachelor&#039;s Degree',
+    );
+    expect(
+      gaiaBestOption('Software & IT Services', ['Software &amp; IT Services']),
+      'Software &amp; IT Services',
+    );
+    expect(
+      gaiaDecodeEntities('&quot;A&quot; &#x27;B&#39; &bogus;'),
+      '"A" \'B\' &bogus;',
+    );
+  });
 
   test('scrolling toward a control brings it a third of the way down '
       '(§15.1)', () {
@@ -4701,5 +7612,25 @@ void main() {
       ),
       isTrue,
     );
+  });
+
+  test("gaiaControlMatches takes a required field's name without its star "
+      '(BUG-544)', () {
+    bool matches(String wanted, String name) => gaiaControlMatches(
+      (name: wanted, type: null),
+      name: name,
+      type: 'CheckBox',
+    );
+    expect(
+      matches('I consent to the above.', 'I consent to the above.*'),
+      isTrue,
+    );
+    expect(
+      matches('I consent to the above.*', 'I consent to the above.'),
+      isTrue,
+    );
+    expect(matches('Email', 'Email *'), isTrue);
+    expect(matches('*', '*'), isFalse);
+    expect(matches('Emai', 'Email*'), isFalse);
   });
 }

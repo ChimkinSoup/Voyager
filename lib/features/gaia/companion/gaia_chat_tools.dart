@@ -112,8 +112,7 @@ typedef GaiaControlHost = ({
 /// In Auto (GAIA_AUTONOMY_HLD.md §4), which [isAuto] asks the main instance at
 /// each call, actions and the CLI's prompts raise no card: what ran goes in one
 /// activity card for the turn (§7), through [onActivity].
-class GaiaChatTools
-    implements GaiaTurnTools, GaiaResultKeeper, GaiaGatedTools {
+class GaiaChatTools implements GaiaTurnTools, GaiaResultKeeper, GaiaGatedTools {
   GaiaChatTools({
     required this.chatId,
     required this.cards,

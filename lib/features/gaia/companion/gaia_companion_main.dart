@@ -266,7 +266,7 @@ class _DismissOnClose with WindowListener {
   final GaiaController controller;
 
   @override
-  void onWindowClose() => controller.dismiss(toPanel: true);
+  void onWindowClose() => controller.dismiss();
 }
 
 /// window_manager reports moved and resized on `WM_EXITSIZEMOVE` after a move

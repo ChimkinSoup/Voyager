@@ -86,6 +86,14 @@ bool gaiaIsDialog(int hwnd) {
   }
 }
 
+/// Whether [hwnd] is a dialog or has one up over it, as a browser's window
+/// under its file dialog: the dialog reads as part of it (BUG-561).
+bool gaiaShowsDialog(int hwnd) {
+  if (gaiaIsDialog(hwnd)) return true;
+  final popup = GetWindow(hwnd, GW_ENABLEDPOPUP);
+  return popup != 0 && popup != hwnd && gaiaIsDialog(popup);
+}
+
 bool _isControlBorder(int hwnd) {
   final className = wsalloc(256);
   try {
@@ -705,15 +713,27 @@ bool gaiaSensitiveControl({
       .replaceAll(RegExp('(?<=[a-zA-Z])(?=[0-9])|(?<=[0-9])(?=[a-zA-Z])'), ' ')
       .replaceAll(RegExp('[_-]'), ' ')
       .toLowerCase();
-  return _sensitiveWords.hasMatch(text);
+  return _sensitiveWords.hasMatch(text) ||
+      // A driver's licence by its number word, or a box typed into for one.
+      // A list asking about one, as iCIMS's "Do you have a valid driver's
+      // license...?", holds a choice, not its number (BUG-542).
+      _licence.hasMatch(text) &&
+          (kind == 'edit' || _licenceNumber.hasMatch(text));
 }
 
 final _sensitiveWords = RegExp(
   r'\b(password|passcode|passwd|pwd|pin|cvv|cvc|ssn|passport|otp)\b'
-  r'|\b(?:card|credit|debit|account|routing|social security|national id'
-  r'|government id|tax id|driver.?s? licen[cs]e)\s*(?:number|no|num)?\b'
+  // A card, account or routing number only by its number word: a bare
+  // "account" or "credit" means other things too, as Workday's
+  // linkedInAccount or a Credit Union (BUG-494).
+  r'|\b(?:card|credit|debit|account|routing)\s*(?:number|no|num)\b'
+  r'|\b(?:credit|debit)\s*card\b'
+  r'|\b(?:social security|national id|government id|tax id)'
+  r'\s*(?:number|no|num)?\b'
   r'|\b(?:security|verification|one time)\s*code\b',
 );
+final _licence = RegExp(r'\bdriver.?s? licen[cs]e\b');
+final _licenceNumber = RegExp(r'\bdriver.?s? licen[cs]e\s*(?:number|no|num)\b');
 
 /// The control under the cursor (§15.5), and the browser's address when its
 /// window is one's. A sensitive one has no [value], which was never read.
@@ -832,9 +852,15 @@ bool gaiaNotYetAControl(
 
 /// Whether a field on a page can't be judged, and so can't be read (§15.6). What
 /// makes a field sensitive is its name, and a page's fields can be in the tree
-/// before their names are, with their values.
+/// before their names are, with their values. A name with no letter or digit,
+/// as a required field's star "*", is no name (BUG-502).
 bool gaiaFieldUnjudged(String type, String name) =>
-    name.isEmpty && (type == 'Edit' || type == 'ComboBox');
+    !_hasWord(name) && (type == 'Edit' || type == 'ComboBox');
+
+/// Whether [text] has a letter or digit: one without, as a required star "*"
+/// or a date's "/", is neither a name nor a label (BUG-502).
+bool _hasWord(String text) =>
+    text.contains(RegExp(r'[\p{L}\p{N}]', unicode: true));
 
 GaiaPointedControl? _readControl(
   int x,
@@ -1103,6 +1129,18 @@ bool gaiaFocusNamesControl(String type, String name, {required bool web}) =>
 /// every control's.
 const _valueControls = {'Edit', 'ComboBox', 'Document', 'Spinner', 'Slider'};
 
+/// Types a read marks (disabled) when they are (BUG-541): what's filled in or
+/// clicked, not text or panes, which some apps give as disabled for nothing.
+const _fieldTypes = {
+  'Edit',
+  'ComboBox',
+  'CheckBox',
+  'RadioButton',
+  'Button',
+  'Spinner',
+  'Slider',
+};
+
 /// A window's controls (§15.6). [sensitive] are the bounds of the fields no
 /// tool may read, whose subtrees aren't looked into and whose values are never
 /// asked for. [unjudged] are those of a page's fields with no name, treated the
@@ -1118,6 +1156,7 @@ typedef GaiaWindowScan = ({
   bool hasDocument,
   bool sensitiveFocused,
   bool anyFocused,
+  bool editableFocused,
 });
 
 /// A control [gaiaScanWindow] was asked to find. A sensitive one's [type] and
@@ -1128,8 +1167,11 @@ typedef GaiaWindowScan = ({
 /// focus. [text] is what it holds, a field's value or else its name, for
 /// reading it back (§15.3, §15.5); null for a sensitive one. [label] is the
 /// text by it (§15.4), which tells apart matches sharing a name; null for a
-/// sensitive one. [browserUi] when it's the browser's own, outside the page,
-/// as an entry in Chrome's autofill list (BUG-492).
+/// sensitive one. [name] is its own name, which says which of them is which
+/// when they share a label, as a date's Month and Year (BUG-502); null for a
+/// sensitive one. [picks] when it takes a choice from a list
+/// ([gaiaTakesPick]). [browserUi] when it's the browser's own, outside the
+/// page, as an entry in Chrome's autofill list (BUG-492).
 typedef GaiaControlMatch = ({
   String type,
   bool sensitive,
@@ -1142,8 +1184,23 @@ typedef GaiaControlMatch = ({
   bool focused,
   String? text,
   String? label,
+  String? name,
+  bool picks,
   bool browserUi,
+  bool expanded,
 });
+
+/// Whether a control of [type] takes a choice from a list, which typing
+/// doesn't make (BUG-503): a combo box, or an edit box whose [placeholder]
+/// says it searches, as Workday's "Search" box for a school, whose typed text
+/// isn't a pick. Chrome gives a placeholder as UI Automation's help text.
+bool gaiaTakesPick(String type, {required String placeholder}) =>
+    type == 'ComboBox' ||
+    (type == 'Edit' &&
+        RegExp(
+          r'^\s*(type to )?search\b',
+          caseSensitive: false,
+        ).hasMatch(placeholder));
 
 /// Whether a control's [name] and [type] are what an agent asked for. Names are
 /// as `os_read_screen` shows them, where a long one ends in an ellipsis.
@@ -1156,14 +1213,20 @@ bool gaiaControlMatches(
       when wanted.toLowerCase() != type.toLowerCase()) {
     return false;
   }
-  final shown = _capped(name, _maxControlName).trim().toLowerCase();
-  return shown.isNotEmpty && shown == find.name.trim().toLowerCase();
+  // A required field's star, which an agent may leave off, is no part of
+  // the name (BUG-544).
+  String bare(String text) =>
+      text.trim().toLowerCase().replaceFirst(RegExp(r'\s*\*$'), '');
+  final shown = bare(_capped(name, _maxControlName));
+  return shown.isNotEmpty && shown == bare(find.name);
 }
 
 /// Whether [find]'s name and a control's [name], one of them cut short with an
 /// ellipsis, as UI Automation and `os_read_screen` cut long names, start the
-/// same (GAIA_ROUTINES_HLD.md §15.7). A step takes such a match only when it's
-/// the only one.
+/// same (GAIA_ROUTINES_HLD.md §15.7). So does a name of [_leadWords] words or
+/// more that a control's starts with, up to a word's end, as a question given
+/// without the note after it (BUG-587). A step takes such a match only when
+/// it's the only one.
 bool gaiaControlMatchesCut(
   ({String name, String? type}) find, {
   required String name,
@@ -1187,34 +1250,110 @@ bool gaiaControlMatchesCut(
   final asked = find.name.trim().toLowerCase();
   if (stem(shown) case final start? when asked.startsWith(start)) return true;
   if (stem(asked) case final start? when shown.startsWith(start)) return true;
-  return false;
+  final lead = stem(shown) ?? shown;
+  return asked.split(RegExp(r'\s+')).length >= _leadWords &&
+      lead.startsWith(asked) &&
+      (lead.length == asked.length ||
+          !RegExp(r'[\p{L}\p{N}]', unicode: true).hasMatch(lead[asked.length]));
 }
+
+/// How many words a name has to have to match a control's that only starts
+/// with it (BUG-587): a question's, not a short name such as "Are you".
+const _leadWords = 6;
 
 /// How far from a control its inferred label can be, in physical pixels.
 const _labelReach = 200;
 
+/// What React-Select announces to a screen reader: "option 3.7 out of 4.0,
+/// selected.", "All selected options have been cleared.", "option Yes
+/// focused, 1 of 2. …", "13 results available." (BUG-589).
+final _reactSelectSays = RegExp(
+  r'^(options? .+, (de)?selected\.|option .+ is disabled\..*|'
+  r'All selected options have been cleared\.|option .+ focused, .*|'
+  r'.*\bis focused, .*|\d+ results? available.*)$',
+);
+
+/// What a page's combo box whose input reads only "\uFFFC" holds (BUG-589): the
+/// [texts] read before it on its row within 150 pixels of it, as the choice
+/// Greenhouse's React-Select draws over it ("Waterloo, Ontario, Canada"), or
+/// a multi-select's chips beside it; "" when there are none, as a phone's
+/// Country never chosen. Not what React-Select announces for a moment after a
+/// pick or a clear, a text on the row too.
+String gaiaComboShown(
+  ({int left, int top, int right, int bottom}) box,
+  List<({String text, ({int left, int top, int right, int bottom}) bounds})>
+  texts,
+) {
+  final row = (box.top + box.bottom) ~/ 2;
+  final x = (box.left + box.right) ~/ 2;
+  return [
+    for (final (:text, :bounds) in texts)
+      if (bounds.top <= row &&
+          bounds.bottom >= row &&
+          bounds.left - x < 150 &&
+          x - bounds.right < 150 &&
+          !_reactSelectSays.hasMatch(text))
+        text,
+  ].join(', ');
+}
+
 /// A label for a control at [field] (GAIA_ROUTINES_HLD.md §15.4): a field with
 /// no name, or one sharing its name with others, is named after the nearest of
-/// [texts], those read before it, above it or to its left. Not its [own] name.
-/// Null when none is within [_labelReach].
+/// [texts], those read before it, above it or to its left. Not its [own] name,
+/// nor a text with no letter or digit, as a required star, which is nearer to
+/// a question's first button than the question is (BUG-502). Not a text that
+/// overlaps it by less than half the narrower of the two, as a question just
+/// above a page's fixed footer does its Save and Continue button (BUG-505).
+/// Nor one read before a text that lies below [field] (BUG-551). Null when
+/// none is within [_labelReach]. Above its [own] name over it, only a text
+/// just above that one, as a question over its "Yes": Workday's "Role
+/// Description" has its own text over its box, and the dates' "From" further
+/// up is no label of it (BUG-510).
 String? gaiaInferLabel(
   ({int left, int top, int right, int bottom}) field,
   List<({String text, ({int left, int top, int right, int bottom}) bounds})>
   texts, {
   String own = '',
 }) {
+  bool overlaps(int from, int to, int fieldFrom, int fieldTo) {
+    final shared =
+        (to < fieldTo ? to : fieldTo) - (from > fieldFrom ? from : fieldFrom);
+    final narrower = to - from < fieldTo - fieldFrom
+        ? to - from
+        : fieldTo - fieldFrom;
+    return shared > 0 && shared * 2 >= narrower;
+  }
+
+  // A text read before it but lying below it says it's read out of the
+  // page's flow, as a fixed footer's Back after every question, those under
+  // the footer too (BUG-551): no text before that one labels it.
+  var flow = 0;
+  for (var i = 0; i < texts.length; i++) {
+    if (texts[i].bounds.top >= field.bottom) flow = i + 1;
+  }
   String? label;
+  int? labelBottom;
+  int? ownTop;
   var nearest = _labelReach;
-  for (final (:text, :bounds) in texts) {
-    if (text.toLowerCase() == own.toLowerCase()) continue;
+  for (final (:text, :bounds) in texts.skip(flow)) {
+    if (!_hasWord(text)) continue;
+    final isOwn = text.toLowerCase() == own.toLowerCase();
     final int gap;
+    final width = field.right - field.left;
     if (bounds.bottom <= field.top + 4 &&
-        bounds.right > field.left &&
-        bounds.left < field.right) {
+        overlaps(bounds.left, bounds.right, field.left, field.right) &&
+        // Starting where it does, or a little before, as a question over its
+        // options; not far to its left, as the last question's text over a
+        // fixed footer's Back at the page's end (BUG-551).
+        field.left - bounds.left <= (width > 200 ? width : 200)) {
+      if (isOwn) {
+        if (ownTop == null || bounds.top > ownTop) ownTop = bounds.top;
+        continue;
+      }
       gap = field.top - bounds.bottom;
-    } else if (bounds.right <= field.left + 4 &&
-        bounds.bottom > field.top &&
-        bounds.top < field.bottom) {
+    } else if (!isOwn &&
+        bounds.right <= field.left + 4 &&
+        overlaps(bounds.top, bounds.bottom, field.top, field.bottom)) {
       gap = field.left - bounds.right;
     } else {
       continue;
@@ -1223,9 +1362,46 @@ String? gaiaInferLabel(
     if (gap <= nearest) {
       nearest = gap;
       label = text;
+      labelBottom = bounds.bottom <= field.top + 4 ? bounds.bottom : null;
     }
   }
+  if (ownTop != null &&
+      labelBottom != null &&
+      labelBottom <= ownTop + 4 &&
+      ownTop - labelBottom > _ownLabelReach) {
+    return null;
+  }
   return label;
+}
+
+/// How far above a field's own name over it a text can be and still label
+/// it, as a question over its option (BUG-510), in physical pixels.
+const _ownLabelReach = 40;
+
+/// How far a field can be from the labelled one before it, in a row.
+const _besideReach = 60;
+
+/// A label for a field at [field] with none of its own nor any text near
+/// enough (BUG-535): that of a field just before it in the same row, of
+/// [labelled] (fields named by the text beside them), as Ashby's Start Date
+/// year after its month. Such a field is judged by it as its neighbour is,
+/// an expiry date's year as its month. Null when none is.
+String? gaiaBesideLabel(
+  ({int left, int top, int right, int bottom}) field,
+  List<({String text, ({int left, int top, int right, int bottom}) bounds})>
+  labelled,
+) {
+  for (final (:text, :bounds) in labelled.reversed) {
+    final gap = field.left - bounds.right;
+    final shared =
+        (bounds.bottom < field.bottom ? bounds.bottom : field.bottom) -
+        (bounds.top > field.top ? bounds.top : field.top);
+    final lower = bounds.bottom - bounds.top < field.bottom - field.top
+        ? bounds.bottom - bounds.top
+        : field.bottom - field.top;
+    if (gap >= -4 && gap <= _besideReach && shared * 2 >= lower) return text;
+  }
+  return null;
 }
 
 /// Where a vertical scroll of [view], showing [shown] percent of what it holds
@@ -1247,8 +1423,33 @@ double? gaiaScrollPercentToward({
 
 /// One look at what has focus. Not [held] when UI Automation answered with
 /// something that doesn't hold the keyboard focus, as its first answer about a
-/// sleeping page does.
-typedef GaiaFocusRead = ({bool held, bool sensitive});
+/// sleeping page does. [editable] when it's a text box that takes typing
+/// ([gaiaEditableText]).
+typedef GaiaFocusRead = ({bool held, bool sensitive, bool editable});
+
+/// What has focus: [sensitive] when it can't be typed into (§15.6), and
+/// [editable] when it's a text box that takes typing, which a native select,
+/// a button or the page itself isn't (BUG-493).
+typedef GaiaFocusState = ({bool sensitive, bool editable});
+
+/// Whether a control of [type] takes typed text: an edit box whose value
+/// isn't read-only, or a combo box that's also a text box, with a
+/// TextPattern. Chrome calls a native select a ComboBox too, with a value it
+/// says isn't read-only but no TextPattern, and typing there is its
+/// type-ahead, which changes the choice (BUG-493).
+bool gaiaEditableText(
+  String type, {
+  required bool hasValue,
+  required bool readOnly,
+  required bool hasText,
+}) => switch (type) {
+  'Edit' => hasValue && !readOnly,
+  'ComboBox' => hasValue && !readOnly && hasText,
+  // A date's Month, Day or Year box on Workday takes its number typed
+  // (BUG-509).
+  'Spinner' => hasValue && !readOnly,
+  _ => false,
+};
 
 /// Whether what has focus can't be typed into (§15.6). Asking UI Automation what
 /// has focus proves little for a [web] page: its first answer is an unnamed Pane
@@ -1258,33 +1459,38 @@ typedef GaiaFocusRead = ({bool held, bool sensitive});
 /// and then the tree is. Not knowing counts as sensitive if the window has a
 /// sensitive field. On a page, a container holding the focus is not knowing: see
 /// [gaiaFocusNamesControl].
-bool gaiaSettleFocus(
+GaiaFocusState gaiaSettleFocus(
   GaiaFocusRead? Function() read,
   GaiaWindowScan? Function() scan, {
   required bool web,
   required void Function() wait,
   int tries = 8,
 }) {
+  const sensitive = (sensitive: true, editable: false);
   if (web) {
     final seen = gaiaSettleScan(scan, web: true, wait: wait);
-    if (seen == null || seen.sensitiveFocused) return true;
-    if (seen.anyFocused) return false;
+    if (seen == null || seen.sensitiveFocused) return sensitive;
+    if (seen.anyFocused) {
+      return (sensitive: false, editable: seen.editableFocused);
+    }
   }
   for (var i = 0; i < tries; i++) {
     final look = read();
-    if (look == null || look.sensitive) return true;
-    if (look.held) return false;
+    if (look == null || look.sensitive) return sensitive;
+    if (look.held) return (sensitive: false, editable: look.editable);
     wait();
   }
   final seen = scan();
-  if (seen == null || seen.sensitiveFocused) return true;
-  if (seen.anyFocused) return false;
-  return seen.sensitive.isNotEmpty;
+  if (seen == null || seen.sensitiveFocused) return sensitive;
+  if (seen.anyFocused) {
+    return (sensitive: false, editable: seen.editableFocused);
+  }
+  return (sensitive: seen.sensitive.isNotEmpty, editable: false);
 }
 
 /// [gaiaSettleFocus] for what has focus in [hwnd], in front; call within
 /// [gaiaScreenWork].
-bool gaiaFocusSensitive(int hwnd, {required bool browser}) {
+GaiaFocusState gaiaFocusState(int hwnd, {required bool browser}) {
   final web = browser || gaiaHostsChromiumPage(hwnd);
   return gaiaSettleFocus(
     () => _readFocus(web: web),
@@ -1316,6 +1522,7 @@ GaiaFocusRead? _readFocus({required bool web}) {
         name: name,
         automationId: _taken(element.currentAutomationId),
       ),
+      editable: _editableOf(element, type, cached: false),
     );
   } on WindowsException {
     return null;
@@ -1325,6 +1532,35 @@ GaiaFocusRead? _readFocus({required bool web}) {
     _release(uia);
     CoUninitialize();
   }
+}
+
+/// Whether [element], of [type], takes typed text ([gaiaEditableText]), by
+/// its [cached] properties or its current ones.
+bool _editableOf(
+  IUIAutomationElement element,
+  String type, {
+  required bool cached,
+}) {
+  if (type != 'Edit' && type != 'ComboBox' && type != 'Spinner') return false;
+  bool flag(int property) {
+    final value = calloc<VARIANT>();
+    try {
+      final hr = cached
+          ? element.getCachedPropertyValue(property, value)
+          : element.getCurrentPropertyValue(property, value);
+      return SUCCEEDED(hr) && value.ref.vt == VT_BOOL && value.ref.boolVal;
+    } finally {
+      VariantClear(value);
+      free(value);
+    }
+  }
+
+  return gaiaEditableText(
+    type,
+    hasValue: flag(UIA_IsValuePatternAvailablePropertyId),
+    readOnly: flag(UIA_ValueIsReadOnlyPropertyId),
+    hasText: flag(UIA_IsTextPatternAvailablePropertyId),
+  );
 }
 
 /// [hwnd], described as [gaiaOsTarget] describes a window.
@@ -1451,15 +1687,24 @@ GaiaWindowScan? gaiaScanWindow(
       UIA_BoundingRectanglePropertyId,
       UIA_IsTextPatternAvailablePropertyId,
       UIA_HasKeyboardFocusPropertyId,
+      // Whether the focus is in a text box (BUG-493).
+      UIA_IsValuePatternAvailablePropertyId,
+      UIA_ValueIsReadOnlyPropertyId,
+      // Whether a page's box has its list open (BUG-531).
+      UIA_ExpandCollapseExpandCollapseStatePropertyId,
       if (onScrollable != null) UIA_IsScrollPatternAvailablePropertyId,
       if (text) ...[
         UIA_IsTogglePatternAvailablePropertyId,
         UIA_ToggleToggleStatePropertyId,
         UIA_IsSelectionItemPatternAvailablePropertyId,
         UIA_SelectionItemIsSelectedPropertyId,
+        // A field greyed out, as an end date while "Still Student?" is
+        // ticked (BUG-541).
+        UIA_IsEnabledPropertyId,
       ] else if (onListItem != null)
         UIA_IsSelectionItemPatternAvailablePropertyId,
       if (onListItem != null) UIA_AriaRolePropertyId,
+      if (find != null) UIA_HelpTextPropertyId,
     ]) {
       cache.addProperty(property);
     }
@@ -1485,6 +1730,12 @@ GaiaWindowScan? gaiaScanWindow(
         >[];
     List<({String text, ({int left, int top, int right, int bottom}) bounds})>
     textsIn(bool page) => page ? pageTexts : otherTexts;
+    // The page's fields named by the text beside them, which label a field
+    // with none after them in a row (BUG-535).
+    final besideLabelled =
+        <
+          ({String text, ({int left, int top, int right, int bottom}) bounds})
+        >[];
     // Each printed control with a name: its line, where its name ends there,
     // how many texts of its group came before it, whether that's the page,
     // and its type and name, which a control shares with others to be given a
@@ -1509,6 +1760,13 @@ GaiaWindowScan? gaiaScanWindow(
     var hasDocument = false;
     var sensitiveFocused = false;
     var anyFocused = false;
+    var editableFocused = false;
+    // A page's option said to have the focus, and a text box with its list
+    // open: the focus is in the box, which names its highlighted option as
+    // its active descendant, as React-Select does, and Chrome gives that
+    // option as the focus (BUG-531).
+    var optionFocused = false;
+    var openTextBox = false;
 
     void matchIf(
       IUIAutomationElement element,
@@ -1534,8 +1792,11 @@ GaiaWindowScan? gaiaScanWindow(
       final String? labelled;
       if (!exact && !gaiaControlMatchesCut(find, name: name, type: type)) {
         labelled = by();
+        // A label cut short, as a long question's, matches as a name does
+        // (§15.7).
         if (labelled == null ||
-            !gaiaControlMatches(find, name: labelled, type: type)) {
+            (!gaiaControlMatches(find, name: labelled, type: type) &&
+                !gaiaControlMatchesCut(find, name: labelled, type: type))) {
           return;
         }
       } else {
@@ -1557,7 +1818,19 @@ GaiaWindowScan? gaiaScanWindow(
             ? _valueOf(element, type, leaf: false) ?? ''
             : name,
         label: isSensitive ? null : labelled,
+        name: isSensitive ? null : name,
+        picks: gaiaTakesPick(
+          type,
+          placeholder: _cachedText(element, UIA_HelpTextPropertyId) ?? '',
+        ),
         browserUi: web && !inPage,
+        // Its list open, as one the agent opened with os_click (BUG-559).
+        expanded:
+            _cachedState(
+              element,
+              UIA_ExpandCollapseExpandCollapseStatePropertyId,
+            ) ==
+            ExpandCollapseState_Expanded,
       );
       matches.add(match);
       onMatch?.call(uia, element, match);
@@ -1620,11 +1893,22 @@ GaiaWindowScan? gaiaScanWindow(
       // A page's field with no name goes by the text beside it, which judges
       // it as a name would (GAIA_ROUTINES_HLD.md §15.4). With none, it can't be
       // judged, so isn't read.
-      final label = hideUnnamed && gaiaFieldUnjudged(type, name)
+      final unjudgedField = hideUnnamed && gaiaFieldUnjudged(type, name);
+      final textLabel = unjudgedField
           ? gaiaInferLabel(bounds, textsIn(inPage))
           : null;
+      final label =
+          textLabel ??
+          (unjudgedField && inPage && sized
+              ? gaiaBesideLabel(bounds, besideLabelled)
+              : null);
+      if (textLabel != null && inPage && sized) {
+        besideLabelled.add((text: textLabel, bounds: bounds));
+      }
       if (focused && gaiaFocusNamesControl(type, label ?? name, web: web)) {
         anyFocused = true;
+        if (_editableOf(element, type, cached: true)) editableFocused = true;
+        if (web && inPage && type == 'ListItem') optionFocused = true;
       }
       final place =
           '[${bounds.left},${bounds.top} '
@@ -1665,6 +1949,19 @@ GaiaWindowScan? gaiaScanWindow(
         inPage: inPage,
         label: label,
       );
+      // Not a native select, which has no TextPattern: typing there changes
+      // its choice (BUG-493).
+      if (web &&
+          inPage &&
+          type == 'ComboBox' &&
+          _cachedState(
+                element,
+                UIA_ExpandCollapseExpandCollapseStatePropertyId,
+              ) ==
+              ExpandCollapseState_Expanded &&
+          _editableOf(element, type, cached: true)) {
+        openTextBox = true;
+      }
       if (type == 'Text' && name.isNotEmpty && sized) {
         textsIn(inPage).add((text: name, bounds: bounds));
       }
@@ -1684,7 +1981,7 @@ GaiaWindowScan? gaiaScanWindow(
           type == 'ListItem' &&
           (!web || inPage) &&
           name.isNotEmpty &&
-          element.cachedIsOffscreen == 0 &&
+          (offscreen || element.cachedIsOffscreen == 0) &&
           (_cachedFlag(
                 element,
                 UIA_IsSelectionItemPatternAvailablePropertyId,
@@ -1724,16 +2021,26 @@ GaiaWindowScan? gaiaScanWindow(
               : null;
           if (read != null && read.length >= _maxLeafText) cut = true;
           // A name the same as the one it's under only repeats it, as a
-          // list row's checkbox and link repeat the row's.
-          final shown = name == above ? '' : name;
+          // list row's checkbox and link repeat the row's. A field's name
+          // with no letter or digit gives way to its label (BUG-502).
+          final shown = name == above || label != null ? '' : name;
           // A name cut short is given whole as the value, so a long option,
           // the statement a click agrees to, is read in full
           // (GAIA_ROUTINES_HLD.md §15.7).
+          // A page's combo box whose input reads only "\uFFFC", as Greenhouse's
+          // React-Select, holds what's drawn over it (BUG-589).
           final value =
-              read ??
-              (shown.length > _maxControlName
-                  ? _capped(shown, _maxLeafText)
-                  : null);
+              web &&
+                  inPage &&
+                  type == 'ComboBox' &&
+                  read != null &&
+                  read.contains('\uFFFC') &&
+                  read.replaceAll('\uFFFC', '').trim().isEmpty
+              ? gaiaComboShown(bounds, textsIn(inPage))
+              : read ??
+                    (shown.length > _maxControlName
+                        ? _capped(shown, _maxLeafText)
+                        : null);
           if (shown.isNotEmpty ||
               value != null ||
               (sized && !_silentControls.contains(type))) {
@@ -1746,6 +2053,7 @@ GaiaWindowScan? gaiaScanWindow(
                 '$head'
                 '${value == null ? '' : ' = ${jsonEncode(value)}'}'
                 '${_stateOf(element)}'
+                '${_fieldTypes.contains(type) && element.cachedIsEnabled == 0 ? ' (disabled)' : ''}'
                 '${element.cachedIsOffscreen == 0 ? '' : ' (off screen)'}'
                 ' $place';
             final kept =
@@ -1796,13 +2104,15 @@ GaiaWindowScan? gaiaScanWindow(
     }
 
     walk(_detached(IUIAutomationElement(cached)), 0, '');
-    // Controls sharing a type and name each get their question (§15.4).
+    // Controls sharing a type and name each get their question (§15.4). A
+    // page's Back doesn't share its name with the browser's (BUG-551).
     final sharing = <String, int>{};
     for (final control in named) {
-      sharing[control.key] = (sharing[control.key] ?? 0) + 1;
+      final key = '${control.page}\n${control.key}';
+      sharing[key] = (sharing[key] ?? 0) + 1;
     }
     for (final control in named) {
-      if (sharing[control.key]! < 2) continue;
+      if (sharing['${control.page}\n${control.key}']! < 2) continue;
       final label = gaiaInferLabel(
         control.bounds,
         textsIn(control.page).sublist(0, control.before),
@@ -1826,6 +2136,7 @@ GaiaWindowScan? gaiaScanWindow(
       hasDocument: hasDocument,
       sensitiveFocused: sensitiveFocused,
       anyFocused: anyFocused,
+      editableFocused: editableFocused || (optionFocused && openTextBox),
     );
   } on WindowsException {
     // The window went away while it was being read.
@@ -1852,7 +2163,9 @@ typedef GaiaDirectAct = ({
   bool replace,
 });
 
-enum GaiaDirectKind { click, type, scroll, reveal }
+/// [clear] scrolls a control in view on a third of the way down what scrolls
+/// it, out from under a bar fixed over the page's edge (BUG-501).
+enum GaiaDirectKind { click, type, scroll, reveal, clear }
 
 /// The pattern a direct call ran.
 enum GaiaDirectRan {
@@ -1865,9 +2178,10 @@ enum GaiaDirectRan {
   scroll,
 }
 
-/// Why a direct call didn't run. [noPattern], [hasText] and [page] leave the
-/// step to real input, with the window in front; [busy] is an earlier call
-/// into the window still stuck.
+/// Why a direct call didn't run. [noPattern], [hasText], [page] and [oneLine]
+/// leave the step to real input, with the window in front; [busy] is an
+/// earlier call into the window still stuck. [oneLine] is text with a line
+/// break for a field that takes one line, where typed it's Enter (BUG-504).
 enum GaiaDirectMiss {
   notFound,
   sensitive,
@@ -1876,6 +2190,7 @@ enum GaiaDirectMiss {
   noPattern,
   hasText,
   page,
+  oneLine,
   busy,
 }
 
@@ -1924,6 +2239,13 @@ GaiaDirectResult gaiaActOnControl(
             at.y >= match.bottom) {
           return;
         }
+        // Typed by a question's label, as Workday's year-only "To (Actual or
+        // Expected)", its Group and Text come first, and have no value to
+        // set: the field they label is the one (BUG-583, as BUG-582).
+        if (act.kind == GaiaDirectKind.type &&
+            (match.type == 'Group' || match.type == 'Text')) {
+          return;
+        }
         // Clicking one, to focus it for the user, is fine; typing isn't.
         if (match.sensitive && act.kind == GaiaDirectKind.type) {
           result = (ran: null, miss: GaiaDirectMiss.sensitive);
@@ -1964,6 +2286,23 @@ GaiaDirectResult gaiaActOnControl(
     _releaseFound(largest);
     free(largest);
     CoUninitialize();
+  }
+}
+
+/// Whether [element] takes several lines, as a page's textarea: Chromium says
+/// so in its ARIA properties, "multiline=true" (BUG-504).
+bool _multiLine(IUIAutomationElement element) {
+  final value = calloc<VARIANT>();
+  try {
+    return SUCCEEDED(
+          element.getCurrentPropertyValue(UIA_AriaPropertiesPropertyId, value),
+        ) &&
+        value.ref.vt == VT_BSTR &&
+        value.ref.bstrVal != nullptr &&
+        value.ref.bstrVal.toDartString().split(';').contains('multiline=true');
+  } finally {
+    VariantClear(value);
+    free(value);
   }
 }
 
@@ -2056,6 +2395,11 @@ GaiaDirectResult _directCall(
       if (element.currentIsPassword != 0) {
         return (ran: null, miss: GaiaDirectMiss.sensitive);
       }
+      // A set value keeps a line break as one, which only a box of several
+      // lines takes (BUG-504).
+      if (act.text!.contains(RegExp('[\r\n]')) && !_multiLine(element)) {
+        return (ran: null, miss: GaiaDirectMiss.oneLine);
+      }
       final typed = _withPattern(element, UIA_ValuePatternId, (pattern) {
         final value = _detached(IUIAutomationValuePattern(pattern));
         if (value.currentIsReadOnly != 0) return GaiaDirectMiss.noPattern;
@@ -2077,15 +2421,20 @@ GaiaDirectResult _directCall(
           : (ran: null, miss: typed);
     case GaiaDirectKind.scroll:
       return _nearestScrollable(uia, element, (view) => _scroll(view, act));
-    case GaiaDirectKind.reveal:
-      final shown = _withPattern(
-        element,
-        UIA_ScrollItemPatternId,
-        (pattern) =>
-            _detached(IUIAutomationScrollItemPattern(pattern)).scrollIntoView(),
-      );
-      if (shown != null && SUCCEEDED(shown)) {
-        return (ran: GaiaDirectRan.scroll, miss: null);
+    case GaiaDirectKind.reveal || GaiaDirectKind.clear:
+      // Clearing isn't by its own ScrollItem, which may leave it at the edge
+      // again (BUG-501).
+      if (act.kind == GaiaDirectKind.reveal) {
+        final shown = _withPattern(
+          element,
+          UIA_ScrollItemPatternId,
+          (pattern) => _detached(
+            IUIAutomationScrollItemPattern(pattern),
+          ).scrollIntoView(),
+        );
+        if (shown != null && SUCCEEDED(shown)) {
+          return (ran: GaiaDirectRan.scroll, miss: null);
+        }
       }
       // No pattern: its nearest scrollable ancestor, by its offset (§15.1).
       final target = _boundsOf(element);
@@ -2163,15 +2512,21 @@ GaiaDirectResult _scrollToward(
 }
 
 /// The names of [hwnd]'s list options on screen, as an open dropdown shows
-/// them (GAIA_ROUTINES_HLD.md §15.3); null when its tree couldn't be read. Call
-/// within [gaiaScreenWork].
-GaiaListScan? gaiaListItems(int hwnd, {required bool browser}) {
+/// them (GAIA_ROUTINES_HLD.md §15.3), or with [offscreen] those out of its
+/// view too, as Workday's list has them all (BUG-579); null when its tree
+/// couldn't be read. Call within [gaiaScreenWork].
+GaiaListScan? gaiaListItems(
+  int hwnd, {
+  required bool browser,
+  bool offscreen = false,
+}) {
   final names = <String>[];
   var browserList = false;
   final scan = gaiaScanWindow(
     hwnd,
     browser: browser,
     text: false,
+    offscreen: offscreen,
     onListItem: (name, _, _) => names.add(name),
     onBrowserListItem: () => browserList = true,
   );
@@ -2351,6 +2706,20 @@ String? _cachedText(IUIAutomationElement element, int property) {
             value.ref.vt == VT_BSTR &&
             value.ref.bstrVal != nullptr
         ? value.ref.bstrVal.toDartString()
+        : null;
+  } finally {
+    VariantClear(value);
+    free(value);
+  }
+}
+
+/// A cached enumerated property, as an expand-collapse state; null when unknown.
+int? _cachedState(IUIAutomationElement element, int property) {
+  final value = calloc<VARIANT>();
+  try {
+    return SUCCEEDED(element.getCachedPropertyValue(property, value)) &&
+            value.ref.vt == VT_I4
+        ? value.ref.lVal
         : null;
   } finally {
     VariantClear(value);

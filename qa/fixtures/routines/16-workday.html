@@ -78,6 +78,9 @@ for(const id of Object.keys(lists)){
  document.getElementById(id).addEventListener('click',e=>{e.stopPropagation();const was=open&&open.dataset.for===id;close();if(was)return;
   const ul=document.createElement('ul');ul.className='popup';ul.setAttribute('role','listbox');ul.dataset.for=id;
   for(const name of lists[id]){const li=document.createElement('li');li.setAttribute('role','option');li.innerHTML='<div>'+name+'</div>';if((val[id]||'Select One')===name)li.setAttribute('aria-selected','true');li.addEventListener('click',ev=>{ev.stopPropagation();pick(id,name);});ul.appendChild(li);}
+  // ?provh=<px>: Province's list scrolls at that height, as Cisco's did,
+  // with Ontario cut off at its edge or below it (BUG-506).
+  const provh=new URLSearchParams(location.search).get('provh');if(id==='prov'&&provh){ul.style.maxHeight=provh+'px';ul.style.overflowY='auto';}
   document.body.appendChild(ul);place(ul,e.currentTarget);open=ul;});
 }
 // Field of Study: a long list that renders only the rows in view, as
@@ -114,6 +117,9 @@ ci.addEventListener('input',()=>{close();const q=ci.value.trim().toLowerCase();i
  const ul=document.createElement('ul');ul.className='popup';ul.setAttribute('role','listbox');ul.dataset.for='city';
  for(const name of cities.filter(c=>c.toLowerCase().startsWith(q))){const li=document.createElement('li');li.setAttribute('role','option');li.textContent=name;li.addEventListener('click',ev=>{ev.stopPropagation();ci.value=name;close();});ul.appendChild(li);}
  if(!ul.children.length)return;document.body.appendChild(ul);place(ul,ci);open=ul;});
+// ?cityfirst=1: City just above Province, as on Salesforce's form, so a
+// list City opens shows over Province (BUG-549).
+if(new URLSearchParams(location.search).get('cityfirst')){const pl=document.getElementById('prov-l');pl.before(document.querySelector('label[for=city]'),ci);}
 function drawChips(){document.getElementById('chips').innerHTML=chosen.map(c=>'<span class="chip">'+c+'</span>').join('');}
 // Month: Workday's date spinner shows a typed 05 as 5.
 const mo=document.getElementById('month');

@@ -200,6 +200,13 @@ class _Handoff extends StatefulWidget {
 
 class _HandoffState extends State<_Handoff> {
   final _notes = TextEditingController();
+  var _toBank = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _notes.addListener(() => setState(() {}));
+  }
 
   @override
   void dispose() {
@@ -249,16 +256,44 @@ class _HandoffState extends State<_Handoff> {
               maxLines: 4,
             ),
             const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: GaiaButton(
-                label: 'Resume',
-                icon: Icons.play_arrow,
-                size: 30,
-                padding: 12,
-                onPressed: () =>
-                    widget.controller.resumeRoutine(notes: _notes.text),
-              ),
+            // A note can go to the answer bank, as on a parked item's row
+            // (BUG-511). Wrapped for a narrow panel (BUG-499).
+            Wrap(
+              alignment: _notes.text.trim().isEmpty
+                  ? WrapAlignment.end
+                  : WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: 4,
+              children: [
+                if (_notes.text.trim().isNotEmpty)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Checkbox(
+                        value: _toBank,
+                        visualDensity: VisualDensity.compact,
+                        onChanged: (on) =>
+                            setState(() => _toBank = on ?? false),
+                      ),
+                      Flexible(
+                        child: Text(
+                          'Save to answer bank',
+                          style: GaiaType.label.copyWith(color: GaiaInk.faint),
+                        ),
+                      ),
+                    ],
+                  ),
+                GaiaButton(
+                  label: 'Resume',
+                  icon: Icons.play_arrow,
+                  size: 30,
+                  padding: 12,
+                  onPressed: () => widget.controller.resumeRoutine(
+                    notes: _notes.text,
+                    toBank: _toBank,
+                  ),
+                ),
+              ],
             ),
           ],
         ],
@@ -366,37 +401,51 @@ class _GaiaParkedItemState extends State<GaiaParkedItem> {
             minLines: 1,
             maxLines: 4,
           ),
-          Row(
+          // Wrapped, so a narrow panel puts the buttons under the box
+          // rather than overflowing (BUG-499).
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            runSpacing: 4,
             children: [
-              Checkbox(
-                value: _toBank,
-                visualDensity: VisualDensity.compact,
-                onChanged: (on) => setState(() => _toBank = on ?? false),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Checkbox(
+                    value: _toBank,
+                    visualDensity: VisualDensity.compact,
+                    onChanged: (on) => setState(() => _toBank = on ?? false),
+                  ),
+                  Flexible(
+                    child: Text(
+                      'Save to answer bank',
+                      style: GaiaType.label.copyWith(color: GaiaInk.faint),
+                    ),
+                  ),
+                ],
               ),
-              Expanded(
-                child: Text(
-                  'Save to answer bank',
-                  style: GaiaType.label.copyWith(color: GaiaInk.faint),
-                ),
-              ),
-              // One sent by hand files its tracker entry (§13.1).
-              if (item.status == GaiaRunItemStatus.ready && !hasNote) ...[
-                GaiaButton(
-                  label: 'I submitted it',
-                  icon: Icons.check,
-                  size: 28,
-                  padding: 10,
-                  tooltip: 'Adds it to the Jobs tracker',
-                  onPressed: _busy ? null : _submittedByYou,
-                ),
-                const SizedBox(width: 6),
-              ],
-              GaiaButton(
-                label: hasNote ? 'Save' : 'Retry',
-                icon: Icons.replay,
-                size: 28,
-                padding: 10,
-                onPressed: _busy ? null : () => _retry(withNote: hasNote),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  // One sent by hand files its tracker entry (§13.1).
+                  if (item.status == GaiaRunItemStatus.ready && !hasNote)
+                    GaiaButton(
+                      label: 'I submitted it',
+                      icon: Icons.check,
+                      size: 28,
+                      padding: 10,
+                      tooltip: 'Adds it to the Jobs tracker',
+                      onPressed: _busy ? null : _submittedByYou,
+                    ),
+                  GaiaButton(
+                    label: hasNote ? 'Save' : 'Retry',
+                    icon: Icons.replay,
+                    size: 28,
+                    padding: 10,
+                    onPressed: _busy ? null : () => _retry(withNote: hasNote),
+                  ),
+                ],
               ),
             ],
           ),

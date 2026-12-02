@@ -823,6 +823,49 @@ void main() {
       expect(run.items.first.reason, 'stopped by you');
       expect(run.items.last.status, GaiaRunItemStatus.waiting);
     }, timeout: const Timeout(Duration(seconds: 30)));
+
+    test('a floater summoned over a running run goes back to its side panel '
+        'when hidden, not away (BUG-538)', () async {
+      await startCompanion();
+      runner.turns.add([const ClaudeTextStart(), const ClaudeTextDelta('Hm')]);
+      final now = DateTime.utc(2026, 11, 30);
+      await controller.routineRunner.start(
+        GaiaRoutine(
+          id: 'r1',
+          createdAt: now,
+          updatedAt: now,
+          name: 'Job applier',
+          instructions: 'Apply.',
+          projectId: 'p1',
+          skipRules: '',
+        ),
+        GaiaRoutineRun(
+          id: 'run1',
+          createdAt: now,
+          updatedAt: now,
+          routineId: 'r1',
+          deviceId: 'laptop',
+          startedAt: now,
+          items: const [GaiaRunItem(url: 'https://a.io/1')],
+        ),
+      );
+      String? chatId;
+      while ((chatId = controller.routineRunner.itemChat) == null ||
+          !runner.isRunning(chatId!)) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      await controller.openRoutinePanel();
+      await controller.onHotkey('small', pressed: true);
+      await settle();
+      expect(window.shown, GaiaMode.small);
+
+      await controller.dismiss();
+      await settle();
+      expect(window.shown, GaiaMode.panel);
+
+      await controller.stop(chatId, why: 'The user pressed Esc.');
+      await settle();
+    }, timeout: const Timeout(Duration(seconds: 30)));
   });
 
   group('chat menu', () {

@@ -1574,9 +1574,7 @@ class _SweepRow extends StatefulWidget {
 }
 
 class _SweepRowState extends State<_SweepRow> {
-  late final _text = TextEditingController(
-    text: widget.suggestion.text ?? '',
-  );
+  late final _text = TextEditingController(text: widget.suggestion.text ?? '');
 
   @override
   void dispose() {
@@ -1599,9 +1597,7 @@ class _SweepRowState extends State<_SweepRow> {
   @override
   Widget build(BuildContext context) {
     final suggestion = widget.suggestion;
-    final named = [
-      for (final id in suggestion.memoryIds) ?widget.memories[id],
-    ];
+    final named = [for (final id in suggestion.memoryIds) ?widget.memories[id]];
     void decide(String done, {bool accept = false, String? keep}) => unawaited(
       widget.onDecide(
         suggestion,
@@ -1615,30 +1611,29 @@ class _SweepRowState extends State<_SweepRow> {
     );
     final text = GaiaType.row.copyWith(color: GaiaInk.dim);
     final muted = GaiaType.label.copyWith(color: GaiaInk.muted);
-    final (String yes, String no, String yesDone, String noDone) =
-        switch (suggestion.kind) {
-          GaiaSuggestionKind.same => (
-            'Merge',
-            'Keep apart',
-            'Merged',
-            'Kept apart',
-          ),
-          GaiaSuggestionKind.conflict => ('', 'Keep both', '', 'Kept both'),
-          GaiaSuggestionKind.expired => ('Archive', 'Keep', 'Archived', 'Kept'),
-          GaiaSuggestionKind.topicMerge => (
-            'Merge',
-            'Keep both',
-            'Merged',
-            'Kept both',
-          ),
-          GaiaSuggestionKind.topicRename => (
-            'Rename',
-            'Keep',
-            'Renamed',
-            'Kept',
-          ),
-          GaiaSuggestionKind.place => ('', '', '', ''),
-        };
+    final (
+      String yes,
+      String no,
+      String yesDone,
+      String noDone,
+    ) = switch (suggestion.kind) {
+      GaiaSuggestionKind.same => (
+        'Merge',
+        'Keep apart',
+        'Merged',
+        'Kept apart',
+      ),
+      GaiaSuggestionKind.conflict => ('', 'Keep both', '', 'Kept both'),
+      GaiaSuggestionKind.expired => ('Archive', 'Keep', 'Archived', 'Kept'),
+      GaiaSuggestionKind.topicMerge => (
+        'Merge',
+        'Keep both',
+        'Merged',
+        'Kept both',
+      ),
+      GaiaSuggestionKind.topicRename => ('Rename', 'Keep', 'Renamed', 'Kept'),
+      GaiaSuggestionKind.place => ('', '', '', ''),
+    };
     return Container(
       margin: const EdgeInsets.only(bottom: 4),
       padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),

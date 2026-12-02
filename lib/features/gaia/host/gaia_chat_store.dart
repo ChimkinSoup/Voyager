@@ -407,16 +407,15 @@ class GaiaChatStore {
 
   /// Made temporary by `/temp` (GAIA_TEMP_HLD.md §3.1), or an ordinary chat
   /// again, read by the curator up to its last message (§3.3).
-  Future<void> setTemporary(String chatId, bool temporary) =>
-      _serial(() async {
-        final chat = await _repository.getChat(chatId);
-        if (chat == null || chat.temporary == temporary) return;
-        await _repository.upsertChat(
-          temporary
-              ? gaiaTemporary(chat)
-              : await _readSoFar(_repository, gaiaArchived(chat, false)),
-        );
-      });
+  Future<void> setTemporary(String chatId, bool temporary) => _serial(() async {
+    final chat = await _repository.getChat(chatId);
+    if (chat == null || chat.temporary == temporary) return;
+    await _repository.upsertChat(
+      temporary
+          ? gaiaTemporary(chat)
+          : await _readSoFar(_repository, gaiaArchived(chat, false)),
+    );
+  });
 
   /// Dragged in Gaia's sidebar to [order] (`GaiaChat.order`).
   Future<void> reorderChat(String chatId, double order) => _serial(() async {
@@ -461,7 +460,8 @@ class GaiaChatStore {
   /// Saves a routine or run as the companion has it now.
   Future<void> putRoutine(GaiaRoutine routine) =>
       _serial(() => _repository.upsertRoutine(routine));
-  Future<void> putRun(GaiaRoutineRun run) => _serial(() => _repository.upsertRun(run));
+  Future<void> putRun(GaiaRoutineRun run) =>
+      _serial(() => _repository.upsertRun(run));
 
   /// Saves a project the companion just made. One already stored is left
   /// as it is.

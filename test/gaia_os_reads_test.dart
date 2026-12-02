@@ -42,6 +42,7 @@ GaiaWindowScan _scanned({
   hasDocument: false,
   sensitiveFocused: false,
   anyFocused: false,
+  editableFocused: false,
 );
 
 GaiaWindowShot _shot({String? url, String? refused, int hidden = 0}) => (
@@ -70,6 +71,7 @@ GaiaOsReads _reads({
   GaiaWindowScan? Function(String? matching)? scanning,
   _FakeClock? clock,
   bool Function()? vaultUnlocked,
+  bool dialog = false,
 }) => GaiaOsReads(
   companionPid: () => 1,
   exclusions: () => exclusions,
@@ -94,6 +96,7 @@ GaiaOsReads _reads({
       },
   wait: clock?.wait,
   now: clock?.now,
+  dialog: (_) => dialog,
   address: (_) async => address,
   shoot: (_, {required browser}) async {
     onRead?.call();
@@ -674,6 +677,19 @@ void main() {
         },
       );
 
+      test("in a browser's own dialog, as its file dialog, a wait looks at all "
+          'of it (BUG-561)', () async {
+        final looks = <(String?, bool)>[];
+        await _reads(
+          window: _chrome,
+          dialog: true,
+          clock: _FakeClock(),
+          onPageOnly: (matching, pageOnly) => looks.add((matching, pageOnly)),
+          scanning: (_) => _scanned(tree: 'Text "File name:" [1,2 3x4]'),
+        ).read('os_read_screen', const {'until': 'File name'});
+        expect(looks, [('File name', false), (null, false)]);
+      });
+
       test('gone reads again until the text goes', () async {
         final clock = _FakeClock();
         var looks = 0;
@@ -752,9 +768,18 @@ void main() {
             );
         await refused(const {'until': ' '}, 'until needs');
         await refused(const {'gone': 3}, 'gone needs');
-        await refused(const {'timeout': 5}, 'timeout needs until or gone');
         await refused(const {'until': 'Inbox', 'timeout': 0}, 'above 0');
       });
+
+      test(
+        'a timeout with nothing to wait for is a plain read (BUG-514)',
+        () async {
+          final answer = await _reads(
+            scan: _scanned(),
+          ).read('os_read_screen', const {'timeout': 5});
+          expect(answer.text, contains('<screen_data>'));
+        },
+      );
     });
 
     test('a screenshot says where it is and what it hides', () async {

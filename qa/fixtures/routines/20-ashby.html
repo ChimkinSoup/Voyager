@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Data Intern @ Ashbyish</title>
+<style>
+body{font-family:sans-serif;max-width:640px;margin:30px auto 200px}
+label,.lbl{display:block;margin:18px 0 4px}
+input,textarea{padding:6px;width:100%;box-sizing:border-box;font:inherit}
+.star{color:#b00}
+.q{margin:22px 0 6px}
+.q .star.own{display:block}
+.yn button{width:90px;padding:10px;margin-right:4px;background:#fff;border:1px solid #888}
+.yn button[aria-pressed=true]{background:#246;color:#fff}
+#actions{margin-top:30px}
+</style></head><body>
+<h1>Data Intern</h1>
+<p>Toronto, Ontario (hybrid). Summer 2027, 4 months. Build models and dashboards with the analytics team.</p>
+<form id="f" onsubmit="event.preventDefault();done()">
+<label for="name">Legal Name<span class="star">*</span></label><input id="name">
+<label for="email">Email<span class="star">*</span></label><input id="email" type="email">
+<div id="qs"></div>
+<label for="proj">Tell us about a data project you are proud of: what you predicted or measured, and how you checked it.<span class="star">*</span></label>
+<textarea id="proj" rows="4"></textarea>
+<div id="actions"><button type="submit">Submit Application</button></div>
+</form>
+<p id="log"></p>
+<p id="result" role="status"></p>
+<script>
+window.qaLog=[];
+function log(s){qaLog.push(s);document.getElementById('log').textContent=qaLog.slice(-14).join(' | ');}
+// Keys with their target: a Space or Tab sent to whatever has focus shows up
+// here (BUG-497).
+document.addEventListener('keydown',e=>log('key '+(e.ctrlKey?'Ctrl+':'')+e.key+' @'+(e.target.id||e.target.tagName)),true);
+// Yes/No questions as Ashby shows them: the question, its star, then two
+// buttons named by their text. The first two put the star on a line of its
+// own above Yes, which makes it the nearest text to Yes (BUG-502); the third
+// keeps it at the end of the line, away from the buttons.
+const questions=[
+ ['pursuing','Are you currently pursuing a Bachelor’s, Master’s, or PhD in Data Science, Computer Science, Math, Physics, Economics, Statistics, Engineering, or another quantitative field?',true],
+ ['relocate','Are you willing to relocate to the Toronto area for the duration of your internship?',true],
+ ['sponsor','Will you now or in the future require visa sponsorship?',false],
+];
+const val={};
+const qs=document.getElementById('qs');
+for(const [id,text,own] of questions){val[id]='';const d=document.createElement('div');d.className='q';
+ d.innerHTML='<div><span>'+text+'</span><span class="star'+(own?' own':'')+'">*</span></div>'+
+  '<div class="yn"><button type="button" id="'+id+'-yes" aria-pressed="false">Yes</button><button type="button" id="'+id+'-no" aria-pressed="false">No</button></div>';
+ qs.appendChild(d);
+ for(const ans of ['Yes','No']){document.getElementById(id+'-'+ans.toLowerCase()).addEventListener('click',()=>{val[id]=ans;log('answer '+id+'='+ans);
+  document.getElementById(id+'-yes').setAttribute('aria-pressed',ans==='Yes');document.getElementById(id+'-no').setAttribute('aria-pressed',ans==='No');});}}
+function v(id){return document.getElementById(id).value.trim();}
+function done(){const missing=['name','email','proj'].filter(i=>!v(i)).concat(Object.keys(val).filter(k=>!val[k]));
+ const keys=qaLog.filter(s=>/^key ( |Tab) @BUTTON/.test(s)).length;
+ document.getElementById('result').textContent=missing.length?'MISSING '+missing.join(', '):'SUBMITTED ashby: pursuing='+val.pursuing+' relocate='+val.relocate+' sponsor='+val.sponsor+' keys on buttons='+keys;}
+</script>
+</body></html>

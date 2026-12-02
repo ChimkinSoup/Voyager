@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Carmaker Careers — Robotics Software Intern</title>
+<style>body{font-family:sans-serif;margin:0}header{background:#222;color:#fff;padding:18px 40px}
+main{max-width:760px;margin:0 auto}iframe{width:100%;height:900px;border:1px solid #ccc}</style></head><body>
+<header>Carmaker Careers</header>
+<main>
+
+
+<!-- Like Lucid's page with Greenhouse's form embedded (BUG-519): served from
+     127.0.0.1, the form comes from localhost, another site, so Chrome runs it
+     in a frame of its own process, where UI Automation's hit test gives the
+     frame's Document. Opened as a file, it's the same site. -->
+<iframe id="app" title="Job Application for Robotics Software Intern"></iframe>
+</main>
+<script>
+const port=location.port||'8765';
+// ?low=<px>: the form that far down the page, to be scrolled to, as Lucid's.
+const low=new URLSearchParams(location.search).get('low');
+if(low)document.getElementById('app').style.marginTop=low+'px';
+document.getElementById('app').src=location.hostname==='127.0.0.1'
+  ?'http://localhost:'+port+'/17-phone.html':'17-phone.html';
+</script>
+</body></html>

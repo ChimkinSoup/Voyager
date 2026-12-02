@@ -49,6 +49,7 @@ void main() {
       int sensitive = 0,
       bool sensitiveFocused = false,
       bool anyFocused = false,
+      bool editableFocused = false,
     }) => (
       url: null,
       tree: '',
@@ -63,6 +64,7 @@ void main() {
       hasDocument: document,
       sensitiveFocused: sensitiveFocused,
       anyFocused: anyFocused,
+      editableFocused: editableFocused,
     );
 
     ({GaiaWindowScan? scan, int reads}) settle(
@@ -128,11 +130,12 @@ void main() {
     });
 
     group('what has focus', () {
-      const pane = (held: false, sensitive: false);
-      const notes = (held: true, sensitive: false);
-      const password = (held: true, sensitive: true);
+      const pane = (held: false, sensitive: false, editable: false);
+      const notes = (held: true, sensitive: false, editable: true);
+      const password = (held: true, sensitive: true, editable: false);
+      const select = (held: true, sensitive: false, editable: false);
 
-      bool focus(
+      GaiaFocusState settle(
         List<GaiaFocusRead?> reads, {
         GaiaWindowScan? seen,
         bool web = true,
@@ -146,6 +149,58 @@ void main() {
           wait: () {},
         );
       }
+
+      bool focus(
+        List<GaiaFocusRead?> reads, {
+        GaiaWindowScan? seen,
+        bool web = true,
+      }) => settle(reads, seen: seen, web: web).sensitive;
+
+      test('whether a text box has it, from the tree or the answer '
+          '(BUG-493)', () {
+        final box = scan(
+          9,
+          document: true,
+          anyFocused: true,
+          editableFocused: true,
+        );
+        final other = scan(9, document: true, anyFocused: true);
+        expect(settle(const [], seen: box).editable, isTrue);
+        expect(settle(const [], seen: other).editable, isFalse);
+        expect(settle([notes], web: false).editable, isTrue);
+        expect(settle([select], web: false).editable, isFalse);
+        expect(settle([password], web: false).editable, isFalse);
+        // Not knowing what has it is no text box.
+        expect(settle([pane], web: false, seen: scan(9)).editable, isFalse);
+      });
+
+      test('a text box takes typing; a native select or a read-only box '
+          "doesn't (BUG-493)", () {
+        bool editable(
+          String type, {
+          bool hasValue = true,
+          bool readOnly = false,
+          bool hasText = true,
+        }) => gaiaEditableText(
+          type,
+          hasValue: hasValue,
+          readOnly: readOnly,
+          hasText: hasText,
+        );
+        expect(editable('Edit'), isTrue);
+        expect(editable('Edit', hasText: false), isTrue);
+        expect(editable('Edit', readOnly: true), isFalse);
+        // An editable combo box, as an input with role combobox.
+        expect(editable('ComboBox'), isTrue);
+        // Chrome's native select: a value it calls writable, no TextPattern.
+        expect(editable('ComboBox', hasText: false), isFalse);
+        expect(editable('ComboBox', readOnly: true), isFalse);
+        expect(editable('ComboBox', hasValue: false), isFalse);
+        expect(editable('Document'), isFalse);
+        // A Workday date's Month, Day or Year box (BUG-509).
+        expect(editable('Spinner', hasText: false), isTrue);
+        expect(editable('Spinner', readOnly: true), isFalse);
+      });
 
       test('a page is asked through its tree, not the blocking call', () {
         final focused = scan(9, document: true, sensitive: 1, anyFocused: true);
@@ -265,7 +320,7 @@ void main() {
       });
 
       test('with a sensitive field on the page, typing is refused', () {
-        const document = (held: false, sensitive: false);
+        const document = (held: false, sensitive: false, editable: false);
         final page = (
           url: null,
           tree: '',
@@ -277,9 +332,15 @@ void main() {
           hasDocument: true,
           sensitiveFocused: false,
           anyFocused: false,
+          editableFocused: false,
         );
         expect(
-          gaiaSettleFocus(() => document, () => page, web: true, wait: () {}),
+          gaiaSettleFocus(
+            () => document,
+            () => page,
+            web: true,
+            wait: () {},
+          ).sensitive,
           isTrue,
         );
       });
@@ -345,6 +406,48 @@ void main() {
       expect(sensitive('Search'), isFalse);
       expect(sensitive('Spinning class'), isFalse);
       expect(sensitive('Discard reason'), isFalse);
+    });
+
+    test('a card, account or routing field only with its number word '
+        '(BUG-494)', () {
+      expect(
+        sensitive(
+          'Please provide the URL to your LinkedIn profile.',
+          id: 'socialNetworkAccounts--linkedInAccount',
+        ),
+        isFalse,
+      );
+      expect(sensitive('Credit Union'), isFalse);
+      expect(sensitive('Account type', type: 'ComboBox'), isFalse);
+      expect(sensitive('', id: 'accountNumber'), isTrue);
+      expect(sensitive('', id: 'cardNumber'), isTrue);
+      expect(sensitive('Card no'), isTrue);
+      expect(sensitive('Routing number'), isTrue);
+      expect(sensitive('Credit card'), isTrue);
+    });
+
+    test("a driver's licence: its number, or a box typed into for it, but not "
+        'a list asking about one (BUG-542)', () {
+      expect(sensitive("Driver's License"), isTrue);
+      expect(sensitive('Driver License Number', type: 'ComboBox'), isTrue);
+      expect(sensitive('', type: 'ComboBox', id: 'driversLicenseNo'), isTrue);
+      expect(
+        sensitive(
+          "Do you have a valid driver's license and ability to obtain and pass "
+          'DOT/driver qualification packet including drug testing and medical '
+          'exam?',
+          type: 'ComboBox',
+        ),
+        isFalse,
+      );
+      expect(
+        sensitive(
+          'Do you have any driving related suspensions or revocation of '
+          'Driver License (within a 3-5 year period).',
+          type: 'ComboBox',
+        ),
+        isFalse,
+      );
     });
   });
 

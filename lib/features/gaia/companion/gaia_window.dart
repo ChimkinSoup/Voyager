@@ -26,6 +26,9 @@ const _pickUpSize = Size(460, 48);
 /// The routine panel's width; it's as tall as the work area.
 const _panelWidth = 340.0;
 
+/// How narrow the user can make the routine panel (BUG-499).
+const _panelMinimumSize = Size(200, 1);
+
 /// How far the user can shrink any mode: the Gaia window's sidebar plus a
 /// usable chat. No larger than [_smallSize], so it never clamps a mode.
 const _minimumSize = Size(kGaiaMinimumWidth, 360);
@@ -170,13 +173,16 @@ class GaiaWindow {
     if (front != hwnd) _cameFrom = front;
     final back = _cameFrom;
     behind = behind && IsWindowVisible(back) != 0 && IsIconic(back) == 0;
-    // The chat's minimum size would hold the pill at the size of one.
-    final unsized = mode == GaiaMode.pickUp || mode == GaiaMode.panel;
-    if (unsized != _minimumOff) {
-      _minimumOff = unsized;
-      await windowManager.setMinimumSize(
-        unsized ? const Size(1, 1) : _minimumSize,
-      );
+    // The chat's minimum size would hold the pill at the size of one; the
+    // routine panel has its own, which its rows wrap down to (BUG-499).
+    final minimum = switch (mode) {
+      GaiaMode.pickUp => const Size(1, 1),
+      GaiaMode.panel => _panelMinimumSize,
+      _ => _minimumSize,
+    };
+    if (minimum != _minimum) {
+      _minimum = minimum;
+      await windowManager.setMinimumSize(minimum);
     }
     // Taking the Gaia window's place, as a floater does: put back behind
     // the user's app, it goes back to where it was among their windows, not
@@ -420,8 +426,9 @@ class GaiaWindow {
   /// The app in front when Gaia last came up; see [show]'s `behind`.
   int _cameFrom = 0;
 
-  /// The minimum size is lifted for the pick-up pill.
-  var _minimumOff = false;
+  /// The minimum size set: lifted for the pick-up pill, and the routine
+  /// panel's own for it.
+  var _minimum = _minimumSize;
 
   /// [between] hides it on the way to showing it again, as a crop does
   /// while it renders: [returnTo] isn't used up, and keeps the foreground.

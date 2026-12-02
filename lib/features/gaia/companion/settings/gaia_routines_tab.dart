@@ -334,7 +334,7 @@ class _RoutineEditorState extends State<_RoutineEditor> {
     (stage) => stage.toLowerCase() == 'applied',
   );
   late String? _seasonId = _was?.jobSeasonId;
-  late final _calls = TextEditingController(text: '${_was?.budgetCalls ?? 80}');
+  late final _calls = TextEditingController(text: '${_was?.budgetCalls ?? 150}');
   late final _minutes = TextEditingController(
     text: '${_was?.budgetMinutes ?? 15}',
   );

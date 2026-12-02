@@ -98,15 +98,23 @@ class _ControlBackend implements GaiaInputBackend {
   @override
   int owner(int hwnd) => 0;
   @override
-  Future<bool?> focusSensitive(int hwnd, {required bool browser}) async =>
-      false;
+  Future<GaiaFocusState?> focus(int hwnd, {required bool browser}) async =>
+      (sensitive: false, editable: true);
   @override
-  Future<GaiaListScan?> listItems(int hwnd, {required bool browser}) async =>
-      (options: const <String>[], browserList: false);
+  Future<GaiaListScan?> listItems(
+    int hwnd, {
+    required bool browser,
+    bool offscreen = false,
+  }) async => (options: const <String>[], browserList: false);
   @override
   Future<bool?> scrollList(int hwnd, {required bool browser}) async => false;
   @override
   Future<String?> readText(int hwnd) async => null;
+  @override
+  Future<GaiaPointedControl?> controlAt(
+    GaiaForegroundWindow window,
+    ({int x, int y}) at,
+  ) async => null;
   @override
   bool modifiersDown() => false;
   @override
@@ -327,6 +335,7 @@ void main() {
               hasDocument: false,
               sensitiveFocused: false,
               anyFocused: false,
+              editableFocused: false,
             );
           },
     ),

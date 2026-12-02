@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
+import 'package:voyager/features/gaia/companion/gaia_panel_motion_trace.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
 import 'package:voyager/features/gaia/companion/gaia_text_field.dart';
 import 'package:voyager/features/gaia/companion/settings/gaia_actions_tab.dart';
@@ -108,6 +109,10 @@ class _GaiaSettingsPanelViewState extends State<GaiaSettingsPanelView> {
   /// chat it gave back, and only one chat column is ever built.
   var _cuts = 0;
 
+  /// The tab [traceGaiaPanelMotion] last watched; null until the panel's
+  /// first frame.
+  GaiaPanelTab? _traced;
+
   @override
   void didUpdateWidget(GaiaSettingsPanelView oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -121,6 +126,13 @@ class _GaiaSettingsPanelViewState extends State<GaiaSettingsPanelView> {
   Widget build(BuildContext context) {
     final controller = widget.controller;
     final panel = controller.panel;
+    if (panel.tab != _traced) {
+      traceGaiaPanelMotion(
+        context,
+        '${_traced == null ? 'open' : 'tab'} ${panel.tab.name}',
+      );
+      _traced = panel.tab;
+    }
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): () {

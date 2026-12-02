@@ -4351,19 +4351,15 @@ class GaiaController extends ChangeNotifier {
 
   /// Escape or close: hides, a floater opened over the Gaia window included,
   /// since it took the window's place (§3.3). Runs carry on (§14).
-  /// [toPanel] for the close button or window close, not the hotkey's hide.
-  Future<void> dismiss({bool toPanel = false}) async {
+  Future<void> dismiss() async {
     if (cropping != null) return finishCrop(null);
     if (_pickingUp) return cancelPickUp();
-    // A running run's item or launch chat closed: back to its side panel,
-    // which opening the chat took the window from (BUG-484).
-    if (routineRunner.run case final run?
-        when toPanel &&
-            run.state == GaiaRunState.running &&
-            layout == GaiaMode.window &&
-            currentChatId != null &&
-            (run.chatId == currentChatId ||
-                run.items.any((item) => item.chatId == currentChatId))) {
+    // While a run is running, anything shown over its side panel goes back to
+    // it: an item's chat it was opened for (BUG-484), or a floater summoned
+    // to answer an item's question, by the hotkey or Esc too (BUG-538).
+    if (routineRunner.run?.state == GaiaRunState.running &&
+        _window.shown != null &&
+        _window.shown != GaiaMode.panel) {
       return openRoutinePanel();
     }
     _window.hide();
@@ -6017,6 +6013,7 @@ class GaiaController extends ChangeNotifier {
     idle: gaiaUserIdle,
     hasChat: (chatId) => _chat(chatId) != null,
     submittedItem: _routineJob,
+    contextWindow: (tier) => gaiaContextWindow(agentFor(tier)?.model),
     finished: _runFinished,
   )..addListener(_routineChanged);
 
@@ -6288,12 +6285,49 @@ class GaiaController extends ChangeNotifier {
   /// The Resume hotkey or a Resume button (§9.3, §11.2): an attended
   /// handoff goes on with [notes], or a paused run resumes, with [tokenCap]
   /// when given. The side panel comes back to follow it (BUG-484).
-  Future<void> resumeRoutine({String? notes, int? tokenCap}) async {
+  Future<void> resumeRoutine({
+    String? notes,
+    int? tokenCap,
+    bool toBank = false,
+  }) async {
+    // A second click while the first still writes the bank would add its
+    // note twice.
+    if (_resuming) return;
+    _resuming = true;
+    try {
+      await _resumeRoutine(notes: notes, tokenCap: tokenCap, toBank: toBank);
+    } finally {
+      _resuming = false;
+    }
+  }
+
+  bool _resuming = false;
+
+  Future<void> _resumeRoutine({
+    String? notes,
+    int? tokenCap,
+    required bool toBank,
+  }) async {
     // Nothing to resume: the panel stays as it was.
     final waited =
         routineRunner.handoff != null ||
         routineRunner.run?.state == GaiaRunState.paused;
-    await routineRunner.resume(notes: notes, tokenCap: tokenCap);
+    // A handoff's notes go to the answer bank too, as a parked item's do
+    // (BUG-511). Not written, they still reach the item chat.
+    var saved = false;
+    if (toBank && (notes?.trim().isNotEmpty ?? false)) {
+      final run = routineRunner.run;
+      final item = run?.items.firstWhereOrNull(routineRunner.waitsOnYou);
+      final routine = routines.firstWhereOrNull((r) => r.id == run?.routineId);
+      if (item != null && routine != null) {
+        if (await _toAnswerBank(routine, item, notes!) case final error?) {
+          debugPrint('[gaia] routine handoff note: $error');
+        } else {
+          saved = true;
+        }
+      }
+    }
+    await routineRunner.resume(notes: notes, tokenCap: tokenCap, saved: saved);
     if (waited && routineRunner.run?.state == GaiaRunState.running) {
       await openRoutinePanel();
     }
@@ -6317,21 +6351,34 @@ class GaiaController extends ChangeNotifier {
           'it first.';
     }
     if (toBank && note.trim().isNotEmpty) {
-      final folder = projectFolder(routine.projectId);
-      if (folder == null) {
-        return "The routine's project has no folder on this device.";
-      }
-      try {
-        await File(p.join(folder, 'answers.md')).writeAsString(
-          '\n\n## ${gaiaNoteQuestion(item)}\n\n${note.trim()}\n',
-          mode: FileMode.append,
-          flush: true,
-        );
-      } on FileSystemException catch (error) {
-        return 'answers.md not written: ${error.message}';
+      if (await _toAnswerBank(routine, item, note) case final error?) {
+        return error;
       }
     }
     return retryRoutineItem(run, item, note: note);
+  }
+
+  /// [note] appended to [routine]'s `answers.md` under [item]'s question
+  /// (§10.2). Why it wasn't, when it wasn't.
+  Future<String?> _toAnswerBank(
+    GaiaRoutine routine,
+    GaiaRunItem item,
+    String note,
+  ) async {
+    final folder = projectFolder(routine.projectId);
+    if (folder == null) {
+      return "The routine's project has no folder on this device.";
+    }
+    try {
+      await File(p.join(folder, 'answers.md')).writeAsString(
+        '\n\n## ${gaiaNoteQuestion(item)}\n\n${note.trim()}\n',
+        mode: FileMode.append,
+        flush: true,
+      );
+    } on FileSystemException catch (error) {
+      return 'answers.md not written: ${error.message}';
+    }
+    return null;
   }
 
   /// The run and item whose item chat [chatId] is, the latest run's.
@@ -8841,7 +8888,11 @@ class GaiaController extends ChangeNotifier {
     final askedText = [
       // Never ahead of a command of the CLI's own, which it would read as text.
       if (native == null)
-        ?gaiaAccessPreamble((_chat(chatId) ?? chat).grants[_deviceId]),
+        // A new chat's grant as settled above: a refresh still under way
+        // can list it with the Ask grant it was stored with (BUG-524).
+        ?gaiaAccessPreamble(
+          (isNew ? chat : _chat(chatId) ?? chat).grants[_deviceId],
+        ),
       ?context?.preamble,
       ?control?.preamble,
       for (final quote in quotes) quote.preamble,

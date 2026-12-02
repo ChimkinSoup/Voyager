@@ -124,7 +124,10 @@ $form.Add_Shown({ $other.Show(); $form.Activate(); [Console]::Out.WriteLine('SHO
       expect(matches('Password').single.sensitive, isTrue);
       expect(matches('Nothing like it'), isEmpty);
       // Only that it could be asked: what has focus is whatever the user is in.
-      expect(gaiaFocusSensitive(hwnd, browser: false), isA<bool>());
+      expect(
+        gaiaFocusState(hwnd, browser: false),
+        isA<({bool sensitive, bool editable})>(),
+      );
     },
   );
 

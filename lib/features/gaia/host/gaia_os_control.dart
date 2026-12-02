@@ -111,14 +111,18 @@ abstract interface class GaiaInputBackend {
   /// A browser's address; null when it can't be read.
   Future<String?> address(int hwnd);
 
-  /// Whether what has focus in [hwnd] can't be typed into. Null when UI
-  /// Automation didn't answer in time.
-  Future<bool?> focusSensitive(int hwnd, {required bool browser});
+  /// What has focus in [hwnd]: whether it can't be typed into, and whether
+  /// it's a text box. Null when UI Automation didn't answer in time.
+  Future<GaiaFocusState?> focus(int hwnd, {required bool browser});
 
   /// The names of [hwnd]'s list options on screen, as an open dropdown shows
   /// them (GAIA_ROUTINES_HLD.md §15.3), and whether the browser's own list is
   /// open over the page. Null when the window didn't answer in time.
-  Future<GaiaListScan?> listItems(int hwnd, {required bool browser});
+  Future<GaiaListScan?> listItems(
+    int hwnd, {
+    required bool browser,
+    bool offscreen = false,
+  });
 
   /// [hwnd]'s open list scrolled down by its own scroller ([gaiaScrollList]):
   /// whether it was. Null when the window didn't answer in time.
@@ -127,6 +131,14 @@ abstract interface class GaiaInputBackend {
   /// [hwnd]'s controls as `os_read_screen` reads them, for what a dialog says
   /// (GAIA_ROUTINES_HLD.md §15.6). Null when the window didn't answer in time.
   Future<String?> readText(int hwnd);
+
+  /// [window]'s control at a point, by position, not name ([gaiaReadControl]):
+  /// a picked field renamed for its choice (BUG-500). Null when there's none,
+  /// or it didn't answer in time.
+  Future<GaiaPointedControl?> controlAt(
+    GaiaForegroundWindow window,
+    ({int x, int y}) at,
+  );
   bool modifiersDown();
   bool escapeDown();
 
@@ -394,6 +406,10 @@ class GaiaOsControl {
     if (session == null || (chatId != null && session.chatId != chatId)) {
       return;
     }
+    // Gaia in front now is the answer's click, seen or not: the next look
+    // mustn't take it for a new pause (BUG-560).
+    final front = _backend.foreground();
+    if (front != 0) session.lastFront = front;
     _paused(session, null);
   }
 
@@ -1185,7 +1201,7 @@ class GaiaOsControl {
         // One out of view is scrolled to as it runs (GAIA_ROUTINES_HLD.md
         // §15.1).
         final match = _matchOf(end, [
-          for (final match in await _matches(plan.window!, end))
+          for (final match in _fieldsOf(end, await _matches(plan.window!, end)))
             if (!match.offscreen) match,
         ]);
         end.resolved = match != null;
@@ -1224,6 +1240,79 @@ class GaiaOsControl {
     _checkAddress(window, await _backend.address(window.hwnd), browser: true);
   }
 
+  /// Whether spinner [part], as a date's Year, has another part of its date
+  /// beside it, a Month or Day on its row. Not so for Workday's year-only
+  /// "To (Actual or Expected)", whose label is the whole date's, though the
+  /// "From" year sits on the same row (BUG-583).
+  Future<bool> _otherDateParts(
+    GaiaForegroundWindow window,
+    GaiaControlMatch part,
+  ) async {
+    for (final name in ['Month', 'Day', 'Year']) {
+      // Not another Year, the other date's, which sits further on.
+      if (name.toLowerCase() == part.name?.toLowerCase()) continue;
+      final step = _Step(
+        action: _Action.click,
+        name: name,
+        type: 'Spinner',
+        x: null,
+        y: null,
+        button: 'left',
+        doubleClick: false,
+        direction: null,
+        amount: 0,
+        text: null,
+        keys: null,
+      );
+      for (final match in await _matches(window, step)) {
+        if (match.type == 'Spinner' &&
+            match.name?.toLowerCase() == name.toLowerCase() &&
+            match.top < part.bottom &&
+            match.bottom > part.top &&
+            max(match.left - part.right, part.left - match.right) < 300) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /// Of [all], the controls [step] names, on screen or not, those a step that
+  /// types or picks means: not a question's Text and Group when its field is
+  /// among them. Workday's question's button just under the window's edge
+  /// otherwise left its Text and Group on screen to choose from, as for
+  /// "Are you currently or have you in the past been debarred…" (BUG-582).
+  /// A click goes by the name itself (§15.4).
+  List<GaiaControlMatch> _fieldsOf(_Step step, List<GaiaControlMatch> all) {
+    if (step.action != _Action.type && step.action != _Action.pick) return all;
+    final fields = [
+      for (final match in all)
+        if (match.type != 'Text' && match.type != 'Group') match,
+    ];
+    if (fields.isEmpty) return all;
+    // The question's own, in its Group, not one outside it that a label
+    // also names, as Workday's footer "Save and Continue" just under the
+    // last question (BUG-580, live).
+    final groups = [
+      for (final match in all)
+        if (match.type == 'Group') match,
+    ];
+    final inGroup = [
+      for (final field in fields)
+        if (groups.any(
+          (group) =>
+              field.left >= group.left &&
+              field.right <= group.right &&
+              field.top >= group.top &&
+              field.bottom <= group.bottom,
+        ))
+          field,
+    ];
+    return inGroup.isNotEmpty && inGroup.length < fields.length
+        ? inGroup
+        : fields;
+  }
+
   /// The one control [step] means. Several with no point to choose by can't be
   /// resolved, and the agent is told where they are.
   GaiaControlMatch? _matchOf(_Step step, List<GaiaControlMatch> matches) {
@@ -1245,12 +1334,29 @@ class GaiaOsControl {
     }
     if (matches.length == 1) return matches.single;
     // A label tells apart controls sharing a name (§15.4, BUG-441).
-    final pass = matches.any((m) => m.label != null)
+    // Not when they share it, as a question's Yes and No (BUG-502).
+    final labels = {for (final m in matches) m.label};
+    // Their type tells them apart only where it differs (BUG-568).
+    final types = {for (final m in matches) m.type};
+    // One found by its label says its own name, as a question's Yes and No,
+    // or a date's Month and Year, share its text (BUG-502).
+    bool named(GaiaControlMatch m) =>
+        !m.exact &&
+        (m.name ?? '').contains(RegExp(r'[\p{L}\p{N}]', unicode: true));
+    final pass = !matches.any((m) => m.label != null)
+        ? 'Pass x and y inside the one you mean'
+              '${types.length > 1 ? ', or its type' : ''}.'
+        : labels.length == matches.length
         ? 'Pass the label of the one you mean as its name, or x and y '
               'inside it.'
-        : 'Pass x and y inside the one you mean, or its type.';
+        : matches.any(named)
+        ? 'Pass the own name of the one you mean, with x and y inside it.'
+        // None has one of its own, as Ashby's date boxes (BUG-540): what one
+        // holds isn't its name.
+        : 'Pass this name with x and y inside the one you mean.';
     String where(GaiaControlMatch m) =>
         '${m.type}'
+        '${named(m) ? ' ${jsonEncode(m.name)}' : ''}'
         '${m.label == null ? '' : ' labelled by ${jsonEncode(m.label)}'}'
         ' at ${m.left},${m.top}';
     throw GaiaReadException(
@@ -1258,6 +1364,26 @@ class GaiaOsControl {
       '${matches.map(where).join('; ')}. '
       '$pass',
     );
+  }
+
+  /// The control [step] means among [among], some of [matches]. Once Gaia
+  /// has scrolled it, a point given for it is where it was, and another of
+  /// that name may be there now, as the next question's "Select One
+  /// Required" (BUG-550). It's then the one at the same [place] among
+  /// [matches], those of its name in the page's order, while their number
+  /// holds.
+  GaiaControlMatch? _samePlace(
+    _Step step,
+    List<GaiaControlMatch> matches,
+    ({int index, int count})? place,
+    List<GaiaControlMatch> among,
+  ) {
+    if (step.x == null || place == null || place.index < 0) {
+      return _matchOf(step, among);
+    }
+    if (matches.length != place.count) return null;
+    final match = matches[place.index];
+    return among.contains(match) ? match : null;
   }
 
   void _checkWindow(GaiaForegroundWindow window) {
@@ -1377,7 +1503,7 @@ class GaiaOsControl {
     if (step.action == _Action.upload) {
       return _upload(window, step, active, session);
     }
-    final GaiaControlMatch? match;
+    GaiaControlMatch? match;
     if (step.name == null) {
       match = null;
       await _checkSite(window);
@@ -1392,6 +1518,13 @@ class GaiaOsControl {
         'types into.',
       );
     }
+    if (step.picks && (match?.picks ?? false)) {
+      throw _Stopped(
+        '${jsonEncode(step.name)} takes a choice from its list, and typed '
+        'text left in it is no choice: a form can refuse it, or take it '
+        'empty. Use os_pick with the option.',
+      );
+    }
     _watchApp(session, window);
     var flashed = false;
     if (direct) {
@@ -1401,10 +1534,29 @@ class GaiaOsControl {
       if (_visible(window, at)) {
         flashed = await _flashStep(step, window, match, active, _pasteRead);
       }
-      if (await _callDirect(window, step, at, active, session)) {
+      final pageOption = _pageOption(window, step, match);
+      var selectList = pageOption && await _inSelectList(window, step, match!);
+      // One hidden below where Chrome's list is scrolled to is selected
+      // directly too (BUG-554).
+      final hidden =
+          pageOption && !selectList && await _hiddenOption(window, step, at);
+      if (hidden) selectList = true;
+      if ((!pageOption || selectList) &&
+          await _callDirect(window, step, at, active, session)) {
         if (step.action == _Action.type && !step.append) {
           await _checkTyped(window, step, at);
         }
+        // Chrome's list stays open, the select holding the option: Esc
+        // closes it and keeps that (BUG-537).
+        if (selectList) {
+          await Future<void>.delayed(_settle);
+          if (hidden || _rootAt(at.x, at.y) != window.hwnd) {
+            await _waitForModifiers(active);
+            _inFront(window);
+            _send(GaiaKeyChord.parse('Esc').events, active);
+          }
+        }
+        await _listOpened(window, step, match, active);
         return;
       }
       // Not one a pattern can do: as real input, in front (§13.4).
@@ -1421,6 +1573,13 @@ class GaiaOsControl {
         _checkWindow(window);
       }
       await _waitForModifiers(active);
+    } else if (step.lines && step.breaks) {
+      // Typed, with its Tab, a line break would be Enter (BUG-504).
+      throw _Stopped(_oneLine(jsonEncode(step.name)));
+    }
+    // As input, at a point something else may be over (BUG-501).
+    if (match != null && step.aimed) {
+      match = await _uncovered(window, step, match, active);
     }
     final point = step.anywhere
         ? await _anywhereAt(window, step)
@@ -1436,11 +1595,25 @@ class GaiaOsControl {
       case _Action.scroll:
         await _scroll(window, step, point!);
       case _Action.type:
+        // A spinner by a date's heading, as Workday's Month by "From", is one
+        // part of the date, which would get all of it (BUG-528).
+        final own = match?.name;
+        if (match?.type == 'Spinner' &&
+            own != null &&
+            !own.toLowerCase().contains(step.name!.toLowerCase()) &&
+            await _otherDateParts(window, match!)) {
+          throw _Stopped(
+            '${jsonEncode(step.name)} labels the spinner ${jsonEncode(own)}, '
+            "one part of a date. Type each part into its own spinner, by its "
+            'name or its x and y, as 09 into Month and 2025 into Year.',
+          );
+        }
         if (step.aimed) {
           await _click(window, step, point!, plain: true);
           await Future<void>.delayed(_settle);
         }
-        await _checkFocus(window);
+        // Into a named field only once it holds the focus (BUG-493).
+        await _checkFocus(window, text: step.name != null);
         active.throwIfStopped();
         // A named field's text is replaced: selected after the click, in this
         // same step, which a click would undo (GAIA_ROUTINES_HLD.md §15.5).
@@ -1450,10 +1623,29 @@ class GaiaOsControl {
           _inFront(window);
           _send(GaiaKeyChord.parse('Ctrl+A').events, active);
         }
-        await _type(window, step.text!, active);
+        if (step.text!.isEmpty) {
+          // Cleared: what's selected deleted (BUG-523).
+          _send(GaiaKeyChord.parse('Delete').events, active);
+        } else {
+          await _type(window, step.text!, active);
+        }
         if (replace) await _checkTyped(window, step, point!);
       case _Action.pick:
-        await _pick(window, step, match!, point!, active, session);
+        var at = point!;
+        // Workday's skills box holds its chips, the first over its middle: a
+        // click there takes the chip, so it goes at the box's free right end
+        // (BUG-564).
+        if (match!.type == 'Edit' && gaiaIsBrowser(window.exe)) {
+          bool chip(GaiaPointedControl? there) =>
+              there != null &&
+              there.type == 'ListItem' &&
+              there.name.toLowerCase().endsWith('press delete to clear value.');
+          if (chip(await _controlAt(window, at))) {
+            final free = (x: match.right - 12, y: at.y);
+            if (!chip(await _controlAt(window, free))) at = free;
+          }
+        }
+        await _pick(window, step, match, at, active, session);
       case _Action.key:
         if (step.keys!.typesText) await _checkFocus(window);
         active.throwIfStopped();
@@ -1481,11 +1673,75 @@ class GaiaOsControl {
         break;
     }
     active.throwIfStopped();
+    await _listOpened(window, step, match, active);
+  }
+
+  /// After a click on a page's button or combo box, the options of the list
+  /// it opened, all of them, those out of its view too, as Workday's
+  /// "Preferred Location 1" has Toronto and Vancouver below its US cities:
+  /// a screenshot of the list shows only its first ones, which the agent
+  /// took for all it offers (BUG-579). Only when the clicked control says
+  /// its list is open: a list already on the page, or on the next one after
+  /// Save and Continue, isn't its.
+  Future<void> _listOpened(
+    GaiaForegroundWindow window,
+    _Step step,
+    GaiaControlMatch? match,
+    _Active active,
+  ) async {
+    if (step.action != _Action.click ||
+        step.name == null ||
+        !gaiaIsBrowser(window.exe) ||
+        (match?.type != 'Button' && match?.type != 'ComboBox')) {
+      return;
+    }
+    await Future<void>.delayed(_settle);
+    final found = await _backend.find(
+      window.hwnd,
+      browser: true,
+      control: (name: step.name!, type: step.type),
+    );
+    if (!(found?.matches.any((match) => match.expanded) ?? false)) return;
+    final options = [
+      for (final item
+          in (await _backend.listItems(
+                window.hwnd,
+                browser: true,
+                offscreen: true,
+              ))?.options ??
+              const <String>[])
+        if (!item.toLowerCase().endsWith('press delete to clear value.')) item,
+    ];
+    if (options.isEmpty) return;
+    const most = 100;
+    active.notes.add(
+      'a list shows ${options.length} option${options.length == 1 ? '' : 's'}, '
+      'those out of its view included: '
+      '${options.take(most).map(jsonEncode).join(', ')}'
+      '${options.length > most ? ', and ${options.length - most} more' : ''}',
+    );
   }
 
   /// How long a control scrolled into view gets to show there, looked for
   /// every [_revealPoll], and how often `os_pick` looks for its option.
   static const _revealWait = Duration(seconds: 3);
+
+  /// The bottom part of a browser's window a page's fixed bar may cover, as
+  /// Workday's footer covers about a tenth of it (BUG-501).
+  static const _lowBand = 0.15;
+
+  /// How long the tree may trail a page that moved (BUG-580).
+  static const _treeLag = Duration(seconds: 1);
+
+  /// What a hit test gives as another field, not a bar or a list's catcher.
+  static const _fieldTypes = {
+    'Button',
+    'Edit',
+    'ComboBox',
+    'Spinner',
+    'CheckBox',
+    'RadioButton',
+  };
   static const _revealPoll = Duration(milliseconds: 100);
   static const _listPoll = Duration(milliseconds: 250);
 
@@ -1496,15 +1752,17 @@ class GaiaOsControl {
   /// The on-screen control [step] names. One out of view is scrolled into it
   /// through UI Automation first, and found again (GAIA_ROUTINES_HLD.md §15.1).
   /// With [page], the page's where the browser's own list has one of that
-  /// name too, as Chrome's autofill suggestions (BUG-492).
+  /// name too, as Chrome's autofill suggestions (BUG-492). With [place], it
+  /// was scrolled: see [_samePlace].
   Future<GaiaControlMatch> _onScreen(
     GaiaForegroundWindow window,
     _Step step,
     _Active active, {
     bool page = false,
+    ({int index, int count})? place,
   }) async {
     Future<List<GaiaControlMatch>> found() async {
-      final all = await _matches(window, step);
+      final all = _fieldsOf(step, await _matches(window, step));
       return page && all.any((match) => !match.browserUi)
           ? [
               for (final match in all)
@@ -1514,6 +1772,14 @@ class GaiaOsControl {
     }
 
     var matches = await found();
+    // None at all yet, as a question an earlier step's answer adds, which
+    // Workday shows a moment after: it gets the time a reveal does.
+    final appear = DateTime.now().add(_revealWait);
+    while (matches.isEmpty && DateTime.now().isBefore(appear)) {
+      await Future<void>.delayed(_revealPoll);
+      active.throwIfStopped();
+      matches = await found();
+    }
     // Only partly in view, as one just past the bottom edge, its middle is
     // outside the window, where no step can aim (BUG-486).
     bool inView(GaiaControlMatch match) {
@@ -1530,14 +1796,33 @@ class GaiaOsControl {
       for (final match in matches)
         if (inView(match)) match,
     ];
-    if (_matchOf(step, shown()) case final match?) return match;
+    GaiaControlMatch? ofStep(List<GaiaControlMatch> among) =>
+        _samePlace(step, matches, place, among);
+    if (ofStep(shown()) case final match?) return match;
     final what = jsonEncode(step.name);
+    // Given a point that none is at now, as one an earlier step of the same
+    // call moved, the ones there are say so (BUG-558).
+    String notThere() {
+      if (step.x == null || matches.isEmpty) {
+        return 'The control $what is not on screen.';
+      }
+      final at = [
+        for (final match in matches.take(5))
+          '${(match.left + match.right) ~/ 2},${(match.top + match.bottom) ~/ 2}',
+      ];
+      return 'No control $what is at ${step.x},${step.y} now, though '
+          '${matches.length} ${matches.length == 1 ? 'is' : 'are'} on the page, '
+          'at ${at.join('; ')}: an earlier step may have moved it. Read the '
+          'screen again.';
+    }
+
     final hidden =
-        _matchOf(step, [
+        ofStep([
           for (final match in matches)
             if (!inView(match)) match,
         ]) ??
-        (throw _Stopped('The control $what is not on screen.'));
+        (throw _Stopped(notThere()));
+    place ??= (index: matches.indexOf(hidden), count: matches.length);
     final result = await _backend.direct(
       window.hwnd,
       browser: gaiaIsBrowser(window.exe),
@@ -1565,11 +1850,31 @@ class GaiaOsControl {
       await Future<void>.delayed(_revealPoll);
       active.throwIfStopped();
       matches = await found();
-      if (_matchOf(step, shown()) case final match?) {
+      if (ofStep(shown()) case final match?) {
         active.notes.add('scrolled $what into view');
         return match;
       }
       if (DateTime.now().isAfter(until)) {
+        // UI Automation can go on calling a control offscreen once it's in
+        // view: it's taken where what's at its point is it (BUG-521).
+        final frame = _backend.frame(window.hwnd);
+        for (final match in step.x == null ? matches : [?ofStep(matches)]) {
+          final at = step.aim(frame, match);
+          if (at.x < frame.left ||
+              at.y < frame.top ||
+              at.x >= frame.left + frame.width ||
+              at.y >= frame.top + frame.height) {
+            continue;
+          }
+          final there = await _controlAt(window, at);
+          // Not a document around it: the page shows there, not the control.
+          if (there != null &&
+              there.type != 'Document' &&
+              gaiaPartOfField(there, match, step: step.name)) {
+            active.notes.add('scrolled $what into view');
+            return match;
+          }
+        }
         throw _Stopped(
           'The control $what is still out of view after Gaia '
           'scrolled to it.',
@@ -1578,16 +1883,321 @@ class GaiaOsControl {
     }
   }
 
+  /// [match], in view, with nothing over the point [step] aims at, which is
+  /// where input for it lands (BUG-501). A page's bar fixed over its edge, as
+  /// Workday's footer with Save and Continue, can cover a field that UI
+  /// Automation says is in view. One in the window's bottom band, or with
+  /// something at that point that isn't the control or a part of it, is
+  /// scrolled a third of the way down and found again. Still covered, the step
+  /// stops rather than click the bar.
+  Future<GaiaControlMatch> _uncovered(
+    GaiaForegroundWindow window,
+    _Step step,
+    GaiaControlMatch match,
+    _Active active, {
+    bool again = false,
+  }) async {
+    if (!gaiaIsBrowser(window.exe)) return match;
+    Future<GaiaPointedControl?> cover(GaiaControlMatch match) =>
+        _coverAt(window, step, match);
+
+    Future<bool> covered(GaiaControlMatch match) async =>
+        await cover(match) != null;
+
+    // Chrome's hit test goes by the page's tree, not by what's drawn on top,
+    // and gave a field under a footer like Workday's as the field itself
+    // (BUG-501's fixture, Chrome 2026-11-29): one in the window's
+    // bottom band is scrolled up anyway, as far as the page lets it go.
+    // So is one under the taskbar, auto-hidden but shown over the window's
+    // bottom, as for a button flashing on it (BUG-555).
+    bool low(GaiaControlMatch match) {
+      final frame = _backend.frame(window.hwnd);
+      final at = step.aim(frame, match);
+      return at.y >= frame.top + frame.height * (1 - _lowBand) ||
+          _taskbars.contains(_backend.windowClass(_rootAt(at.x, at.y)));
+    }
+
+    var first = await cover(match);
+    // A page still moving, as a question the answer before showed above it or
+    // a scroll still running, gave the control where it was: what's at its
+    // point is then something else. Found again until it holds still, it's
+    // judged where it stays (BUG-553).
+    if (first != null) {
+      match = await _still(window, step, match, active);
+      first = await cover(match);
+      // Another field at its point, as the visa type Workday adds above the
+      // next question on an answer: the tree can trail what's drawn there,
+      // and still give the field where the new one now is. Looked at again
+      // for a moment, it moves on (BUG-580).
+      final until = DateTime.now().add(_treeLag);
+      while (first != null &&
+          _fieldTypes.contains(first.type) &&
+          DateTime.now().isBefore(until)) {
+        await Future<void>.delayed(_revealPoll);
+        active.throwIfStopped();
+        match = await _onScreen(window, step, active);
+        first = await cover(match);
+      }
+    }
+    if (!low(match) && first == null) return match;
+    final what = jsonEncode(step.name);
+    // A list left open by the field before, as a typeahead's suggestions
+    // under the City just typed, over the next field: Esc closes it, as a
+    // person would (BUG-549). So does any page list open, as Workday's,
+    // whose catcher over the page the hit test gives as the form's Group, or
+    // only once the field's scrolled clear of the bottom band (BUG-581).
+    if ((first != null && (first.type == 'ListItem' || first.type == 'List')) ||
+        ((await _backend.listItems(window.hwnd, browser: true))?.options.any(
+              (item) =>
+                  !item.toLowerCase().endsWith('press delete to clear value.'),
+            ) ??
+            false)) {
+      await _waitForModifiers(active);
+      _inFront(window);
+      _send(GaiaKeyChord.parse('Esc').events, active);
+      await Future<void>.delayed(_settle);
+      final now = await _onScreen(window, step, active);
+      if (!low(now) && !await covered(now)) {
+        active.notes.add('closed the list open over $what with Esc');
+        return now;
+      }
+    }
+    // Scrolled, it's found by its place, not by a point given (BUG-550),
+    // among the matches _onScreen finds it in (BUG-582).
+    final all = _fieldsOf(step, await _matches(window, step));
+    final place = (
+      index: all.indexWhere(
+        (m) =>
+            m.left == match.left &&
+            m.top == match.top &&
+            m.right == match.right &&
+            m.bottom == match.bottom,
+      ),
+      count: all.length,
+    );
+    final result = await _backend.direct(
+      window.hwnd,
+      browser: true,
+      control: (name: step.name!, type: step.type),
+      at: step.aim(_backend.frame(window.hwnd), match),
+      act: (
+        kind: GaiaDirectKind.clear,
+        text: null,
+        direction: null,
+        amount: 0,
+        replace: false,
+      ),
+    );
+    if (result == null || result.miss == GaiaDirectMiss.busy) {
+      throw _Stopped(_stuck);
+    }
+    var now = match;
+    if (result.miss == null) {
+      final until = DateTime.now().add(_revealWait);
+      while (DateTime.now().isBefore(until)) {
+        await Future<void>.delayed(_revealPoll);
+        active.throwIfStopped();
+        now = await _onScreen(window, step, active, place: place);
+        if (!low(now) && !await covered(now)) {
+          active.notes.add(
+            "scrolled $what up from the window's edge, clear of what a page "
+            'can fix over it',
+          );
+          return now;
+        }
+      }
+    }
+    // Low only, at a page's end: nothing seen over it.
+    var there = await cover(now);
+    if (there == null) return now;
+    // Not moved by the scroll, as for a pick just as Workday closed the list
+    // of the one before, whose catcher holds the page still for a moment: the
+    // whole check once more, after it (BUG-586).
+    if (!again && now.top == match.top && now.left == match.left) {
+      await Future<void>.delayed(_treeLag);
+      active.throwIfStopped();
+      return _uncovered(
+        window,
+        step,
+        await _onScreen(window, step, active, place: place),
+        active,
+        again: true,
+      );
+    }
+    // Another field there, as the one Workday adds above it on the answer
+    // before: the tree trailed the page, which moved the field on. Found
+    // again where it is now, it's judged there, once (BUG-580).
+    if (!again && _fieldTypes.contains(there.type)) {
+      final until = DateTime.now().add(_treeLag);
+      while (DateTime.now().isBefore(until)) {
+        await Future<void>.delayed(_revealPoll);
+        active.throwIfStopped();
+        final moved = await _onScreen(window, step, active);
+        if (moved.top != now.top || moved.left != now.left) {
+          return _uncovered(window, step, moved, active, again: true);
+        }
+      }
+    }
+    // What was there says why, should a stop come with nothing over it (x7),
+    // and where both are, should it be the field moved since (BUG-553).
+    throw _Stopped(
+      'Something on the page covers $what where Gaia would click it '
+      '(UI Automation gives ${there.type}'
+      '${there.name.isEmpty ? '' : ' ${jsonEncode(there.name)}'} '
+      '[${there.left},${there.top} ${there.width}x${there.height}] there, '
+      'over it at [${now.left},${now.top} ${now.right - now.left}x'
+      '${now.bottom - now.top}]), as '
+      "a bar fixed over the window's edge, and Gaia couldn't scroll it clear. "
+      'os_scroll so it sits clear of the bar, then try again.',
+    );
+  }
+
+  /// What's at the point [step] aims at in [match] when it isn't the control
+  /// ([gaiaPartOfField]); null when it is, or when unknown.
+  Future<GaiaPointedControl?> _coverAt(
+    GaiaForegroundWindow window,
+    _Step step,
+    GaiaControlMatch match,
+  ) async {
+    final at = step.aim(_backend.frame(window.hwnd), match);
+    var there = await _controlAt(window, at);
+    // Chrome may answer nothing at first, as for a field under Rivian's sticky
+    // header on iCIMS: one more look before it's taken as clear (BUG-563).
+    if (there == null) {
+      await Future<void>.delayed(_revealPoll);
+      there = await _controlAt(window, at);
+    }
+    return there == null || gaiaPartOfField(there, match, step: step.name)
+        ? null
+        : there;
+  }
+
+  /// [match] found again, by its place among [step]'s matches, until two looks
+  /// [_revealPoll] apart agree, for up to [_revealWait] (BUG-553).
+  Future<GaiaControlMatch> _still(
+    GaiaForegroundWindow window,
+    _Step step,
+    GaiaControlMatch match,
+    _Active active,
+  ) async {
+    final all = _fieldsOf(step, await _matches(window, step));
+    final place = (index: all.indexOf(match), count: all.length);
+    final until = DateTime.now().add(_revealWait);
+    var last = match;
+    while (DateTime.now().isBefore(until)) {
+      await Future<void>.delayed(_revealPoll);
+      active.throwIfStopped();
+      final now = await _onScreen(window, step, active, place: place);
+      if (now == last) return now;
+      last = now;
+    }
+    return last;
+  }
+
+  /// A list's [item] at [match] scrolled into its list through UI
+  /// Automation and found again, so a click lands on it: one cut off by the
+  /// list's edge, as the last option a Workday list shows, takes no click
+  /// (BUG-506). [match] when it can't be.
+  Future<GaiaControlMatch> _intoList(
+    GaiaForegroundWindow window,
+    _Step item,
+    GaiaControlMatch match,
+    _Active active,
+  ) async {
+    final result = await _backend.direct(
+      window.hwnd,
+      browser: gaiaIsBrowser(window.exe),
+      control: (name: item.name!, type: item.type),
+      at: item.aim(_backend.frame(window.hwnd), match),
+      act: (
+        kind: GaiaDirectKind.reveal,
+        text: null,
+        direction: null,
+        amount: 0,
+        replace: false,
+      ),
+    );
+    if (result == null || result.miss != null) return match;
+    final until = DateTime.now().add(_revealWait);
+    var now = match;
+    while (DateTime.now().isBefore(until)) {
+      await Future<void>.delayed(_revealPoll);
+      active.throwIfStopped();
+      now =
+          _matchOf(item, [
+            for (final match in await _matches(window, item))
+              if (!match.offscreen && !match.browserUi) match,
+          ]) ??
+          now;
+      if (await _coverAt(window, item, now) == null) break;
+    }
+    return now;
+  }
+
+  /// The wheel turned down over a list's [option] on screen, as a person
+  /// scrolls a list whose scroller UI Automation doesn't reach (BUG-506).
+  /// Whether it was.
+  Future<bool> _wheelList(
+    GaiaForegroundWindow window,
+    String option,
+    _Active active,
+  ) async {
+    final item = _Step(
+      action: _Action.scroll,
+      name: option,
+      type: 'ListItem',
+      x: null,
+      y: null,
+      button: 'left',
+      doubleClick: false,
+      direction: 'down',
+      amount: 3,
+      text: null,
+      keys: null,
+    );
+    final match = _matchOf(item, [
+      for (final match in await _matches(window, item))
+        if (!match.offscreen && !match.browserUi) match,
+    ]);
+    if (match == null) return false;
+    active.throwIfStopped();
+    await _waitForModifiers(active);
+    await _scroll(window, item, item.aim(_backend.frame(window.hwnd), match));
+    return true;
+  }
+
+  /// A list a failed pick left open closed with Esc, as a person would, so
+  /// the next step doesn't find it over its field (BUG-507).
+  Future<void> _closeList(GaiaForegroundWindow window, _Active active) async {
+    final open = await _backend.listItems(
+      window.hwnd,
+      browser: gaiaIsBrowser(window.exe),
+    );
+    if (open == null || open.options.isEmpty) return;
+    await _waitForModifiers(active);
+    _inFront(window);
+    _send(GaiaKeyChord.parse('Esc').events, active);
+    await Future<void>.delayed(_settle);
+  }
+
   /// [step]'s control as it is now: the one at [at] where several match; null
-  /// when it's gone.
+  /// when it's gone. [atOnly] when none at [at] isn't it, whatever else
+  /// matches, as for a picked field renamed for its choice (BUG-500). Only
+  /// controls of [type], given one. Not a group around it, as a Workday
+  /// question's, named as the question with its star.
   Future<GaiaControlMatch?> _fieldAt(
     GaiaForegroundWindow window,
     _Step step,
-    ({int x, int y}) at,
-  ) async {
+    ({int x, int y}) at, {
+    bool atOnly = false,
+    String? type,
+  }) async {
     final shown = [
       for (final match in await _matches(window, step))
-        if (!match.offscreen) match,
+        if (!match.offscreen &&
+            match.type != 'Group' &&
+            (type == null || match.type == type))
+          match,
     ];
     for (final match in shown) {
       if (at.x >= match.left &&
@@ -1597,7 +2207,44 @@ class GaiaOsControl {
         return match;
       }
     }
-    return shown.length == 1 ? shown.single : null;
+    return !atOnly && shown.length == 1 ? shown.single : null;
+  }
+
+  /// What the field picked at [at] holds now (BUG-500): the control still
+  /// going by [step]'s name there, else whatever is there. A Workday dropdown
+  /// is renamed for its choice ("Yes Required"), and its old name then finds
+  /// the next question's, or the question's text. Null when unknown. A box
+  /// typed into, of type [typedBox], keeps its name, and is found where its
+  /// choices pushed it, as Workday's skills box below its chips (BUG-529).
+  Future<String?> _pickedAt(
+    GaiaForegroundWindow window,
+    _Step step,
+    ({int x, int y}) at, {
+    String? typedBox,
+  }) async {
+    if ((await _fieldAt(
+          window,
+          step,
+          at,
+          atOnly: typedBox == null,
+          type: typedBox,
+        ))?.text
+        case final text?) {
+      return text;
+    }
+    final there = await _controlAt(window, at);
+    // Nor is a form's frame there the field, as Greenhouse's embedded in
+    // Lucid's page, whose value is its address (BUG-532).
+    if (there == null || there.sensitive || there.type == 'Document') {
+      return null;
+    }
+    // A box's name isn't what it holds, nor is the name of a list of the
+    // choices shown beside it, as Workday's "items selected" (BUG-513).
+    return there.type == 'Edit' ||
+            there.type == 'ComboBox' ||
+            there.type == 'List'
+        ? there.value ?? ''
+        : there.value ?? there.name;
   }
 
   /// A named field's text, as typed to replace it, read back
@@ -1632,9 +2279,71 @@ class GaiaOsControl {
   ) async {
     final option = step.text!;
     final what = jsonEncode(step.name);
+    // A date's Month, Day and Year boxes on Workday: no list (BUG-509).
+    if (field.type == 'Spinner') {
+      throw _Stopped(
+        '$what is a spinner, which has no list: type its number with os_type, '
+        'as 09 for September.',
+      );
+    }
+    // Already chosen, its chip in the box, as Workday's "Job Board, press
+    // delete to clear value." kept from a saved draft: a search for it may not
+    // list it again, and a click on it would take it off (BUG-548).
+    if (field.type == 'Edit' && gaiaIsBrowser(window.exe)) {
+      final chip = _Step(
+        action: _Action.click,
+        name: '$option, press delete to clear value.',
+        type: 'ListItem',
+        x: null,
+        y: null,
+        button: 'left',
+        doubleClick: false,
+        direction: null,
+        amount: 0,
+        text: null,
+        keys: null,
+      );
+      if ((await _matches(window, chip)).any(
+        (match) =>
+            match.type == 'ListItem' &&
+            match.left >= field.left &&
+            match.right <= field.right &&
+            match.top >= field.top &&
+            match.bottom <= field.bottom,
+      )) {
+        active.notes.add('$what already holds ${jsonEncode(option)}');
+        return;
+      }
+    }
     // A box lists what matches what's typed; anything else opens its list on a
-    // click.
-    final typed = field.type == 'Edit' || field.type == 'ComboBox';
+    // click. So does a native select, which Chrome calls a ComboBox too, but
+    // whose focus isn't a text box: typing there would change its choice by
+    // its type-ahead (BUG-493).
+    final box = field.type == 'Edit' || field.type == 'ComboBox';
+    // Its list already open, as the agent's os_click leaves it, would close on
+    // the click that should open it, and the option would be waited for in
+    // vain: closed first (BUG-559). So is a page's list open from a button,
+    // its own or another field's, as Workday's, whose options would be taken
+    // for this one's and whose catcher over the page takes the click
+    // (BUG-576).
+    if ((field.type == 'ComboBox' && field.expanded) ||
+        (!box &&
+            gaiaIsBrowser(window.exe) &&
+            ((await _backend.listItems(
+                  window.hwnd,
+                  browser: true,
+                ))?.options.any(
+                  (item) => !item.toLowerCase().endsWith(
+                    'press delete to clear value.',
+                  ),
+                ) ??
+                false))) {
+      await _waitForModifiers(active);
+      _inFront(window);
+      _send(GaiaKeyChord.parse('Esc').events, active);
+      await Future<void>.delayed(_settle);
+    }
+    bool? typed;
     final seen = <String>{};
     String options() => seen.isEmpty
         ? 'No options showed.'
@@ -1642,59 +2351,315 @@ class GaiaOsControl {
     String? held;
     // The reopen below gets a round of its own, not the retry's.
     var rounds = 2;
+    var moved = false;
     for (var round = 0; round < rounds; round++) {
       await _click(window, step, at, plain: true);
       await Future<void>.delayed(_settle);
-      if (typed) {
-        await _checkFocus(window);
-        active.throwIfStopped();
-        await _waitForModifiers(active);
-        _inFront(window);
-        _send(GaiaKeyChord.parse('Ctrl+A').events, active);
-        await _type(window, option, active);
+      // Moved down from under the click, as Workday's next question when
+      // the answer before adds a follow-up a moment later: the click opened
+      // the follow-up's list. Closed, the field is clicked where it is now,
+      // once (BUG-580).
+      if (!moved && !box && gaiaIsBrowser(window.exe)) {
+        if (await _movedFrom(window, step, at) case final now?) {
+          moved = true;
+          await _waitForModifiers(active);
+          _inFront(window);
+          _send(GaiaKeyChord.parse('Esc').events, active);
+          await Future<void>.delayed(_settle);
+          at = now;
+          rounds++;
+          continue;
+        }
       }
-      final picked = await _option(
-        window,
-        step,
-        at,
-        seen,
-        active,
-        session,
-        enter: typed,
-      );
+      if (box && (typed ?? true)) {
+        // An edit box is typed into or not at all; the kind of a combo box is
+        // what its focus is, decided on the first click.
+        typed ??= field.type == 'Edit' || (await _checkFocus(window)).editable;
+        if (typed) {
+          await _typeOption(window, step, at, active);
+        }
+      }
+      typed ??= false;
+      String? picked;
+      try {
+        picked = await _option(
+          window,
+          step,
+          at,
+          seen,
+          active,
+          session,
+          enter: typed,
+          // A click that didn't take may have missed an option at the list's
+          // edge (BUG-506).
+          reveal: round > 0,
+          untypedBox: box && !typed,
+          field: field,
+        );
+      } on _TypeInstead {
+        // Its focus took text only after the first look (BUG-518).
+        typed = true;
+        await _typeOption(window, step, at, active);
+        picked = await _option(
+          window,
+          step,
+          at,
+          seen,
+          active,
+          session,
+          enter: true,
+          field: field,
+        );
+      }
+      // Scrolled by its list, as Greenhouse's React-Select scrolls the page to
+      // show its menu: read where the field is now, and a retry clicks it
+      // there, not the field that took its place (BUG-588); with no option
+      // matching, what was typed is read there, and taken out (BUG-592).
+      if (field.type == 'ComboBox') {
+        if (await _movedFrom(window, step, at) case final now?) at = now;
+      }
       // A list already open closes on the click: once more (BUG-487).
       if (picked == null && !typed && seen.isEmpty && round == 0) {
         rounds++;
         continue;
       }
       if (picked == null) {
-        final now = (await _fieldAt(window, step, at))?.text;
+        var now = (await _fieldAt(window, step, at))?.text;
+        // A plain text box, as Workday's "School or University" on
+        // Salesforce's form: no search placeholder, no list, and it holds
+        // the option as typed (BUG-575).
+        if (typed &&
+            field.type == 'Edit' &&
+            !field.picks &&
+            seen.isEmpty &&
+            now?.trim().toLowerCase() == option.trim().toLowerCase()) {
+          active.notes.add(
+            'typed ${jsonEncode(option)} into $what, which showed no list: '
+            'it takes text as typed',
+          );
+          return;
+        }
+        // Typed, and nothing matched, as "Bachelor of Computer Science" in
+        // Greenhouse's Degree, whose list then says only "No options": what
+        // was typed is taken out again, key by key (Backspace in an empty
+        // React-Select multi-select takes off its last choice), and the
+        // options its list shows then are said, so the next pick can name
+        // one of them (BUG-578). So too when what was typed is inside other
+        // options, as "No" in "another employer" on SpaceX's Employment
+        // History: those are only the ones it matched (BUG-593).
+        var cleared = false;
+        if (typed &&
+            now != null &&
+            now.isNotEmpty &&
+            gaiaTypedMatches(option, now)) {
+          await _waitForModifiers(active);
+          _inFront(window);
+          _send([
+            ...GaiaKeyChord.parse('End').events,
+            for (var i = 0; i < now.length; i++)
+              ...GaiaKeyChord.parse('Backspace').events,
+          ], active);
+          await Future<void>.delayed(_settle);
+          seen
+            ..clear()
+            ..addAll([
+              for (final item
+                  in (await _backend.listItems(
+                        window.hwnd,
+                        browser: gaiaIsBrowser(window.exe),
+                      ))?.options ??
+                      const <String>[])
+                if (!item.toLowerCase().endsWith(
+                  'press delete to clear value.',
+                ))
+                  item,
+            ]);
+          now = (await _fieldAt(window, step, at))?.text;
+          cleared = now?.isEmpty ?? false;
+        }
+        await _closeList(window, active);
         throw _Stopped(
           [
             'No option with ${jsonEncode(option)} showed for $what within '
                 '${_controlWait.inSeconds} seconds.',
-            if (now != null) 'It holds ${jsonEncode(gaiaCut(now, 200))}.',
+            if (cleared)
+              'What was typed was taken out again: with nothing typed, its '
+                  'list shows the options below. Pick one of them by its '
+                  'name.'
+            else if (now != null)
+              'It holds ${jsonEncode(gaiaCut(now, 200))}.',
             options(),
           ].join(' '),
         );
       }
-      await Future<void>.delayed(_settle);
-      held = (await _fieldAt(window, step, at))?.text;
-      // Gone or emptied, it shows its choice elsewhere: a button renamed for
-      // it, or a chip beside the box.
-      if (held == null || held.isEmpty) {
+      // The box took it itself, which says so: nothing to read back (BUG-552).
+      if (active.notes.lastOrNull ==
+          '$what took ${jsonEncode(option)} itself') {
+        return;
+      }
+      // A list searched loosely, as Workday's skills, may show only names
+      // with the option inside, as "Symbian C++" for C++ (BUG-529).
+      // Said without the state Workday's checkbox options carry in their
+      // names, as "Computer Science not checked".
+      final named = picked.replaceFirst(
+        RegExp(r' (not )?checked$', caseSensitive: false),
+        '',
+      );
+      if (!gaiaDecodeEntities(
+        picked,
+      ).trim().toLowerCase().startsWith(option.trim().toLowerCase())) {
         active.notes.add(
-          'picked ${jsonEncode(picked)} for $what, which shows it outside the '
+          'picked ${jsonEncode(named)} for ${jsonEncode(option)}, the nearest '
+          "the list showed: if it isn't the one meant, remove it",
+        );
+      }
+      await Future<void>.delayed(_settle);
+      held = await _pickedAt(
+        window,
+        step,
+        at,
+        typedBox: typed ? field.type : null,
+      );
+      // Gone or emptied, it shows its choice elsewhere, as a chip beside the
+      // box. Not a combo box, which shows its own (BUG-559).
+      if (held == null || (held.isEmpty && field.type != 'ComboBox')) {
+        active.notes.add(
+          'picked ${jsonEncode(named)} for $what, which shows it outside the '
           'field, so read it to check',
         );
         return;
       }
       if (held.toLowerCase().contains(option.toLowerCase())) return;
+      // Its input left empty, the choice drawn over it as a text, as
+      // Greenhouse's on Lucid's page (BUG-569).
+      if (held.isEmpty &&
+          field.type == 'ComboBox' &&
+          await _shownOver(window, picked, at)) {
+        return;
+      }
     }
+    await _closeList(window, active);
     throw _Stopped(
       '$what holds ${jsonEncode(gaiaCut(held!, 200))} after picking '
       '${jsonEncode(option)} twice. ${options()}',
     );
+  }
+
+  /// Where [step]'s field is now, when it's no longer at [at] and is the only
+  /// one of its name on screen; null when it's still there, or can't be told.
+  Future<({int x, int y})?> _movedFrom(
+    GaiaForegroundWindow window,
+    _Step step,
+    ({int x, int y}) at,
+  ) async {
+    final shown = [
+      for (final match in _fieldsOf(step, await _matches(window, step)))
+        if (!match.offscreen) match,
+    ];
+    if (shown.length != 1) return null;
+    final field = shown.single;
+    if (at.x >= field.left &&
+        at.x < field.right &&
+        at.y >= field.top &&
+        at.y < field.bottom) {
+      return null;
+    }
+    return step.aim(_backend.frame(window.hwnd), field);
+  }
+
+  /// Whether a text named [picked] is on the row of the field picked at [at],
+  /// within 150 pixels: a combo box showing its choice over an empty input
+  /// (BUG-569); a multi-select's chip, as Greenhouse's "Man" for "How would
+  /// you describe your gender identity? (mark all that apply)", which takes
+  /// the input's place and moves it on (BUG-573); or, a phone's country box,
+  /// its option's dial code only, as "+" "1" for "Canada +1".
+  Future<bool> _shownOver(
+    GaiaForegroundWindow window,
+    String picked,
+    ({int x, int y}) at,
+  ) async {
+    Future<List<GaiaControlMatch>> texts(String name) async => [
+      for (final match in await _matches(
+        window,
+        _Step(
+          action: _Action.click,
+          name: name,
+          type: 'Text',
+          x: null,
+          y: null,
+          button: 'left',
+          doubleClick: false,
+          direction: null,
+          amount: 0,
+          text: null,
+          keys: null,
+        ),
+      ))
+        if (match.type == 'Text' && match.top <= at.y && match.bottom >= at.y)
+          match,
+    ];
+    bool near(GaiaControlMatch match) =>
+        match.left - at.x < 150 && at.x - match.right < 150;
+    if ((await texts(picked)).any(near)) return true;
+    final code = RegExp(r'\+(\d+)$').firstMatch(picked.trim())?[1];
+    if (code == null) return false;
+    return (await texts(code)).any(near);
+  }
+
+  /// [step]'s option pasted into its box at [at] (typed where the clipboard
+  /// can't be had), replacing what it holds,
+  /// once the focus is in a text box (BUG-493), and read back: a box that
+  /// re-renders on its first key keeps only some of it, and the rest goes
+  /// elsewhere, so it's clicked and typed once more (BUG-495). What it holds
+  /// then is said if no option shows.
+  Future<void> _typeOption(
+    GaiaForegroundWindow window,
+    _Step step,
+    ({int x, int y}) at,
+    _Active active,
+  ) async {
+    final option = step.text!;
+    for (var tries = 0; ; tries++) {
+      // A click can leave the focus where the page last put it, as Workday's
+      // skills box on a chip just after another was deleted: once more
+      // (BUG-534).
+      if (tries == 0 && !(await _checkFocus(window)).editable) {
+        await _click(window, step, at, plain: true);
+        await Future<void>.delayed(_settle);
+      }
+      await _checkFocus(window, text: true);
+      active.throwIfStopped();
+      await _waitForModifiers(active);
+      // What it holds deleted key by key, not by Ctrl+A, on which Workday's
+      // search boxes move the focus to their list, losing what's sent next
+      // (BUG-529). Ctrl+A only when it can't be read.
+      final had = (await _fieldAt(window, step, at))?.text;
+      _inFront(window);
+      if (had == null) {
+        _send(GaiaKeyChord.parse('Ctrl+A').events, active);
+      } else if (had.isNotEmpty) {
+        _send([
+          ...GaiaKeyChord.parse('End').events,
+          for (var i = 0; i < had.length; i++)
+            ...GaiaKeyChord.parse('Backspace').events,
+        ], active);
+      }
+      // Pasted, as one input (BUG-517).
+      if (window.console || !await _paste(window, option, active)) {
+        await _type(window, option, active);
+      }
+      await Future<void>.delayed(_settle);
+      final now = await _fieldAt(window, step, at);
+      final held = now?.text;
+      if (held == null || gaiaTypedMatches(option, held) || tries == 1) return;
+      // A combo box that opened a search box of its own, as iCIMS's "— Type
+      // to Search —", which took the text: the box still shows its choice,
+      // and a click on it would close its list (BUG-556).
+      if (now!.type == 'ComboBox' && held == had) return;
+      active.throwIfStopped();
+      await _click(window, step, at, plain: true);
+      await Future<void>.delayed(_settle);
+    }
   }
 
   /// Waits up to [_controlWait] for a list option with [step]'s option in its
@@ -1713,10 +2678,18 @@ class GaiaOsControl {
     _Active active,
     _Session? session, {
     required bool enter,
+    bool reveal = false,
+    bool untypedBox = false,
+    GaiaControlMatch? field,
   }) async {
     final browser = gaiaIsBrowser(window.exe);
+    var hiddenLooked = false;
+    var offscreenLooked = false;
     var started = DateTime.now();
-    var entered = !enter;
+    // Not in a combo box, whose list shows as it's typed into: React-Select
+    // leaves an Enter with no option to the form, which sends it, as
+    // Greenhouse's on Lucid's page did (BUG-577).
+    var entered = !enter || field?.type == 'ComboBox';
     var escaped = false;
     // A long list shows only some of its options (BUG-487): one opened by a
     // click is scrolled on while it shows new ones.
@@ -1724,13 +2697,38 @@ class GaiaOsControl {
     var listEnded = enter;
     DateTime? scrolledAt;
     List<String>? beforeScroll;
+    final chip = '${step.text!}, press delete to clear value.'.toLowerCase();
+    int? chips;
     while (true) {
       final listed =
           await _backend.listItems(window.hwnd, browser: browser) ??
           (throw _Stopped(_stuck));
-      final items = listed.options;
+      // Chosen by the box itself, as Workday's "How Did You Hear About Us?"
+      // takes its only match on Enter and lists its categories again: a new
+      // chip with the option's name shows it (BUG-552).
+      final shown = listed.options.where((item) => item.toLowerCase() == chip);
+      chips ??= shown.length;
+      if (shown.length > chips) {
+        active.notes.add(
+          '${jsonEncode(step.name)} took ${jsonEncode(step.text)} itself',
+        );
+        return step.text;
+      }
+      // A chosen value's chip, as Workday's "University of Waterloo, press
+      // delete to clear value.", is another field's, not an option (BUG-520).
+      final items = [
+        for (final item in listed.options)
+          if (!item.toLowerCase().endsWith('press delete to clear value.'))
+            item,
+      ];
       seen.addAll(items);
       if (gaiaBestOption(step.text!, items) case final best?) {
+        // Already chosen, as Workday checks its first match on the Enter
+        // below, an option says so: a click would take it off (BUG-543).
+        final said = best.toLowerCase();
+        if (said.endsWith(' checked') && !said.endsWith(' not checked')) {
+          return best;
+        }
         final item = _Step(
           action: _Action.click,
           name: best,
@@ -1744,12 +2742,31 @@ class GaiaOsControl {
           text: null,
           keys: null,
         );
-        final match = await _onScreen(window, item, active, page: true);
-        final point = item.aim(_backend.frame(window.hwnd), match);
+        var match = await _onScreen(window, item, active, page: true);
+        // Cut off by the list's edge, its middle is something else (BUG-506).
+        if (browser &&
+            (reveal || await _coverAt(window, item, match) != null)) {
+          match = await _intoList(window, item, match, active);
+        }
+        var point = item.aim(_backend.frame(window.hwnd), match);
+        // Under the taskbar, it's scrolled up clear of it, as a clicked
+        // option is (BUG-555).
+        if (browser &&
+            _taskbars.contains(
+              _backend.windowClass(_rootAt(point.x, point.y)),
+            )) {
+          match = await _uncovered(window, item, match, active);
+          point = item.aim(_backend.frame(window.hwnd), match);
+        }
         final over = _rootAt(point.x, point.y);
-        if (over != window.hwnd &&
-            over != 0 &&
-            _backend.describe(over)?.pid == window.pid) {
+        final hidden =
+            browser &&
+            over == window.hwnd &&
+            await _hiddenOption(window, item, point);
+        if (hidden ||
+            (over != window.hwnd &&
+                over != 0 &&
+                _backend.describe(over)?.pid == window.pid)) {
           // A page's option under the browser's own list, as Chrome's
           // autofill suggestions, isn't picked through UI Automation: the
           // page may not take it. That list is closed first, and the option
@@ -1765,6 +2782,17 @@ class GaiaOsControl {
           // A browser's list for a native select is a window of its own, over
           // the page, so its option is selected through UI Automation.
           if (await _callDirect(window, item, point, active, session)) {
+            // Chrome's list for a select stays open, though the select has
+            // taken the option: Esc closes it and keeps that. Not Enter, which
+            // takes the option still highlighted there, the one before
+            // (BUG-525, BUG-537).
+            await Future<void>.delayed(_settle);
+            if (hidden || _rootAt(point.x, point.y) == over) {
+              await _waitForModifiers(active);
+              _inFront(window);
+              _send(GaiaKeyChord.parse('Esc').events, active);
+              await Future<void>.delayed(_settle);
+            }
             return best;
           }
           if (!escaped) {
@@ -1779,6 +2807,89 @@ class GaiaOsControl {
         await _click(window, item, _pointOf(window, item, match), plain: true);
         return best;
       }
+      // A page's list opened by a click, as Workday's "Preferred Location 1",
+      // has its options out of its view in the tree too, where its scroll
+      // didn't reach "Singapore": one under the field is scrolled into view
+      // and clicked, as os_click does (BUG-571).
+      if (browser &&
+          !enter &&
+          !untypedBox &&
+          field != null &&
+          items.isNotEmpty &&
+          !offscreenLooked) {
+        offscreenLooked = true;
+        final hidden = _Step(
+          action: _Action.click,
+          name: step.text,
+          type: 'ListItem',
+          x: null,
+          y: null,
+          button: 'left',
+          doubleClick: false,
+          direction: null,
+          amount: 0,
+          text: null,
+          keys: null,
+        );
+        final under = [
+          for (final match in await _matches(window, hidden))
+            if (match.offscreen &&
+                match.left < field.right &&
+                match.right > field.left)
+              match,
+        ];
+        if (under.length == 1) {
+          final match = await _onScreen(window, hidden, active, page: true);
+          await _click(
+            window,
+            hidden,
+            _pointOf(window, hidden, match),
+            plain: true,
+          );
+          return under.single.name ?? step.text!;
+        }
+      }
+      // A native select's list has all its options in the tree, those out of
+      // its view too, above or below it, where scrolling down from what it
+      // shows can't reach: the one under the box is typed, once (BUG-536).
+      if (browser && untypedBox && field != null && items.isNotEmpty) {
+        if (!hiddenLooked) {
+          hiddenLooked = true;
+          final hidden = _Step(
+            action: _Action.click,
+            name: step.text,
+            type: 'ListItem',
+            x: null,
+            y: null,
+            button: 'left',
+            doubleClick: false,
+            direction: null,
+            amount: 0,
+            text: null,
+            keys: null,
+          );
+          final match = _matchOf(hidden, [
+            for (final match in await _matches(window, hidden))
+              if (match.offscreen &&
+                  match.left < field.right &&
+                  match.right > field.left)
+                match,
+          ]);
+          if (match != null) {
+            // Chrome's list neither scrolls to it through UI Automation nor
+            // keeps it selected there, Enter taking the option under the
+            // pointer. Closed, the select keeps the focus and takes the
+            // option typed, as a person picks there, firing its change.
+            await _waitForModifiers(active);
+            _inFront(window);
+            _send(GaiaKeyChord.parse('Esc').events, active);
+            await Future<void>.delayed(_settle);
+            await _checkFocus(window);
+            await _type(window, step.text!, active);
+            return step.text!;
+          }
+        }
+      }
       final now = DateTime.now();
       if (items.isNotEmpty && !listEnded) {
         if (scrolledAt != null &&
@@ -1791,8 +2902,17 @@ class GaiaOsControl {
             scrolls < _maxListScrolls &&
             // Once it has shown the same ones for a tenth of the wait.
             now.difference(started) >= _controlWait ~/ 10) {
-          if (await _backend.scrollList(window.hwnd, browser: browser) ??
-              false) {
+          // A type-to-search box whose focus takes text by now is typed
+          // into, not scrolled through from A (BUG-518).
+          if (untypedBox && (await _checkFocus(window)).editable) {
+            throw const _TypeInstead();
+          }
+          if ((await _backend.scrollList(window.hwnd, browser: browser) ??
+                  false) ||
+              // A list whose scroller UI Automation can't reach, as
+              // Workday's Province, takes the wheel over its last option
+              // (BUG-506).
+              await _wheelList(window, items.last, active)) {
             scrolls++;
             scrolledAt = now;
             beforeScroll = items;
@@ -1920,6 +3040,72 @@ class GaiaOsControl {
     return true;
   }
 
+  /// Whether [step] clicks a page's option, which goes as a real click
+  /// (BUG-533): UI Automation's select moves the focus to it first, and a
+  /// list that closes as its box loses the focus, as React-Select's and
+  /// Workday's, is gone before the click; on one already selected it does
+  /// nothing. Not a chip, as Workday's "…, press delete to clear value.",
+  /// which the select gives the focus for a Delete.
+  bool _pageOption(
+    GaiaForegroundWindow window,
+    _Step step,
+    GaiaControlMatch? match,
+  ) =>
+      step.action == _Action.click &&
+      gaiaIsBrowser(window.exe) &&
+      match != null &&
+      match.type == 'ListItem' &&
+      !match.browserUi &&
+      !(match.name ?? '').toLowerCase().endsWith(
+        'press delete to clear value.',
+      );
+
+  /// Whether the page's option [match] is under another window of the app's
+  /// that isn't the browser's autofill list: Chrome's list for a native
+  /// select, a window of its own, which no click can reach (BUG-554). It's
+  /// selected through UI Automation, as `os_pick` does (BUG-429).
+  Future<bool> _inSelectList(
+    GaiaForegroundWindow window,
+    _Step step,
+    GaiaControlMatch match,
+  ) async {
+    final at = step.aim(_backend.frame(window.hwnd), match);
+    final over = _rootAt(at.x, at.y);
+    if (over == window.hwnd ||
+        over == 0 ||
+        _backend.describe(over)?.pid != window.pid) {
+      return false;
+    }
+    final listed = await _backend.listItems(window.hwnd, browser: true);
+    return listed != null && !listed.browserList;
+  }
+
+  /// Whether the option [step] names, at [at], is hidden below where Chrome's
+  /// list for a native select is scrolled to, as "Software & IT Services" in
+  /// iCIMS's "Current Industry" (BUG-554). It keeps bounds on the page under
+  /// the list, so a click there lands on the page, as on the label of the
+  /// upload field below, which opened the file dialog; UI Automation's scroll
+  /// into view doesn't move that list. The hit test there gives the page:
+  /// something named otherwise, not an option. Not a frame's Document, which
+  /// the hit test gives on Greenhouse's form embedded in Lucid's page
+  /// (BUG-569, as BUG-532).
+  Future<bool> _hiddenOption(
+    GaiaForegroundWindow window,
+    _Step step,
+    ({int x, int y}) at,
+  ) async {
+    final there = await _controlAt(window, at);
+    if (there == null || there.type == 'ListItem' || there.type == 'Document') {
+      return false;
+    }
+    String plain(String text) => text.trim().toLowerCase();
+    final found = plain(there.name);
+    final own = plain(step.name ?? '');
+    // Not the option's own text, as Workday's "Python (Programming Language)"
+    // in "Python (Programming Language) not checked", which is a click's.
+    return found.isNotEmpty && !own.contains(found) && !found.contains(own);
+  }
+
   /// [step] called on its control through UI Automation (§13.3). False when
   /// no pattern can do it, so it goes as real input; a refusal stops the run.
   Future<bool> _callDirect(
@@ -2000,12 +3186,22 @@ class GaiaOsControl {
         );
       case GaiaDirectMiss.busy:
         throw _Stopped(_stuck);
+      // Only a box of several lines passes the line check before its text.
+      case GaiaDirectMiss.hasText:
+        return false;
       case GaiaDirectMiss.noPattern ||
-          GaiaDirectMiss.hasText ||
-          GaiaDirectMiss.page:
+          GaiaDirectMiss.page ||
+          GaiaDirectMiss.oneLine:
+        if (step.lines && step.breaks) throw _Stopped(_oneLine(what));
         return false;
     }
   }
+
+  /// Why a line break isn't typed into [what] in a routine (BUG-504).
+  static String _oneLine(String? what) =>
+      'A line break typed into $what would be Enter, which can send the form: '
+      'Gaia puts one in only in a box of several lines. Type the text on one '
+      'line.';
 
   /// How long after a direct call returns its app taking the front is still
   /// its doing.
@@ -2081,19 +3277,30 @@ class GaiaOsControl {
     _backend.activate(before);
   }
 
-  Future<void> _checkFocus(GaiaForegroundWindow window) async {
-    final sensitive = await _backend.focusSensitive(
+  /// What has focus, refused if it's sensitive (§15.6), and with [text]
+  /// unless it's a text box: Ctrl+A and typing go nowhere else (BUG-493).
+  Future<GaiaFocusState> _checkFocus(
+    GaiaForegroundWindow window, {
+    bool text = false,
+  }) async {
+    final focus = await _backend.focus(
       window.hwnd,
       browser: gaiaIsBrowser(window.exe),
     );
-    if (sensitive == null) throw _Stopped(_stuck);
-    if (sensitive) {
+    if (focus == null) throw _Stopped(_stuck);
+    if (focus.sensitive) {
       throw _Stopped(
         'What has focus is a password, card or one-time code field, which '
         "Gaia never types into, or Gaia couldn't tell what has focus.",
       );
     }
+    if (text && !focus.editable) throw _Stopped(_notTextBox);
+    return focus;
   }
+
+  static const _notTextBox =
+      "What has focus after the click isn't a text box, so nothing was "
+      'typed. Read the screen again.';
 
   /// Approving with Ctrl+Enter leaves Ctrl down for a moment, and a held Ctrl
   /// would turn a click or a typed letter into something else.
@@ -2633,6 +3840,16 @@ class GaiaOsControl {
     }
     final root = _rootAt(point.x, point.y);
     if (root != window.hwnd) {
+      // Auto-hidden, it comes up over the window's bottom for a button
+      // flashing on it, and a page at its end can't scroll from under it
+      // (BUG-555).
+      if (_taskbars.contains(_backend.windowClass(root))) {
+        throw _Stopped(
+          'The Windows taskbar is covering ${point.x},${point.y}, and Gaia '
+          "couldn't scroll it clear. Ask the user to hide the taskbar, or to "
+          'open the window that is flashing on it.',
+        );
+      }
       // The Gaia window itself isn't let through, only floaters.
       final gaias = root != 0 && _backend.describe(root)?.pid == companionPid();
       throw _Stopped(
@@ -2641,6 +3858,21 @@ class GaiaOsControl {
       );
     }
     return point;
+  }
+
+  /// [window]'s control at [at] under Gaia's own windows, as the routine panel
+  /// docked over a page's edge, which input sent through [_throughGaia]
+  /// reaches (BUG-539).
+  Future<GaiaPointedControl?> _controlAt(
+    GaiaForegroundWindow window,
+    ({int x, int y}) at,
+  ) async {
+    final changed = _backend.seeThrough(companionPid(), [at]);
+    try {
+      return await _backend.controlAt(window, at);
+    } finally {
+      _backend.solid(changed);
+    }
   }
 
   /// The top-level window at [x],[y] under Gaia's own, which input sent
@@ -3004,6 +4236,8 @@ class GaiaOsControl {
       // Adds unless told not to; a routine's item chats replace by default
       // (gaiaItemArguments).
       append: args['append'] != false,
+      lines: parsed == _Action.type && args['lines'] == true,
+      picks: parsed == _Action.type && args['picks'] == true,
       keys: switch (parsed) {
         _Action.key => GaiaKeyChord.parse(args['keys'], windows: auto),
         _ => null,
@@ -3034,8 +4268,13 @@ class GaiaOsControl {
         }
       case _Action.type:
         final text = step.text;
-        if (text == null || text.isEmpty) {
-          throw GaiaReadException('os_type needs text.');
+        // Empty clears a named field, whose text is replaced (BUG-523).
+        if (text == null ||
+            text.isEmpty && (step.name == null || step.append)) {
+          throw GaiaReadException(
+            'os_type needs text, or a name to clear that field with empty '
+            'text.',
+          );
         }
         if (text.length > _maxText) {
           throw GaiaReadException(
@@ -3115,6 +4354,12 @@ class _Stopped implements Exception {
   _Stopped(this.why);
 
   final String why;
+}
+
+/// A combo box's list about to be scrolled, with the focus now in a text box:
+/// it's typed into instead (BUG-518).
+class _TypeInstead implements Exception {
+  const _TypeInstead();
 }
 
 /// One Auto turn's hold on the screen (GAIA_AUTONOMY_HLD.md §5.1).
@@ -3261,6 +4506,8 @@ class _Step {
     required this.keys,
     this.anywhere = false,
     this.append = false,
+    this.lines = false,
+    this.picks = false,
   }) : resolved = name == null,
        target = null,
        file = null,
@@ -3296,6 +4543,8 @@ class _Step {
        keys = null,
        anywhere = false,
        append = false,
+       lines = false,
+       picks = false,
        resolved = true;
 
   final _Action action;
@@ -3334,6 +4583,17 @@ class _Step {
   /// (GAIA_ROUTINES_HLD.md §15.5).
   final bool append;
 
+  /// A line break in its text is a new line, never Enter: only into a box of
+  /// several lines, else it stops. A routine's item chats (BUG-504).
+  final bool lines;
+
+  /// It stops on a box that takes a choice from a list, which typing doesn't
+  /// make. A routine's item chats (BUG-503).
+  final bool picks;
+
+  /// Its text has a line break, which typed is Enter.
+  bool get breaks => text?.contains(RegExp('[\r\n]')) ?? false;
+
   /// Its control was found as it stands now; always for one that names none.
   bool resolved;
   GaiaControlMatch? match;
@@ -3342,12 +4602,13 @@ class _Step {
 
   /// Can go through UI Automation, with no input (§13.2): a named control's
   /// plain click or typing, or a scroll not at a point. A double or right
-  /// click, or a point, is the pointer's; so is text with Enter or Tab, which
-  /// a set value would keep as characters rather than press.
+  /// click, or a point, is the pointer's; so is text with Tab, which a set
+  /// value would keep as a character rather than press. A line break is set
+  /// as one only in a box of several lines (BUG-504); elsewhere it's typed.
   bool get direct => switch (action) {
     _Action.click =>
       name != null && button == 'left' && !doubleClick && !anywhere,
-    _Action.type => name != null && !text!.contains(RegExp(r'[\r\n\t]')),
+    _Action.type => name != null && !text!.contains('\t'),
     _Action.scroll => name != null || x == null,
     // Only through UI Automation (GAIA_ROUTINES_HLD.md §15.6).
     _Action.upload => true,
@@ -3371,13 +4632,18 @@ class _Step {
   }
 
   /// Where it acts: [match]'s middle, its point, or the middle of [frame].
+  /// The middle across of a match's part in [frame], when it sticks out past
+  /// a side, where no scroll brings it, as iCIMS's file button stretched far
+  /// off the left (BUG-546).
   ({int x, int y}) aim(
     ({int left, int top, int width, int height}) frame,
     GaiaControlMatch? match,
   ) {
     if (match != null) {
+      final left = max(match.left, frame.left);
+      final right = min(match.right, frame.left + frame.width);
       return (
-        x: (match.left + match.right) ~/ 2,
+        x: left < right ? (left + right) ~/ 2 : (match.left + match.right) ~/ 2,
         y: (match.top + match.bottom) ~/ 2,
       );
     }
@@ -3558,15 +4824,15 @@ Map<String, Object?> _rectOf(
 
 /// Of the controls a step's name matched, those it means (GAIA_ROUTINES_HLD.md
 /// §15.4, §15.7): those matched by their own name over those matched by a label
-/// or a cut-off name; and for a [field], typed into, not a Text when there's
-/// another, as a question's text and the box labelled by it.
+/// or a cut-off name; and for a [field], typed into, not a Text or Group when
+/// there's another, as a question's text or group and the box labelled by it.
 List<GaiaControlMatch> gaiaPreferredMatches(
   List<GaiaControlMatch> matches, {
   required bool field,
 }) {
   final fields = [
     for (final match in matches)
-      if (match.type != 'Text') match,
+      if (match.type != 'Text' && match.type != 'Group') match,
   ];
   final pool = field && fields.isNotEmpty ? fields : matches;
   final exact = [
@@ -3576,17 +4842,96 @@ List<GaiaControlMatch> gaiaPreferredMatches(
   return exact.isEmpty ? pool : exact;
 }
 
+/// Whether [there], what UI Automation's hit test gives at the point a step
+/// for [match] aims at, is that field or a part of it rather than something
+/// over it (BUG-501): inside its bounds, as a button's text; a text or group
+/// named as the field or its label, as Workday's label over its box and the
+/// question's group around its button; or Workday's list of a multiselect's
+/// choices, "items selected", drawn in its box (BUG-508); or a document around
+/// it, the frame it's in (BUG-519). [step] is the name
+/// the step went by.
+bool gaiaPartOfField(
+  GaiaPointedControl there,
+  GaiaControlMatch match, {
+  String? step,
+}) {
+  const slack = 2;
+  if (there.left >= match.left - slack &&
+      there.top >= match.top - slack &&
+      there.left + there.width <= match.right + slack &&
+      there.top + there.height <= match.bottom + slack) {
+    return true;
+  }
+  // The frame the field is in: Chrome's hit test inside an embedded form, as
+  // Greenhouse's on a company's page, gives the frame's document (BUG-519).
+  if (there.type == 'Document' &&
+      there.left <= match.left + slack &&
+      there.top <= match.top + slack &&
+      there.left + there.width >= match.right - slack &&
+      there.top + there.height >= match.bottom - slack) {
+    return true;
+  }
+  String plain(String text) =>
+      text.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+  final name = plain(there.name);
+  if (name.isEmpty) return false;
+  if (there.type == 'List' && name == 'items selected') return true;
+  return (there.type == 'Text' || there.type == 'Group') &&
+      {
+        for (final own in [match.name, match.label, step])
+          if (own != null && plain(own).isNotEmpty) plain(own),
+      }.contains(name);
+}
+
 /// The one of a list's [items] to pick for [option] (GAIA_ROUTINES_HLD.md
-/// §15.3), ignoring case: the same text, else one starting with it, else the
-/// shortest with it in. Null when none has it.
+/// §15.3), ignoring case and HTML entities a page left in its names, as
+/// iCIMS's "Bachelor&#039;s Degree" (BUG-496): the same text, else one
+/// starting with it, else the shortest with it in. Null when none has it.
+/// After the same text, the same with a qualifier in brackets and Workday's
+/// "checked" state, as "Python (Programming Language) not checked" for
+/// Python, over "Python IDLE not checked" (BUG-529); then the same but for
+/// brackets, or for [option]'s own qualifier (BUG-557), or one naming it in
+/// its brackets (BUG-562). Only where a word starts:
+/// "Woman" isn't one for Man, nor "Southeast Asian" for East Asian (BUG-532).
 String? gaiaBestOption(String option, List<String> items) {
-  final wanted = option.trim().toLowerCase();
+  String plain(String text) => gaiaDecodeEntities(text).trim().toLowerCase();
+  final wanted = plain(option);
+  final atWord = RegExp(
+    '(^|[^\\p{L}\\p{N}])${RegExp.escape(wanted)}',
+    unicode: true,
+  );
+  // Brackets aside, as Workday's "C++ Programming Language" for "C++
+  // (Programming Language)"; or the option's own qualifier off, as
+  // "JavaScript" for "JavaScript (Programming Language)" (BUG-557).
+  String unbracketed(String text) => text
+      .replaceAll(RegExp('[()]'), '')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  final unqualified = wanted.replaceAll(RegExp(r'\s*\([^)]*\)'), '').trim();
   String? best;
+  String? qualified;
+  String? loose;
   for (final item in items) {
-    final name = item.trim().toLowerCase();
+    final name = plain(item);
     if (name == wanted) return item;
-    if (!name.contains(wanted)) continue;
-    final than = best?.trim().toLowerCase();
+    final unchecked = name
+        .replaceFirst(RegExp(r'\s+(not )?checked$'), '')
+        .trim();
+    if (unchecked.replaceAll(RegExp(r'\s*\([^)]*\)'), '').trim() == wanted) {
+      qualified ??= item;
+    }
+    // Or the option named in an item's brackets, as "Structured Query
+    // Language (SQL)" for "SQL (Programming Language)" (BUG-562).
+    final named = RegExp(
+      r'\(([^)]*)\)',
+    ).allMatches(unchecked).any((m) => m[1]!.trim() == unqualified);
+    if (unbracketed(unchecked) == unbracketed(wanted) ||
+        (unqualified != wanted && unchecked == unqualified) ||
+        named) {
+      loose ??= item;
+    }
+    if (!atWord.hasMatch(name)) continue;
+    final than = best == null ? null : plain(best);
     if (than == null ||
         (name.startsWith(wanted) && !than.startsWith(wanted)) ||
         (name.startsWith(wanted) == than.startsWith(wanted) &&
@@ -3594,7 +4939,34 @@ String? gaiaBestOption(String option, List<String> items) {
       best = item;
     }
   }
-  return best;
+  return qualified ?? loose ?? best;
+}
+
+/// [text] with its HTML character references decoded: named ones for the
+/// characters an option's name is likely to hold, and any numbered one.
+String gaiaDecodeEntities(String text) {
+  if (!text.contains('&')) return text;
+  const named = {
+    'amp': '&',
+    'lt': '<',
+    'gt': '>',
+    'quot': '"',
+    'apos': "'",
+    'nbsp': '\u{a0}',
+  };
+  return text.replaceAllMapped(
+    RegExp(r'&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]+);'),
+    (match) {
+      final ref = match[1]!;
+      if (!ref.startsWith('#')) return named[ref.toLowerCase()] ?? match[0]!;
+      final code = ref[1] == 'x' || ref[1] == 'X'
+          ? int.parse(ref.substring(2), radix: 16)
+          : int.parse(ref.substring(1));
+      return code > 0 && code <= 0x10FFFF
+          ? String.fromCharCode(code)
+          : match[0]!;
+    },
+  );
 }
 
 /// Whether a field [held] what was typed into it, [typed] (GAIA_ROUTINES_HLD.md
@@ -3751,12 +5123,17 @@ class GaiaKeyChord {
       vk = null;
     }
     if (vk == null) throw GaiaReadException('Unknown key: $main');
+    // A character with Ctrl or Alt alone is a shortcut, as Ctrl+- zooming out
+    // (BUG-547), but Ctrl+V pastes, and Ctrl+Alt is AltGr, which types.
+    final ctrl = modifiers.contains(VK_CONTROL);
+    final shortcut =
+        ctrl != modifiers.contains(VK_MENU) && !(ctrl && lower == 'v');
     return GaiaKeyChord._(
       parts.join('+'),
       modifiers,
       vk,
       typesText:
-          main.length == 1 ||
+          (main.length == 1 && !shortcut) ||
           vk == VK_SPACE ||
           (vk == VK_INSERT && modifiers.contains(VK_SHIFT)),
     );
@@ -3933,11 +5310,14 @@ class _Win32InputBackend implements GaiaInputBackend {
   }
 
   @override
-  Future<GaiaListScan?> listItems(int hwnd, {required bool browser}) =>
-      gaiaScreenWork<GaiaListScan?>(
-        hwnd,
-        () => gaiaListItems(hwnd, browser: browser),
-      );
+  Future<GaiaListScan?> listItems(
+    int hwnd, {
+    required bool browser,
+    bool offscreen = false,
+  }) => gaiaScreenWork<GaiaListScan?>(
+    hwnd,
+    () => gaiaListItems(hwnd, browser: browser, offscreen: offscreen),
+  );
 
   @override
   Future<bool?> scrollList(int hwnd, {required bool browser}) =>
@@ -3948,6 +5328,12 @@ class _Win32InputBackend implements GaiaInputBackend {
     hwnd,
     () => gaiaReadWindow(hwnd, browser: false)?.tree,
   );
+
+  @override
+  Future<GaiaPointedControl?> controlAt(
+    GaiaForegroundWindow window,
+    ({int x, int y}) at,
+  ) => gaiaReadControl((x: at.x, y: at.y, window: window));
 
   @override
   bool cloaked(int hwnd) => gaiaWindowCloaked(hwnd);
@@ -3963,10 +5349,10 @@ class _Win32InputBackend implements GaiaInputBackend {
       gaiaScreenWork<String?>(hwnd, () => gaiaReadAddress(hwnd));
 
   @override
-  Future<bool?> focusSensitive(int hwnd, {required bool browser}) =>
-      gaiaScreenWork<bool>(
+  Future<GaiaFocusState?> focus(int hwnd, {required bool browser}) =>
+      gaiaScreenWork<GaiaFocusState>(
         hwnd,
-        () => gaiaFocusSensitive(hwnd, browser: browser),
+        () => gaiaFocusState(hwnd, browser: browser),
       );
 
   @override

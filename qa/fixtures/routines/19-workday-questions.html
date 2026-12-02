@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Workdayish — QA Developer Co-op (questions)</title>
+<style>
+html,body{margin:0;font-family:sans-serif}
+#top{height:56px;background:#0b4f8a;color:#fff;padding:14px 24px;box-sizing:border-box}
+#pageFooter{position:fixed;left:0;right:0;bottom:0;height:81px;box-sizing:border-box;padding:20px 24px;background:#f4f4f4;border-top:1px solid #ccc;z-index:5}
+#page{max-width:720px;margin:24px auto 200px}
+label,.lbl,.q{display:block;margin:18px 0 4px}
+input,textarea{padding:6px;width:100%;box-sizing:border-box;font:inherit}
+.req{display:inline-block;color:#b00;padding:0 2px 6px}
+.row{display:flex;gap:6px;align-items:center}.row input{width:70px}
+button.dd{width:100%;text-align:left;padding:6px;background:#fff;border:1px solid #888}
+.popup{position:fixed;background:#fff;border:1px solid #666;box-shadow:0 2px 8px #0005;z-index:9;list-style:none;margin:0;padding:0}
+.popup [role=option],.popup div{padding:6px 10px;cursor:pointer}
+.popup [role=option]:hover{background:#def}
+ul.pills{list-style:none;margin:4px 0;padding:0}ul.pills li{display:inline-block;background:#ddd;border-radius:10px;padding:2px 8px}
+</style></head><body>
+<div id="top">Workdayish Careers</div>
+<div id="main"><div id="page">
+<h1>QA Developer Co-op</h1>
+<p>Location: Toronto, Ontario, Canada. Summer 2027, 4 months. Open to students enrolled in a Canadian post-secondary program.</p>
+<p>Help the quality team test the careers site: write automated checks, file clear bug reports and pair with developers on fixes. Fields marked * are required.</p>
+<div style="height:1200px;border-left:4px solid #eee;padding-left:10px;color:#555">
+<p>About the team: six testers and two developers own the checks that run before every release of the careers site.</p>
+<p>What you will do: automate one manual test plan, triage failures each morning, and present what you found at the end of the term.</p>
+</div>
+<form id="f" onsubmit="event.preventDefault();done()">
+<h2>My Experience</h2>
+<div role="group" aria-label="Work History 1">
+<label for="title">Job Title *</label><input id="title">
+<label for="company">Company *</label><input id="company">
+<span class="lbl">From *</span>
+<div class="row"><input id="wmonth" role="spinbutton" aria-label="Month" placeholder="MM" inputmode="numeric"><span>/</span><input id="wyear" role="spinbutton" aria-label="Year" placeholder="YYYY" inputmode="numeric"></div>
+<label for="role">Role Description</label><textarea id="role" rows="3" aria-required="false"></textarea>
+</div>
+<div style="height:500px"></div>
+<div role="group" aria-label="Education 1">
+<span class="lbl">School or University *</span>
+<ul class="pills" id="school-pills" role="list" aria-label="items selected" hidden></ul>
+<input id="school" aria-label="School or University" placeholder="Search" autocomplete="off">
+<span class="lbl" id="deg-l">Degree *</span>
+<button type="button" class="dd" id="deg" data-prefix="Degree" aria-haspopup="listbox" aria-label="Degree Select One Required">Select One</button>
+<span class="lbl">Please input your anticipated graduation date <span class="req">*</span></span>
+<div class="row"><input id="gmonth" role="spinbutton" aria-label="Month" placeholder="MM" inputmode="numeric"><span>/</span><input id="gyear" role="spinbutton" aria-label="Year" placeholder="YYYY" inputmode="numeric"></div>
+</div>
+<h2>Application Questions</h2>
+<div class="qs" id="qs"></div>
+<div role="group" aria-labelledby="loc-q">
+<span class="q"><span id="loc-q">Current School Location (Please spell out the city and abbreviate the province. Example: Ottawa, ON)</span><span class="req" role="group" aria-label="required">*</span></span>
+<textarea id="loc" rows="3"></textarea>
+</div>
+</form>
+<p id="log"></p>
+<p id="result" role="status"></p>
+</div></div>
+<div id="pageFooter" data-automation-id="pageFooter"><button type="submit" form="f" id="save">Save and Continue</button></div>
+<script>
+// What reached the page: picks (a second pick of the same field shows here
+// too), keys with their target, for the live checks of BUG-500 to BUG-502.
+window.qaLog=[];let picks=0;
+function log(s){qaLog.push(s);document.getElementById('log').textContent=qaLog.slice(-14).join(' | ');}
+document.addEventListener('keydown',e=>log('key '+(e.ctrlKey?'Ctrl+':'')+e.key+' @'+(e.target.id||e.target.tagName)),true);
+// Questions as Workday asks them: each a group named by its question, its
+// button named "Select One Required" until picked, then "<option> Required"
+// (BUG-500).
+const questions=[
+ ['ack','I understand that upon employment, proof of legal right to work in Canada will be required.'],
+ ['auth','Are you legally authorized to work in Canada?'],
+ ['sponsor','Will you now or in the future require sponsorship to work in Canada?'],
+ ['coop','Are you applying for an Internship/Co-Op?'],
+ ['fulltime','Are you applying for a Full-Time role?'],
+];
+const qs=document.getElementById('qs');
+for(const [id,text] of questions){const g=document.createElement('div');g.setAttribute('role','group');g.setAttribute('aria-labelledby',id+'-q');
+ g.innerHTML='<span class="q"><span id="'+id+'-q">'+text+'</span><span class="req" role="group" aria-label="required">*</span></span><button type="button" class="dd" id="'+id+'" aria-haspopup="listbox" aria-label="Select One Required">Select One</button>';qs.appendChild(g);}
+const lists={deg:['Select One','High School Diploma','Associates','Bachelors','Masters','Doctorate']};
+for(const [id] of questions)lists[id]=['Select One','Yes','No'];
+const val={};for(const id of Object.keys(lists))val[id]='';
+let open=null;function close(){if(open){open.remove();open=null;}}
+function place(el,anchor){const r=anchor.getBoundingClientRect();el.style.left=r.left+'px';el.style.width=r.width+'px';el.style.top=(r.bottom+2)+'px';
+ const h=el.getBoundingClientRect().height;if(r.bottom+2+h>innerHeight&&r.top-2-h>=0)el.style.top=(r.top-2-h)+'px';}
+function pick(id,name){val[id]=name==='Select One'?'':name;const b=document.getElementById(id);b.textContent=name;
+ b.setAttribute('aria-label',(b.dataset.prefix?b.dataset.prefix+' ':'')+name+' Required');picks++;log('pick '+id+'='+name);close();b.focus();}
+for(const id of Object.keys(lists)){
+ document.getElementById(id).addEventListener('click',e=>{e.stopPropagation();const was=open&&open.dataset.for===id;close();if(was)return;
+  const ul=document.createElement('ul');ul.className='popup';ul.setAttribute('role','listbox');ul.dataset.for=id;
+  for(const name of lists[id]){const li=document.createElement('li');li.setAttribute('role','option');li.textContent=name;if((val[id]||'Select One')===name)li.setAttribute('aria-selected','true');li.addEventListener('click',ev=>{ev.stopPropagation();pick(id,name);});ul.appendChild(li);}
+  document.body.appendChild(ul);place(ul,e.currentTarget);open=ul;});
+}
+// School or University: matches list on Enter; a pick shows as a pill in a
+// list named "items selected" and empties the box, as Workday's does.
+const schools=['University of Toronto','University of Waterloo','Toronto Metropolitan University','York University'];let school='';
+const sc=document.getElementById('school'),pills=document.getElementById('school-pills');
+sc.addEventListener('keydown',e=>{if(e.key!=='Enter')return;e.preventDefault();close();const q=sc.value.trim().toLowerCase();
+ const ul=document.createElement('div');ul.className='popup';ul.setAttribute('role','listbox');ul.dataset.for='school';
+ const hits=schools.filter(s=>q&&s.toLowerCase().includes(q));
+ if(!hits.length){const d=document.createElement('div');d.textContent='No Items.';ul.appendChild(d);}
+ for(const name of hits){const d=document.createElement('div');d.setAttribute('role','option');d.textContent=name;d.addEventListener('click',ev=>{ev.stopPropagation();school=name;picks++;log('pick school='+name);
+  pills.innerHTML='<li>'+name+', press delete to clear value.</li>';pills.hidden=false;sc.value='';close();});ul.appendChild(d);}
+ document.body.appendChild(ul);place(ul,sc);open=ul;});
+document.addEventListener('click',close);
+// A press on the footer outside its button: a click meant for a field under
+// it (BUG-501).
+document.getElementById('pageFooter').addEventListener('mousedown',e=>{if(e.target.id!=='save')log('press on footer');});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')close();});
+// Month boxes show a typed 05 as 5, as in 16-workday.
+for(const id of ['wmonth','gmonth']){const mo=document.getElementById(id);mo.addEventListener('input',()=>{const d=mo.value.replace(/[^0-9]/g,'');if(d.length>=2||(d.length===1&&d!=='0'&&d!=='1')){const n=parseInt(d,10);if(n>=1&&n<=12)mo.value=String(n);}});}
+// Opens with Role Description, a plain textarea as Workday's is, its top 2 px
+// above the bottom of the window, under the fixed footer that Workday keeps
+// there (BUG-501): in view to UI Automation, but a click on it lands on the
+// footer.
+const role=document.getElementById('role');
+// Each load, a reload too, not where Chrome would restore it.
+history.scrollRestoration='manual';
+scrollTo(0,scrollY+role.getBoundingClientRect().top-innerHeight+2);
+function v(id){return document.getElementById(id).value.trim();}
+function done(){const desc=role.value.trim();
+ const missing=['title','company','wmonth','wyear','gmonth','gyear','loc'].filter(i=>!v(i)).concat(Object.keys(val).filter(k=>!val[k]));
+ if(!school)missing.push('school');if(desc.length<20)missing.push('role');
+ document.getElementById('result').textContent=missing.length?'MISSING '+missing.join(', '):'SUBMITTED workday-questions: title='+v('title')+' company='+v('company')+' from='+v('wmonth')+'/'+v('wyear')+' role='+desc.length+' chars school='+school+' degree='+val.deg+' grad='+v('gmonth')+'/'+v('gyear')+' ack='+val.ack+' auth='+val.auth+' sponsor='+val.sponsor+' coop='+val.coop+' fulltime='+val.fulltime+' location='+v('loc')+' picks='+picks;}
+</script>
+</body></html>

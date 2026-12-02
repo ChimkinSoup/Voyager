@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
@@ -161,20 +162,33 @@ String gaiaItemPrompt({
     '- Use only facts from the materials and notes. A value may follow from '
         'them (not authorized to work in the US, so not a US citizen). Picking '
         'the nearest option when none matches is a guess, and a required '
-        "question you'd have to guess: stop and report needs_you with every "
-        'such question on the page.',
+        "question you'd have to guess: leave it, fill every other field on the "
+        'page, then report needs_you once with every such question on it, so '
+        'the user is asked once, not question by question.',
     '- Terms, consent and attestation boxes, and signatures: only as '
         'answers.md says. Otherwise needs_you.',
-    '- Prefilled values: keep them unless the materials contradict them. '
+    '- Prefilled values, a site\'s autofill too: compare each with the '
+        'materials (every employer, title, date, city and phone country) and '
+        'correct one they contradict, as an employer named with a city after '
+        'it ("PlayStation Waterloo, ON" for PlayStation): type it as the '
+        'materials have it. Keep them otherwise. '
         "One the materials don't cover is source prefilled, not uncertain: "
-        'mark it uncertain only if it looks wrong. Never clear a required '
+        'mark it uncertain only if it looks wrong. That includes boxes the '
+        'site ticked, as "Save my answers": leave them. Never clear a required '
         'field. Uploads replace any attached file.',
+    '- ready means the form is as it should be at Submit. A field the '
+        "materials answer that you couldn't fill, or an upload that failed, "
+        'makes it needs_you, each named in reason. Report each field as you '
+        'last read it, not as you meant it to be, and name any value that '
+        'differs from the materials.',
     '- After the form opens, wait for it to stop changing, then read it. '
         'Recheck every dropdown and typeahead value before reporting.',
     '- Typeaheads (type, then pick from a list): use os_pick. In a file '
         'dialog, use os_upload with a path from <uploads>.',
     "- If a named step fails, read the screen again. Don't switch to "
-        'coordinates or to typing "into what has focus".',
+        'coordinates or to typing "into what has focus". A field with no '
+        "name you can't fill by name is left for the user: report it as "
+        'uncertain.',
     '- To wait for a page, use os_read_screen with until. There is no shell.',
     '- Open-ended questions: write from answers.md and projects.md, in the '
         'style of answers.md.',
@@ -184,9 +198,15 @@ String gaiaItemPrompt({
     '- Read the whole form once with os_read_screen offscreen before filling.',
     '- Sign in with Google only as the account in <google_account>. Never '
         'type a password or a one-time code, and never create an account with '
-        'a password. On such a page, fill every other field from the '
-        'materials (the email, a name), then report needs_you.',
-    '- Before clicking Submit, call routine_submit_check.',
+        'a password yourself. On such a page, fill every other field from the '
+        'materials (the email, a name), then report needs_you. When this item '
+        'is retried or resumed after that, the user has typed the password: '
+        "press the page's Next or Create account button and read what "
+        'happens. An error there means the password is missing or refused: '
+        'report needs_you again.',
+    '- Before clicking Submit, call routine_submit_check. The same before '
+        'Next or Continue when every other step of the form shows completed, '
+        'as from an earlier try: that Next submits it.',
     if (mode == GaiaRunMode.unattended)
       "- Nobody is watching: don't ask the user anything. Report needs_you "
           'with your questions instead.',
@@ -210,6 +230,35 @@ final _submitWords = RegExp(
 /// Whether a button named [name] would submit an application (§8.6).
 bool gaiaIsSubmitWord(String name) => _submitWords.hasMatch(name.trim());
 
+final _nextWords = RegExp(
+  r'^(next|continue|save (and|&) continue)\b',
+  caseSensitive: false,
+);
+
+// FRAGILE(routines): iCIMS's step list, "Step 2 of 4. Applicant
+// Questions(Current Step)".
+final _stepStatus = RegExp(
+  r'Step\s+(\d+)\s+of\s+(\d+)\.[^\n(]*\((Current|Completed|Incomplete) Step\)',
+  caseSensitive: false,
+);
+
+/// Whether [screen], a read, shows a form's step list with every step
+/// completed but the current one, where Next submits (BUG-545); null when it
+/// shows no step list.
+bool? gaiaOnlyStepLeft(String screen) {
+  final status = <int, String>{};
+  var total = 0;
+  for (final match in _stepStatus.allMatches(screen)) {
+    status[int.parse(match[1]!)] = match[3]!.toLowerCase();
+    total = int.parse(match[2]!);
+  }
+  if (status.isEmpty) return null;
+  return total > 1 &&
+      status.length == total &&
+      status.values.where((s) => s == 'current').length == 1 &&
+      status.values.every((s) => s == 'current' || s == 'completed');
+}
+
 /// A control a click may reach before `report_posting` (§8.3, §3.7): one
 /// that shows more of the posting.
 final _showMore = RegExp(
@@ -223,6 +272,31 @@ final _showMore = RegExp(
 bool _readsPosting(Map<String, Object?> step) =>
     '${step['type']}'.toLowerCase() == 'tabitem' ||
     _showMore.hasMatch('${step['name'] ?? ''}');
+
+/// Whether [keys] (an `os_key` chord) types text into what has focus: a
+/// printable key, alone or with Shift, Space, or a paste (BUG-497). Ctrl+S
+/// or Ctrl+W don't.
+bool _typesIntoFocus(Object? keys) {
+  if (keys is! String) return false;
+  final chord = keys
+      .split('+')
+      .map((part) => part.trim().toLowerCase())
+      .toList();
+  // "Shift++" is the plus key.
+  if (chord.length > 2 && chord.last.isEmpty) {
+    chord
+      ..removeLast()
+      ..last = '+';
+  }
+  final main = chord.last;
+  final modifiers = chord.take(chord.length - 1).toSet();
+  if (main == 'v' && modifiers.any((m) => m == 'ctrl' || m == 'control')) {
+    return true;
+  }
+  if (main == 'insert' && modifiers.contains('shift')) return true;
+  final plain = modifiers.every((m) => m == 'shift');
+  return plain && (main.length == 1 || main == 'space');
+}
 
 /// Whether [keys] (an `os_key` chord) sends Enter or Return.
 bool _sendsEnter(Object? keys) =>
@@ -309,28 +383,44 @@ const kGaiaFormSettle = Duration(seconds: 3);
 /// edge's and the side panel's header, as 0xRRGGBB.
 const kGaiaHandoffColor = 0xFFB454;
 
-/// What an attended handoff's Resume sends the item chat (§9.3).
-String gaiaResumeMessage(String? notes) => [
+/// What an attended handoff's Resume sends the item chat (§9.3), saying
+/// when [saved] that the notes are in the answer bank already: the model
+/// otherwise reaches for memory_propose, refused in an item chat, and tells
+/// the user they weren't saved.
+String gaiaResumeMessage(String? notes, {bool saved = false}) => [
   'Resumed.',
   if (notes case final notes? when notes.trim().isNotEmpty) notes.trim(),
+  if (saved)
+    'Gaia has added this note to the answer bank (answers.md) for later '
+        'applications: nothing more to save.',
   '',
   'Read the page again, then carry on with this item. End with '
       'report_outcome.',
+  kGaiaUserSetStands,
 ].join('\n');
 
-/// What a retry of a parked item sends its item chat (§10.2): its tab is
-/// still open, with the form as far as it got. [answers] is `answers.md` as
-/// it is now, which **Answer these** may have added to since the item's
-/// first prompt.
+/// What resumes and retries tell an item about the page the user had while
+/// it waited (BUG-512): their values win over the materials.
+const kGaiaUserSetStands =
+    'What the user set on the page while the item waited on them stands: '
+    "don't change it, even where the materials say otherwise. Name any such "
+    'difference in your report instead.';
+
+/// What a retry of a parked item sends its item chat (§10.2): its tab may
+/// still be open, with the form as far as it got, or may have been closed
+/// since (BUG-490). [answers] is `answers.md` as it is now, which **Answer
+/// these** may have added to since the item's first prompt.
 String gaiaRetryMessage(String? notes, {String? answers}) => [
-  "Retry this item. Its tab is still open from the last try: go back to it "
-      "rather than opening the URL again, read the page, and carry on from "
-      "where it stopped.",
+  "Retry this item. Its tab may still be open from the last try: if "
+      "os_focused_window shows the item's site, read the page and carry on "
+      "from where it stopped. Otherwise open the item's URL again with "
+      "os_open; don't look for the tab in other windows.",
   if (answers case final answers? when answers.trim().isNotEmpty)
     'answers.md as it is now, which may answer what stopped it before:\n'
         '<file name="answers.md">\n${answers.trim()}\n</file>',
   if (notes case final notes? when notes.trim().isNotEmpty)
     '<notes>${notes.trim()}</notes>',
+  kGaiaUserSetStands,
   'End with report_outcome.',
 ].join('\n');
 
@@ -509,7 +599,9 @@ String gaiaRunSummary({
           '**$heading**',
           for (final item in of(status))
             '- ${link(item)}'
-                '${(item.reason ?? '').isEmpty ? '' : ' — ${item.reason}'}',
+                '${(item.reason ?? '').isEmpty ? '' : ' — ${item.reason}'}'
+                // A requirement the materials contradict (BUG-526).
+                '${item.posting?['fit'] == 'doubt' ? ' — **doubt:** ${item.posting?['reason'] ?? 'a stated requirement'}' : ''}',
         ].join('\n'),
     [
       'Usage: ${tokens.format(run.usage.counted)} tokens '
@@ -558,7 +650,11 @@ const kGaiaRoutineToolDefinitions = <Map<String, Object?>>[
         'before any click or typing on '
         'the page other than opening it and reading it. fit is skip when a '
         'skip rule matches what the posting explicitly states; a posting '
-        'silent on a point is a go. A skip ends the item.',
+        'silent on a point is a go. fit is doubt when no skip rule matches '
+        'but the posting explicitly states a requirement the materials '
+        'contradict (a citizenship, clearance, degree, language or location '
+        'they show you lack): the item goes on, flagged for the user, with '
+        'that requirement in reason. A skip ends the item.',
     'inputSchema': {
       'type': 'object',
       'properties': {
@@ -573,11 +669,13 @@ const kGaiaRoutineToolDefinitions = <Map<String, Object?>>[
         'requirements': {'type': 'string'},
         'fit': {
           'type': 'string',
-          'enum': ['go', 'skip'],
+          'enum': ['go', 'doubt', 'skip'],
         },
         'reason': {
           'type': 'string',
-          'description': 'The skip rule that matched, or the main doubt.',
+          'description':
+              'The skip rule that matched, the requirement behind a doubt, or '
+              'the main doubt on a go.',
         },
         'posting': {
           'type': 'string',
@@ -606,7 +704,10 @@ const kGaiaRoutineToolDefinitions = <Map<String, Object?>>[
     'description':
         "Only in a routine's item chat. Report how the item ended. Always "
         'the last call, unless report_posting skipped the item. submitted only '
-        'after routine_submit_check allowed it and the submit went through.',
+        'after routine_submit_check allowed it and the submit went through. '
+        'ready only with every field the materials answer filled and every '
+        'upload taken; otherwise needs_you, naming what is left. fields are '
+        'as last read on the page.',
     'inputSchema': {
       'type': 'object',
       'properties': {
@@ -668,15 +769,22 @@ typedef GaiaItemEnd = ({GaiaRunItemStatus status, String reason});
 
 /// [arguments] of an item chat's [tool] with `os_type` into a named field
 /// replacing its text unless the step says append (GAIA_ROUTINES_HLD.md
-/// §15.5); other chats add to it by default.
+/// §15.5); other chats add to it by default. A line break in it is a new
+/// line, never Enter (`lines`, BUG-504), and a box that takes a choice from
+/// a list isn't typed into (`picks`, BUG-503).
 Map<String, Object?> gaiaItemArguments(
   String tool,
   Map<String, Object?> arguments,
 ) {
   Map<String, Object?> replacing(Map<String, Object?> step) =>
-      step['name'] != null && !step.containsKey('append')
-      ? {...step, 'append': false}
-      : step;
+      step['name'] == null
+      ? step
+      : {
+          ...step,
+          if (!step.containsKey('append')) 'append': false,
+          'lines': true,
+          'picks': true,
+        };
   return switch (tool) {
     'os_type' => replacing(arguments),
     'os_steps' => {
@@ -692,6 +800,17 @@ Map<String, Object?> gaiaItemArguments(
   };
 }
 
+/// The context ceiling for an item turn (§8.5): the routine's [budget], or
+/// 90% of the tier model's [window] when that's lower, so the ceiling parks
+/// the item before the window fills (BUG-516).
+int gaiaContextCeiling(int budget, int? window) =>
+    window == null ? budget : math.min(budget, window * 9 ~/ 10);
+
+/// The context window of a Claude [model], when it's known to be smaller
+/// than routine work needs: Haiku's 200k (BUG-516). Null otherwise.
+int? gaiaContextWindow(String? model) =>
+    model != null && model.contains('haiku') ? 200000 : null;
+
 /// One item turn's gate (GAIA_ROUTINES_HLD.md §8.3 to §8.6, §14): what the
 /// agent may do, and how it ended. [focused] reads the window the os_ tools
 /// work on: its address, null off a browser page. [stopTurn] stops the turn,
@@ -706,15 +825,21 @@ class GaiaRoutineGate {
     required this.focused,
     required this.stopTurn,
     this.posting,
+    int? window,
     Duration Function()? idle,
     DateTime Function()? clock,
     Future<void> Function(Duration)? sleep,
   }) : _clock = clock ?? DateTime.now,
        _idle = idle ?? (() => Duration.zero),
        _sleep = sleep ?? Future<void>.delayed,
-       callLimit = routine.budgetCalls {
+       callLimit = routine.budgetCalls,
+       contextCeiling = gaiaContextCeiling(routine.budgetContext, window) {
     startedAt = _clock();
   }
+
+  /// The most context the turn may hold (§8.5): the routine's, under the
+  /// tier model's window.
+  final int contextCeiling;
 
   final GaiaRoutine routine;
   final GaiaRunMode mode;
@@ -760,6 +885,16 @@ class GaiaRoutineGate {
   /// was asked on, which a redirect may have made another posting's.
   bool gatePassed = false;
   String? _landed;
+
+  /// The address of the last read that showed every step of its form
+  /// completed but the current one, where Next submits (BUG-545).
+  String? _lastStepAt;
+
+  /// Fields, by the name a step gave them, whose last type or pick step
+  /// stopped, and whether a report that left them out was sent back once
+  /// (BUG-530).
+  final _stoppedFields = <String>{};
+  var _askedStopped = false;
 
   /// Tool calls so far, and the most the item may make: the budget, or
   /// fewer once the plan line is reached (§8.8.2).
@@ -815,8 +950,8 @@ class GaiaRoutineGate {
 
   /// The context the turn holds now (§8.5).
   void context(int tokens) {
-    if (tokens >= routine.budgetContext) {
-      park('context too large (${routine.budgetContext ~/ 1000}k)');
+    if (tokens >= contextCeiling) {
+      park('context too large (${contextCeiling ~/ 1000}k)');
     }
   }
 
@@ -871,6 +1006,17 @@ class GaiaRoutineGate {
           {...arguments, 'action': tool.substring(3)},
         ];
 
+  /// What [step] presses on: a click's control, or each end of a drag.
+  static List<Map<String, Object?>> _pressed(Map<String, Object?> step) =>
+      switch (step['action']) {
+        'click' => [step],
+        'drag' => [
+          for (final end in [step['from'], step['to']])
+            if (end is Map) end.cast<String, Object?>() else const {},
+        ],
+        _ => const [],
+      };
+
   /// A refusal for Gaia's [tool], or null when it may run; asked before
   /// every call but the routine's own tools'.
   Future<GaiaToolResult?> refuse(
@@ -898,6 +1044,21 @@ class GaiaRoutineGate {
     if (!tool.startsWith('os_')) {
       return GaiaToolResult(text: "Item chats can't use $tool.", isError: true);
     }
+    // Before the read, not after: a window in front may be the user's own,
+    // on another site, and its page would be in the item's context
+    // (BUG-490).
+    if (_reads.contains(tool)) {
+      final url = await focused();
+      if (url != null && !allowed(url)) {
+        return GaiaToolResult(
+          text:
+              'The window the os_ tools work on is on '
+              '${Uri.tryParse(url)?.host ?? url}, outside this item\'s sites, '
+              "so it isn't read. Open the item's URL with os_open.",
+          isError: true,
+        );
+      }
+    }
     if (!isGaiaOsControl(tool, arguments)) return null;
     final steps = _stepsOf(tool, arguments);
     // Only the routine's own upload files may leave the machine (§14).
@@ -924,12 +1085,28 @@ class GaiaRoutineGate {
         isError: true,
       );
     }
-    if (gatePassed) return null;
+    // Typing into whatever has focus, with no field named, goes wherever a
+    // Tab left it, unchecked (BUG-497). Off a page, as in the Open dialog,
+    // it's allowed.
     if (steps.any(
-      (step) =>
-          step['action'] == 'click' &&
-          gaiaIsSubmitWord('${step['name'] ?? ''}'),
-    )) {
+          (step) =>
+              (step['action'] == 'type' && step['name'] == null) ||
+              (step['action'] == 'key' && _typesIntoFocus(step['keys'])),
+        ) &&
+        await focused() != null) {
+      return const GaiaToolResult(
+        text:
+            'Typing into what has focus on a web page is refused: name the '
+            'field with os_type or os_pick. A field with no name to use is '
+            'left for the user: report it as uncertain.',
+        isError: true,
+      );
+    }
+    if (gatePassed) return null;
+    // A drag presses on its ends as a click does: one from a control to
+    // itself is a click on it (BUG-570).
+    final pressed = [for (final step in steps) ..._pressed(step)];
+    if (pressed.any((end) => gaiaIsSubmitWord('${end['name'] ?? ''}'))) {
       return const GaiaToolResult(
         text:
             'That button looks like it submits the application. Call '
@@ -937,21 +1114,26 @@ class GaiaRoutineGate {
         isError: true,
       );
     }
+    if (_lastStepAt != null &&
+        pressed.any(
+          (end) => _nextWords.hasMatch('${end['name'] ?? ''}'.trim()),
+        )) {
+      return const GaiaToolResult(
+        text:
+            'Every other step of this form shows completed, so Next here '
+            'submits the application. Call routine_submit_check first.',
+        isError: true,
+      );
+    }
     // A click at a point could be on Submit, which only a name tells.
-    final unnamed = steps.any(
-      (step) => step['action'] == 'click' && step['name'] == null,
-    );
+    final unnamed = pressed.any((end) => end['name'] == null);
     // Enter in a form field submits the form as the button does (§3.5); a
     // native window such as the Open dialog has no address, and takes it.
-    // Text typed into a named field presses Enter at a line break too, short
-    // of the length that is pasted.
-    final enters = steps.any((step) {
-      if (step['action'] == 'key') return _sendsEnter(step['keys']);
-      final text = '${step['text'] ?? ''}';
-      return step['action'] == 'type' &&
-          text.contains('\n') &&
-          (step['name'] == null || text.length < kGaiaPasteFrom);
-    });
+    // A line break typed into a named field is never Enter: gaiaItemArguments
+    // has it put in only where it's a new line (BUG-504).
+    final enters = steps.any(
+      (step) => step['action'] == 'key' && _sendsEnter(step['keys']),
+    );
     if (!unnamed && !enters) return null;
     if (await focused() == null) return null;
     if (unnamed) {
@@ -990,7 +1172,31 @@ class GaiaRoutineGate {
     }
     final readAt = _readAt ?? _clock();
     _readAt = null;
-    if (isGaiaOsControl(tool, arguments)) {
+    // A read with no step list keeps what the last showed on the same page,
+    // as one of only the buttons.
+    if (result.text.contains('<screen_data>')) {
+      final address = RegExp(
+        r'^Address: (.*)$',
+        multiLine: true,
+      ).firstMatch(result.text)?[1];
+      switch (gaiaOnlyStepLeft(result.text)) {
+        case true:
+          _lastStepAt = address ?? '';
+        case false:
+          _lastStepAt = null;
+        case null:
+          if (address != _lastStepAt) _lastStepAt = null;
+      }
+    }
+    // A scroll changes no value: the settle goes on (BUG-572).
+    final scrolled = _stepsOf(
+      tool,
+      arguments,
+    ).every((step) => step['action'] == 'scroll');
+    if (isGaiaOsControl(tool, arguments) && scrolled) {
+      _noteStoppedFields(tool, arguments, result.text);
+    } else if (isGaiaOsControl(tool, arguments)) {
+      _noteStoppedFields(tool, arguments, result.text);
       _changedAt = _clock();
       _settled = false;
       _waited = false;
@@ -1027,6 +1233,43 @@ class GaiaRoutineGate {
       image: result.image,
       mimeType: result.mimeType,
     );
+  }
+
+  /// Keeps [_stoppedFields] from [tool]'s [text]: a type or pick step that
+  /// ran fills its field; the one a call stopped at didn't (BUG-530).
+  void _noteStoppedFields(
+    String tool,
+    Map<String, Object?> arguments,
+    String text,
+  ) {
+    final steps = _stepsOf(tool, arguments);
+    final ran = switch (RegExp(r'^Stopped after (\d+) of ').firstMatch(text)) {
+      final stop? => int.parse(stop[1]!),
+      _ => text.startsWith('Sent') ? steps.length : null,
+    };
+    if (ran == null) return;
+    for (final (index, step) in steps.indexed) {
+      final name = '${step['name'] ?? ''}'.trim();
+      if (name.isEmpty || !const {'type', 'pick'}.contains(step['action'])) {
+        continue;
+      }
+      if (index < ran) _stoppedFields.remove(name);
+      if (index == ran) _stoppedFields.add(name);
+    }
+  }
+
+  /// Of [_stoppedFields], those [report] doesn't name in its reason or
+  /// fields.
+  List<String> _unnamedStopped(Map<String, Object?> report) {
+    final named = [
+      '${report['reason'] ?? ''}',
+      for (final field in report['fields'] as List? ?? const [])
+        if (field is Map) '${field['label'] ?? ''}',
+    ].join('\n').toLowerCase();
+    return [
+      for (final name in _stoppedFields)
+        if (!named.contains(name.toLowerCase())) name,
+    ];
   }
 
   /// Whether [url] is on the item's own site, or one of the routine's
@@ -1077,9 +1320,9 @@ class GaiaRoutineGate {
     switch (tool) {
       case 'report_posting':
         final fit = arguments['fit'];
-        if (fit != 'go' && fit != 'skip') {
+        if (fit != 'go' && fit != 'doubt' && fit != 'skip') {
           return const GaiaToolResult(
-            text: 'fit is go or skip.',
+            text: 'fit is go, doubt or skip.',
             isError: true,
           );
         }
@@ -1165,6 +1408,24 @@ class GaiaRoutineGate {
                 'changed, then report again.',
             isError: true,
           );
+        }
+        // A field whose step stopped and that the report leaves out, as
+        // Cisco's School: sent back once, to read and name it (BUG-530).
+        if ((status == 'ready' || status == 'needs_you') && !_askedStopped) {
+          final unnamed = _unnamedStopped(arguments);
+          if (unnamed.isNotEmpty) {
+            _askedStopped = true;
+            return GaiaToolResult(
+              text:
+                  'Not recorded: a step into ${unnamed.map(jsonEncode).join(', ')} '
+                  "stopped, nothing filled it after, and this report doesn't "
+                  'name it. Read the form. Name each one still empty in reason, '
+                  'with what stopped it as the step said; one the materials '
+                  'answer makes it needs_you. If it holds its value now, report '
+                  'again as it is.',
+              isError: true,
+            );
+          }
         }
         // Only through the gate (§8.4). The page it landed on counts as
         // submitted too (§7.3).

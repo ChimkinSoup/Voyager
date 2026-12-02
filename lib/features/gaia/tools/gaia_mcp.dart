@@ -714,7 +714,8 @@ const kGaiaToolDefinitions = <Map<String, Object?>>[
         'clicked first, or with none, into whatever has focus. A named '
         "field's text is added to unless append is false, which replaces it "
         "and reads it back: a mismatch stops with what the field holds (in a "
-        "routine's item chat, replacing is the default). Name the field, by "
+        "routine's item chat, replacing is the default); empty text replacing "
+        'it clears it. Name the field, by '
         'its label if it has no name; read a long form once with offscreen, and fields out of '
         "view are scrolled to. If a named step stops, read again (find the "
         'field) rather than typing into whatever has focus. Password, card '
@@ -831,7 +832,11 @@ const kGaiaToolDefinitions = <Map<String, Object?>>[
         ..._controlTarget,
         'option': {
           'type': 'string',
-          'description': 'The option wanted, as the list words it.',
+          'description':
+              'The option wanted, as the list words it. Not known yet: '
+              'os_click the field to open its list, which lists its options, '
+              'rather than picking a guess or a placeholder such as "zzz" to '
+              'see them.',
         },
         ..._readAfterByDefault,
       },

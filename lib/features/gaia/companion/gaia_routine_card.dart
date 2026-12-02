@@ -124,44 +124,48 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
         borderRadius: BorderRadius.circular(GaiaRadius.panel),
         border: Border.all(color: GaiaInk.hairline),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.repeat, size: 16, color: GaiaInk.muted),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Routine: ${launch.routine.name}'
-                  '${run == null ? '' : ' · ${gaiaRunStateLabel(run)}'}',
-                  overflow: TextOverflow.ellipsis,
-                  style: GaiaType.row.copyWith(color: GaiaInk.bright),
+      // The imported tabs' tiles ink on this, not under the fill.
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.repeat, size: 16, color: GaiaInk.muted),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Routine: ${launch.routine.name}'
+                    '${run == null ? '' : ' · ${gaiaRunStateLabel(run)}'}',
+                    overflow: TextOverflow.ellipsis,
+                    style: GaiaType.row.copyWith(color: GaiaInk.bright),
+                  ),
                 ),
-              ),
-              if (run == null || run.state != GaiaRunState.running)
-                GaiaButton(
-                  tooltip: 'Close',
-                  icon: Icons.close,
-                  size: 24,
-                  iconSize: 16,
-                  onPressed: controller.closeRoutineLaunch,
+                if (run == null || run.state != GaiaRunState.running)
+                  GaiaButton(
+                    tooltip: 'Close',
+                    icon: Icons.close,
+                    size: 24,
+                    iconSize: 16,
+                    onPressed: controller.closeRoutineLaunch,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: body,
                 ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Flexible(
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: body,
               ),
             ),
-          ),
-          // The buttons stay in view under the rows that scroll.
-          ...foot,
-        ],
+            // The buttons stay in view under the rows that scroll.
+            ...foot,
+          ],
+        ),
       ),
     );
   }

@@ -440,6 +440,50 @@ void main() {
       expect(await gate.refuse('os_click', const {'name': 'Apply'}), isNull);
     });
 
+    test(
+      "a doubt goes on as a go, and the summary flags it (BUG-526)",
+      () async {
+        final gate = _gate();
+        final result = await gate.call('report_posting', {
+          'company': 'Lockheed Martin',
+          'role': 'Intern',
+          'fit': 'doubt',
+          'reason': 'US citizenship and a Secret clearance',
+        });
+        expect(result.isError, isFalse);
+        expect(await gate.refuse('os_click', const {'name': 'Apply'}), isNull);
+        final summary = gaiaRunSummary(
+          routine: _routine(),
+          run: GaiaRoutineRun(
+            id: 'r',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            routineId: 'x',
+            deviceId: 'd',
+            startedAt: DateTime.utc(2026),
+            state: GaiaRunState.done,
+            items: [
+              GaiaRunItem(
+                url: 'https://a.io/1',
+                status: GaiaRunItemStatus.ready,
+                reason: 'Stopped at Submit',
+                posting: gate.posting,
+              ),
+            ],
+          ),
+          questions: const [],
+          added: 0,
+        );
+        expect(
+          summary,
+          contains(
+            'Stopped at Submit — **doubt:** US citizenship and a Secret '
+            'clearance',
+          ),
+        );
+      },
+    );
+
     test('a skip ends the item as skipped and refuses what follows', () async {
       final gate = _gate();
       final result = await gate.call('report_posting', {
@@ -492,6 +536,60 @@ void main() {
         await gate.refuse('os_click', const {'name': 'Submit application'}),
         isNull,
       );
+    });
+
+    test("Next where every other step shows completed, as iCIMS's after an "
+        'earlier try, is refused until the check passes (BUG-545)', () async {
+      String screen(String address, String step3) =>
+          'Sent the step.\n\nThe screen now:\n<screen_data>\n'
+          'Address: $address\n'
+          '  Text "Step   1   of   3.   Candidate Profile(Completed Step)"\n'
+          '  Text "Step   2   of   3.   Applicant Questions(Current Step)"\n'
+          '  Text "Step   3   of   3.   Application Questions($step3 Step)"\n'
+          '</screen_data>';
+      const page = 'jobs.icims.com/jobs/1/questions';
+      final gate = _gate();
+      await gate.call('report_posting', {
+        'company': 'Acme',
+        'role': 'Intern',
+        'fit': 'go',
+      });
+      const next = {'name': 'Next', 'type': 'Button'};
+      await gate.ran('os_click', const {
+        'name': 'Update Profile',
+      }, GaiaToolResult(text: screen(page, 'Incomplete'), isError: false));
+      expect(await gate.refuse('os_click', next), isNull);
+      await gate.ran('os_click', const {
+        'name': 'Update Profile',
+      }, GaiaToolResult(text: screen(page, 'Completed'), isError: false));
+      expect(
+        (await gate.refuse('os_click', next))?.text,
+        contains('Next here submits the application'),
+      );
+      // A read of only the buttons on that page keeps it; another page's
+      // drops it.
+      await gate.ran(
+        'os_read_screen',
+        const {},
+        const GaiaToolResult(
+          text:
+              '<screen_data>\nAddress: $page\n  Button "Next"\n</screen_data>',
+          isError: false,
+        ),
+      );
+      expect(await gate.refuse('os_click', next), isNotNull);
+      await gate.ran(
+        'os_read_screen',
+        const {},
+        const GaiaToolResult(
+          text:
+              '<screen_data>\nAddress: jobs.icims.com/jobs/1/eeo\n'
+              '</screen_data>',
+          isError: false,
+        ),
+      );
+      expect(await gate.refuse('os_click', next), isNull);
+      expect(gaiaOnlyStepLeft('no steps'), isNull);
     });
 
     test('the check and a ready report wait for the form to settle after a '
@@ -554,8 +652,9 @@ void main() {
       await gate.ran('os_type', const {'name': 'Email', 'text': 'b@x.io'}, _ok);
       expect(gate.gatePassed, isFalse);
       expect(
-        (await gate.refuse('os_click', const {'name': 'Submit application'}))
-            ?.text,
+        (await gate.refuse('os_click', const {
+          'name': 'Submit application',
+        }))?.text,
         contains('routine_submit_check'),
       );
       now = now.add(kGaiaFormSettle);
@@ -585,6 +684,35 @@ void main() {
       expect(check.text, startsWith('Not yet'));
     });
 
+    test('a scroll changes no value: a read after it still counts, and the '
+        'check passes (BUG-572)', () async {
+      var now = DateTime.utc(2026, 12, 1, 9);
+      final gate = _gate(
+        clock: () => now,
+        sleep: (wait) async => now = now.add(wait),
+      );
+      await gate.call('report_posting', {
+        'company': 'Lucid',
+        'role': 'Intern',
+        'fit': 'go',
+      });
+      await gate.ran('os_type', const {'name': 'Email', 'text': 'a@x.io'}, _ok);
+      final early = await gate.call('routine_submit_check', {
+        'fields': _fields,
+      });
+      expect(early.text, startsWith('Not yet'));
+      // As Lucid's run: a scroll, a screenshot straight after, the check.
+      await gate.ran('os_scroll', const {
+        'direction': 'down',
+        'amount': 20,
+      }, _ok);
+      await gate.ran('os_screenshot', const {}, _ok);
+      final check = await gate.call('routine_submit_check', {
+        'fields': _fields,
+      });
+      expect(check.text, startsWith('Allowed'));
+    });
+
     test('a ready report after a settled read goes through', () async {
       var now = DateTime.utc(2026, 11, 28, 9);
       final gate = _gate(clock: () => now);
@@ -598,6 +726,90 @@ void main() {
       await gate.ran('os_read_screen', const {}, _ok);
       await gate.call('report_outcome', {'status': 'ready', 'reason': 'r'});
       expect(gate.result.status, GaiaRunItemStatus.ready);
+    });
+
+    test('a report that leaves out a field whose step stopped is sent back '
+        'once (BUG-530)', () async {
+      var now = DateTime.utc(2026, 12, 1, 9);
+      final gate = _gate(clock: () => now);
+      await gate.call('report_posting', {
+        'company': 'Cisco',
+        'role': 'Intern',
+        'fit': 'go',
+      });
+      // As Cisco's: Degree went, School stopped, Skills never ran.
+      await gate.ran(
+        'os_steps',
+        const {
+          'steps': [
+            {'action': 'pick', 'name': 'Degree', 'option': 'BS'},
+            {'action': 'pick', 'name': 'School', 'option': 'UBC'},
+            {'action': 'type', 'name': 'Skills', 'text': 'Splunk'},
+          ],
+        },
+        const GaiaToolResult(
+          text: 'Stopped after 1 of 3 steps: No option with "UBC" showed.',
+          isError: false,
+        ),
+      );
+      now = now.add(kGaiaFormSettle);
+      await gate.ran('os_read_screen', const {}, _ok);
+      final report = {
+        'status': 'needs_you',
+        'reason': 'Skills left blank',
+        'fields': [
+          {'label': 'Degree', 'value': 'BS', 'source': 'profile'},
+        ],
+      };
+      final sent = await gate.call('report_outcome', report);
+      expect(sent.isError, isTrue);
+      expect(sent.text, contains('"School"'));
+      expect(sent.text, isNot(contains('Degree')));
+      expect(gate.outcome, isNull);
+      // Once: the same report again is recorded.
+      await gate.call('report_outcome', report);
+      expect(gate.result.status, GaiaRunItemStatus.needsYou);
+    });
+
+    test('a field whose step stopped is fine once named, or once a later step '
+        'filled it (BUG-530)', () async {
+      var now = DateTime.utc(2026, 12, 1, 9);
+      Future<GaiaRoutineGate> stoppedSchool() async {
+        final gate = _gate(clock: () => now);
+        await gate.call('report_posting', {
+          'company': 'Cisco',
+          'role': 'Intern',
+          'fit': 'go',
+        });
+        await gate.ran(
+          'os_pick',
+          const {'name': 'School', 'option': 'UBC'},
+          const GaiaToolResult(
+            text: 'Stopped after 0 of 1 step: No option showed.',
+            isError: false,
+          ),
+        );
+        return gate;
+      }
+
+      final named = await stoppedSchool();
+      now = now.add(kGaiaFormSettle);
+      await named.ran('os_read_screen', const {}, _ok);
+      await named.call('report_outcome', {
+        'status': 'needs_you',
+        'reason': 'school is empty: no option showed',
+      });
+      expect(named.result.status, GaiaRunItemStatus.needsYou);
+
+      final filled = await stoppedSchool();
+      await filled.ran('os_pick', const {
+        'name': 'School',
+        'option': 'UBC',
+      }, _ok);
+      now = now.add(kGaiaFormSettle);
+      await filled.ran('os_read_screen', const {}, _ok);
+      await filled.call('report_outcome', {'status': 'ready', 'reason': 'r'});
+      expect(filled.result.status, GaiaRunItemStatus.ready);
     });
 
     test('the item prompt and the field schema say an uncovered prefilled '
@@ -675,6 +887,46 @@ void main() {
       expect(await dialog.refuse('os_click', point), isNull);
     });
 
+    test('a drag is held to the click rules: from Submit to itself, or from '
+        'a point, is refused until the check passes (BUG-570)', () async {
+      final gate = _gate();
+      await gate.call('report_posting', {
+        'company': 'A',
+        'role': 'R',
+        'fit': 'go',
+      });
+      const submit = {'name': 'Submit application', 'type': 'Button'};
+      expect(
+        (await gate.refuse('os_drag', const {
+          'from': submit,
+          'to': submit,
+        }))?.text,
+        contains('routine_submit_check'),
+      );
+      expect(
+        (await gate.refuse('os_steps', const {
+          'steps': [
+            {
+              'action': 'drag',
+              'from': {'x': 905, 'y': 705},
+              'to': {'x': 905, 'y': 705},
+            },
+          ],
+        }))?.text,
+        contains('Name'),
+      );
+      const option = {'name': 'University of Waterloo', 'type': 'ListItem'};
+      expect(
+        await gate.refuse('os_drag', const {'from': option, 'to': option}),
+        isNull,
+      );
+      await gate.call('routine_submit_check', {'fields': _fields});
+      expect(
+        await gate.refuse('os_drag', const {'from': submit, 'to': submit}),
+        isNull,
+      );
+    });
+
     test('Enter is refused on a page, allowed in a native dialog', () async {
       final page = _gate();
       await page.call('report_posting', {
@@ -694,24 +946,13 @@ void main() {
         }))?.text,
         contains('Enter'),
       );
-      expect(
-        (await page.refuse('os_type', const {'text': 'one\ntwo'}))?.text,
-        contains('Enter'),
-      );
       expect(await page.refuse('os_key', const {'keys': 'Ctrl+A'}), isNull);
-      // Typed, a short text's line break is an Enter; pasted, a long one's
-      // isn't.
+      // A named field's line break goes in only as a new line, which the os_
+      // tools see to (`lines`, BUG-504).
       expect(
-        (await page.refuse('os_type', const {
-          'name': 'Phone',
-          'text': '5551234\n',
-        }))?.text,
-        contains('Enter'),
-      );
-      expect(
-        await page.refuse('os_type', {
-          'name': 'Cover letter',
-          'text': 'one\n${'x' * kGaiaPasteFrom}',
+        await page.refuse('os_type', const {
+          'name': 'Role Description',
+          'text': 'one\ntwo',
         }),
         isNull,
       );
@@ -722,6 +963,55 @@ void main() {
         'fit': 'go',
       });
       expect(await dialog.refuse('os_key', const {'keys': 'Enter'}), isNull);
+    });
+
+    test('typing into what has focus is refused on a page, allowed in a '
+        'native dialog (BUG-497)', () async {
+      final page = _gate();
+      await page.call('report_posting', {
+        'company': 'A',
+        'role': 'R',
+        'fit': 'go',
+      });
+      for (final keys in ['2', 'Shift+A', 'Space', 'Ctrl+V', 'Shift+Insert']) {
+        expect(
+          (await page.refuse('os_key', {'keys': keys}))?.text,
+          contains('Typing into what has focus'),
+          reason: keys,
+        );
+      }
+      expect(
+        (await page.refuse('os_steps', const {
+          'steps': [
+            {'action': 'click', 'name': 'Start Date'},
+            {'action': 'key', 'keys': 'Tab'},
+            {'action': 'key', 'keys': '2'},
+          ],
+        }))?.text,
+        contains('Typing into what has focus'),
+      );
+      expect(
+        (await page.refuse('os_type', const {'text': '2025'}))?.text,
+        contains('Typing into what has focus'),
+      );
+      for (final keys in ['Tab', 'Down', 'Alt+Down', 'Esc', 'Ctrl+A']) {
+        expect(await page.refuse('os_key', {'keys': keys}), isNull);
+      }
+      expect(
+        await page.refuse('os_type', const {'name': 'Year', 'text': '2025'}),
+        isNull,
+      );
+      // Still refused once the submit check has passed.
+      await page.call('routine_submit_check', {'fields': _fields});
+      expect(await page.refuse('os_key', const {'keys': '2'}), isNotNull);
+      final dialog = _gate(address: null);
+      await dialog.call('report_posting', {
+        'company': 'A',
+        'role': 'R',
+        'fit': 'go',
+      });
+      expect(await dialog.refuse('os_key', const {'keys': 'a'}), isNull);
+      expect(await dialog.refuse('os_type', const {'text': 'x.pdf'}), isNull);
     });
 
     test('ask_user is refused unattended, and non-os tools always', () async {
@@ -800,6 +1090,22 @@ void main() {
       expect(gate.result.reason, 'context too large (400k)');
     });
 
+    test("a read of a window on another site is refused before it runs, "
+        "and a retry doesn't assume its tab is open (BUG-490)", () async {
+      final gate = _gate(address: 'https://careers.ibm.com/job/9');
+      final refused = await gate.refuse('os_read_screen', const {});
+      expect(refused?.isError, isTrue);
+      expect(refused?.text, contains('careers.ibm.com'));
+      expect(await gate.refuse('os_screenshot', const {}), isNotNull);
+      expect(gate.finished, isFalse);
+      expect(await _gate().refuse('os_read_screen', const {}), isNull);
+      expect(
+        await _gate(address: null).refuse('os_read_screen', const {}),
+        isNull,
+      );
+      expect(gaiaRetryMessage(null), contains('os_open'));
+    });
+
     test('leaving the allowed sites parks the item', () async {
       final gate = _gate(address: 'https://evil.example/paste');
       await gate.call('report_posting', {
@@ -852,11 +1158,15 @@ void main() {
       expect(board.allowed('https://careers.acme.com/apply'), isFalse);
     });
 
-    test('an item chat replaces a named field unless told to append', () {
+    test('an item chat replaces a named field unless told to append, and '
+        'puts a line break in only as a new line, nor types into a list box '
+        '(BUG-504, BUG-503)', () {
       expect(gaiaItemArguments('os_type', const {'name': 'A', 'text': 'x'}), {
         'name': 'A',
         'text': 'x',
         'append': false,
+        'lines': true,
+        'picks': true,
       });
       expect(gaiaItemArguments('os_type', const {'text': 'x'}), {'text': 'x'});
       expect(
@@ -876,7 +1186,14 @@ void main() {
         }),
         {
           'steps': [
-            {'action': 'type', 'name': 'A', 'text': 'x', 'append': false},
+            {
+              'action': 'type',
+              'name': 'A',
+              'text': 'x',
+              'append': false,
+              'lines': true,
+              'picks': true,
+            },
             {'action': 'click', 'name': 'B'},
           ],
         },
@@ -1630,12 +1947,14 @@ void main() {
       expect(made.waitingOnYou, 'The account page needs a password');
       expect(saved.last.items.first.status, GaiaRunItemStatus.needsYou);
       expect(saved.last.state, GaiaRunState.running);
-      await made.resume(notes: 'I made the account');
+      await made.resume(notes: 'I made the account', saved: true);
       final run = await settled(made);
       expect(run.state, GaiaRunState.done);
       expect(turns, hasLength(2));
       expect(turns[1].chatId, turns[0].chatId);
       expect(turns[1].resume, startsWith('Resumed.\nI made the account'));
+      // Saved to the answer bank from the panel: the item is told so.
+      expect(turns[1].resume, contains('added this note to the answer bank'));
       expect(run.items.first.status, GaiaRunItemStatus.ready);
       expect(run.items.first.notes, 'I made the account');
       expect(made.waitingOnYou, isNull);
@@ -1839,7 +2158,7 @@ void main() {
       ]);
       expect(turns.last.chatId, turns.first.chatId);
       expect(turns.last.resume, contains('Account made; signed in.'));
-      expect(turns.last.resume, contains('Its tab is still open'));
+      expect(turns.last.resume, contains('Its tab may still be open'));
       expect(run.items.last.notes, 'Account made; signed in.');
       expect(run.items.last.attempts, 2);
     });
@@ -1883,35 +2202,32 @@ void main() {
       expect(turns.last.prompt, contains('<notes>Salary: 30/h</notes>'));
     });
 
-    test(
-      "a paused run's Retry puts the item next, before the waiting ones "
-      '(BUG-478)',
-      () async {
-        final made = runner((turn, _) async {
-          await turn.gate.call('report_posting', {
-            'company': 'A',
-            'role': 'R',
-            'fit': 'go',
-          });
-          return GaiaMessageStatus.cancelled;
+    test("a paused run's Retry puts the item next, before the waiting ones "
+        '(BUG-478)', () async {
+      final made = runner((turn, _) async {
+        await turn.gate.call('report_posting', {
+          'company': 'A',
+          'role': 'R',
+          'fit': 'go',
         });
-        await made.start(_routine(), newRun(3));
-        final paused = await settled(made);
-        expect(paused.state, GaiaRunState.paused);
-        expect(
-          await made.retry(_routine(), paused, paused.items.first, note: 'x'),
-          isNull,
-        );
-        final run = made.run!;
-        expect(run.state, GaiaRunState.paused);
-        expect(
-          [for (final item in run.items) item.url.split('/').last],
-          ['0', '1', '2'],
-        );
-        expect(run.items.first.status, GaiaRunItemStatus.waiting);
-        expect(run.items.first.notes, 'x');
-      },
-    );
+        return GaiaMessageStatus.cancelled;
+      });
+      await made.start(_routine(), newRun(3));
+      final paused = await settled(made);
+      expect(paused.state, GaiaRunState.paused);
+      expect(
+        await made.retry(_routine(), paused, paused.items.first, note: 'x'),
+        isNull,
+      );
+      final run = made.run!;
+      expect(run.state, GaiaRunState.paused);
+      expect(
+        [for (final item in run.items) item.url.split('/').last],
+        ['0', '1', '2'],
+      );
+      expect(run.items.first.status, GaiaRunItemStatus.waiting);
+      expect(run.items.first.notes, 'x');
+    });
   });
 
   test('a queued retry keeps its earlier notes and loses its reason', () {
@@ -1941,10 +2257,10 @@ void main() {
     expect(gaiaNoteQuestion(run.items.first), 'Salary?');
     // A paused run's Retry runs it next (BUG-478).
     final next = gaiaQueueRetry(run, 0, next: true);
-    expect([for (final item in next.items) item.url], [
-      'https://a.io/1',
-      'https://a.io/2',
-    ]);
+    expect(
+      [for (final item in next.items) item.url],
+      ['https://a.io/1', 'https://a.io/2'],
+    );
     expect(next.items.first.status, GaiaRunItemStatus.waiting);
   });
 
@@ -2003,11 +2319,41 @@ void main() {
   test('handoff messages carry the notes', () {
     expect(gaiaResumeMessage(' Done. '), startsWith('Resumed.\nDone.\n'));
     expect(gaiaResumeMessage(null), isNot(contains('null')));
+    expect(gaiaResumeMessage('x'), isNot(contains('answer bank')));
+    expect(gaiaResumeMessage('x', saved: true), contains('answer bank'));
     expect(
       gaiaRetryMessage('Salary: 30/h'),
       contains('<notes>Salary: 30/h</notes>'),
     );
     expect(gaiaRetryMessage(''), isNot(contains('<notes>')));
+  });
+
+  test("what the user set during a handoff stands over the materials, on "
+      'Resume and on a retry (BUG-512)', () {
+    expect(gaiaResumeMessage(null), contains(kGaiaUserSetStands));
+    expect(gaiaRetryMessage('x'), contains(kGaiaUserSetStands));
+  });
+
+  test("the context ceiling stays under Haiku's window, and is the "
+      "routine's elsewhere (BUG-516)", () {
+    expect(gaiaContextWindow('claude-haiku-5-5'), 200000);
+    expect(gaiaContextWindow('claude-sonnet-5-5'), isNull);
+    expect(gaiaContextCeiling(400000, 200000), 180000);
+    expect(gaiaContextCeiling(150000, 200000), 150000);
+    expect(gaiaContextCeiling(400000, null), 400000);
+    final stops = <String>[];
+    final gate = GaiaRoutineGate(
+      routine: _routine(),
+      mode: GaiaRunMode.unattended,
+      itemUrl: 'https://jobs.example/1',
+      uploadPaths: const [],
+      isDuplicate: (_) => false,
+      focused: () async => null,
+      stopTurn: stops.add,
+      window: 200000,
+    );
+    gate.context(185000);
+    expect(stops.single, contains('context too large (180k)'));
   });
 
   test("a run's tracker entries are dated by their own time in the Actions "
