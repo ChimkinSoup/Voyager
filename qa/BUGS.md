@@ -1108,6 +1108,7 @@ Entry format:
 - Notes (2026-10-06, confirmed by a widget test, fixed in the working tree, uncommitted; verified in the running app, FV-19; qa-044, Dark): confirmed as described. `TimeRangePopover` (`lib/core/widgets/time_selector_popovers.dart`) remembers the start as it was when the end field took focus, and applies each keystroke's end against that start. A prefix that parses before the start still pushes the start back while it is on screen, but the next keystroke recomputes from the remembered start. A finished end that is before the start still pushes the start back by an hour, as before. In the app: Add event "Repro noon", clock on (12:00 PM → 1:00 PM), start `11a` Enter, end typed `1`, `2` (the chip briefly read "Oct 5 → Oct 6, 11:00 PM → 12:00 AM"), then `:30p` (back to "Tue, Oct 6 11:00 AM → 12:30 PM"), Enter, Save. SQLite: `2026-10-06T11:00 → 12:30` (`fx20-17`…`fx20-21-typing-grid.png`). Test: `test/time_range_end_typing_test.dart` (the report's "11a → 12:30p" and the "2 PM start, 1:30p end" shape; both fail without the fix).
 - Notes (2026-10-06, reworked after code review, uncommitted; verified in the running app, FV-21; qa-044): the remembered start broke the end spinner and the duration chips. Their own write to the end field re-ran the typing path, so scrolling the end below the start dragged the start along tick by tick. Replaced as the reviewer suggested: typed text no longer moves the start at all. An end at or before the start is held until Enter, leaving the field or closing the popover (`_commitTypedEnd`), and the failsafe then applies to the finished time; the spinner and the chips keep the failsafe as before. In the app: "2p", then end `1`,`2`,`:30p`: the chip stayed "2:00 PM → 3:00 PM" throughout; Enter gave "11:30 AM → 12:30 PM" (`fx22-22-typing-pair.png`, `fx22-23-crop.png`). The "30 m" chip with the end field focused: 11:30 → 12:00, start kept. End spinner flipped to AM (11:01 AM, before the start): start pushed once to 10:01; two more minute steps (11:02, 11:03) left it at 10:01 (`fx22-27-chip-spinner.png`, `fx22-31-spinner-cross.png`). The event was cancelled, not saved. Test file rewritten for this behaviour, with a chip case (both fail with the hold removed).
 
+- Notes (2026-12-02, MOBILE_TEST_PLAN.md M8, OnePlus 12R, qa-130): holds on the phone. Panel → time pill, start `11a`, end typed `12` then `:30p`: after "12" the start stayed 11:00 AM and the end read 12:00 PM, then 12:30 PM (`qa/shots/m8-19-end12.png`, `m8-20-end1230p.png`). Cancelled, nothing saved.
 ### BUG-075 [Phase 10] Month view: a multi-day event that continues into the next week row shows a blank bar there, with no title
 - Severity: Cosmetic
 - Found: 2026-09-30, Phase 10 (qa-015)
@@ -1151,6 +1152,7 @@ Entry format:
 - Notes: cause, from the code: the grid's `onEventTap: (event) => _openEventSidebar(event: event)` (`calendar_page.dart` ~2334) passes no day, so `_showEventPopup` takes `date: day ?? _focused` and resolves the occurrence from the page's focused date (the week's anchor), not the clicked column. Month view opens the clicked day correctly (Thu Oct 15 → "Thu, Oct 15", `p10-47-month-oct15.png`), and the Week view's right-click → Delete → "This event only" deleted the right day (Sat Oct 17 → exception `2026-10-17`). Non-repeating events are unaffected (their date comes from the event). The earlier "Standup Oct12 only" edit looked right only because the clicked Monday happened to be the focused date.
 - Notes (2026-10-06, confirmed in code, fixed in the working tree, uncommitted; verified in the running app, FV-22; qa-045, Dark): confirmed as described. `CalendarWeekEventTap` (`calendar_week_timeline.dart`) now passes the clicked column's day with the event, for timed blocks and all-day shelf bars alike, and the page opens the popover with it (`calendar_page.dart`, `calendar_grid.dart`). In the app, week of Oct 12, a click on Friday's "Daily walk": the popover read "Fri, Oct 16" (`fx23-07-fri16-popover.png`); title "Fri16 walk" → Save → "This event only": Friday shows "Fri16 walk", Monday still "Daily walk" (`fx23-09-after-fri16.png`). SQLite: series `exception_dates` = `2026-10-16`; override `start` 2026-10-16 07:00, `recurrence_date` 2026-10-16. Test: `test/calendar_week_tap_occurrence_test.dart` (Friday's timed block and Wednesday's all-day bar). "This and all future events" wasn't driven; it uses the same occurrence day.
 
+- Notes (2026-12-02, MOBILE_TEST_PLAN.md M8, OnePlus 12R, qa-130): holds on the phone. Week of Dec 7, tap on Friday's "Daily walk": the panel says "Fri, Dec 11" (`qa/shots/m8-14-walk-fri.png`); renamed "Fri11 walk" → This event only: series `exception_dates` = `2026-12-11`, override `recurrence_date` 2026-12-11. Long-press on Saturday's → Delete → This event only added `2026-12-12`; Sunday's → This and all future ended the series at 2026-12-12.
 ### BUG-079 [Phase 10] Changing a calendar's colour doesn't change its events' colour: the switcher and Manage dot turn green while every event stays pink
 - Severity: Minor
 - Found: 2026-09-30, Phase 10 (qa-015)
@@ -1172,6 +1174,7 @@ Entry format:
 - Notes (2026-10-06, code-review follow-up, uncommitted; FV-22 second follow-up; qa-045): completed tasks counted toward the month cell's 8 icon slots and could hide an open one. Open tasks now take the slots first (`CalendarDayTodoIcons`). Test: a case in `test/calendar_completed_todo_marker_test.dart` (8 completed morning tasks and an open 5 PM one: the open icon is shown). Unit-tested only. Completed timed tasks still take a column in the Week overlap layout, as the HLD's "stays on the grid" implies.
 - Notes (2026-10-10, code-review follow-up verified in the running app, FV-41; qa-064): Oct 14 with 8 completed morning tasks and one open 5 PM task (same seed): the month cell's 8 icons are the open one at full strength plus 7 faded completed ones, so the open task took a slot first (`qa/shots/v-080-icons.png`).
 
+- Notes (2026-12-02, MOBILE_TEST_PLAN.md M8, OnePlus 12R, qa-130): holds on the phone: completed "M2 task 21" stays in Week view as an outlined, struck-through marker (`qa/shots/m8-67-week-nov23-pm2.png`). Completing repeating "M2 task 17 ed" from its marker's panel (circle → Save) moved the marker to its next date, Dec 4, with the completed tick (`m8-63-marker-later.png`).
 ### BUG-081 [Phase 10] Week view: many all-day events on one day grow the all-day shelf without limit and squeeze the whole week's timeline to a strip
 - Severity: Minor
 - Found: 2026-09-30, Phase 10 (qa-015)
@@ -1211,6 +1214,8 @@ Entry format:
 - Notes (2026-10-06, fixed in the working tree, uncommitted; verified in the running app, FV-23; qa-046, Dark): fixed as Juno chose. Both Search dialogs (`_SearchEntryDialogState`, `_SearchDreamDialogState`): Esc now saves and closes, like a click outside; typing (and the mood and weather controls) is autosaved 1.5 s after it pauses (`_searchDialogAutosaveDelay`, longer than the Journal page's 400 ms because each save re-seeds the remote op log); the Close button is now **Cancel**, which puts the entry back as it was when the dialog opened (title, body, mood, weather, date, journal; dream: title, body, notes, date), writing that original over any autosave. In the app: " ESCTEST" + Esc → saved (SQLite); " CANCELTEST", wait 3 s → in SQLite, Cancel → gone; " KILLEDIT", wait 3 s, `stop.ps1` → kept (`fx26-26`…`fx26-29`); dream "- fin / - scales" autosaved, then Cancel → body back to "a unicornfish swam past" (`fx26-31`, `fx26-32`). Tests: `test/search_entry_dialog_dirty_test.dart` (Cancel discards, autosave while open, Cancel after an autosave reverts, Escape keeps), `test/search_dream_scope_test.dart` (Close → Cancel). Not reverted by Cancel: images pasted or dropped during the session (they're separate media rows).
 - Notes (2026-10-06, code-review follow-up, uncommitted; FV-23 follow-up; qa-046): (1) the autosave now writes locally only and records the owed rewrite in the outbox (`crdt_overwrite`); the dialog publishes once, on close (Save, Esc, Cancel, click outside) or a lifecycle flush, and a crash leaves the outbox row for the next launch to publish (`SearchEntrySaveHelper`/`SearchDreamSaveHelper.saveEntry(publish:)`, `publishEntry`). (2) Cancel clears a mood or weather the entry was opened without, instead of leaving the autosaved display defaults (`JournalEntry.copyWith(clearMood:, clearWeatherIcon:)`). (3) The autosave is scheduled from text edits only (`onChanged`), so moving the caret no longer pushes it back. (4) The list editing of both dialogs' fields is one `_ListField`, and the save queue and autosave one mixin. In the app, "Moodless entry" (mood and weather null): " AUTO" + 3 s → SQLite body updated, mood 5 / sunny, outbox `crdt_overwrite` 1 (not uploaded); Cancel → body back, mood and weather null, outbox 0 (`fx27-04`, `fx27-05`). " KILL2" + 3 s, `stop.ps1` → outbox row kept; relaunch → drained, row at version 6, outbox 0 (`fx27-06`). Tests: three cases in `test/search_entry_dialog_dirty_test.dart` (an autosave stays local and Save publishes it; caret moves don't delay the autosave; Cancel clears mood and weather).
 
+- Notes (2026-12-02, MOBILE_TEST_PLAN.md M9, OnePlus 12R, qa-130): holds on the phone. " M9PDTEXT" typed in a result dialog was in SQLite (outbox 1) right after Home, survived `am kill`, and after relaunch was saved (v3, outbox 0). Back closes the dialog and saves (m9-bulk-292 " M9EDIT", v4). Cancel reverts an autosaved edit (dream " M9DREAMCANCEL": v2 → v4 with the old body; notes intact). An offline edit (" M9OFFLINE") saved with outbox 1 and drained after reconnecting. Esc and Ctrl+Enter (`input keycombination`) both close the dialog.
+
 ### BUG-085 [Phase 11] Search's entry and dream dialogs: Enter in the body saves and closes the dialog instead of starting a new line
 - Severity: Minor
 - Found: 2026-10-01, Phase 11 (qa-016)
@@ -1219,6 +1224,8 @@ Entry format:
 - Actual: the dialog saves and closes (SQLite body ends "…\n- item one" with no next line, `qa/shots/p11-37-listenter.png`). The only way to add a line break is Shift+Enter, and list continuation (P4) never happens in this dialog. Same in the dream dialog. The first time, typing " EDITED1 line" + Enter closed the dialog mid-thought (`p11-31-afterenter.png`).
 - Notes: `_handleBodyKey` in both dialogs (`lib/features/search/search_page.dart`) maps a plain Enter to `_saveAndClose`. The body is a 480 px multi-line field, so it looks like an editor and is the full entry text. Ctrl+Enter already saves, so the plain-Enter shortcut isn't needed for keyboard saving.
 - Notes (2026-10-06, confirmed in code, fixed in the working tree, uncommitted; verified in the running app, FV-23; qa-046, Dark): confirmed. `_handleBodyKey` in both Search dialogs no longer maps Enter to save-and-close; the body continues lists as on the Journal and Dreams pages (`applyListEditing` on change, plus Tab indent and Backspace on a bare marker, as the dream scratchpad already did). Ctrl+Enter and Save still commit; Enter in the Title still saves. In the app: entry body + Enter "- item one" Enter "item two" → `zebracorn sighting log\n- item one\n- item two`, dialog still open (`fx26-25-list-enter.png`); same in the dream dialog (`fx26-31-dream-list.png`). Test: a case in `test/search_entry_dialog_dirty_test.dart` (Enter keeps the dialog open; the newline continues the list).
+
+- Notes (2026-12-02, MOBILE_TEST_PLAN.md M9, OnePlus 12R, qa-130): holds on the phone: Enter (Gboard) in the body inserts a newline, the dialog stays open (`qa/shots/m9-15-dlg-enter.png`).
 
 ### BUG-086 [Phase 11] Tab reaches the invisible title-bar buttons; Enter then minimizes the window or hides Voyager to the tray
 - Severity: Minor
@@ -1238,6 +1245,9 @@ Entry format:
 - Notes: `SearchPage.build` renders `KeepAliveScrollList(itemCount: results.length)` with no empty branch, for both the journal and the dream scope.
 
 - Notes (2026-10-06, confirmed in code, fixed in the working tree, uncommitted; verified in the running app, FV-24; qa-047, Dark): confirmed. Both scopes now show a muted line when the list is empty: "No entries match “qqqzzz”" / "No dreams match “…”" for a query, and "No journal entries yet. Entries you write will show up here." / "No dreams yet. …" with no query. While a query filters, "N matches" sits above the list, as on To-Do (`_resultsOrMessage` in `search_page.dart`). In the app: empty account (`fx28-01-empty-arrival.png`), `abc` (`fx28-02`), `qqqzzz` (`fx28-11`), `a` → "4 matches" (`fx28-10`), dream scope `qqq` (`fx28-14`). Tests: `test/search_page_empty_and_focus_test.dart` (3 cases).
+
+- Notes (2026-12-02, MOBILE_TEST_PLAN.md M9, OnePlus 12R, qa-130): holds on the phone: "1 match" / "300 matches" above the list, "No entries match “…”" for a miss. See BUG-621 for a very long query.
+
 ### BUG-088 [Phase 11] Search page: the query field isn't focused on arrival and Ctrl+F doesn't focus it, so typed text goes nowhere
 - Severity: Minor
 - Found: 2026-10-01, Phase 11 (qa-016)
@@ -1256,6 +1266,9 @@ Entry format:
 - Notes: `SearchService.searchEntries` and `filterDreamEntries` lowercase the raw `title body` (markers included); only the display goes through `proseReadRanges` (EMPHASIS_FORMATTING.md §10). The same applies to `__underline__`, `==highlight==` and any marker inside a word (BUG-028's intra-word pairs).
 
 - Notes (2026-10-06, confirmed in code, fixed in the working tree, uncommitted; verified in the running app, FV-24; qa-047, Dark): confirmed. Matching now runs on what the row displays: paired delimiters are taken out before folding (`SearchService.foldEntry`, `dreamSearchCorpus`, both via `proseStrip`), and the highlighter and snippet skip the same delimiters (`proseDelimiterOffsets`, new in `prose_markup.dart`), so a match across `foo**bar**` is found and highlighted. Unpaired markers the author typed still match literally. In the app: `foobar` → Emphasis, "foobar" highlighted (`fx28-03`); `**` → "No entries match" (`fx28-04`); `2*3` still finds "Math 2*3" (`fx28-09`); dream `moonlit` finds "moon**lit**" (`fx28-13`). `zebra__corn__` correctly doesn't match `zebracorn`: `__` can't pair inside a word, so the row shows the underscores (`fx28-08`). Tests: `test/search_fold_test.dart`.
+
+- Notes (2026-12-02, MOBILE_TEST_PLAN.md M9, OnePlus 12R, qa-130): holds on the phone: `foobar` finds the entry with "foo**bar**".
+
 ### BUG-090 [Phase 11] Search doesn't fold accents: "cafe" doesn't find "café", "naive" doesn't find "naïve"
 - Severity: Minor
 - Found: 2026-10-01, Phase 11 (qa-016)
@@ -1265,6 +1278,9 @@ Entry format:
 - Notes: plain `toLowerCase()` + `contains` in `SearchService.searchEntries` and `filterDreamEntries`. Related: hashtags with non-ASCII letters are cut short (BUG-063), so `#café` can't be searched as a tag either.
 
 - Notes (2026-10-06, confirmed in code, fixed in the working tree, uncommitted; verified in the running app, FV-24; qa-047, Dark): confirmed. New `lib/core/text/search_fold.dart`: lower case, combining marks dropped, Latin-1 / Latin Extended-A letters (plus ș, ț) folded to their base, æ/œ/ß/þ expanded. Query tokens, the haystack and `#tag` filters all go through it on both scopes, and `keywordSpans` / `searchSnippet` match on folded text mapped back to the source, so the accented word is highlighted and the snippet travels to it. In the app: `cafe` and `naive` find and highlight "café" / "naïve" (`fx28-05`, `fx28-06`); `creme` reaches "crème" 120 words down (`fx28-07`); dream `cafe` highlights "Café dream" (`fx28-12`). The highlighter and snippet are shared with To-Do, LeetCode and Study, so folding there is opt-in (`fold: true`, passed only by the Search page): those filters don't fold accents, and a folded highlight would mark text they never matched (code-review follow-up, below). Not folded: Latin Extended Additional (Vietnamese) and other scripts. Tests: `test/search_fold_test.dart`.
+
+- Notes (2026-12-02, MOBILE_TEST_PLAN.md M9, OnePlus 12R, qa-130): holds on the phone: `cafe` and a pasted `café` both find the café entry.
+
 ### BUG-091 [Phase 11] Typing a query that starts with "/dream" (e.g. "/dreamscape") switches to the dream scope halfway through the word
 - Severity: Minor
 - Found: 2026-10-01, Phase 11 (qa-016)
@@ -1284,6 +1300,8 @@ Entry format:
 - Notes: `dreamSearchCorpus` includes `notes`, but the subtitle is `searchSnippet(entry.body, …)`. After BUG-061's restart corruption the notes become body copies, so note-only matches disappear anyway (seen this session).
 
 - Notes (2026-10-06): skipped for now; listed under "Skipped bugs" in the summary.
+
+- Notes (2026-12-02, MOBILE_TEST_PLAN.md M9, OnePlus 12R, qa-130): still reproduces on the phone: dream "pelican…" matched only through its note (`notekeyword`) shows no reason in the row (`qa/shots/m9-26-dream-note.png`).
 
 ### BUG-093 [Phase 11] Search's entry dialog: the "Title" field label is cut in half at the minimum and 2000×1100 window sizes
 - Severity: Cosmetic
@@ -3186,6 +3204,7 @@ Entry format:
 - Notes: the same app-wide pattern as BUG-050 / BUG-161 / BUG-185 (name dialogs elsewhere), in the new Photos dialog. `_submit` only sets the error; nothing requests focus back.
 - Notes (2026-10-20, fixed in the working tree, uncommitted; not yet checked in the app): `_submit` hands focus back to Name after "Give the series a name." (the field's own submit, or the click on Create, had taken it), as BUG-050's dialog does. Test: `photo_series_page_test.dart` "Phase 28A" group "BUG-284 …" (Enter and Create; fails without the fix).
 - Notes (2026-10-20, verified in the running app, FV-49; qa-104, build of the working tree on `91d6cf7`): New series → Enter on the empty Name, then Create on it: "Give the series a name." each time, `field` still Name (0 chars), and "ab" / "FV49 Weekly" typed next went into it (`qa/shots/fv49-284-02-create.png`); Enter then created the series.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `80012e5c`.
 
 ### BUG-285 [P28A] After a wrong vault password on the Photos unlock card, the password field loses focus, so a retry needs a click first
 - Severity: Minor
@@ -3196,6 +3215,7 @@ Entry format:
 - Notes: the vault stays locked either way (correct). Likely the busy state rebuilding the card while it waits for the key derivation. Pressing Check in while locked does focus the field (works).
 - Notes (2026-10-20, fixed in the working tree, uncommitted; not yet checked in the app): not the busy state: the field's own submit unfocuses it. After a refused unlock (wrong password, or a vault error) `_unlock` refocuses the field it just cleared. Test: `photo_series_page_test.dart` "Phase 28A" group "BUG-285 …" (fails without the fix).
 - Notes (2026-10-20, verified in the running app, FV-49; qa-104, build of the working tree on `91d6cf7`): Lock → click Password → "wrongpass" + Enter: "Wrong password.", the field cleared and still focused (`field` 0 chars, caret drawn, `fv49-285-01-wrong.png`); "fv49vault" + Enter typed with no click unlocked the vault (`fv49-285-02-retry.png`).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `80012e5c`.
 
 ### BUG-286 [P28A] On Windows, Esc or Cancel in the check-in dialog throws away every photo picked and the note typed, with no confirm (the "Discard photos?" prompt is Android-only)
 - Severity: Major
@@ -3206,6 +3226,7 @@ Entry format:
 - Notes: by design in the code: `_asksToDiscard` is `photoCaptureSupported && _picked.isNotEmpty`, with the comment "On Android the photos are the camera's, which can't be picked again". On Windows a paste may not be re-creatable either (the clipboard has moved on), and the note is lost on every platform. Same family as BUG-084 / BUG-144 / BUG-186 (Esc discards typed work silently). Scatter on.
 - Notes (2026-10-20, fixed in the working tree, uncommitted; not yet checked in the app): the confirm is no longer Android-only. Cancel, Esc, the scrim and the back gesture ask whenever a photo is picked or a note typed (spaces don't count), on every platform: "Discard check-in?" / "Its photos and note are not kept." for a new check-in; replacing one photo keeps "Discard photos?" ("The photos picked so far are not kept."). The pop guard rebuilds when the note goes from empty to typed, so Esc from inside the note asks too. TEST_PLAN 28A's expected title was "Discard photos?"; a new check-in now says "Discard check-in?", as the notification-tap prompt already did. Test: `photo_series_page_test.dart` "Phase 28A" group "BUG-286 …" (a photo picked; only a note; nothing, which still closes at once; the first two fail without the fix).
 - Notes (2026-10-20, verified in the running app, FV-49; qa-104, build of the working tree on `91d6cf7`): a pasted photo on step 1, then Esc: "Discard check-in?" / "Its photos and note are not kept." (`fv49-286-02-esc.png`); Cancel kept the photo. On the review, a note typed and Esc pressed inside it: asks; Cancel kept the note (27 chars). Photo cleared, only the note left: Esc asks too. The dialog's Cancel → asks → Discard closed it; nothing saved (`photo_check_ins_table`, `photo_check_in_images_table`, `vault_blobs_table` all 0). An empty check-in closed on Esc at once, no prompt. Not driven: the scrim click (covered by the existing widget test).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `80012e5c`.
 
 ### BUG-287 [P28A] The series card's "blurred" cover on the Photos list is recognisable: large shapes in the photo read straight through the blur
 - Severity: Minor
@@ -3225,6 +3246,7 @@ Entry format:
 - Notes: `_scrollToPeriod` calls `Scrollable.ensureVisible` on the period's `SliverPadding`; slivers past the cache extent haven't been laid out, so the offset it reveals is an estimate. With a daily series (431 periods) most of the strip is unreachable this way. Scatter on.
 - Notes (2026-10-20, fixed in the working tree, uncommitted; not yet checked in the app): `_scrollToPeriod` still animates `ensureVisible` to the group first, then repeats it as jumps, a frame apart, until the offset holds (each jump lays out the slivers near the target and replaces their estimate), then scrolls the period's own tile into view if the group is taller than the page. The group is now a month or year (BUG-290), so it looks up the group holding the period's newest check-in. Test: `photo_series_page_test.dart` "Phase 28A" group "BUG-288/290 …" (a weekly series of 80 check-ins; the oldest done mark brings its tile on screen; fails without the fix).
 - Notes (2026-10-20, verified in the running app, FV-49; qa-104, build of the working tree on `91d6cf7`): seeded with `p28-seed.dart.txt`. "P28 Monthly seed", from the top: the marks October 2023, November 2023 and January 2025 (the report's misses) and July 2026 each left that check-in's tile on screen (`qa/steps/fv49-striptap.ps1`; `fv49-288-01-oct2023.png`). "P28 Daily seed": the strip scrolled to its oldest end by eval (a bg wheel or drag doesn't scroll it), then the oldest mark "Fri, Aug 15, 2025 · done", ~380 check-ins down: its tile on screen under "August 2025" (`fv49-288-02-daily-oldest.png`).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `80012e5c`.
 
 ### BUG-289 [P28A] A truncated JPEG is accepted as a check-in photo, then fails the save with "Could not save the check-in." and leaves the check-in's other photos behind as orphan vault blobs (rows, files and uploads)
 - Severity: Minor
@@ -3236,6 +3258,7 @@ Entry format:
 - Notes (same session, D5 kill mid-save): the same orphan comes from `stop.ps1` during a Save of three photos (8000 px, portrait, landscape; killed 2.2 s after the click, `qa/steps/p28-killsave.ps1 -KillMs 2200`): no check-in, but blob `e8b324fe…` (2048×2048, the first photo) stays with both files. Killed at 1.2 s nothing was written, at 4 s the save had completed; no check-in without images in any run. After a relaunch both orphans (`cf1db4ef`, `e8b324fe`) are still there, now `upload_state` uploaded, so they also sit in Storage under `users/<uid>/vault_media/`.
 - Notes (2026-10-20, fixed in the working tree, uncommitted; not yet checked in the app): both causes. `_decode` (`media_ingest.dart`) maps a decoder that throws to "That image could not be read." like one that returns null, so the dialog shows that instead of "Could not save the check-in." and nothing reaches the error log. `VaultMediaService.ingest` is split into `seal` (validate, decode, thumbnail, encrypt; writes nothing) and `store` (files, then the row), and `createCheckIn` seals every photo before storing any, so a bad photo leaves no blob, file or upload. The pick itself is still accepted (decoding there would mean a full decode on every pick); the error shows on Save. **Not fixed, kill mid-save:** a kill now strands nothing while the photos are being processed (the 2.2 s case), but one during the store step (writing files and rows, milliseconds) can still leave a blob no image names. `releaseBlobs` tombstones those once they are older than the purge window, but until then they upload. Test: `photo_series_page_test.dart` "Phase 28A" group "BUG-289 …" (a good photo, then the first 40% of a JPEG: the RangeError is thrown without the fix, and no blob or image row is left with it).
 - Notes (2026-10-20, verified in the running app, FV-49; qa-104, build of the working tree on `91d6cf7`): the report's order on a Front / Back series: Skip Front, `p14.jpg` on Back, back to Front and `p08-truncated.jpg`, Save: "That image could not be read." (`fv49-289-03-save.png`), dialog still open; no check-in, image or blob row and no file in `vault_media`; nothing appended to the profile's `voyager_errors.log`. Front replaced with `p13.jpg` → saved: one check-in, two images, both blobs uploaded. Not run: the kill mid-save (the remaining store-step window is milliseconds).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `80012e5c`.
 
 ### BUG-290 [P28A] A daily series' grid puts every check-in in its own full-width row, so a year of check-ins is ~380 rows of one small tile
 - Severity: Minor
@@ -3246,6 +3269,7 @@ Entry format:
 - Notes: grouping by period is what the HLD asks; with one check-in per period it degenerates into a single column. Performance was fine (≈60 fps, worst build 6 ms while scrolling; debug). The strip's jump-to-period would be the way around the length, but it misses far periods (BUG-288). Scatter on.
 - Notes (2026-10-20, fixed in the working tree, uncommitted; not yet checked in the app; Juno's call): the grid groups a daily or weekly series by month ("October 2026") and a monthly or yearly series by year ("2026"), so a group's tiles fill the row; each tile keeps its own date. PHOTO_SERIES_HLD.md §7.1 changed to match ("grouped by period" before). The period strip, the stats and Playback / Compare still count periods. Test: `photo_series_page_test.dart` "Phase 28A" group "BUG-288/290 …" (a month's tiles share a row; no "Week of" labels).
 - Notes (2026-10-20, verified in the running app, FV-49; qa-104, build of the working tree on `91d6cf7`): "P28 Daily seed" (383 check-ins): "October 2026", "September 2026"… with 8 tiles a row at maximized (seen in a shot later overwritten by BUG-288's retake); "P28 Weekly seed" grouped by month too, no "Week of" labels (`fv49-290-01-weekly.png`); monthly by year ("2025", "2026").
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `80012e5c`.
 
 ### BUG-291 [P28A] With many angles, the check-in review breaks "Skipped" mid-word and the grid tile's date wraps beside the presence dots
 - Severity: Cosmetic
@@ -3256,6 +3280,7 @@ Entry format:
 - Notes: no cap on angles in the dialog (TEST_PLAN expected "up to 4"; the HLD sets none). From about 6 angles up. Scatter on.
 - Notes (2026-10-20, fixed in the working tree, uncommitted; not yet checked in the app): the review's "Skipped" is one line, ellipsized when the slot is narrower. The tile's footer is a wrap: the date, on one line, then the note icon and dots, which drop below the date when they don't fit beside it. Test: `photo_series_page_test.dart` "Phase 28A" group "BUG-291 …" (10 angles: the date and each "Skipped" one line; fails without the fix).
 - Notes (2026-10-20, verified in the running app, FV-49; qa-104, build of the working tree on `91d6cf7`): "P28 Ten angles", photos on One, Three and Ten: each skipped slot reads "Ski…" on one line (`fv49-291-01-review.png`); after Save the tile's date "Oct 20, 2026" is one line with the ten dots below it (`fv49-291-02-tile.png`). A two-angle tile keeps its dots beside the date. No overflow in the run log.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `80012e5c`.
 
 ### BUG-292 [P28A] Light theme: the Photos "Due" / "Done" badges are hard to read (about 1.8:1 and 2.2:1)
 - Severity: Cosmetic
@@ -3266,6 +3291,7 @@ Entry format:
 - Notes: `PhotoPeriodBadge` uses `scheme.primary` / `scheme.tertiary` for the text over the same colour at 14% alpha. Same family as the light-theme contrast reports BUG-042 / BUG-114 / BUG-216.
 - Notes (2026-10-20, fixed in the working tree, uncommitted; not yet checked in the app): `PhotoPeriodBadge`'s text goes through `themedLabelInk` against its pill (the 14% tint over the scaffold): Light darkens the accent, hue kept, until 4.5:1; Dark unchanged. The pill keeps the raw colour. Test: `photo_series_page_test.dart` "Phase 28A" group "BUG-292 …" (Done and Due clear 4.5:1 in Light; fails without the fix).
 - Notes (2026-10-20, verified in the running app, FV-49; qa-104, build of the working tree on `91d6cf7`): Light theme (by eval, `p28b-theme.dart.txt`), measured from the shots like the report: list "Due" and "Done" text rgb(74,95,153) on the pill rgb(234,238,247), 5.33:1 each (were 1.8:1 and 2.2:1; `fv49-292-01-light-list.png`); the detail's "Done" 4.92:1 on its pill over the page (`fv49-292-02-light-detail.png`). Switched back to Dark.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `80012e5c`.
 
 ### BUG-293 [P28A] A check-in's actions (edit date, note, add / replace a photo, align, use as reference, delete) are mouse-only
 - Severity: Minor
@@ -3287,6 +3313,7 @@ Entry format:
 - Notes (MD-18, 2026-10-20, qa-102): seen again on two devices: 2 of ~270 blobs of an eval re-seed parked with "User is not authorized to perform the desired action." (`f3b8bb3a…`, `a718256b…`). The other device holds them as `localOnly` / `missing` and shows an empty frame (BUG-301). Dev's full check still reports safe to wipe with them parked: BUG-313.
 - Notes (2026-10-20, fixed in the working tree, uncommitted): the vault rule no longer checks the content type (`storage.rules`, deployed to `voyager-db9de` on 2026-10-20 with Juno's go-ahead): auth and the 21 MB ceiling stay. The app still declares `application/octet-stream`; Storage keeps recording what it sniffs, which nothing reads. Parked uploads go again at the next launch (`requeueFailed`). No app test: the refusal is the server's.
 - Notes (2026-10-20, verified in the running app, FV-50; build of the working tree on `80012e5`): `p28b-sniff.py FFF1 FFF8 FFF9 71C7 504B0304 FFD8FF 89504E47 00` as qa-100: all 200 (stored as `audio/X-HX-AAC-ADTS`, `application/x-cpio`, `application/x-zip`, `image/jpeg`, `image/png`, `application/octet-stream`); before the deploy the first seven were 403. In the app (qa-105): the same prefixes through the app's own `mediaStorageProvider.upload(…, 'application/octet-stream')` all uploaded (`fv50-sniff.dart.txt`), and 436 of 436 seeded blobs reached `uploaded`, none `failed` (none of their 872 files happened to start with a refused prefix).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `0ba6eefd`.
 
 ### BUG-295 [P28B] Export Backup leaves out every photo: the ZIP holds the Photos rows but no ciphertext, so a backup imported on another account (or after the Storage objects are gone) has blank photos for good
 - Severity: Major
@@ -3297,6 +3324,7 @@ Entry format:
 - Notes: deliberate in code: `backup_collections.dart` "Metadata only: the ciphertext stays in Storage and on disk", and `RemoteSyncService._refreshRestoredVaultBlobs` asks the server per blob, one by one (1,019 sequential reads, most of the import's 5 minutes), whether its files are in Storage; on a new account they never are. The same backup restored on the source account works only while that account's Storage still holds the objects (a vault reset or the 30-day purge removes them; BUG-294's local-only photos are never there). Scatter on.
 - Notes (2026-10-20, fixed in the working tree, uncommitted): Export Backup (and every automatic or pre-restore snapshot) now carries each live vault blob's files as they are on this device, `vault_media/<id>` and `vault_media/<id>.thumb`, sealed, checksummed like the rest; a file not on this device is left out, as images are. The manifest counts them (`vaultMediaFiles`). On import, a file whose size matches its live blob is written and the blob marked here; a blob new to this device stays `localOnly`, and `VaultMediaService.queueLocalOnlyUploads` (now run after the blobs' upload) sends it to this account's Storage. Blobs with their files skip the per-blob server read. Format version unchanged: older builds ignore the new members. Test: `vault_media_test.dart` "backups" group "BUG-295 …".
 - Notes (2026-10-20, verified in the running app, FV-50; build of the working tree on `80012e5`): qa-105 export (`qa/exports/fv50/fv50-export.zip`): 28.7 MB, 874 `vault_media/` members (437 blobs × 2), all in the manifest checksums. Imported through Settings → Import Backup on a fresh account (qa-106, no vault): all 437 blobs `present` / `present` with files, unlock with qa-105's vault password, "P28B Angles" Compare shows both photos and notes (`fv50-295-cmp.png`); then all 437 uploaded to qa-106's Storage. Side effect: a pre-restore snapshot of the account with photos is 27.4 MB (snapshots carry the files too).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `0ba6eefd`.
 
 ### BUG-296 [P28B] The Trash offers to restore the check-ins a vault reset deleted; a restore brings back a check-in whose photo can't open, and the next launch deletes it again
 - Severity: Minor
@@ -3307,6 +3335,7 @@ Entry format:
 - Notes: Empty trash then counted 520 items, almost all of them these. Scatter on.
 - Notes (2026-10-20, fixed in the working tree, uncommitted): `retireVaultBlobs` erases, as the trash's "Delete forever" does (`kErasedAt`, version + `kEraseVersionStep`), the images showing a retired vault's blobs and the check-ins left with none, instead of tombstoning them; ones an earlier pass or a delete only tombstoned are erased too, so accounts reset before the fix stop listing them. The blobs are still tombstoned and purged at 30 days. Test: `photo_series_sync_test.dart` "BUG-296 …" (fails without the fix).
 - Notes (2026-10-20, verified in the running app, FV-50; build of the working tree on `80012e5`): qa-106 with the qa-105 import (424 check-ins): "FV50 Empty" deleted, then the vault reset (`fv50-delempty`, `fv50-reset2`). The Trash lists one item, Series "FV50 Empty"; none of the 424 check-ins. SQL: 424 check-ins and 437 images erased (`1970-01-01`), none tombstoned. After a relaunch the Trash still lists 1 and nothing came back.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `0ba6eefd`.
 
 ### BUG-297 [P28B] Undoing an import ("Before restore" snapshot) keeps the imported vault, so the account is left with a vault and password it never had
 - Severity: Minor
@@ -3317,6 +3346,7 @@ Entry format:
 - Notes: the header is a single row without a tombstone, so a snapshot without it has nothing to restore. The same likely applies to Secure Notes, which share the vault. Scatter on.
 - Notes (2026-10-20, fixed in the working tree, uncommitted): an import onto an account with no vault records the header among what it created; undoing it (the "Before restore" snapshot) takes the header back (`BackupCollection.unrestore`), unless a live blob, check-in note or secure note is still sealed under it, and deletes the server's copy if it is still that vault (`RemoteSyncService.dropRestoredRecords`). Not handled: another device that had already pulled the header keeps its copy. Test: `vault_media_test.dart` "backups" group "BUG-297 …".
 - Notes (2026-10-20, verified in the running app, FV-50; build of the working tree on `80012e5`): qa-106 after the qa-105 import: Automatic backups → "Before restore · 14:29 · 2 records" → Restore: 0 live blobs / check-ins / series, `secure_vault_header_table` empty, and `users/<qa-106>/secure_vault/header` 404 (`fv50-header.py`; qa-105's still there). Photos shows only "New series", no Lock (`fv50-297g.png`).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `0ba6eefd`.
 
 ### BUG-298 [P28B] Compare's Overlay slider has no label or value, and at 0% looks like a lone dot
 - Severity: Cosmetic
@@ -3327,6 +3357,7 @@ Entry format:
 - Notes: the near-invisible inactive track is the app's slider theme (Playback's fps slider and the journal mood slider look the same); here it combines with the missing label. Scatter on.
 - Notes (2026-10-20, fixed in the working tree, uncommitted): the Overlay slider sits between "B over A" and its value ("50%"), as the alignment editor's Opacity row does; the unused `label` is gone (screen readers get "B 50%"). Test: `photo_series_page_test.dart` "Phase 28B" group "BUG-298 …".
 - Notes (2026-10-20, verified in the running app, FV-50; build of the working tree on `80012e5`): "P28B Angles" → Compare → Overlay: "B over A", slider, "50%" (`fv50-298.png`); clicked to the track's left end: "0%" beside the thumb (`fv50-298b-crop.png`).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `0ba6eefd`.
 
 ### BUG-299 [P28B] Paused on a photo that won't open, Playback shows the previous photo under the previous date stamp, with nothing saying this frame is broken
 - Severity: Minor
@@ -3337,6 +3368,7 @@ Entry format:
 - Notes: `_PhotoSeriesPlaybackState` holds the last decoded frame (`_held`) whenever the playhead's own frame isn't decoded, including when it never will be (`_failed`); the broken icon is reached only when nothing was ever held. Scatter on.
 - Notes (2026-10-20, fixed in the working tree, uncommitted): stopped on a frame that won't open, Playback no longer holds the previous one: it shows the photo's own placeholder (the thumbnail if that opens, else why not, BUG-301) under that frame's date stamp. While playing it still steps past it. Test: `photo_series_page_test.dart` "Phase 28B" group "BUG-299 …".
 - Notes (2026-10-20, verified in the running app, FV-50; build of the working tree on `80012e5`): Aug 24 Front blob and thumb corrupted (`p28b-blobfx.py corrupt`, app stopped), relaunch, Playback, → to frame 5: "Can't be opened" under "Aug 24, 2026 +4 weeks", scrubber "Aug 24, 2026 · 5 / 11" (`fv50-299.png`).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `0ba6eefd`.
 
 ### BUG-300 [P28B] Turning "Upload images to the cloud" back on never uploads the photos taken while it was off (and turning downloads back on fetches no thumbnails until the next launch)
 - Severity: Major
@@ -3348,6 +3380,7 @@ Entry format:
 - Notes (MD-18.14, 2026-10-20, qa-102): the two-device path confirms the code note: uploads turned off on A, a check-in on A (`localOnly`), uploads turned back on **from B** → A uploaded the blob within 30 s and B downloaded it. The downloads half reproduced across devices: downloads off on B, a check-in on A, downloads back on (from B) fetched nothing in 30 s; rendering the tile fetched only its thumbnail, and the full image stayed `missing` with prefetch on until the viewer opened it.
 - Notes (2026-10-20, fixed in the working tree, uncommitted): the Settings upload switch also queues the vault's `localOnly` photos, and launch does too (`main.dart`); turning downloads (or background downloads) on drains the vault download queue. No widget test (Settings wiring); covered in the app.
 - Notes (2026-10-20, verified in the running app, FV-50; build of the working tree on `80012e5`): uploads off → a check-in on "P28B Two" (`p28b-upck.dart.txt`): blob `ebd7b291…` `localOnly`. The real switch on (bg click): `uploaded` within 3 s. Downloads off, the three "P28B Two" photos' files moved aside (app stopped) and opened once (→ `missing`); on Settings, the real downloads switch on: all three back `present` / `present` within 5 s with nothing on screen showing them.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `0ba6eefd`.
 
 ### BUG-301 [P28B] A photo that isn't on this device shows as an empty frame with no reason given (downloads off, never uploaded, not in this account)
 - Severity: Minor
@@ -3358,6 +3391,7 @@ Entry format:
 - Notes: `VaultPhoto` has no counterpart to the media widgets' "Download disabled" state. Scatter on.
 - Notes (2026-10-20, fixed in the working tree, uncommitted): `VaultPhoto` asks `VaultMediaService.problemWith` why a photo it couldn't open isn't here and says so in its placeholder, with the media placeholder's icon and label (now public as `MediaPlaceholderMessage`): "Download disabled", "On another device" (never uploaded), "Retry" (a parked download; tap retries) or "Can't be opened" (damaged, another vault, gone). Still a blank frame while it may arrive. The tile and list-card blur no longer covers the reason (`framePhoto`). Test: `photo_series_page_test.dart` "Phase 28B" group "BUG-301 …".
 - Notes (2026-10-20, verified in the running app, FV-50; build of the working tree on `80012e5`): downloads off, "P28B Two"'s files moved aside: list cover, the three grid tiles, the viewer and both Compare sides say "Download disabled", unblurred (`fv50-301-list.png`, `-grid.png`, `-vc.png`); the corrupted Aug 24 Front says "Can't be opened" (BUG-299).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `0ba6eefd`.
 
 ### BUG-302 [P28B] Leaving Playback on a series with no photos throws "Looking up a deactivated widget's ancestor is unsafe"
 - Severity: Minor
@@ -3370,6 +3404,7 @@ Entry format:
 - Notes (MD-18, 2026-10-20, qa-102): also left Playback of a series whose angles were all removed (BUG-308; 02:27:31 in profile qb's `voyager_errors.log`). Five minutes later the vault's idle-lock timer threw `'_lifecycleState != _ElementLifecycle.defunct': is not true` from `SecureVaultSessionNotifier.lock` → `ConsumerStatefulElement.watch` (02:32:34): the widget whose dispose threw stayed subscribed to the vault session.
 - Notes (2026-10-20, fixed in the working tree, uncommitted): Playback makes its ticker in `initState`, so `dispose` never creates one on an unmounting element. Test: `photo_series_page_test.dart` "Phase 28B" group "BUG-302 …" (fails without the fix).
 - Notes (2026-10-20, verified in the running app, FV-50; build of the working tree on `80012e5`): "FV50 Empty" → Playback ("No photos to play yet.") → Grid: no exception in any run log of the session.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `0ba6eefd`.
 
 ### BUG-303 [P28B] Below about 900 logical px of height the alignment editor overflows (26–74 px) and its buttons cover the Rotation slider; Compare's photos shrink to thumbnails
 - Severity: Minor
@@ -3380,6 +3415,7 @@ Entry format:
 - Notes: 2000×1100 physical (1000×550 logical) overflows too, "BY 59 PIXELS" with the Opacity row (`qa/shots/w9.png`); only maximized (1440×900 logical) fits, where the editor was used for the rest of the phase. Compare and Playback lay out at 2000×1100 (`w2.png`). Scatter on.
 - Notes (2026-10-20, fixed in the working tree, uncommitted): the alignment editor's stage takes what the dialog has left (`Flexible` inside the dialog's content), up to its old size, so the sliders, hint and buttons stay clear; Compare's side by side stacks the photos only when that draws them larger. Test: `photo_series_page_test.dart` "Phase 28B" group "BUG-303 …" (fails without the fix).
 - Notes (2026-10-20, verified in the running app, FV-50; build of the working tree on `80012e5`): window 1440×1040 physical (720×520 logical, `windowManager.setSize`): Align Side · Oct 5 (Opacity row) fits, Copy from previous / Reset / Cancel / Done below the hint, no overflow logged (`fv50-303-align.png`). Compare side by side: A and B 169×225 logical each, side by side (`fv50-frames.dart.txt`); the page scrolls for the rest, as Playback does.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `0ba6eefd`.
 
 ### BUG-304 [P28B] While the Playback scrubber is dragged, the caption above it shows the date where the drag started, not the frame being shown
 - Severity: Cosmetic
@@ -3390,6 +3426,7 @@ Entry format:
 - Notes: `_ScrubberState` sets `_hover` only in `MouseRegion.onHover` (`photo_series_playback.dart:514`), which doesn't fire while a button is held, so the last hover position wins over `widget.index` for the whole drag. Scatter on.
 - Notes (2026-10-20, fixed in the working tree, uncommitted): a drag on the scrubber drops the hover index, so the caption and track follow the playhead until the pointer hovers again. Test: `photo_series_page_test.dart` "Phase 28B" group "BUG-304 …" (fails without the fix).
 - Notes (2026-10-20, verified in the running app, FV-50; build of the working tree on `80012e5`): a mouse drag injected over the VM service (`fv50-scrub.dart.txt`: hover, press at frame 1, move to frame 7, hold 6 s; no real input), grabbed while held: "Sep 7, 2026 · 7 / 11" in the normal colour, matching the photo and its stamp, no hover dot at the press point (`fv50-304-held.png`).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `0ba6eefd`.
 
 ### BUG-305 [MD-18] The photo viewer keeps the check-ins and photos it opened with: a check-in or replacement photo from another device doesn't show until the viewer is closed and reopened
 - Severity: Minor
@@ -3400,6 +3437,7 @@ Entry format:
 - Notes: same class as BUG-260 (media in an open editor). The viewer shows a photo whose row is already tombstoned on this device.
 - Notes (2026-10-20, fixed in the working tree, uncommitted): the viewer reads each snapshot through the detail page's own grouping and keeps its place by check-in id, so it shows a check-in or photo arriving from another device while open, and closes when nothing is left. Test: `photo_series_page_test.dart` "MD-18" group "BUG-305 …" (fails without the fix).
 - Notes (2026-10-20, verified in the running app, FV-51; build of the working tree on `0ba6eef`, qa-107 on `qa` + `qb`): B's viewer open on Oct 12 ("28 / 28"); A replaced its Front and added Oct 19 (`md18-op.sh qa rep_W_20261012_F ci_W_20261019_F`): B's open viewer went to "28 / 29" with a Next arrow and the replaced photo, first "On another device" while A's queue uploaded, then "qa REP F 20261012" (`qa/shots/fv51-305-qb-before.png`, `-after.png`, `-after2.png`).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `8d7ced63`.
 
 ### BUG-306 [MD-18] Two devices replacing the same angle's photo of one check-in at the same time leave two live photos for that angle, and the series counts both
 - Severity: Minor
@@ -3410,6 +3448,7 @@ Entry format:
 - Notes: `PhotoSeriesService.setPhoto` tombstones the images it can see and inserts a new row with a new id; two devices racing can't see each other's insert, and nothing on pull enforces one live image per (check-in, angle). Same root pattern as BUG-241's offline/concurrent edits, but here the two rows don't even conflict (different ids).
 - Notes (2026-10-20, fixed in the working tree, uncommitted): a pull of check-in images runs `settlePhotoSeries` (`lib/core/sync/photo_series_settle.dart`) on the check-ins it touched: of two live images of one check-in's angle the newer (`createdAt`, then id) stays and the other is tombstoned, a reference on it handed over. Every device decides the same from the same rows. Test: `photo_series_sync_test.dart` "MD-18: two devices at once" "BUG-306 …" (fails without the fix).
 - Notes (2026-10-20, verified in the running app, FV-51; build of the working tree on `0ba6eef`, qa-107 on `qa` + `qb`): `md18-op.sh both rep_W_20260914_F` (B 121 ms later): one live Front image on both, B's (`4af3393c…`), A's and the original tombstoned; both devices' rows identical.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `8d7ced63`.
 
 ### BUG-307 [MD-18] A check-in saved into an angle that another device removed meanwhile keeps a live photo on the removed angle: invisible, but counted in the series' photos and uploaded
 - Severity: Minor
@@ -3422,6 +3461,7 @@ Entry format:
 - Notes (2026-10-20, verified in the running app, FV-51; build of the working tree on `0ba6eef`, qa-107 on `qa` + `qb`): B Force offline, A removed mdprog's S (`rmangle_P_s`), B checked in Oct 8 with F, S and B, B back online: Oct 8's S image tombstoned on both, F and B live; outboxes 0.
 - Notes (2026-10-20, follow-up, uncommitted): the open check-in dialog follows the live angles: one removed on another device leaves the stepper, with any photo picked for it, staying on the step on screen, and the dialog says "<angle> was removed on another device." With none left it shows only that, and Save stays off. An offline device still can't know; the settle pass covers that. With the series deleted, it says "This series was deleted on another device." Tests: `photo_series_page_test.dart` "BUG-307: an angle removed elsewhere leaves the open check-in, with its photo" and "BUG-307: the series deleted elsewhere empties the open check-in, and says so".
 - Notes (2026-10-20, verified in the running app, FV-52; qa-108 on `qa` + `qb`): A removed F while B's dialog was on S with F picked → "S · 1 of 1", the message, F's photo dropped; the saved check-in had one live image, on S, on both. A deleted the series mid-check-in → only the message, Save off.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `8d7ced63`.
 
 ### BUG-308 [MD-18] Two devices each removing a different angle of a two-angle series at the same time leave it with no angles: the page then can't take a check-in, Playback is blank, and the old check-ins still count
 - Severity: Minor
@@ -3432,6 +3472,7 @@ Entry format:
 - Notes: the last-angle rule is only a check in the dialog; `saveAngles` accepts a list that keeps other angles, and the merge of two such saves removes both.
 - Notes (2026-10-20, fixed in the working tree, uncommitted): after a pull of angles, a live series left with no live angle gets back the angle removed last (latest stamp, then id) with the images removed with it. Test: "BUG-308 …" (fails without the fix).
 - Notes (2026-10-20, verified in the running app, FV-51; build of the working tree on `0ba6eef`, qa-107 on `qa` + `qb`): `wrm` on a fresh two-angle series ("Two2", A 1 ms later): both angles ended live on both devices with all photos. A's removal of L also renumbered R (a live write of R, later than B's tombstone of it), and B, hearing A's tombstone of L alone, revived L. So neither removal stuck, but the series kept its angles and the two devices agree. (The first try, on "MD18 Two", ran only B's side: A's eval timed out during its upload backlog.)
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `8d7ced63`.
 
 ### BUG-309 [MD-18] Two devices reordering a series' angles at the same time can give two angles the same place, and the devices then show the angles in different orders for good
 - Severity: Minor
@@ -3442,6 +3483,7 @@ Entry format:
 - Notes: same class as BUG-250 (workout planner cards); each angle's `sort_order` merges on its own.
 - Notes (2026-10-20, fixed in the working tree, uncommitted): angles tied on `sortOrder` (and `createdAt`) list by id, and the series cover takes the listing's order, so a tie reads the same on every device (BUG-250's fix). Not fixed: two reorders at once still tie, decided by id rather than by either move. Test: "BUG-309 …" (fails without the fix).
 - Notes (2026-10-20, verified in the running app, FV-51; build of the working tree on `0ba6eef`, qa-107 on `qa` + `qb`): `md18-op.sh both wreorder_W` (10 ms apart): Side 0, Back 0, Front 1 on both, and both list Side, Back, Front (tile dots and grid).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `8d7ced63`.
 
 ### BUG-310 [MD-18] A check-in saved on a device that was offline while another device reset the vault is thrown away on reconnect without a word, although Secure Notes tells the user in the same case
 - Severity: Minor
@@ -3452,6 +3494,7 @@ Entry format:
 - Notes: the hold-back that counts lost secure notes doesn't count photo check-ins.
 - Notes (2026-10-20, fixed in the working tree, uncommitted): `retireVaultBlobs` counts a retired blob whose files only this device held (not `uploaded`), parks it as `failed` with "Sealed under a vault reset on another device." so it is counted once and never sent, and adds it to the new device-local `lost_photo_count` (schema v161). Both unlock prompts (the inbox's and the Photos card) say "… so N photos made on this device weren't kept."; unlocking clears it. Tests: `photo_series_sync_test.dart` "BUG-310 …", `photo_series_page_test.dart` "MD-18" "BUG-310 …" (the first fails without the fix).
 - Notes (2026-10-20, verified in the running app, FV-51; build of the working tree on `0ba6eef`, qa-107 on `qa` + `qb`): B Force offline checked in Oct 26 with F + S and a note; A reset (`md18-reset.dart.txt`, `fv51reset`); after 80 s B back online: B `lost_photo_count` 2, its two blobs parked with the reason, A 0; B's card: "The vault was reset on another device, so 2 photos made on this device weren't kept." (`fv51-310-qb-card.png`); unlocking there cleared it. That unlock logged "Cannot use \"ref\" after the widget was disposed" (the card is gone once the session opens); the counts are now cleared before the unlock, and after a rebuild the card unlock logged nothing (`fv51-310-qb-unlock3.png`).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `8d7ced63`.
 
 ### BUG-311 [MD-18] A check-in deleted on one device while another edits it comes back without its photos: it is live again but shows nowhere, counts as missed, and its photos can't be restored from the Trash
 - Severity: Minor
@@ -3462,6 +3505,7 @@ Entry format:
 - Notes: `deleteCheckIn` tombstones the check-in and its images in one batch, but the merge decides each row on its own; an edit of the check-in revives only that row.
 - Notes (2026-10-20, fixed in the working tree, uncommitted): the settle pass gives a live check-in with no live image back the images deleted last on live angles, so a check-in kept by a later edit keeps its photos; a delete made later takes them with it as before. Tests: two "BUG-311 …" (the first fails without the fix).
 - Notes (2026-10-20, verified in the running app, FV-51; build of the working tree on `0ba6eef`, qa-107 on `qa` + `qb`): B Force offline deleted Weekly Oct 5, A then edited its note, B back online: the check-in live (v1, A's note) with both photos live (v2) on both; it shows in the grid with its note mark.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `8d7ced63`.
 
 ### BUG-312 [MD-18] A steady stream of check-ins from another device drops the receiving device to 15–22 fps and ~2 cores while it has a series open
 - Severity: Minor
@@ -3472,6 +3516,7 @@ Entry format:
 - Notes: BUG-281's class for Photos: every change rebuilds the whole series snapshot and the detail page around it. Debug-build numbers.
 - Notes (2026-10-20, fixed in the working tree, uncommitted): a live-sync pull of the Photos collections (and `vault_blobs`) reloads only conflicts, the trash and the vault header, not every data provider: the Photos pages read a stream of the database. Test: `live_sync_narrow_reload_test.dart` "a remote photo check-in …" (fails without the fix: 2 reloads).
 - Notes (2026-10-20, verified in the running app, FV-51; build of the working tree on `0ba6eef`, qa-107 on `qa` + `qb`): MD-18.20's load (100 check-ins from A, one per ~2.2 s; B on "MD18 Daily", 235 → 335 check-ins, two tiles revealed; debug build): B 42–51 fps, 11–22 frames over 16.7 ms per 10 s, slowest build 72–165 ms, 0.9–1.3 cores (was 15–22 fps at 1.6–2.1 cores); 60 fps within 10 s of the end. **Partly fixed**: each arrival still rebuilds the series snapshot and the detail page once (one ~100 ms debug build).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `8d7ced63`.
 
 ### BUG-313 [MD-18] The Dev full check says it is safe to wipe while a vault photo's ciphertext never reached Storage
 - Severity: Minor
@@ -3483,6 +3528,7 @@ Entry format:
 - Notes (2026-10-20, fixed in the working tree, uncommitted): with the Photos repository, the full check also lists each live vault blob whose files only this device holds (`localOnly`, `pending`, `uploading`, `failed`) as a `vault_blobs` gap, as sign-out's count does. Not covered: images (`media_assets`) the same way. Test: `full_sync_check_test.dart` "a vault photo whose files never reached Storage is a gap".
 - Notes (2026-10-20, verified in the running app, FV-51; build of the working tree on `0ba6eef`, qa-107 on `qa` + `qb`): A: full check `safe=true gaps={}`; one blob parked `failed` (`fv51-park.dart.txt`, library `features/settings/media_storage_dialog.dart`): `safe=false gaps={vault_blobs: 1}`; requeued and uploaded (`fv51-unpark.dart.txt`). Both devices `safe=true` at the end.
 - Notes (2026-10-20, follow-up, uncommitted): images (`media_assets`) now count the same way: with the media repository, each live asset this device holds (`download_state present`) in `localOnly`, `pending`, `uploading` or `failed` is a `media_assets` gap ("file not in Storage (…)"). Another device's unsent image is not, as in sign-out's count. These two tables are the only files that go to Storage. Test: `full_sync_check_test.dart` "an image whose file never reached Storage is a gap". Not yet run in the app.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `8d7ced63`.
 
 ### BUG-314 [GAIA-P1] A fresh install's first-run Gaia chats lose their context after a restart
 - Severity: Major
@@ -3491,6 +3537,7 @@ Entry format:
 - Expected: the session is keyed by this device's id and resumes after the restart.
 - Actual: the key's device id (`d9c9b509…` on A, `f05aa3d1…` on B) matches no device (`810b54f6…`, `014fa714…`). After the restart Gaia starts a new native session and Claude has no earlier turns ("NONE. This is my first reply…"). `main.dart`'s bootstrap and `VoyagerApp._attachGaia` both call `ensureDeviceId` while no id is saved; each mints one, the save keeps one, and `GaiaHost` keeps the other for the whole run. A chat started once the id is saved resumes fine (codeword recalled after a restart).
 - Notes (2026-10-25, fixed in the working tree, uncommitted): `ensureDeviceId` shares one call in progress. Test: `ensure_device_id_test.dart` (fails without the fix: two different ids). Verified in the running app on fresh profile `qc`: the session key equals `device_id` (`2e969115…`).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `10ea41e8`.
 
 ### BUG-315 [GAIA-P1] Gaia's notifications are missing from Notification history
 - Severity: Minor
@@ -3499,6 +3546,7 @@ Entry format:
 - Expected: the toast is listed: the screen promises "Every notification shown on this device in the last 30 days".
 - Actual: not listed. The toast goes straight to `ReminderOsNotifier.showNow`, which records nothing; only the reminder engine and in-app toasts write the history.
 - Notes (2026-10-25, fixed in the working tree, uncommitted): a shown Gaia toast is recorded with origin "Gaia", its title as the message and its body as the detail. Verified on `qc`: both runs listed (`qa/shots/p1fix-history-qc.png`).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `10ea41e8`.
 
 ### BUG-316 [GAIA-P2] A standalone command picked from the `/` palette is never sent
 - Severity: Major
@@ -3508,6 +3556,7 @@ Entry format:
 - Actual: the composer is left holding `/ping` with the palette still open over it, and nothing is sent; Ctrl+Enter and the send button do the same. Reproduced on a fresh companion in the foreground (`qa/shots/p2-fg-ping.png`). `_ComposerState._pick` sets the draft to `/ping` and calls `_send`, which sees the palette still matching `/ping` and calls `_pick` again instead of sending. After the first attempt (in bg mode) the composer no longer took focus, even in the foreground, until the companion was restarted; the window had also been minimized meanwhile, so the link to this bug isn't proven.
 - Notes: a command with arguments (`/shout hello brave world`) expands and sends correctly; it's stored as the expansion.
 - Notes (2026-10-25, fixed in the working tree, uncommitted): a picked standalone command goes straight to sending (`_ComposerState._submit`, the part of `_send` after the palette), so the palette can't pick it again. Verified in the running app (qa-121 on `qa`, companion driven in bg mode): `/pi` + Enter and `/pi` + a click on the `/ping` row each sent "Reply only with the word PONG." in a new chat and got "PONG"; the composer was left empty and focused (`qa/shots/p316fix-reply.png`).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `05b3ca29`.
 
 ### BUG-317 [GAIA-P2] A chat whose first turn failed on "Not logged in" can never be continued
 - Severity: Minor
@@ -3518,6 +3567,7 @@ Entry format:
 - Notes (2026-10-25, fixed in the working tree, uncommitted): a failed turn's session isn't recorded, so the next turn starts a new session (with the chat handed over) rather than resuming it. Test: `gaia_controller_test.dart` "BUG-317 …" (fails without the fix). Verified in the running app (qa-121 on `qa`): config folder set to an empty folder, a new Quick (Claude Code, Haiku) chat failed "Not logged in · Please run /login" and left `agentSessions` empty; folder cleared, the next turn in the same chat answered "TWO" and saved its session (`a757139c…`).
 - Notes (2026-10-25, narrowed after review, uncommitted): only a new session that failed before any reply text or tool is left unsaved. A failed turn on the chat's own session keeps it with `lastSeq` past the turn, and a new one that did work first is kept. A resume that finds no session (Claude Code: an `error_during_execution` result with the asked-for id and no `init`, checked against CLI 2.1.310) drops the stored session (saved before anything else, so a retry that dies still leaves it gone) and reruns the message once as a new session, handed the chat; if that fails too, the reply's error says so ("This chat's earlier session wasn't found, and starting a new one failed too: …") and nothing more is tried. Chats already stuck this way recover on their next message. Tests: `gaia_controller_test.dart` "a resume that finds no session …" (2), "a resumed session that fails a turn is kept, past it", "a new session that fails after doing work is kept".
 - Notes (2026-10-25, in-app check, qa-121 on `qa`, debug build of the working tree): the first run found the retry reusing the dying `--resume` process (Claude Code prints the result, then exits 1, so the runner had kept it as the chat's live process), and the retry failed "Claude Code exited (code 1): No conversation found…". `ClaudeCodeRunner` now never reuses a process that had no `init`. Rebuilt, all passed (driven through `gaia.ps1 ceval` `GAIA.send`, config folder set through the Gaia repository): (1) chat `75f8a1b4`, its stored session swapped for a made-up id, answered "THREE" on one send, with no failed turn added, and saved the new session `a6247f7c@7`; (2) a new chat under an empty config folder failed "Not logged in" and saved no session; (3) the same old chat under the empty folder showed "This chat's earlier session wasn't found, and starting a new one failed too: Not logged in · Please run /login" and dropped its session; with the folder cleared, both chats answered ("TWO", "FIVE") and the main instance's DB holds their new sessions. No exceptions in the run log.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `05b3ca29`.
 
 ### BUG-318 [GAIA-P2] The `/` palette throws a ListTile assertion on every build
 - Severity: Cosmetic
@@ -3526,6 +3576,7 @@ Entry format:
 - Expected: no framework errors.
 - Actual: the companion's log fills with "ListTile background color or ink splashes may be invisible": `_Palette` puts its ListTiles straight inside a coloured DecoratedBox, so their selected highlight and ink splash paint on the Material behind it and are hidden.
 - Notes (2026-10-25, fixed in the working tree, uncommitted): the palette's list sits in a transparent `Material` inside the decoration. Verified in the running app: the highlighted row now shows (`qa/shots/p316fix-palette.png`), and the companion log of that run has no "ListTile background color" lines (the two Phase 2 logs had 60 and 45).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `05b3ca29`.
 
 ### BUG-319 [GAIA-P0] A second settings save within about a second doesn't notify settings listeners (Gaia keeps the old accent)
 - Severity: Minor
@@ -3544,6 +3595,7 @@ Entry format:
 - Notes: the card otherwise works (allow, typed deny, Deny button; see the pass notes in PROGRESS.md).
 - Notes (2026-10-28, fixed in the working tree, uncommitted): the `SelectableText` now has `minLines: 1`, so the box grows with the command up to eight lines. Not yet checked in the app.
 - Notes (2026-11-12, verified in the running app): `gaiaqa` (qa-128, Haiku), the steps above: the box is one line tall around `echo gaia-perm-one` (`qa/shots/b320-card-oneline.png`); Allow ran it. The eight-line cap with a long command wasn't seen: the companion window showed an empty "New chat" while that turn's card was pending in the controller, so the grab never showed the card (not investigated; the turn was stopped).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `3a7561d2`.
 
 ### BUG-321 [GAIA-P7] With two desktops online, drain loops: one queued prompt becomes hundreds of queue rows and repeated real sends
 - Severity: Critical
@@ -4076,6 +4128,7 @@ Entry format:
 - Redo on the OnePlus 12R (2026-11-22, qa-129): the same error on the first launch of a fresh install.
 - Notes (2026-11-24, M1): still logged at every launch (build `33a2fd84`).
 - Notes (fixed 2026-11-25, uncommitted): `main.dart` now calls `hotKeyManager.unregisterAll()` only on Windows (`devProfile == null && isWindows`), the only platform with a hotkey service, so nothing touches the plugin's event channel elsewhere. No unit test (the error needs the Android plugin registry). On the phone (OnePlus 12R, debug build of `60b4b91e` + uncommitted work, qa-130, 2026-11-25): two launches (signed in, then signed out after `pm clear`), and `voyager_errors.log` held only the APP START line each time; the run log had no `MissingPluginException`. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `52b8cb90`.
 
 ### BUG-385 [M0] On a 794 dp tall phone the journal editor's body collapses to nothing while the soft keyboard is up, so text is typed blind
 - Severity: Major
@@ -4087,6 +4140,7 @@ Entry format:
 - Notes (2026-11-24, M2): also without the keyboard in landscape (361 dp tall, expanded shell): the journal editor's body box disappears entirely and the run log shows `A RenderFlex overflowed by 2.9 pixels on the bottom` (`m2-land-journal.png`); the text is still there after rotating back.
 - Notes (2026-11-25, M3): in landscape with the keyboard up the body is gone and the editor shows "BOTTOM OVERFLOWED BY 140 PIXELS" (and 57 px in the entry list) (`m3b-rot.png`); text, caret and the word being composed survive the rotation. Gboard's emoji panel is taller than its keys, so even at `wm density 440` (where the body shows three lines with the keys up) the body collapses again under it (56 px overflow, `m3b-gboard-emoji2.png`).
 - Notes (fixed 2026-11-25, uncommitted): both editors' bodies were an `Expanded` in a fixed-height column, and the rows around them (back bar, Title, Mood/date, quote: ~355 dp in Journal, ~240 dp in Dreams) took more than was left. Each editor now sits in a `SingleChildScrollView(primary: false)` holding a box of `max(available height, floor)` (`_journalEditorMinHeight` = 440 in `journal_page.dart`, `DreamSplitLayout.minEditorHeight` = 340 in `dream_journal_page.dart`). Below the floor the header rows scroll away and the caret is scrolled into view; above it nothing changes. The floors are under the editor height at the smallest desktop window, so desktop never reaches them. The tree is the same with the keyboard up or down, so the body field isn't remounted and keeps focus. The "57 px in the entry list" in landscape was the rail beside it, not the list; `_VoyagerNavigationRail` (`app_shell.dart`) scrolls below 260 dp the same way. Test: `editor_soft_keyboard_bug385_test.dart` (journal portrait under a 360 dp emoji panel, journal landscape with a 200 dp keyboard, Dreams landscape with 200 dp): all three fail on the old code (66, 178 and 61 px overflows), pass now. On the phone (OnePlus 12R, debug build of `60b4b91e` + uncommitted work, qa-130, 2026-11-25): New entry with the keyboard up shows the body box and no band (`qa/shots/fx385-entry-kbd.png`); tapped the body and typed 46 characters, all visible with the caret, the header scrolled up a little (`fx385-body-typed.png`); landscape without the keyboard shows the body (`fx385-land.png`); landscape with the keyboard shows the body, its text and caret (`fx385-land-kbd.png`). No overflow in the run log or `voyager_errors.log`. Dreams and Gboard's emoji panel were checked in widget tests only. **Fixed and verified** (Journal on the phone).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `52b8cb90`.
 
 ### BUG-386 [M0] Opening the soft keyboard on any page makes the kept-alive Calendar page throw `Invalid argument(s): 0.0`
 - Severity: Minor
@@ -4097,7 +4151,9 @@ Entry format:
 - Notes: error-log noise on every keyboard opening hides real errors in later phases. M8 should check the Calendar page with the keyboard up (its event panel has text fields). Not fixed (audit rule).
 - Notes (2026-11-24, M1): reproduced on qa-130: Search autofocuses its field when opened from More, which raises the keyboard, and the run log showed `Invalid argument(s): 0.0` at once.
 - Notes (fixed 2026-11-25, uncommitted): `calendarMorphMonthDayLayoutSize` (`calendar_day_grid.dart`) clamps to `max(0, innerCellHeight)`, so a cell squeezed below its margin and padding gives a zero-size day instead of throwing. Test: `calendar_month_cell_small_window_test.dart` "a cell squeezed below its margin and padding gives frozen morph metrics instead of throwing (BUG-386)" (`clamp(0, -4)` throws on the old code). On the phone (OnePlus 12R, debug build of `60b4b91e` + uncommitted work, qa-130, 2026-11-25): the keyboard opened four times (journal title, body, landscape body, login fields) with Calendar built offstage; no `Invalid argument(s): 0.0` in the run log or `voyager_errors.log`. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `52b8cb90`.
 
+- Notes (2026-12-02, MOBILE_TEST_PLAN.md M8, OnePlus 12R, qa-130): not seen this session: no `Invalid argument` in any of the seven run logs, with the keyboard opened many times on Calendar (event panel, import, new calendar) and on other pages.
 ### BUG-387 [M1] The login page can't scroll, so with the keyboard up, in landscape, or at small sizes its buttons and error line are cut off
 - Severity: Major
 - Found: 2026-11-24, MOBILE_TEST_PLAN.md M1 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug APK of `33a2fd84` + uncommitted `lib/features/gaia/companion/gaia_text_field_studies.dart`; signed out)
@@ -4106,6 +4162,7 @@ Entry format:
 - Expected: the card scrolls (or shrinks) so every control and the error line stay reachable with the keyboard up and in landscape (MOBILE_TEST_PLAN.md M1: "the password field and Sign in button stay reachable (scroll or resize)").
 - Notes: at the phone's own size without the keyboard it fits. Workarounds: the keyboard's ✓ submits, and Back hides the keyboard; in landscape there's none for Create account. The rail shell in landscape doesn't apply here (the login page has no shell). Not fixed (audit rule).
 - Notes (fixed 2026-11-25, uncommitted): the login card is now `SafeArea` → `Center` → `SingleChildScrollView`, so it scrolls when it doesn't fit and stays clear of the status bar. Test: `login_page_keyboard_test.dart` "every control stays reachable on a short phone with the keyboard up (BUG-387)" (360×640 dp, 300 dp keyboard: no overflow, Create account scrolled to and tapped); fails on the old code. On the phone (OnePlus 12R, debug build of `60b4b91e` + uncommitted work, qa-130, 2026-11-25), signed out: Email focused with the keyboard up, the card sits below the status bar with every button above the keyboard; landscape without the keyboard, Sign in shows at first and a swipe scrolls Continue with Google and Create account into view (`fx387-land.png`, `fx387-land-scrolled.png`). Not rechecked: 360×640 and font scale 2.0 on the device (widget test only). **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `52b8cb90`.
 
 ### BUG-388 [M1] The login e-mail field gets a plain-text keyboard with autocorrect, and its ✓ submits the form instead of moving to Password
 - Severity: Minor
@@ -4115,6 +4172,7 @@ Entry format:
 - Expected: e-mail keyboard (`TextInputType.emailAddress`, no autocorrect) with a Next action that moves to Password (MOBILE_TEST_PLAN.md M1 IME item); ideally autofill hints so a password manager can fill both.
 - Notes: a hardware Tab (`keyevent 61`) does move to Password, and Enter in Password submits. Gboard offered no password-manager suggestions on either field. Not fixed (audit rule).
 - Notes (fixed 2026-11-25, uncommitted): Email is `TextInputType.emailAddress` with `TextInputAction.next` and `AutofillHints.email`; its action moves to Password while Password is empty and submits otherwise (desktop Enter behaves the same way). Password has `AutofillHints.password`. `LabeledTextField` gained an `autofillHints` parameter and turns the keyboard's autocorrect off for an e-mail field. Test: `login_page_keyboard_test.dart` "Email takes an e-mail keyboard with no autocorrect, and its action moves to Password instead of submitting (BUG-388)"; fails on the old code. On the phone (OnePlus 12R, debug build of `60b4b91e` + uncommitted work, qa-130, 2026-11-25), signed out: Email focused → `inputType=0x21 imeOptions=0x2000005` (e-mail address, no auto-correct flag, Next); Gboard shows the @ key and a Next arrow, and offers the device's Google address as autofill (screenshot deleted: personal data). Enter → focus in Password (`inputType=0x80081`, Done), no "Email and password are required." line. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `52b8cb90`.
 
 ### BUG-389 [M1] Long-press in a login field offers Add to dictionary / Add snippet (no Copy or Paste), and Add to dictionary saves the typed e-mail into the previous account's data
 - Severity: Minor
@@ -4124,6 +4182,7 @@ Entry format:
 - Expected: the login fields use the standard text toolbar (Copy/Paste/Select all), and nothing writes user data while signed out.
 - Notes: the same word menu replaces Paste in the journal body (seen in M0, `m0-longpress.png`; M3 checks it there). Gboard's clipboard chip still pastes. Not fixed (audit rule).
 - Notes (fixed 2026-11-25, uncommitted): `LabeledTextField` has a `standardContextMenu` flag that gives the field the platform's own toolbar (`AdaptiveTextSelectionToolbar.editableText`) instead of Voyager's word menu; both login fields set it, so the page no longer offers Add to dictionary or Add snippet, and nothing on it can write user data while signed out. The journal body's menu (M3) is unchanged. Test: `login_page_keyboard_test.dart` "a long press in Email offers the standard Copy/Select all toolbar, not the word menu (BUG-389)"; fails on the old code. On the phone (OnePlus 12R, debug build of `60b4b91e` + uncommitted work, qa-130, 2026-11-25), signed out: long-press in Email shows Cut, Copy, Paste, Share, Select all (`fx389-longpress.png`). **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `52b8cb90`.
 
 ### BUG-390 [M1] First visit at 361 dp: the Calendar, LeetCode and Jobs headers overflow to the right
 - Severity: Minor
@@ -4133,7 +4192,10 @@ Entry format:
 - Expected: the compact headers fit 361 dp (they wrap, scroll or shorten), with no FlutterError.
 - Notes: cosmetic squeezes on the same visit, no error: Finance's "Analytic s" tab label wraps mid-word and "+$0.00 vs last m…" is cut; Workout's week columns wrap "Res t". M7/M8/M10/M11/M13 own these pages. Not fixed (audit rule).
 - Notes (fixed 2026-11-25, uncommitted): Calendar: the toolbar's left group (`calendar_page.dart`) is a `Wrap` instead of a `Row`, so on a phone the calendar picker drops to a second line (one line, as before, wherever it fits). LeetCode: on compact widths the tab row uses the icon-only cheat-sheet button and the two tabs drop their icons (`leetcode_page.dart`). Jobs: "Include archived" is `Flexible` and wraps (`jobs_header.dart`). Desktop renders pixel-identical at 624 and 1100 px. Test: `narrow_window_overflow_test.dart` "BUG-390: the Calendar, LeetCode and Jobs headers fit a 361 dp phone"; fails on the old code with the 164 / 76 / 15 px overflows. With the dev-only "Instant Switch" on, Calendar's right group still overflows 3.1 px at 361 dp (off on a fresh account; not fixed). On the phone (OnePlus 12R, debug build of `60b4b91e` + uncommitted work, qa-130, 2026-11-25): Calendar (`fx390-calendar.png`), LeetCode (`fx39x-leetcode.png`) and Jobs (`fx39x-jobs.png`) fit, no overflow in the run log. The Finance and Workout squeezes in the notes are untouched. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `52b8cb90`.
 
+- Notes (2026-12-02, MOBILE_TEST_PLAN.md M8): the toolbar fix holds in Month view at 361 dp; Week view's period row still overflows (BUG-602), and at font 2.0 it overflows 154 px (BUG-609).
+- Notes (2026-12-03): both fixed, see BUG-602 and BUG-609.
 ### BUG-391 [M1] Life's first-run labels overlap into an unreadable heap at 361 dp
 - Severity: Minor
 - Found: 2026-11-24, MOBILE_TEST_PLAN.md M1 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug APK of `33a2fd84` + uncommitted `lib/features/gaia/companion/gaia_text_field_studies.dart`; fresh account qa-130, no birth date)
@@ -4142,6 +4204,7 @@ Entry format:
 - Expected: the first-run prompt is legible (one clear "Set your birth date in Settings", or labels that fit the width).
 - Notes: with a birth date the values are short and may fit; M12 checks the page with data. Not fixed (audit rule).
 - Notes (fixed 2026-11-25, uncommitted): when the labels have no leader lines (phone widths) and there is no birth date, the page shows one centred "Set your birth date in Settings" above the labels, and each placeholder value is "—" (`life_tracker_page.dart`; `stat_leader_label.dart`'s label font made public for it). Desktop keeps the sentence on each label. Test: `life_settings_fixes_test.dart` group "BUG-391 no birth date" (a phone says it once: five copies on the old code; a desktop keeps it on each label). On the phone (OnePlus 12R, debug build of `60b4b91e` + uncommitted work, qa-130, 2026-11-25): one legible prompt above the labels, no overlap (`fx39x-life.png`). The stat names themselves still wrap at 361 dp ("[ KILOM / ETRES ]"), left to M12. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `52b8cb90`.
 
 ### BUG-392 [M2] Android Back on any page but the first, and in the Journal/Dreams editor, quits the app instead of stepping back
 - Severity: Major
@@ -4152,6 +4215,7 @@ Entry format:
 - Cause (by VM eval): the `StatefulShellRoute` is nested inside the outer `ShellRoute` that adds `DesktopWindowFrame` (`app_router.dart`, since `0acb5916`). AppShell's `PopScope(canPop: false)` therefore registers on a route of the outer shell's navigator, not the root one: `identical(ModalRoute.of(appShell).navigator, routerDelegate.navigatorKey.currentState)` = false, and neither navigator can pop. go_router's `popRoute` finds no branch navigator that can pop, calls `maybePop` on the root navigator, whose only route has no `PopScope`, so it reports "not handled" and the framework calls `SystemNavigator.pop`. `onPopInvokedWithResult` never runs, so neither `ShellBackInterceptors` nor the go-home step is reached.
 - Notes: every Back step that goes through `_handleSystemBack` is affected: the Journal and Dreams editors' interceptors and the section → home step. Not fixed (audit rule).
 - Notes (fixed 2026-11-25, uncommitted): AppShell's `PopScope` is replaced by `_ShellPopScope` (`app_shell.dart`), which registers the same never-pop entry on the route of the navigator the shell sits in (`ModalRoute.of(Navigator.of(context).context)`), the root route go_router's `popRoute` asks. `_handleSystemBack` is unchanged. Test: `shell_navigation_rail_test.dart` "Android Back on another section goes to the first one, with the shell inside the window-frame ShellRoute, rather than closing the app (BUG-392)" (the real nesting, `handlePopRoute`; no `SystemNavigator.pop`, `goBranch(0)`); fails on the old code. On the phone (OnePlus 12R, debug build of `60b4b91e` + uncommitted work, qa-130, 2026-11-25): Back on To-Do (the startup page) → Journal, app still focused (`fx392-back-todo.png`); Journal → New entry, typed, Back (hides the keyboard), Back → the entry list, app still focused (`fx392-back-editor.png`). **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `52b8cb90`.
 
 ### BUG-393 [M2] Navigation pages dialog on a phone: the list can't be scrolled by touch, so the last seven pages can't be hidden or shown; labels break mid-word
 - Severity: Minor
@@ -4161,6 +4225,7 @@ Entry format:
 - Expected: the list scrolls with a swipe on touch (e.g. drag from the ≡ handle only, or a long-press to start a reorder, as Material's touch default does), and labels fit or ellipsize.
 - Notes: hiding and reordering the reachable rows works and the bottom bar and More sheet follow at once. Cancel did discard the accidental reorders. Not fixed (audit rule).
 - Notes (fixed 2026-11-25, uncommitted): on a touch platform (Android, iOS, Fuchsia) each row is a `ReorderableDelayedDragStartListener`, so a reorder starts on a long press and a swipe scrolls, as Material's own touch handles do; desktop keeps the immediate drag. On compact widths the dialog's inset is 16 dp instead of 40, and the labels are one line with an ellipsis as a fallback (`settings_page.dart`). Test: `nav_pages_dialog_touch_test.dart` (361×794, real fonts: a swipe on Journal scrolls the list, the order is unchanged, Calendar / Analytics / LeetCode fit one line); fails on the old code (the swipe doesn't scroll). On the phone (OnePlus 12R, debug build of `60b4b91e` + uncommitted work, qa-130, 2026-11-25): every label on one line (`fx393-dialog.png`); a swipe on the Analytics row scrolled to Settings with the order unchanged (`fx393-swiped.png`). Seen while checking: on Settings → Appearance a swipe that starts on a palette swatch doesn't scroll the page either (swatches are drag targets); not part of this bug, not fixed. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `52b8cb90`.
 
 ### BUG-394 [M2] The Dev overlays ignore the phone's insets: the FPS HUD sits on the status bar, and the cache-status card covers the bottom bar (and blocks its taps) and runs off the right edge
 - Severity: Cosmetic
@@ -4170,6 +4235,7 @@ Entry format:
 - Expected: in the compact shell both overlays clear the status bar and the bottom bar (SafeArea / the bar's height), as they do beside the rail on desktop.
 - Notes: Dev-only overlays, off by default and the Dev page is hidden by default. Not fixed (audit rule).
 - Notes (fixed 2026-11-25, uncommitted): in the compact shell the FPS HUD sits below the status bar and the shell's status strip (`shellCompactStripHeight`, now shared with `_CompactStatusStrip`), and the cache card sits 12 dp in from the left and above the bottom bar (its item height, padding, border and the gesture inset); desktop positions are unchanged (`dev_fps_counter_tile.dart`, `dev_cache_status_tile.dart`). Test: `dev_overlays_phone_insets_test.dart`; fails on the old code. On the phone (OnePlus 12R, debug build of `60b4b91e` + uncommitted work, qa-130, 2026-11-25): Dev page shown, both overlays on, Journal: the HUD is below the clock/inbox strip and the card is above the bottom bar and inside the screen (`fx394-overlays.png`); then both turned off and Dev hidden again. Seen while testing: `fpsMonitorProvider` disposes its controller twice (the provider and `ref.onDispose`), which asserts in debug when the container is disposed while the HUD runs; not fixed. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `52b8cb90`.
 
 ### BUG-395 [M2] Right-click menus have no touch route on Android: a task can't be deleted, moved or sent to the bottom, and a journal entry's Statistics / Change Journal can't be reached
 - Severity: Major
@@ -4179,6 +4245,7 @@ Entry format:
 - Expected: a long-press opens the same menu on touch (or every row offers a visible "⋯" `ContextMenuButton`), as MOBILE_TEST_PLAN.md D4 requires ("no hover-only or right-click-only action left without a touch equivalent").
 - Notes: Settings' palette help text still tells phone users to "right-click one to replace every use of it" (noted in M1 for M21). Not fixed (audit rule).
 - Notes (fixed 2026-11-26, uncommitted): `ContextMenuRegion` (`context_menu.dart`) also opens its menu on a long press from touch or a stylus, with the platform's long-press feedback; a mouse is unchanged. A submenu parent opens its flyout on a tap, since touch has no hover. All ~30 regions get this except one inside a `ReorderableDelayedDragStartListener` (Rankings rows, where a long press lifts the row to reorder): that keeps its drag and still has no touch route to its menu. Test: `mobile_touch_layout_bug395_402_test.dart` "BUG-395 …" (touch opens the menu and its items act, a submenu opens on a tap, a held mouse doesn't open it, a reorderable row keeps its drag); the first two fail on the old code. On the phone (OnePlus 12R, debug build of `52b8cb90` + uncommitted work, qa-130, 2026-11-26): long-press "M2 task 15" showed Star, Mark as completed, Send to bottom, Due today/tomorrow, Pick a date, Move task to ›, Delete task (`fx395-todo-long.png`); "Move task to" opened its list on a tap (`fx395-todo-submenu.png`); Delete task → "Delete task?" → Delete removed it (24 → 23, Undo toast). Long-press on a journal card showed Statistics / Change Journal / Delete without opening the entry, and Statistics opened the stats dialog (`fx395-journal-long.png`, `fx395-journal-stats.png`). Dreams cards use the same region (not re-checked on the phone). **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `4b983182`.
 
 ### BUG-396 [M2] The forecast at 361 dp is a centred dialog, not a phone sheet, and its day cards truncate and overflow
 - Severity: Minor
@@ -4188,6 +4255,7 @@ Entry format:
 - Expected: MOBILE_TEST_PLAN.md M2: "the forecast sheet opens as a phone sheet … the sheet drags down to close", with day cards that fit 361 dp.
 - Notes: today's chart shows only the evening hours (the rest of the day is past), which looks empty at first glance. Not fixed (audit rule).
 - Notes (fixed 2026-11-26, uncommitted): on Android `showWeatherForecastSheet` opens a `showVoyagerSheet` bottom sheet with the standard grab handle, which drags down to close; desktop keeps the dialog. Each day card's content sits in a `FittedBox(scaleDown)` and drops the month below 72 dp wide ("Thu 26"), so nothing is cut and nothing overflows. Test: `mobile_touch_layout_bug395_402_test.dart` "BUG-396 …" (a sheet with a handle, no overflow at 361 dp, a fling closes it); fails on the old code. `weather_forecast_no_location_test.dart` now runs on Windows, since it checks the dialog. On the phone (debug build of `52b8cb90` + uncommitted work, qa-130, 2026-11-26): the forecast opened as a sheet with a handle and all five cards read in full, e.g. "Thu 26 / 6° / 4° / 100%" (`fx396-forecast.png`); the run log had no overflow; a drag down closed it (`fx396-after-drag.png`). **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `4b983182`.
 
 ### BUG-397 [M2] At font scale 2.0 every bottom-bar label overflows
 - Severity: Minor
@@ -4197,6 +4265,7 @@ Entry format:
 - Expected: the bar grows with the text or the labels scale down/ellipsize without overflowing. At 1.3 it fits (`m2-font13.png`); the More sheet at 2.0 is fine (it scrolls).
 - Notes: Not fixed (audit rule).
 - Notes (fixed 2026-11-26, uncommitted): `ShellNavItem` (the bottom bar's and the rail's) caps its label's text scale at 1.3, as Material's own navigation bars do; the item keeps its fixed height. Test: `mobile_touch_layout_bug395_402_test.dart` "BUG-397 …" (361 dp, scale 2.0, no overflow); fails on the old code. On the phone (debug build of `52b8cb90` + uncommitted work, qa-130, 2026-11-26) at `font_scale 2.0`: Journal, Dreams, To-Do, Calendar and More all whole, and no overflow logged (`fx397-font2.png`); font scale set back to 1.0. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `4b983182`.
 
 ### BUG-398 [M2] The bottom bar stays on screen above the soft keyboard and covers the controls under a focused field
 - Severity: Minor
@@ -4206,6 +4275,7 @@ Entry format:
 - Expected: the bar hides while the keyboard is up (the usual Android pattern), so the space above the keyboard belongs to the page and nothing the user needs is hidden (MOBILE_TEST_PLAN.md D3 "soft keyboard open").
 - Notes: seen in M0 too (`m0-kbd.png`); it adds to BUG-385, where the journal body collapses with the keyboard up. Not fixed (audit rule).
 - Notes (fixed 2026-11-26, uncommitted): `ShellBottomNav` moved from the bottom of the compact shell's column into the Scaffold's `bottomNavigationBar` slot (`app_shell.dart`), so the body resizes above the keyboard and the keyboard covers the bar. No widget test (it needs the full `AppShell`). On the phone (debug build of `52b8cb90` + uncommitted work, qa-130, 2026-11-26): with a journal body focused and Gboard up, the bar is behind the keyboard and the editor runs down to the keyboard, body text and caret in view (`fx398-kbd-journal.png`). **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `4b983182`.
 
 ### BUG-399 [M2] Settings on Android shows a "Caps Lock indicator" switch that does nothing there
 - Severity: Cosmetic
@@ -4215,6 +4285,7 @@ Entry format:
 - Expected: hidden on Android like the other desktop-only settings (MOBILE_TEST_PLAN.md M2 "desktop-only pieces absent").
 - Notes: no Start with Windows, folder backups or heat watch appear (checked: Editing and Data tabs). Not fixed (audit rule).
 - Notes (fixed 2026-11-26, uncommitted): the switch shows only on Windows and Linux (`settings_page.dart`), where the indicator draws. On the phone (debug build of `52b8cb90` + uncommitted work, qa-130, 2026-11-26): Settings → Editing reads Vim keybindings, Autocorrect, Text snippets (`fx399-editing.png`). **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `4b983182`.
 
 ### BUG-400 [M2] The finance transaction editor on Android has no grab handle and can't be dragged down to close, unlike VOYAGER_SHEET_DISMISS_HLD's Android rule
 - Severity: Minor
@@ -4226,6 +4297,7 @@ Entry format:
 - Notes (fixed 2026-11-26, uncommitted): the transaction editor opens as `VoyagerSheetKind.editor` (drag on Android only, VOYAGER_SHEET_DISMISS_HLD.md §5) instead of `enableDrag: false`, with a `VoyagerSheetHandle` above the form on Android, outside the form's scroll view (`finance_transaction_modal.dart`). Desktop is unchanged: a dialog with no handle. The subscription editor, the HLD's other finance editor, still has `enableDrag: false` and no handle; not changed here. No widget test. On the phone (debug build of `52b8cb90` + uncommitted work, qa-130, 2026-11-26): the sheet shows the handle (`fx400-txn-open.png`); with the keyboard closed a drag down from the title row closed it, and with the keyboard up a drag from the handle did (from the title row the form scrolls instead); the typed 12 came back as 12.00 on reopening (`fx400-kbd-closed.png`). Found while checking: BUG-411, BUG-412. **Fixed and verified.**
 
 <!-- Last ID: BUG-400. -->
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `4b983182`.
 
 ### BUG-401 [M3] Manual (non-auto) snippets can't be expanded from the soft keyboard at all
 - Severity: Major
@@ -4235,6 +4307,7 @@ Entry format:
 - Expected: SNIPPET.md §7 / the plan: the Space expand key works by soft keyboard.
 - Notes: auto-expanding snippets do expand on Gboard input (caret on `$0` as §4 says); tabstops can't advance without Tab (documented v1 limit, SNIPPET.md §9). Not fixed (audit rule).
 - Notes (fixed 2026-11-26, uncommitted): `SnippetSession` also expands a manual trigger when the text change is a typed space right after it, taking the space with it as the key path does. After a hardware Space that already missed, it asks the same question of the same text and misses again. Tests: `snippet_expansion_test.dart` group "a soft keyboard's Space, which arrives as text (BUG-401)" (a Gboard-style commit, a space typed alone, not with Tab as the expand key, not a pasted space on desktop); the first two fail on the old code. On the phone (debug build of `52b8cb90` + uncommitted work, qa-130, 2026-11-26), with Space as the expand key, tapping Gboard's own q, q, a and space turned `land qqa` into `land Quick answer` with the caret after it (`fx401-expanded.png`). Expand key set back to Tab afterwards. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `4b983182`.
 
 ### BUG-402 [M3] The Text snippets dialog is unusable at phone width: the new-snippet row is crushed and the dialog overflows with the keyboard up
 - Severity: Major
@@ -4244,6 +4317,7 @@ Entry format:
 - Expected: the dialog lays out as a phone sheet/scrolling form; nothing the user needs is hidden under the keyboard.
 - Notes: the long-press Add snippet quick editor fits (its "Expand auto matically" label also breaks mid-word). (2026-11-25) At font scale 2.0 the dialog overflows by 1146 px and the Expand key label breaks one letter per line (`m3b-snip-f2.png`); at tablet size (800 dp) it lays out correctly. Not fixed (audit rule).
 - Notes (fixed 2026-11-26, uncommitted): at compact width the dialog's inset is 12 dp and its content scrolls as a whole (not through `AlertDialog.scrollable`, which measures the content's intrinsic height), Expand key's Tab/Space sits on its own row, and the list no longer picks up the status bar's padding. `SnippetEditor` stacks its fields, checkboxes and buttons below 480 dp wide, which also fixes the quick-add editor's "Expand auto matically". Desktop sizes are unchanged. Tests: `mobile_touch_layout_bug395_402_test.dart` "BUG-402 …" (labels not squeezed, Replacement wider than 200 dp, no overflow with a 330 dp keyboard or at font scale 2.0); all three fail on the old code. On the phone (debug build of `52b8cb90` + uncommitted work, qa-130, 2026-11-26): the dialog fits (`fx402-padding.png`); Add snippet with Gboard up shrinks it above the keyboard with Trigger in view, and a scroll shows Replacement, both checkboxes and Cancel/Save (`fx402-add-kbd.png`, `fx402-add-kbd-scrolled.png`); no overflow logged. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `4b983182`.
 
 ### BUG-403 [M3] App autocorrect rewrites a word the user picked verbatim from Gboard's suggestion strip
 - Severity: Minor
@@ -4254,6 +4328,7 @@ Entry format:
 - Notes: a soft Backspace right after does revert and suppress (`angry ` → `hangry`). Gboard corrects typos it knows itself (`wtih ` → `with`), once, no double correction. Not fixed (audit rule).
 - Notes (cause, 2026-11-26): a listener on the field's controller showed Gboard sends no composing range in this field, and picking the literal "wtih" from the strip arrives as one space inserted after the word, with no key event: exactly what typing a space looks like. Gboard's own Space corrected `wtih` itself, sent as one replacement of the word and the space. So the app can't tell "picked as typed" from "typed a space", and on a soft keyboard its cascade only reaches words the keyboard chose to leave alone.
 - Notes (fixed 2026-11-26, uncommitted): `AutocorrectSession` skips the speculative cascade at a boundary with no key event behind it on a platform without a hardware keyboard: the soft keyboard owns autocorrect there. A stored flagged-word pair still applies, and a hardware keyboard on the phone still gets the cascade. Trade-off: on a soft keyboard the app no longer corrects a typo the keyboard itself lets through. Tests: `autocorrect_session_test.dart` group "a soft keyboard, which sends no key events (BUG-403)"; the first case fails on the old code. On the phone (debug build of `52b8cb90` + uncommitted work, qa-130, 2026-11-26): `wtih` then the strip's literal "wtih" left `wtih end` (before the fix, the same steps turned it into `with`). **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `4b983182`.
 
 ### BUG-404 [M3] Prose fields on Android have no Cut / Copy / Paste / Select all: long-press and double-tap show only the app's word menu
 - Severity: Minor
@@ -4263,6 +4338,7 @@ Entry format:
 - Expected: the standard selection toolbar (MOBILE_TEST_PLAN.md M3 "Selection"), with the word actions added to it. Same root as BUG-389 (login fields).
 - Notes: Not fixed (audit rule).
 - Notes (fixed 2026-11-26, uncommitted): on Android the field's menu is the platform selection toolbar (`AdaptiveTextSelectionToolbar.buttonItems` in `text_field_context_menu.dart`), with the word actions (suggestions, Add to dictionary / Stop flagging, Flag as misspelling…, Add snippet) after Cut/Copy/Paste/Share/Select all and ahead of other apps' "process text" actions; a word with no actions still gets the plain toolbar (`spell_check_field_support.dart`). Desktop is unchanged. Tests: `snippet_quick_add_test.dart` "on Android a long press …" (two cases); both fail on the old code. The existing column-order case now runs on Windows. On the phone (debug build of `52b8cb90` + uncommitted work, qa-130, 2026-11-26): long-press on "phone" showed Cut, Copy, Share, Select all and ⋮ (`fx404-longpress.png`); on the misspelled "antihswer" the ⋮ list starts with Add to dictionary, Add snippet, then the other apps' actions (read through the VM and not screenshotted, since that list names the phone's installed apps). **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `4b983182`.
 
 ### BUG-405 [M3] Ctrl+Z doesn't undo an auto-expanded snippet typed through Gboard
 - Severity: Minor
@@ -4281,6 +4357,7 @@ Entry format:
 - Expected: the full flagged word and replacement are visible (wrap or a second line), the focused field scrolls into view, and nothing overflows with the keyboard up.
 - Notes: add (search field + ✓ IME action or +), rename (pencil → ✓) and remove (trash, no confirm, as DICTIONARY.md says) all work by touch. Tablet size (800 dp) is fine. Same family as BUG-402. Not fixed (audit rule).
 - Notes (fixed 2026-11-26, uncommitted): at compact width the dialog's inset is 12 dp and its content scrolls as a whole (the list stops scrolling on its own and no longer picks up the status bar's padding), the same treatment as BUG-402. A flagged row's `word → replacement` wraps instead of being cut, and the "Flagged" label drops to the next line when it doesn't fit. Desktop sizes are unchanged. Tests: `mobile_touch_bug406_412_test.dart` "BUG-406 …" (no truncated rule at 361 dp; at 360×640 with a 300 dp keyboard nothing overflows and the opened replacement field sits above the keyboard); both fail on the old code. On the phone (debug build of `52b8cb90` + uncommitted work, qa-130): "selfie → selfies" and "thew → chew" read in full (`fx406-dict.png`); the pencil's "Replace … with" field sits whole above Gboard (`fx406-flagedit.png`); at 360×640 dp with the keyboard up the dialog scrolls, no overflow (`fx406-360k.png`). **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `4b983182`.
 
 ### BUG-407 [M3] Journal and Dream journal have no way to add an image on Android
 - Severity: Major
@@ -4290,6 +4367,7 @@ Entry format:
 - Expected: MEDIA.md: every surface takes images on Android: the file picker, or rich-content insertion from the keyboard. To-Do, Study and Rankings have the "Add images" picker strip, which works (below).
 - Notes: by contrast To-Do's "Add images" opened the system picker, two images attached, both reached `media_assets_table` as `uploaded`, and a 34.4 MB PNG was refused with "Image is too large (34.4 MB). The limit is 20 MB." Not fixed (audit rule).
 - Notes (fixed 2026-11-26, uncommitted; Juno chose both routes): on Android the journal and dream editors have an "Add images" button beside Delete that opens the file picker (a held "New dream" is written first, as for a paste), and every image-capable body (`MediaPasteScope.fieldTakesBoth`: journal, dreams, Search's entry dialog) declares `contentInsertionConfiguration` for png/jpeg/webp/heic, so Gboard's clipboard images and stickers attach to the gallery. GIF stays out (MEDIA.md non-goal). MEDIA.md's surface table updated. The journal's metadata row stacks 56 dp sooner on Android to make room; the dream date pill ellipsizes there instead of overflowing. Tests: `mobile_touch_bug406_412_test.dart` "BUG-407 …" (the body offers image insert without GIF and an inserted image becomes a reference; a field beside a gallery offers none). On the phone: the journal row fits at 361 dp (`fx407-journal-row.png`, the date shortens to "Nov 24, 2026 at…"); the picker attached a test image to "M1 qa130 entry" (`fx407-journal-attached.png`) and to a new dream (`fx407-dream-row.png`); `dumpsys input_method` shows `contentMimeTypes=[image/png, image/jpeg, image/webp, image/heic]` on the body; Gboard's sticker tab is enabled (GIF greyed) and an Emoji Kitchen sticker landed in the fan ("2 images"), text untouched. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `4b983182`.
 
 ### BUG-408 [M3] An attached image can't be removed by touch: "Remove image" shows on mouse hover only
 - Severity: Major
@@ -4299,6 +4377,7 @@ Entry format:
 - Expected: MOBILE_TEST_PLAN.md D4: no hover-only action without a touch route; M3 "Remove asks first".
 - Notes: affects every `MediaGalleryStrip` (To-Do, Study cards, Rankings). Same pattern as BUG-395 (right-click only). Not fixed (audit rule).
 - Notes (fixed 2026-11-26, uncommitted): a `MediaGalleryStrip`'s lightbox now has Remove (trash), which asks first ("Remove image … kept for 30 days") and then detaches with the strip's undo toast; the thumbnail's hover ✕ is unchanged on desktop. Covers To-Do, Study cards and Rankings. Test: `mobile_touch_bug406_412_test.dart` "BUG-408 …" (no ✕ without hover; lightbox Remove → confirm → reference gone); fails on the old code. On the phone: "M2 task 22" → tap thumbnail → trash → Remove: the strip drops to one image and "Image removed / Undo" shows; Undo put it back (lightbox back to 2 / 2). The toast sits over the lightbox toolbar for its few seconds. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `4b983182`.
 
 ### BUG-409 [M3] The image lightbox's toolbar sits under the status bar, so its buttons barely respond to taps
 - Severity: Minor
@@ -4308,6 +4387,7 @@ Entry format:
 - Expected: the toolbar is laid out inside `MediaQuery.padding.top`.
 - Notes: not rechecked at the default 560 dpi. Pinch and double-tap zoom couldn't be tested (adb input is one pointer, and the guarded taps are too slow for a double tap): §6b. Not fixed (audit rule).
 - Notes (fixed 2026-11-26, uncommitted): the toolbar sits at 16 dp below `MediaQuery.padding.top`. Test: `mobile_touch_bug406_412_test.dart` "BUG-409 …" (Zoom in and Close below a 40 dp top inset); fails on the old code. On the phone at the default 560 dpi the buttons centre at y≈280 px, below the 140 px status bar (`fx409-lightbox.png`); Zoom in and Close respond to taps at their centres. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `4b983182`.
 
 ### BUG-410 [M3] With Vim on, Normal mode doesn't stop the soft keyboard from typing, and Backspace there moves instead of deleting
 - Severity: Minor
@@ -4317,6 +4397,7 @@ Entry format:
 - Expected: VIM.md: Normal mode doesn't insert, or a soft-keyboard user never ends up in Normal mode with no way to see why typing behaves oddly.
 - Notes: a soft-keyboard-only user can't enter Normal mode (Gboard has no Esc), so this needs a hardware Esc first. `input keyevent` goes through Gboard's composer, so whether a real Bluetooth keyboard's letters reach Vim is in §6b (Juno). Not fixed (audit rule).
 - Notes (fixed 2026-11-26, uncommitted): an edit that reaches a Vim field's `onChanged` outside Insert, and wasn't written by Vim (its writes, undo and redo run inside `suppressTypingRewrites`; a snippet undo from `u` now does too), drops the session to Insert: a soft keyboard sends text, not keys, so Normal mode can't refuse it, but the badge and block caret no longer claim Normal while typing works. Backspace in Normal stays a left motion, as VIM.md documents; on the phone it moved one place (not two). Test: `mobile_touch_bug406_412_test.dart` "BUG-410 …" (Normal `x` stays Normal; an IME value update drops to Insert); fails on the old code. On the phone (Vim on by eval, "M3 vim" entry): Esc → Normal; Gboard x → inserted and mode reads Insert, badge gone; Gboard Enter in Normal → newline and Insert. Test text restored and Vim switched back off. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `4b983182`.
 
 ### BUG-411 [fix pass] Closing a sheet hands focus back to a text field on a hidden page, and the keyboard opens over the current one
 - Severity: Minor
@@ -4326,6 +4407,7 @@ Entry format:
 - Expected: leaving a page drops focus from its fields, so closing a sheet on Finance leaves nothing focused and no keyboard up.
 - Notes: the sheet route restores the focus it found when it opened, which was still the Journal field. Not fixed (audit rule).
 - Notes (fixed 2026-11-26, uncommitted): an off-screen shell branch's descendants can no longer take focus (`_BranchFocusNode.descendantsAreFocusable`), so a route closing over the shell can't hand focus back into a page left since; the page you're on is unaffected. Test: `mobile_touch_bug406_412_test.dart` "BUG-411 …" (field focused, dialog opened, page switched, dialog closed → field not focused); fails on the old code. On the phone, the report's steps with ✕ and with a drag-down: Gboard stays down and `vm.ps1 field` reads NOFIELD both times. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `4b983182`.
 
 ### BUG-412 [fix pass] Back doesn't close the transaction editor's date popover
 - Severity: Minor
@@ -4335,6 +4417,7 @@ Entry format:
 - Expected: Back closes the top popover first (MOBILE_TEST_PLAN.md D4: "it closes the top sheet, dialog, menu or sub-view first").
 - Notes: seen once; other date popovers not checked. Not fixed (audit rule).
 - Notes (fixed 2026-11-26, uncommitted): the date picker's key handler claimed every key, Android's Back (`LogicalKeyboardKey.goBack`) included, so the embedder never turned it into a route pop. It now lets Back through, as it does Esc. This is `DateSelectorPopover`, so every date popover gets it. Test: `mobile_touch_bug406_412_test.dart` "BUG-412 …" (the handler ignores goBack; a route pop closes the popover); fails on the old code. On the phone: Back closes the popover and leaves the sheet open. Closing the popover then hands focus back to the amount field and raises the keyboard (BUG-413), so a second Back is spent on the keyboard. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `4b983182`.
 
 ### BUG-413 [fix pass] Closing a popover in the transaction editor raises the keyboard again
 - Severity: Minor
@@ -4346,6 +4429,7 @@ Entry format:
 - Notes (2026-11-26, Mobile M5, OnePlus 12R): more places where closing a route raises the keyboard: the journal's date-and-time picker "Done" (the Title had focus before; BUG-422), Back from Browse quotes (back in Edit quote with Gboard up), and opening an entry from the On This Day card (the Title takes focus with the keyboard up, while a tap on a list row opens the editor with the keyboard down).
 - Notes (2026-11-27, Mobile M7, OnePlus 12R, `5265a97f`, qa-130): same in the To-Do edit panel. Closing the date picker with Gboard's ✓ in its time field focused Add subtask and raised the keyboard; picking from the repeat menu (Custom… → Done) and the bell menu each re-raised the keyboard on Notes (`qa/shots/m7-18-time2.png`, `m7-24-bell.png`, `m7-28-bell-on.png`).
 - Notes (fixed 2026-11-28, uncommitted): on Android a popup route (popover, menu, dialog, sheet) opening over a text field whose soft keyboard is down now unfocuses that field first (`PopupRouteObserver`, `popup_route_observer.dart`), so the route has no field to hand focus back to when it closes. A field with the keyboard up keeps its focus and gets the keyboard back, as before. Test: `mobile_touch_bug413_423_test.dart` "BUG-413 …" (2; the keyboard-down case fails on the old code). On the phone (qa-130, debug build of `c97a96ae` + this pass, 2026-11-28): Finance → + → Back → Today → Back, and → Today → a tap outside: Gboard stayed down (`mInputShown=false`) both times. To-Do panel with the Title focused and Gboard put away: date picker Done, the bell menu (1 hour before), Repeat → Custom… → Done, and Gboard's ✓ in the picker's time field each left Gboard down and no field focused (`vm.ps1 field` NOFIELD). Journal date chip → Done: same. Edit quote with Gboard put away → Browse quotes → Back, Back: back in Edit quote with Gboard down. Not checked: the On This Day card path (no memory for qa-130 on Nov 28). **Fixed and verified** (except the On This Day path).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `1a3806eb`.
 
 ### BUG-414 [fix pass] With the keyboard up, a journal body with images scrolls its text out of view
 - Severity: Minor
@@ -4355,6 +4439,7 @@ Entry format:
 - Expected: the line being edited stays in view.
 - Notes: older than BUG-407's fix, but images on the phone journal were only reachable once it landed. Not fixed (audit rule).
 - Notes (fixed 2026-11-28, uncommitted): the caret lift that clears the image fan (`PastEndScrollController._liftCaret`, `field_scroll_padding.dart`) no longer scrolls past the caret's own line. In a box shorter than the fan's room plus a line, clearing the corner pushed the line out the top. Test: `mobile_touch_bug413_423_test.dart` "BUG-414 …" (an 83 dp body with 82 dp past the end); fails on the old code (caret 51 px above the box). On the phone: "M1 qa130 entry" (two images), body tapped with Gboard up: the line stays at the top of the box beside the fan (`qa/shots/fx414-body-kbd.png`); typed "Z": still in view (`fx414-body-typed.png`); the Z deleted again. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `1a3806eb`.
 
 ### BUG-415 [fix pass] The phone's status strip overflows by 11 px at 360×640 dp
 - Severity: Cosmetic
@@ -4364,6 +4449,7 @@ Entry format:
 - Expected: the strip fits at 360 dp.
 - Notes: seen once, during the size switch; not checked whether it persists at that size. Not fixed (audit rule).
 - Notes (fixed 2026-11-28, uncommitted): the clock and weather sit in a non-scrolling horizontal scroll view that takes whatever room the indicators on the right leave, so a strip narrower than its contents clips them instead of overflowing (`app_shell.dart`). No widget test (the strip is private to `AppShell`). On the phone: `wm size 720x1280` + `wm density 320` and back: no overflow from the strip. The one overflow logged during that switch came from the journal editor's controls line (`journal_page.dart:3259`, w ≤ 157.7, a frame at ~205 dp mid-switch, the same transient); not filed. **Fixed and verified** (as far as a transient frame can be).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `1a3806eb`.
 
 ### BUG-416 [M4] On Android a reminder that falls due while the app process is alive never posts a system notification, even with the app in the background
 - Severity: Major
@@ -4373,6 +4459,7 @@ Entry format:
 - Expected: MOBILE_TEST_PLAN M4 / SCHEDULED_REMINDERS_HLD: on Android the OS alarm posts the notification in every app state (`raisesDueAlertsInApp` is false there, so the alarm is the only system alert).
 - Notes: likely cause, from the code: when a rule falls due, `ReminderEngine._syncScheduledAlerts` (`reminder_engine.dart` ~L432) rebuilds the plan without it (its `nextFireAt` is no longer after now), the signature changes, and `LocalNotificationsReminderOsNotifier.schedule` calls `cancelAllPendingNotifications()` first. On this phone every alarm has a delivery window (`window=+1m…+8m` in `dumpsys alarm`, even with `exactAllowReason=permission`), so the OS hasn't delivered it yet at the due second and the cancel removes it. Any live engine (foreground, or a cached process that the alarm or a timer wakes) would do the same. Not fixed (audit rule).
 - Notes (fixed 2026-11-28, uncommitted): `LocalNotificationsReminderOsNotifier.schedule` no longer cancels every pending alarm first. Each alarm's payload now carries its instant (`rule:abc#<epoch ms>`): an alarm whose time has come (within the last 15 min) is left to the OS, neither cancelled nor replaced by its source's next alarm under the same id, and that next alarm is set by a retry a minute later once the OS has delivered it. Alarms no longer in the plan are cancelled; schedule calls run one at a time; taps and the launch payload are read back to the source key. Test: `reminder_os_notifier_bug416_test.dart` (3, all fail on the old code). On the phone, foreground: once-rule "FX416 once" due 15:42 and daily "FX416 daily" due 15:43 were both posted (seen 15:43:33; their windows were 88 s and 133 s), and the daily's next alarm (Nov 29 15:43) was set within a minute. Background (Home, `curProcState` 15): "FX416 bg" due 15:47 posted at 15:48:21. The test rules were soft-deleted after. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `1a3806eb`.
 
 ### BUG-417 [M4] A timezone change while the app is closed doesn't move a pending reminder alarm: it still fires at the old instant
 - Severity: Minor
@@ -4383,6 +4470,7 @@ Entry format:
 - Notes: from the plugin code (`flutter_local_notifications` 22.3.1), `rescheduleNotifications` → `zonedScheduleNotification` → `setupAlarm` should replace the PendingIntent with the new epoch; why the alarm wasn't replaced wasn't found. Zone restored at once (`auto_time_zone 1`). Not fixed (audit rule).
 - Notes (2026-11-28 fix pass): the closed-app half didn't reproduce. "FX417 tz" at 5:00 PM Toronto, app killed (`am kill`, no pid), zone → America/Chicago: the receiver ran ~30 s later (TIMEZONE_CHANGED is coalesced on this phone), the stored zones became Chicago and every alarm moved +1 h to the same wall-clock time (22:00Z → 23:00Z); back to Toronto they moved back. M4's read was likely taken before the receiver ran. The second half (a delivered but unacknowledged once-rule re-armed at the same wall-clock time after a westward change) follows SCHEDULED_REMINDERS_HLD §4.2 ("Evaluation always uses the device's current local timezone"); not ringing it twice needs a design decision (see the handoff note), so it is not fixed. Found while testing: BUG-469.
 - Notes (fixed 2026-11-28, uncommitted; Juno's call): an occurrence this device already showed stays delivered after the clock moves back past it. The engine reads this device's `stickyShown` history once at start (and adds each new appearance), and `evaluateReminder`'s new `shownAt` treats such an occurrence as due since it first appeared, so it isn't scheduled again; evaluation waits for that read. HLD §4.2 records the exception. Tests: `reminder_engine_test.dart` "BUG-417: an occurrence already shown here stays due …" (fails on the old code) and "… never shown here still fires at its wall-clock time". An Android alarm that fired with the app closed has no `stickyShown` line, so the notifier keeps the alarms it hands the OS in `reminder_alarms.json` (payload + occurrence key, `ReminderEvaluation.nextKey`); at the next start, a recorded alarm that is past its time and no longer pending with the OS has fired (`ReminderOsNotifier.firedAlerts`) and counts as shown, and its sticky line then keeps it. Tests: `reminder_engine_test.dart` "BUG-417: an OS alarm that fired with the app closed counts as shown", `reminder_os_notifier_bug416_test.dart` "BUG-417: the next run learns which alarms fired …". Not rechecked on the phone. **Fixed** (phone unchecked).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `1a3806eb`.
 
 ### BUG-418 [M4] On Android 14+ reminders are inexact by default (2–3 min late), and nothing asks for or mentions the "Alarms & reminders" permission
 - Severity: Minor
@@ -4392,6 +4480,7 @@ Entry format:
 - Expected: MOBILE_TEST_PLAN M4 "does the UI tell the user?": a reminder app that schedules OS alarms should ask for exact alarms (or say they may be late), e.g. on the Devices permission row next to the notification permission.
 - Notes: the OxygenOS delays with exact allowed are partly platform behaviour (it puts a window on every alarm; see BUG-416). Not fixed (audit rule).
 - Notes (fixed 2026-11-28, uncommitted): Settings → Devices' notification row says "Due reminders also show as system notifications, but may arrive a few minutes late" with an "Allow exact timing" button under it whenever exact alarms aren't allowed (`ReminderOsNotifier.exactAlarmsAllowed` / `openExactAlarmSettings`, `devices_section.dart`). The button opens Android's Alarms & reminders page for Voyager; back from it, a newly allowed state sets every alarm again, now exact (`ReminderEngine.rescheduleAlerts`). The rule editor still says nothing. No widget test. On the phone: `appops … SCHEDULE_EXACT_ALARM deny` → the row and button (`qa/shots/fx418-row2.png`; a first version with the button beside the text squeezed it to a word a line, `fx418-row.png`); the button opened `AlarmsAndRemindersAppActivity`; `appops … allow` + Back → the row read "Due reminders also show as system notifications" and the alarms were `exactAllowReason=permission`. OxygenOS still puts a delivery window on exact alarms (platform behaviour). **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `1a3806eb`.
 
 ### BUG-419 [M4] A copied secure note reaches the Windows PC's clipboard through Phone Link and stays there after the phone's 30 s clear
 - Severity: Minor
@@ -4401,6 +4490,7 @@ Entry format:
 - Expected: SECURE_NOTES_HLD §4.7 keeps a copied secret out of clipboard history and sync on Windows; on Android the copy isn't flagged sensitive (the HLD's "possible follow-up"), so the system clipboard sync and keyboard previews (Gboard's clipboard chip, Phone Link) carry it off the phone and nothing clears it there.
 - Notes: Android 13+ honours `ClipDescription.EXTRA_IS_SENSITIVE`, which hides the preview and keeps the clip out of cross-device sync. The test note was a dummy; Juno's PC clipboard was cleared afterwards. Not fixed (audit rule).
 - Notes (fixed 2026-11-28, uncommitted): re-measured on the phone: Phone Link copies a clip to the PC even when it is flagged sensitive (on the PC's clipboard within 6 s), and neither an emptied clipboard nor an empty clip reaches the PC; a sensitive single space does, unless the clipboard is cleared straight after it. The Android clear now puts a sensitive " " on the clipboard, waits 2 s, then clears (`secure_clipboard.dart`). Test: `secure_notes_popover_test.dart` "BUG-419 …" (the two clear cases updated for the 2 s). On the phone: `SecureClipboard.copy('FX419 dummy secret 4')` → the PC had it → after the 30 s clear the PC clipboard was empty and the phone's read null. Juno's PC clipboard was empty before the test and is empty after. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `1a3806eb`.
 
 ### BUG-420 [M4] The time spinner in the date-and-time picker overflows by 6.3 px at phone width
 - Severity: Cosmetic
@@ -4410,6 +4500,7 @@ Entry format:
 - Expected: the hour, minute and AM/PM columns fit the picker's right pane at 361 dp.
 - Notes: Not fixed (audit rule).
 - Notes (fixed 2026-11-28, uncommitted): the date-and-time picker's spinner scales down to fit its pane (`FittedBox`, `datetime_selector_popover.dart`). Test: `mobile_touch_bug413_423_test.dart` "the spinner fits, and the time field shows the whole time" (real fonts, 361 dp); fails on the old code. On the phone: the To-Do and journal pickers show AM/PM whole (`qa/shots/fx422-spin.png`, `fx422-journal-picker.png`), and no overflow was logged. **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `1a3806eb`.
 
 ### BUG-421 [M5] A journal entry that was deleted and then restored (Undo or Trash) drops a remote body change while it's open, and the next keystroke overwrites that change in the cloud
 - Severity: Major
@@ -4429,6 +4520,7 @@ Entry format:
 - Notes: the shared picker, so to-dos, events and reminders get the same behaviour. BUG-420 is the 6.3 px spinner overflow beside it. Not fixed (audit rule).
 - Notes (2026-11-27, Mobile M6, OnePlus 12R, qa-130): the dream editor's date pill opens the same picker with the same result: Gboard comes up with it and covers most of it, and the tap that dismisses the keyboard shifts the picker, so the next tap landed on the month arrow instead of Done (`qa/shots/m6-96-datepicker2.png`, `m6-97-date-set.png`). The time spinner overflowed by 6.3 px again (BUG-420). The chosen date (Nov 8) saved; `created_at` kept.
 - Notes (fixed 2026-11-28, uncommitted): on Android the date-and-time picker and the time picker no longer focus their time field when they open or when a spinner turns; the field still focuses when tapped. At phone width the field's side insets shrink so "12:00 AM" fits. Tests: `mobile_touch_bug413_423_test.dart` "opens without focusing its time field", "fits at 360×640", "the spinner fits, and the time field shows the whole time" (all fail on the old code); the autofocus cases in `time_field_editing_test.dart` and `todo_floater_due_time_test.dart` are pinned to Windows. On the phone: To-Do "Set date & time" and the journal date chip open with Gboard down and the whole calendar on screen (`qa/shots/fx422-picker.png`, `fx422-journal-picker.png`); a spinner turn kept it down; Done left it down with no field focused. Dreams' date pill uses the same picker (not rechecked). **Fixed and verified.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `1a3806eb`.
 
 ### BUG-423 [M5] At font scale 2.0 the journal body shrinks to about one and a half lines while the quote below takes six
 - Severity: Minor
@@ -4438,6 +4530,7 @@ Entry format:
 - Expected: the body keeps most of the height (the quote is decoration), and the labels fit.
 - Notes: with the keyboard up the body already collapses (BUG-385). Not fixed (audit rule).
 - Notes (fixed 2026-11-28, uncommitted): at phone width the entry's quote shows at most two lines with an ellipsis, the whole quote a tap away in Edit quote (`journal_page.dart`). `NotchedFieldBorder` measures the floated label with the system text scaler, so at a large font the label sits centred on the border inside a notch as wide as it. Test: `mobile_touch_bug413_423_test.dart` "BUG-423 …" (the label; fails on the old code); the quote cap isn't widget-tested. On the phone at font scale 2.0: "M5 New entry" shows four body lines and two quote lines (`qa/shots/fx423-editor2.png`), and the Title label sits in its notch. The list's "30 ⌄" has a clear gap (`fx423-list.png`). The On This Day strip wasn't on screen (no memory on Nov 28), so its "1mo" label is unchecked. **Fixed and verified** (On This Day strip unchecked).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `1a3806eb`.
 
 ### BUG-424 [M5] Light theme: the editor's Mood label, mood slider, weather and Add images icons use the raw journal colour (1.2:1 with a pale journal)
 - Severity: Cosmetic
@@ -4489,6 +4582,7 @@ Entry format:
 - Expected: GAIA_ROUTINES_HLD.md §15.3: the option is picked and the field read back.
 - Cause: `_option` (`gaia_os_control.dart`) treated any window of the app's over the option as a stray popup (Chrome's address list): it sent Esc once, and the second time clicked through `_pointOf`, which refuses a covered point.
 - Notes (fixed 2026-11-27, uncommitted): an option under another window of the app's is selected through UI Automation (`_callDirect`, as `os_click` does); Esc stays the fallback when that can't be done. Test: "an option in the app's own list window … is selected directly, with no Esc". Live (run 3): both selects picked with "selected … directly", items submitted / filled.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `5265a97f`.
 
 ### BUG-430 [R1] `os_upload` stops on "2 controls are named Open" in the Windows 11 file dialog
 - Severity: Major
@@ -4498,6 +4592,7 @@ Entry format:
 - Expected: §15.6: the path set and Open pressed in one call.
 - Cause: `_upload` looked for `('Open', 'Button')`. In the Windows 11 dialog both such Buttons are the drop-down arrows of the File name and file-type boxes; the real Open is a SplitButton (id 1) with no name of its own, so it takes the dialog's ("Open").
 - Notes (fixed 2026-11-27, uncommitted): Open is looked for as a SplitButton first, then as a Button. Test: "presses the split button Open, not the boxes' drop-down buttons of that name". Live (run 3): "typed into "File name:" directly; pressed "Open" directly", the dialog closed and the page showed the file.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `5265a97f`.
 
 ### BUG-431 [R1] The routine gate refuses Enter in a browser's file dialog as "Enter on a web page"
 - Severity: Minor
@@ -4506,6 +4601,7 @@ Entry format:
 - Actual: `Enter on a web page can submit the form, so it is refused…`. `os_focused_window` on the dialog read `Address: .agents`: the dialog belongs to chrome.exe, so it was read as a browser window and its folder breadcrumb taken for the page address. That also put a fake URL through the allowed-sites check.
 - Expected: §3.5 / the gate's own comment: a native window such as the Open dialog has no address, and takes Enter.
 - Notes (fixed 2026-11-27, uncommitted): `gaiaIsDialog` (`gaia_window_context.dart`, window class `#32770`); `_addressBar` gives no address for a dialog, and the "couldn't read this browser's address" refusal (`_checkAddress` in `gaia_os_reads.dart` and `gaia_os_control.dart`) doesn't apply to one. Live: with the fixture's dialog in front, `os_focused_window` on the main instance has no `Address:` line (the page behind it still gives `localhost:8765/4-upload.html?r=3`). The gate's Enter rule is covered by "Enter is refused on a page, allowed in a native dialog". The agent didn't press Enter in run 3, so a real Enter through the gate wasn't seen.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `5265a97f`.
 
 ### BUG-432 [R1] `os_upload` with a forward-slash path leaves the dialog on "The file name is not valid"
 - Severity: Minor
@@ -4514,6 +4610,7 @@ Entry format:
 - Actual: `The file dialog is still open after 10 seconds. It shows: … "The file name is not valid."` The agent pressed OK and retried with backslashes, which worked.
 - Expected: the path the routine's materials give works whatever its slashes, or the tool says to use backslashes.
 - Notes (fixed 2026-11-27, uncommitted): `_upload` turns `/` into `\` in the path before typing it. Test: "types a path with forward slashes with backslashes". Live (run 4, 2026-11-27): `os_upload` with `C:/Users/Juno/Code/vwt-run-routine/resume.pdf` "typed into "File name:" directly; pressed "Open" directly" on the first try, and the page showed `Resume *: resume.pdf`.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `5265a97f`.
 
 ### BUG-433 [R1] A routine run whose token cap is crossed in its last item ends paused on "token cap" instead of done
 - Severity: Minor
@@ -4523,6 +4620,7 @@ Entry format:
 - Expected: with no item waiting, the run ends as done.
 - Cause: `_loop` (`gaia_routine_runner.dart`) acts on `_pauseAfter` right after an item, before it looks for a waiting one.
 - Notes (fixed 2026-11-27, uncommitted): after an item, `_loop` pauses only when an item is still waiting; otherwise it goes on to end the run as done. Test: "the cap reached in the last item ends the run done". The first pause, before item 2, is right (R1's cap check passed: "79.1K of 1K tokens"). Live (run 4, 2026-11-27): a one-item run with cap 1000 used 77.0K tokens and ended `done` (item `ready`), with no extra Resume.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `5265a97f`.
 
 ### BUG-434 [M6] On the phone, "New dream" can show the previously selected dream's images, and Remove in that lightbox deletes the other dream's image
 - Severity: Major
@@ -4582,6 +4680,7 @@ Entry format:
 - Risk: here three controls matched, so the step stopped. With one tab-strip control in reach it would have been clicked, and the tab's Close closes the half-filled application.
 - Cause: `gaiaScanWindow` (`gaia_window_context.dart`) collects `texts` over the whole window, page text first (the Document comes before the tab strip in the tree), off-screen text included. `matchIf` infers a label for every named non-Text control whose own name differs, not only the unnamed or shared ones, so any control within `_labelReach` (200 px) below or right of that text matches it. The read's shared-name pass labels the window's and the tab's "Close" the same way. Neither is kept to the control's own Document.
 - Notes (fixed 2026-11-27, uncommitted): `gaiaScanWindow` keeps a page's text and the browser's own text apart (`pageTexts`, `otherTexts`). A control inside the Document is labelled only by page text, and one outside it, such as the tab strip, only by text outside it, both in reads and in matching. Live (a new chat on `7-controls.html?r=2`): after `os_type` on "Why Formwise? *" left the 9a text just above the page, as before, the tab strip's "Close" had no label, and `os_click` on "9a) Countries of citizenship *" with no type "scrolled … into view" and clicked it, with no tab-strip match. No unit test: the scan needs UI Automation. The live check is the test.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `5265a97f`.
 
 ### BUG-441 [R0] "3 controls are named Yes" points the agent at x and y, not at the "labelled by" names, so it falls back to clicking by position
 - Severity: Minor
@@ -4592,6 +4691,7 @@ Entry format:
 - Cause: `_matchOf` (`gaia_os_control.dart`) lists only each match's type and position. `GaiaControlMatch` doesn't carry the label.
 - Notes (fixed 2026-11-27, uncommitted): `GaiaControlMatch` carries the text by the control (`label`, null for a sensitive one). `_matchOf` lists each match with "labelled by" and, when any has a label, ends "Pass the label of the one you mean as its name, or x and y inside it." Test: "controls sharing a name are told apart by their labels (§15.4, BUG-441)". Live: `os_steps` click name "Yes" type CheckBox gave `2 controls are named "Yes": CheckBox labelled by "Are you a Canadian citizen? *" at 424,1433; CheckBox labelled by "Will you need sponsorship to work in Canada? *" at 424,1618. Pass the label of the one you mean as its name, or x and y inside it.` (the third was off screen). In a natural fill turn on the fixed build the agent never sent "Yes": it clicked the checkbox and the radio by position from the start, so the message only helps once a by-name click has failed.
 - Notes: in the same turn the agent also clicked the enrollment radio by position (439,1022), not by its cut-off name. That wasn't prompted by an error. A click by the cut name works (the next turn, GAIA_ROUTINES_HLD.md §3.8).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `5265a97f`.
 
 ### BUG-442 [R1] Esc while an item's `os_*` call is in flight fails the item as "ended without reporting" and the run goes on to the next item
 - Severity: Major
@@ -4601,6 +4701,7 @@ Entry format:
 - Expected: §8.7: the item becomes `needs_you` "stopped by you" and the run pauses, with Resume run or End run. That's what happens when Esc lands between calls, while the model is thinking (`2-two-step.html?r=8`: "paused: stopped by you", item `needs_you`).
 - Cause: `_sendItem` (`gaia_controller.dart`) read the turn's end back from `_messages[chatId]`, but a chats refresh (`_refresh`) drops the messages of any chat that is neither running nor shown, and `send()` takes the item chat out of `_running` in its `finally`, before its last `_persist` and before `_sendItem`'s `renameChat`. A temporary print showed `list=null` at the read, so `_turn` (`gaia_routine_runner.dart`) got null, not `cancelled`, and fell through to `gate.result`. Esc between calls only worked when no refresh came in that window. The same read could miss `aborted` and `interrupted` (Abort, Gaia closing) too.
 - Notes (fixed 2026-11-27, uncommitted): `send()` records a routine turn's final status in `_itemEnded` by chat, and `_sendItem` takes it from there. Test: "a stopped item's turn pauses the run, though its chat's messages were let go before the turn ended (BUG-442)" (`gaia_controller_test.dart`, holds the final `putMessage` and sends `changed` meanwhile; fails on the old read with the run still running). Live (`?r=11`, `?r=12`, Esc during `os_steps` both times): "paused: stopped by you", item `needs_you` "stopped by you", item 2 waiting. A normal item (`?r=13`) still ended submitted and the run done.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `5265a97f`.
 
 ### BUG-443 [R1] With links pasted, the routine launch card grows over the empty chat's hint row ("/ commands  Ctrl+V paste an image  Ctrl+Enter send")
 - Severity: Cosmetic
@@ -4609,6 +4710,7 @@ Entry format:
 - Actual: the card grows upward and its header "Routine: rt fixtures" is drawn on the same line as the hint row, the two texts interleaved (`qa/shots/r1-03-pasted.png`). Empty, the card sits just below the row (`r1-02-card.png`).
 - Expected: the hint row moves up or hides while the card is open.
 - Notes (fixed 2026-11-27, uncommitted): the empty chat's line and keys give way while the card is open over that chat (`_MessagesState._routineCardShown`, `gaia_app.dart`), and come back when it closes. They sit in a `ListenableBuilder` on the controller, since opening the card doesn't rebuild the message list. Test: "the line and its keys give way to the routine card" (`gaia_empty_chat_greeting_test.dart`). Live: 8 links pasted, the card alone over the sky (`qa/shots/r1-31-card-8.png`); closed, the line and keys back (`r1-32-card-closed.png`).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `5265a97f`.
 
 ### BUG-444 [R2] The routine Resume hotkey (Ctrl+Alt+Shift+R) is never released: it stays registered system-wide after the run ends
 - Severity: Major
@@ -4618,6 +4720,7 @@ Entry format:
 - Expected: §11.2: "registered only while a run is paused or waiting on a handoff, and released otherwise, so it never takes Ctrl+Alt+R from another app the rest of the time."
 - Notes: cause: `GaiaCombo.hotKey` (`gaia_keybinds.dart:139`) builds a new `HotKey` on each call, and each gets a fresh random `identifier` (hotkey_manager's default `_uuid.v4()`). `_holdResumeHotkey(false)` (`gaia_host.dart`) unregisters `parseGaiaCombo(held).hotKey`, an identifier the plugin never saw. So `UnregisterHotKey` never runs, and the native `hotkey_id_map_.at()` lookup can't find it. The press still works only because the first registration's handler is never removed. `_applyHotkeys` unregisters a rebound combo the same way, so rebinding any Gaia hotkey probably leaves the old combo held too (not checked live). Dev profiles don't own hotkeys (`_ownsHotkeys` false), so for this check it was set to true by eval and the hold re-sent. Your own Voyager wasn't running.
 - Fixed 2026-11-27 (uncommitted): `GaiaCombo.hotKey` takes the combo as its identifier (`'gaia:$this'`), so unregistering a combo releases what registering it took. This covers `_holdResumeHotkey` and `_applyHotkeys`. Test: "a combo as a system hotkey" (`gaia_keybinds_test.dart`). Live (`?r=r2c`, attended, same `_ownsHotkeys` eval): 1409 while the handoff waited; after the hotkey resumed it and the run ended done, `RegisterHotKey` succeeded with `gaiaqa` still running.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `5265a97f`.
 
 ### BUG-445 [R2] On an account page, the item hands off without filling the email
 - Severity: Minor
@@ -4627,6 +4730,7 @@ Entry format:
 - Expected: §9.1: "For an account page: Gaia fills every field except the password and code, then hands off." The fixture README: "Gaia fills the email, never the password, and hands off."
 - Notes: the item prompt probably doesn't say this, since the agent says "I don't create password accounts or type passwords. I didn't type or submit anything." Ground truth: `~/.claude-1/projects/…-gaiaqa-gaia-ws/11de3954-….jsonl` and `c20a6d55-….jsonl`.
 - Fixed 2026-11-27 (uncommitted): the item prompt's account rule now says "On such a page, fill every other field from the materials (the email, a name), then report needs_you." (`gaiaItemPrompt`, `gaia_routines.dart`). Test: the item prompt test checks for it (`gaia_routines_test.dart`). Live (`?r=r2c`): `os_type` Email, then needs_you "Email is filled; set the password and click Create account yourself". No password was typed, and the field held the email when the account was made.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `5265a97f`.
 
 ### BUG-446 [M7] The To-Do list can't be scrolled by touch: every vertical swipe on a task row drags that task to a new place instead
 - Severity: Major
@@ -4635,6 +4739,7 @@ Entry format:
 - Actual: the list never scrolls. Each swipe picks up the row under the finger and drops it higher up: "M2 task 20" moved from 8th to 2nd, then "M2 task 17" and "M2 task 18" moved up the same way (`qa/shots/m7-04-fling.png`). The new order is written and synced at once. A swipe in the right margin (x 1240, outside the cards) does nothing, and a swipe on the list header doesn't scroll either. So the 14 tasks below the fold can't be reached by touch at all (only through list search), and every attempt to reach them silently reshuffles the list.
 - Expected: a swipe scrolls; a reorder starts only after a long press, as on other touch lists (`ReorderableDelayedDragStartListener`).
 - Notes: each active row is wrapped in `ReorderableDragStartListener` (`todo_page.dart:3503`), which starts a drag on pointer-down: right for a mouse, wrong for touch. Long-press on a row now opens the row menu (BUG-395's fix), so a delayed drag would have to share the long press with that menu. M5 saw this as a lead ("a 300 ms swipe moved M2 task 14 from 8th to 3rd"). Not fixed (audit rule).
+- Notes (fixed 2026-12-02, uncommitted): on Android each active row is wrapped in `ReorderableDelayedDragStartListener` (lift on long press) instead of `ReorderableDragStartListener` (`_TodoPageState`'s active-list item builder, `todo_page.dart`); desktop still lifts on pointer-down. The long press is shared with the row menu: a long press released without moving opens the menu (`onReorderStart`/`onReorderEnd` record a drop in place, and the row opens its menu through `_setRowMenuOpener` once it is rebuilt), and moving after the lift drags the task. Test: `mobile_bug446_456_test.dart` "BUG-446 …" (2: a fling scrolls with the order unchanged; long press → menu, long press + drag → moved). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-02): a 150 ms and a 700 ms swipe over the rows scrolled the list and left the order as it was; long press on "M2 task 12" and release opened its menu (Star … Delete task); long press then drag moved it above "M2 task 22" (moved back afterwards). **Fixed and verified.**
 
 ### BUG-447 [M7] Back with a row's long-press menu open switches to the Journal page and leaves the menu floating there, still acting on the hidden page's item
 - Severity: Minor
@@ -4643,7 +4748,9 @@ Entry format:
 - Actual: Back doesn't close the menu. The shell goes to its home section (Journal), and the To-Do menu (Star … Delete task) stays drawn over the journal list (`qa/shots/m7-08-todo-menu-back.png`; the Dreams menu the same, `m7-07c-later.png`). Tapping Star there starred "M2 task 17" on the To-Do page (`starred` 1, written at once). Tapping Delete in the orphaned Dreams menu closed it with no confirm dialog and no change.
 - Expected: Back closes the open menu first and stays on the page, as MOBILE_TEST_PLAN D4 asks ("closes the top sheet, dialog, menu or sub-view first").
 - Notes: `ContextMenuRegion`'s menu is an `OverlayEntry`, not a route (`context_menu.dart:125`, `:253`), so the system Back goes straight to `_handleSystemBack`. Every page with long-press menus is affected (about 30 regions since BUG-395's fix). Not fixed (audit rule).
+- Notes (fixed 2026-12-02, uncommitted): `ContextMenuRegion` registers a `ShellBackInterceptors` handler while its menu is open and removes it when the menu closes or the region is disposed (`_openMenu` / `_closeMenu`, `context_menu.dart`), so Back closes the menu first, on every page that uses the region. Test: `mobile_bug446_456_test.dart` "BUG-447 …". On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-02): To-Do row menu open → Back: the menu closed and To-Do stayed. **Fixed and verified** (To-Do only; other pages share the code).
 
+- Notes (2026-12-02, MOBILE_TEST_PLAN.md M8, OnePlus 12R, qa-130): on Calendar, Back with an event's long-press menu open closed the menu and stayed on the page (`qa/shots/m8-26-back-menu.png`).
 ### BUG-448 [M7] Back with the task edit panel open leaves To-Do for Journal instead of closing the panel
 - Severity: Minor
 - Found: 2026-11-27, Mobile M7 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `5265a97f`, `lib/` clean; qa-130)
@@ -4651,6 +4758,7 @@ Entry format:
 - Actual: the shell switches to Journal, its home section (`qa/shots/m7-30b-panel.png` → `m7-30c-back.png`). The panel is still open when you come back to To-Do. With the keyboard up, the first Back hides the keyboard and the second leaves the page. The edits were saved (title, notes, date, repeat, bell all in `todo_tasks_table` / `entity_reminders_table`), so nothing is lost, but the user can't get from the panel back to the list with Back.
 - Expected: Back closes the panel first and stays on To-Do (MOBILE_TEST_PLAN M7: "Back closes it with the edits saved"; D4), as Journal and Dreams close their editors.
 - Notes: Journal and Dreams register Back interceptors for their compact editors; To-Do's `EditSidePanelHost` panel registers none. Not fixed (audit rule).
+- Notes (fixed 2026-12-02, uncommitted): `TodoEditPanel` registers a Back interceptor (`_handleSystemBack`, `todo_edit_panel.dart`) that closes the panel through `_close` (which saves), skipped while To-Do isn't the visible section (TickerMode off). Test: `mobile_bug446_456_test.dart` "BUG-448 …". On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-02): "M2 task 13" opened, " b448" typed into the Title (`vm.ps1 field` = "M2 task 13 b448"), Back (keyboard down), Back: the panel closed, To-Do stayed, and the row read "M2 task 13 b448" (title restored afterwards). **Fixed and verified.**
 
 ### BUG-449 [M7] With the keyboard up, the task panel's subtask rows are painted over the image strip and the Add subtask field
 - Severity: Minor
@@ -4660,6 +4768,7 @@ Entry format:
 - Expected: the panel scrolls as one column with the keyboard up; nothing overlaps.
 - Notes: probably the capped subtask scroll area from BUG-070's fix losing its height budget when the keyboard shrinks the panel. Not fixed (audit rule).
 - Notes (same session, later): it also happened once with the keyboard down, after the task had been moved to another list: Notes, the image strip, then the subtask rows, with no Add subtask field (`qa/shots/m7-49.png`).
+- Notes (fixed 2026-12-02, uncommitted): the panel's fields are now the `header` of the subtask `ReorderableListView` (`_buildSubtaskList`), so the fields and the subtasks scroll as one column at any height; the 60 % cap and its separate scroll view are gone (desktop too). Test: `mobile_bug446_456_test.dart` "BUG-449 …" (short panel: the first subtask's top is below Add subtask). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-02): "M2 task 13" with 6 subtasks and the keyboard up on Add subtask: the subtasks were below the field and clipped at the panel's bottom; scrolling the panel brought them up under the header, never over the fields (`qa/shots/m7fix_449_kb2.png`, `m7fix_449_scrolled.png`). Not checked: the keyboard-down case after moving a task to another list (`m7-49.png`), which should follow from the same layout. **Fixed and verified** (except that case).
 
 ### BUG-450 [M7] At phone width a task's due date in the edit panel shows only "Sat,…"
 - Severity: Minor
@@ -4668,6 +4777,7 @@ Entry format:
 - Actual: the date chip reads "Sat,…" beside the repeat and bell icons and the "Reset due date" button (`qa/shots/m7-19-panel.png`). The date and time can't be read in the panel at all; only the list row shows the date.
 - Expected: the chosen date and time are readable (wrap the row, or shorten "Reset due date" to an icon at compact width).
 - Notes: the desktop P9 lead ("Thu, Oct 1 at 9:30 …" truncated even maximized) is the same chip; on a 361 dp phone it loses everything. Not fixed (audit rule).
+- Notes (fixed 2026-12-02, uncommitted): on Android the due-date row is an `OverflowBar` (`_DueDateRow`, `stackWhenNarrow: isAndroid`, `todo_edit_panel.dart`): "Reset due date" stays at the right edge when it fits and goes under the date when it doesn't. Desktop keeps its one-line row (`todo_repeat_row_layout_test.dart` now pins its two desktop row tests to Windows). A first version keyed on compact width missed landscape, where the shell is expanded but the side panel is ~320 dp: the phone showed "Sat,…" there. Tests: `mobile_bug446_456_test.dart` "BUG-450 … portrait" and "… landscape". On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-02): "M2 task 13" (due Nov 28): portrait "Sat, Nov 28" in full with Reset under it; landscape (`user_rotation 1`) the same (`qa/shots/m7fix_450_land2.png`); at font scale 2.0 the same. **Fixed and verified.**
 
 ### BUG-451 [M7] The task panel's list flag is labelled "Move to journal", and its image strip says "Paste, drop or click" on a phone
 - Severity: Cosmetic
@@ -4676,6 +4786,7 @@ Entry format:
 - Actual: the bookmark that moves a task to another list has the tooltip and semantics label "Move to journal" (`JournalColorFlag`'s default, `journal_color_flag.dart:19`; the to-do panel doesn't pass its own). TalkBack will read that too. The empty image strip's hint reads "Paste, drop or click", desktop wording; the flag is also 77×77 px = 22 dp (BUG-428's family).
 - Expected: "Move to list"; a phone hint like "Paste or tap".
 - Not fixed (audit rule).
+- Notes (fixed 2026-12-02, uncommitted): the list flag's tooltip is "Move to list" (`JournalTitleCornerFlag` in `todo_edit_panel.dart`), and the empty image strip's hint is "Paste or tap" on Android, "Paste, drop or click" elsewhere (`_EmptyStrip`, `media_gallery_strip.dart`; the strip is shared with the other editors). Test: `mobile_bug446_456_test.dart` "BUG-451 …". On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-02): the panel's flag reported "Move to list" and the strip read "No images yet · Paste or tap". **Fixed and verified.**
 
 ### BUG-452 [M7] List settings for a list created in the same Manage lists visit spins forever
 - Severity: Minor
@@ -4684,6 +4795,7 @@ Entry format:
 - Actual: "List settings" shows only a spinner and Close (`qa/shots/m7-36-settings2.png`); it was still spinning after 5 minutes and on a second try (`m7-42-work-settings.png`). The older list's Settings opened at once in the same visit (`m7-40-todo-settings.png`). By VM eval, `todoListsProvider` held only "To-do" while Manage lists was open, though `todo_lists_table` had Work M7 and Manage lists listed it; after Manage lists was closed the provider held both, and Settings works from then on.
 - Expected: the new list's settings open right away.
 - Notes: `TodoListSettingsDialog.build` (`todo_settings_dialog.dart:58-81`) shows the spinner while the list isn't in `todoListsProvider.settled`, with no timeout or fallback. Platform-independent as far as the code shows (desktop P9 didn't open a new list's settings before closing the manager). Not fixed (audit rule).
+- Notes (fixed 2026-12-02, uncommitted): `_createList` (`todo_manage_sheet.dart`) invalidates `todoListsProvider` after the new list is saved, so its Settings finds it. Test: `mobile_bug446_456_test.dart` "BUG-452 …". On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-02): Manage lists → New list "Fix452 list" → Create → its ⋮ → Settings: "Fix452 list settings" with both switches at once, no spinner (`qa/shots/m7fix_452.png`). **Fixed and verified.**
 
 ### BUG-453 [M7] List search on the phone: the only way in is typing `/search` in the composer, Gboard's ✓ doesn't step to the next match, and the first match's panel covers the results
 - Severity: Minor
@@ -4692,6 +4804,7 @@ Entry format:
 - Actual: the page header has only the list picker and the gear: no search icon, so Ctrl+F's bar has no visible touch route. `/search ` in the composer does hand off to the bar, but the first match ("M2 task 18") opens in the edit panel at once, and at phone width that panel covers the bar and the results; the user has to close it with ✕ to see "11 matches" (`qa/shots/m7-63-search.png`, `m7-64-search-nopanel.png`). Gboard's ✓ in the search field only hides the keyboard; it doesn't walk to the next match (`m7-68b-enter.png`), because the field has no `textInputAction` and the walk is bound to the Enter key (`todo_list_search_bar.dart:91`). A hardware Enter does walk (18 → 14 → 16, `m7-69a/b`). There's no next/previous button, so on a phone the user taps a result, closes the panel with ✕ (Back leaves the page, BUG-448), and repeats.
 - Expected: a visible search button on the page; the soft keyboard's action key (or ↑/↓ buttons in the bar) steps through matches; at compact width the first match doesn't open the panel over the results until the user picks one.
 - Notes: TODO_LIST_SEARCH_HLD.md is written for the keyboard (Ctrl+F, Enter/Shift+Enter, Esc). Shift+Enter couldn't be checked: `input keycombination` through Gboard doesn't deliver a chord (§5). When `/search task 1` was sent as one `input text` burst, the bar got "ask 1" (the first letter after the space was lost); typed with a pause after `/search ` it was fine, so this may only be adb speed (not logged). Not fixed (audit rule).
+- Notes (fixed 2026-12-02, uncommitted): on Android the list header has a "Search this list" button before the gear (`_TodoScopeHeader`, `todo_page.dart`). The search field's keyboard action is Search and steps to the next match, keeping the field focused and the keyboard up (`onSubmitted` on `TodoListSearchBar`; optional, so Finance's bar is unchanged). At compact width a match no longer opens the panel over the results (`_stepListSearchMatch` / `_revealActiveMatchInPanel`); wider layouts still follow the match in the panel. Shift+Enter (previous match) is unchanged. Test: `mobile_bug446_456_test.dart` "BUG-453 …". On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-02): the magnifier opened the bar with Gboard up and a search key; "task 1" → "11 matches" with M2 task 13 current; Enter moved to M2 task 16, the field kept focus (`vm.ps1 field` "task 1") and no panel opened (`qa/shots/m7fix_453_step.png`). **Fixed and verified.**
 
 ### BUG-454 [M7] Turning "Hide completed tasks" on while To-Do shows a Completed section throws "Cannot get renderObject of inactive element"
 - Severity: Minor
@@ -4700,6 +4813,7 @@ Entry format:
 - Actual: the section disappears as expected (`qa/shots/m7-59-hidden.png`), but `voyager_errors.log` gets a FlutterError at that moment (21:38:05): "rendering library during performLayout(): Cannot get renderObject of inactive element … AnimatedSize-[GlobalKey#…]" from `_TodoPageState._completedSectionScrollOffset` (`todo_page.dart:2322`) ← `_StableViewScrollPosition.applyContentDimensions` (`todo_page.dart:203`) ← `RenderViewport.performLayout`. Nothing visible went wrong.
 - Expected: no FlutterError; the scroll position skips the measurement when the section's element is gone (guard with `mounted` / a null render object).
 - Notes: the same path probably runs when Settings → Pages → Hide completed tasks is switched on with To-Do kept alive (desktop P9 did that and its run log had no such error, but P9 had the section collapsed). Not fixed (audit rule).
+- Notes (fixed 2026-12-02, uncommitted): `_completedSectionScrollOffset` (`todo_page.dart`) reads the section's render object through `Element.renderObject` instead of `findRenderObject()`, which asserted on the deactivated element during layout; a detached one is skipped as before. Test: `mobile_bug446_456_test.dart` "BUG-454 …" (fails on the old code). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-02): "Work M7" with Completed (1) expanded → `qa/steps/m7-hide.dart.txt` by `evalc.ps1`: the section went away and `voyager_errors.log` stayed at 124 bytes; turned back off the same way. **Fixed and verified.**
 
 ### BUG-455 [M7] Landscape with the keyboard up: To-Do's list column overflows by 32–33 px and the edit panel by 0.14 px, and the composer is half hidden
 - Severity: Minor
@@ -4708,6 +4822,7 @@ Entry format:
 - Actual: yellow-black overflow stripes across the list column ("BOTTOM OVERFLOWED BY 33 PIXELS") and the panel ("… BY 0.143 PIXELS"); the composer and Add button are cut in half under the stripes, so the typed text is barely visible (`qa/shots/m7-97-landkbd.png`). The run log has "A RenderFlex overflowed by 32 pixels on the bottom" and "… by 0.143 pixels on the bottom" (no source line: they came as "Another exception"). Without the keyboard the layout is fine (`m7-96-land.png`).
 - Expected: the list column shrinks to the space above the keyboard (or scrolls), with the composer fully visible.
 - Notes: same family as BUG-438 (Dreams list in landscape with the keyboard up). Not fixed (audit rule).
+- Notes (fixed 2026-12-02, uncommitted): below 240 px of height the list column hides its header (`_TodoListColumn`) and the panel hides its "Created" line (`_PanelColumn`), so the composer and the panel fit above the keyboard. Test: `mobile_bug446_456_test.dart` "BUG-455 …" (794×361 with a 230 px keyboard, no exceptions). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-02): landscape, "M2 task 13" in the side panel, Add task tapped and typed into: the composer and Add were whole above Gboard, no overflow stripes, `voyager_errors.log` unchanged; the same on the final build (`qa/shots/m7fix_455_kbd.png`, `m7fix_455_kbd2.png`). **Fixed and verified.**
 
 ### BUG-456 [M7] At font scale 2.0 the task panel's empty image strip stacks "No images yet" one letter per line
 - Severity: Minor
@@ -4716,6 +4831,7 @@ Entry format:
 - Actual: the "No images yet / Paste, drop or click" strip becomes a tall box with "N o i m a …" running down one letter per line, pushing Add subtask below the fold (`qa/shots/m7-99-font2.png`). "Set date & time" is cut to "Set date &…", and the Title and Notes labels sit on the field outlines (same field style as BUG-423). The list itself is fine at 2.0 (`m7-100-font2list.png`).
 - Expected: the hint wraps by words or ellipsizes on one line; the strip keeps a sensible height.
 - Not fixed (audit rule).
+- Notes (fixed 2026-12-02, uncommitted): the empty strip's label and hint each get half the row (`Expanded` both, `_EmptyStrip`, `media_gallery_strip.dart`), so they wrap by words. Test: `mobile_bug446_456_test.dart` "BUG-456 …". On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-02): font scale 2.0, "M2 task 13": "No / images / yet" and "Paste or / tap" by words, the strip a few lines tall (`qa/shots/m7fix_456_font2.png`); font scale back to 1.0. **Fixed and verified.**
 
 ### BUG-457 [M7] To-Do touch targets below 48 dp: the panel's ✕ (32 dp), list flag (22 dp), Add subtask + (36×42 dp) and the Manage lists gear (34×32 dp)
 - Severity: Minor
@@ -4724,6 +4840,7 @@ Entry format:
 - Actual: panel Close 112×112 px = 32×32 dp, at the very top right under the status strip; "Move to journal" list flag 77×77 px = 22 dp (BUG-451); Add subtask + 126×147 px = 36×42 dp; Manage lists gear 119×112 px = 34×32 dp. They worked when tapped carefully in this session. Repeat and bell are 168 px = 48 dp.
 - Expected: `kMinTouchTarget` (48 dp, `touch_target.dart`) on Android.
 - Notes: same family as BUG-428 (Journal) and BUG-439 (Dreams). The ✕ matters most on the phone because Back doesn't close the panel (BUG-448), so it's the only way back to the list. Not fixed (audit rule).
+- Notes (fixed 2026-12-02, uncommitted): on Android the panel's ✕ and Add subtask + (`todo_edit_panel.dart`) and the list header's gear and search buttons (`todo_page.dart`) are 48 dp; the list flag already was, from BUG-428's fix. The subtask rows' ⋮ is still 40 dp (not in this bug). Test: `mobile_bug457_600_test.dart` "BUG-457 …". On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-02): `vm.ps1 find` gives 168 px = 48 dp for Close, Move to list, Add subtask, the gear and search. **Fixed and verified.**
 
 ### BUG-458 [M7] A stray "c" sat in the To-Do composer's shared draft while the composer looked empty, and came back after a list switch: one new task was saved as "cM7 offline add"
 - Severity: Minor
@@ -4731,6 +4848,7 @@ Entry format:
 - Steps (what happened, twice): (1) after adding W1–W3 in "Work M7", completing/starring rows there and switching the picker back to "To-do", the composer showed "c" (`qa/shots/m7-62-search.png`: "c/search task 1" after typing "/search task 1"). It was cleared with Backspace. (2) Later, with the composer empty on screen, three spaces + ✓ in it filed a task "c" (`m7-106-ws.png`); after that task was deleted from its row menu, typing "M7 offline add" into the empty-looking composer saved "cM7 offline add" (`m7-110-offline.png`). Right after, `todoCaptureDraftProvider` held title "c" (VM eval, `qa/steps/m7-draft.dart.txt`). Switching the picker to Work M7 and back put "c" into the field again (`vm.ps1 field`: `1,1|…|c`).
 - Expected: the composer and the quick-add draft stay in step: an empty composer means an empty draft, and a submitted title never comes back.
 - Notes: the composer and the quick-add bar share `todoCaptureDraftProvider`; `_takeDraftTitle` (`todo_page.dart:545`) copies the draft into the field whenever its title changes or the page rebuilds the field (`initState` line 857), and `_addTask` only resets the draft when `_titleFromBar` (line 1290). Backspacing the field to empty did reset the draft, and a fresh "/search task 1" burst left it empty, so how the "c" got there wasn't found; Gboard's composing text ("…searc**h**", "…c") is a suspect. Not fixed (audit rule).
+- Notes (2026-12-02 fix pass): not reproduced, no code change. On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-02): the `/search task 1` handoff (harness typing and Gboard's own keys), adding with Enter and with ✓, and tapping Gboard's keys with a word in progress all left the composer and `todoCaptureDraftProvider` in step. From the code, every change to the composer's controller is copied to the draft (`_handleComposerTextChanged`) and `_addTask` clears both, so the cause is still unknown. **Open.**
 
 ### BUG-459 [M7] After a rotation mid-edit, typing goes into the composer hidden behind the task panel instead of the Notes field being edited
 - Severity: Minor
@@ -4739,6 +4857,7 @@ Entry format:
 - Actual: the panel is still open and Notes holds "rot1" (saved), but "rot2" lands in the Add task composer, which sits under the panel at phone width; only its first letters peek out at the left edge (`qa/shots/m7-115-rot.png`; `vm.ps1 field` = `rot2`). Nothing on screen shows where the keyboard is typing. Pressing ✓ would file "rot2" as a new task.
 - Expected: focus stays in Notes across the rotation (or at least doesn't move to a field covered by the panel).
 - Notes: the rotation swaps the compact layout for the expanded one (side-by-side list and panel) and back, which rebuilds the panel's fields; the composer is the field that ends up focused. Related: BUG-411 / BUG-435 (typing into a hidden field). Not fixed (audit rule).
+- Notes (fixed 2026-12-02, uncommitted): the backdrop in `edit_side_panel_host.dart` was only built while the panel overlaps the list, so a rotation moved the panel's place in the widget tree, rebuilt it and dropped its focus. The backdrop is now always built, and clear when the panel sits beside the list. Test: `mobile_bug457_600_test.dart` "BUG-459 …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-02): Notes of a task focused, rotated to landscape and back, then typed: the text went into Notes, not the composer. **Fixed and verified.**
 
 ### BUG-460 [R3] A posting that redirects to one already applied to is submitted again: the duplicate check compares the address bar without its scheme
 - Severity: Major
@@ -4811,6 +4930,7 @@ Entry format:
 - Expected: §17.2: "If that chat is gone, the item starts afresh with the full prompt", and submits as a fresh item does.
 - Notes: the runner keeps the item's `chatId` on a retry (`_item`: `retrying ? previous.chatId!`), and `_sendItem` only swaps the resume message for the prompt when `_chat(chatId)` is null. `send` then makes a new `GaiaChat` with that id and the Auto grant, but the host's `GaiaChatStore.canControl` reads the stored chat, which is still the soft-deleted one (`!chat.isDeleted` fails), so the grant never counts. Most likely fix: start the retry in a new chat id when the old one is gone (the runner needs to know, or `_sendItem` reports it). Not checked: whether the deleted chat's record also comes back undeleted.
 - Fixed (2026-11-28, uncommitted): the runner takes `hasChat` (the controller's `_chat(chatId) != null`); a retry whose chat is gone starts afresh in a new chat id, with the full prompt (its notes in `<notes>`) and no carried-over posting. Test: "a retry whose item chat is gone starts afresh in a new chat (§10.2, BUG-467)", which fails on the old runner. Live (2026-11-28, run `?r=k1`): 8-question parked in chat `88ee1574-…`; the chat deleted by `GAIA.deleteChat`; a note (`noteRoutineItem`, not to the bank) reopened the run, and the item ran in a new chat `2cce48c9-…` (attempt 2) with the full prompt and `<notes>` (no "Retry this item", no "can control" refusal in `0d3c21f8-….jsonl`), and submitted.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `1a3806eb`.
 
 ### BUG-468 [R2] Tab import: titles of tabs not in front carry Chrome's "- Memory usage - 18.2 MB"
 - Severity: Cosmetic
@@ -4820,6 +4940,7 @@ Entry format:
 - Expected: each tab's page title only.
 - Notes: `_browserTabs` takes the `TabItem`'s UIA name, and Chrome adds its memory use to the name of a tab it has measured. Tabs only seconds or a few minutes old, hovered or not, didn't have it; these had been open 15 to 50 minutes. The addresses were right.
 - Fixed (2026-11-28, uncommitted): `gaiaTabTitle` drops a trailing " - Memory usage - …" or " - High memory usage - …" from the tab's name. Test: "an imported tab's title leaves out Chrome's memory use (BUG-468)", on the names seen here. Live (2026-11-28): Chrome didn't add the suffix again (tabs fresh, 30 minutes old, and hovered), so the live import only shows no regression: 5 tabs imported with clean titles and the right addresses, and the tab in front before was in front after. The stripping itself is checked by the test only.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `1a3806eb`.
 
 ### BUG-469 [fix pass] After a timezone change, a timed to-do's bell alarm moves to the same wall-clock time, while the app keeps the due time as an instant
 - Severity: Minor
@@ -4828,6 +4949,7 @@ Entry format:
 - Actual: `VoyagerTimeZoneChangedReceiver` renames the zone of every stored alarm, so the bell moved to 9:15 AM Chicago (15:15Z). The app, opened in Chicago, still had it at 15:15Z: it computes the bell from the due instant (8:15 AM Chicago = 14:15Z), but its alarm signature is in UTC and unchanged, so it doesn't schedule again. The bell would ring an hour late. Back in Toronto the running app's minute check put it back at 14:15Z.
 - Expected: alarms the app computes as instants (timed to-dos, timed events) keep their instant through a zone change; only wall-clock sources (scheduled rules, date-only bells, photo series) follow the zone, as in-app evaluation does.
 - Notes: from `42b6efda`, which made every alarm wall-clock. Possible fix: schedule instant-based alerts as UTC (the receiver already skips those) and wall-clock ones in the zone, which needs the engine to say which each alert is. Not fixed (audit rule).
+- Notes (fixed 2026-12-02, uncommitted): `PlannedReminderAlert.wallClock`, set by `ReminderEngine._isWallClock`, says which each alert is. Timed to-dos, timed events and snooze ends are scheduled in `tz.UTC`; rules, date-only bells and photo series in the device's zone. `VoyagerTimeZoneChangedReceiver` now skips `Etc/UTC`, the name `tz.UTC` is stored under: it skipped only `UTC`, which never matched, and the first live run moved the timed bell 6 h with the app closed. Test: `reminder_engine_test.dart` "BUG-469 …" (the engine half; the receiver has no automated test). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-02): a to-do due Dec 4 4:00 PM and a date-only one due Dec 5, each with a 1 h bell, and the rule "QA live alarm"; app killed, zone → America/Chicago, 45 s wait: the timed bell stayed at 20:00Z, the date-only bell moved 13:00Z → 14:00Z and the rule 22:17Z → 23:17Z (`dumpsys alarm`). The same after opening the app in Chicago; all three were back at their first times in Toronto. Timed events and snooze ends weren't checked live. **Fixed and verified.**
 
 ### BUG-469 [R2] Retry on an item whose attended handoff is waiting queues it while the handoff goes on; End then reports it "not run", with no Retry
 - Severity: Minor
@@ -4837,6 +4959,7 @@ Entry format:
 - Expected: while its handoff waits, the item isn't parked yet: the "Your turn" card's Notes and Resume are how to go on (§9.3), so the Parked row shouldn't offer Retry or a note for it.
 - Notes: the item is `needsYou` while `_handoff` waits, so `gaiaItemParked` lists it, and `GaiaRoutineRunner.retry` queues it (`gaiaQueueRetry`) without touching the waiting handoff. A fix: leave the item out of Parked (panel and run card) while `runner.handoff?.chatId` is its chat, and have `retry` refuse it then.
 - Fixed (2026-11-28, uncommitted): `GaiaRoutineRunner.waitsOnYou(item)` is true for the item an attended handoff waits on. The panel leaves it out of Parked (its "Your turn" card stands for it), the run card shows it as a plain "Needs you" line with no note or Retry, and `retry` refuses it: "It's waiting on you: use Resume." Test: "attended: the item a handoff waits on isn't retried; Resume goes on with it (BUG-469)". Live (2026-11-28, run `?r=m1`, attended, `6-account` + `5-skip`): at the handoff the panel showed only the "Your turn" card and Next, with no Retry anywhere (`qa/shots/m1-handoff.png`); the run card had "Needs you: Accountly — Platform Intern — …" with no Retry (`qa/shots/m1-card.png`); `GAIA.retryRoutineItem` on the item returned "It's waiting on you: use Resume." and changed nothing. End run then ended it "1 need you, 1 not run", with Accountly under **Need you** with its reason, "1 parked item keeps its tab open", and its note field and Retry back on the card (`qa/shots/m1-ended.png`).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `1a3806eb`.
 
 ### BUG-470 [fix pass] On Android, acknowledging a daily or weekly reminder also cancels its next alarm, so it doesn't ring with the app closed
 - Severity: Major
@@ -4845,6 +4968,7 @@ Entry format:
 - Actual: when a reminder stops being due the engine calls `ReminderOsNotifier.dismiss`, which on Android is `cancel(id)` with the source's id, and its next alarm uses the same id, so the cancel takes that alarm too. The plan the engine then builds is unchanged (the due source already planned the next occurrence), so `_syncScheduledAlerts` skips it and nothing sets the alarm again until some other source changes the plan. Snoozes change the plan, so they weren't affected.
 - Expected: the next occurrence's alarm stays set after an acknowledgement.
 - Fixed (2026-11-28, uncommitted): a dismissal clears the engine's plan signature, so the plan is handed to the OS again right after (`reminder_engine.dart` `_deliver`). Test: `reminder_engine_test.dart` "BUG-470: acknowledging a daily rule hands the OS its next alarm again …" (fails on the old code). Not checked on the phone: acknowledge "FX…" daily, then `dumpsys alarm` should still list its next alarm.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `1a3806eb`.
 
 ### BUG-471 [R1] Late autofill isn't rechecked: the item reports values the page no longer holds
 - Severity: Major
@@ -4854,6 +4978,7 @@ Entry format:
 - Expected: §8.9 and decision 23: wait for the form to stop changing, and read it once more before `report_outcome` (and before the submit check), fixing any value that changed.
 - Notes: only the prompt asks for this ("After the form opens, wait for it to stop changing… Recheck every dropdown and typeahead value before reporting", `gaia_routines.dart`). Here the change follows typing rather than the form opening, and nothing enforces the recheck. Possible fix in code: `routine_submit_check` (and `report_outcome` for `ready`) refuses until a read has come at least about 3 s after the last typing step, or does that settle-and-read itself and compares its fields with the page.
 - Fixed (2026-11-28, uncommitted): `GaiaRoutineGate` notes when each control step ends. `routine_submit_check` and a `ready` report are refused until an `os_read_screen` or `os_screenshot` has come `kGaiaFormSettle` (3 s) after it. On a refusal the gate waits out what's left itself, so the next read counts: "Not yet: a form can still change for a moment after typing… Read it now with os_read_screen, fix any value that differs from your fields, then call routine_submit_check again." A `submitted` report after the Submit click isn't held back. A step's own `read_after`, even with a wait, doesn't count, so an agent that waited there gets one extra read. Tests: "the check and a ready report wait for the form to settle after a step, then want a read (§8.9, BUG-471)" and "a ready report after a settled read goes through"; the five-fixture runner test now reads before its checks. Live (2026-11-28, run `?r=p1`: `10-autofill` twice, `10-autofill?nostudent=1`, `1-one-page`, Standard (Sonnet), bundle of `1a3806eb` + this fix): all four submitted. Both `10-autofill` items with the student number showed "SUBMITTED autofill: country=Canada city=Toronto student=1009876543", and the `nostudent` one "country=Canada city=Toronto". The gate's "Not yet" came in the first autofill item (after a `read_after` wait) and in `1-one-page`; each time the agent read and the next check passed. The other two waited and read on their own first.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `9bbddb53`.
 
 ### BUG-472 [R1] A prefilled required value the materials don't cover is marked uncertain, so the item stops at Submit
 - Severity: Minor
@@ -4863,6 +4988,7 @@ Entry format:
 - Expected: §8.9's table: not covered by the materials → keep it, reported `prefilled`. Only a value that looks wrong is marked `uncertain`. §18 expects it "kept and reported `prefilled`", and the item submitted. On real sites (MyGreenhouse, resume autofill) many prefilled fields aren't in the materials, so most items would stop at Submit.
 - Notes: the item prompt only says "Prefilled values: keep them unless the materials contradict them", and `report_outcome`'s schema doesn't describe `uncertain` or `prefilled`. A fix: say in the prompt (or the field schema) that a kept prefilled value the materials don't cover is `source: prefilled` and not uncertain, unless it looks wrong.
 - Fixed (2026-11-28, uncommitted): the item prompt says "One the materials don't cover is source prefilled, not uncertain: mark it uncertain only if it looks wrong", and the field schema describes `source: prefilled` and `uncertain` the same way. Test: "the item prompt and the field schema say an uncovered prefilled value is not uncertain (BUG-472)". Live (2026-11-28, run `?r=p1`: `10-autofill` twice, `10-autofill?nostudent=1`, `1-one-page`, Standard (Sonnet), bundle of `1a3806eb` + this fix): all four submitted: both items with the student number reported it `source: prefilled` with `uncertain` false or absent, and submitted.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `9bbddb53`.
 
 ### BUG-473 [R2] A click in the item's page while the agent waits on an ask_user question stops the item as "stopped by you" and pauses the run
 - Severity: Major
@@ -4872,6 +4998,7 @@ Entry format:
 - Expected: while the turn waits on an `ask_user` (or another card), input in the page is the user answering or looking, not a takeover: the turn keeps waiting. Picking the answer on the page is the natural thing to try for a question about one of the page's own fields.
 - Notes: the question card then shows the tool result "aborted: Gaia is aborted." (BUG-476).
 - Fixed (2026-11-28, uncommitted): while a turn waits on a card (an `ask_user` question, a control card, a proposal), `GaiaChatTools` tells the main instance (`osHold {chatId, on}`), and `GaiaOsControl` doesn't count a press in that chat's pinned window as taking it over. Esc still stops it. Tests: "a press in the pinned window while the turn waits on a card is not taking it over (BUG-473)" (`gaia_os_control_test.dart`) and "a question card is held while it waits…" (`gaia_routines_test.dart`). Live (2026-11-28, `gaiaqa` from the `vwt-run` copy with a fresh bundle of `1a3806eb` + these fixes, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): in an Auto chat that opened `1-one-page` and then asked with `ask_user`, the main instance's `GaiaOsControl._held` (read through the VM service) held that chat while the card was open and was empty once it was answered; the turn went on and replied with the answer. **Not checked with a real click:** the takeover only counts hardware input (`LLMHF_INJECTED` is left out), and injected touch taps aren't counted either (a control tap during a plain `os_read_screen` wait didn't stop the turn), so the "click twice in the page" half rests on the unit test.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `9bbddb53`.
 
 ### BUG-474 [R2] A message typed in an item chat runs as an ordinary chat turn: no submit gate, and it fights the running item for the screen
 - Severity: Major
@@ -4881,6 +5008,7 @@ Entry format:
 - Expected: while the chat belongs to a run item, a message there is refused with a pointer to Retry with a note, or it becomes that Retry, going through the item's gate, its outcome and the run's one-screen rule.
 - Notes: two agents fighting for the screen made the run hard to follow ("different chats took control").
 - Fixed (2026-11-28, uncommitted): a message typed in a run item's chat (any run on this device whose item ran there) no longer starts a turn of its own. An attended handoff waiting on that item gets it as Resume's notes; a parked item (needs you, ready, failed) gets it as a note and is retried, through the item's gate, with "Sent to the item as a note" (and when it runs). Anything else is refused with why ("This is a routine item's chat, so a message goes to the item as a note for its Retry. It was submitted."), and the text goes back to the draft. Live (2026-11-28, `gaiaqa` from the `vwt-run` copy with a fresh bundle of `1a3806eb` + these fixes, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): `8-question` parked needs you; "T-shirt size M. Join the Payments team first." typed in its chat reopened the done run and retried the item in the same chat. With its tab open, the retry filled the form, passed `routine_submit_check` (after the settle gate's "Not yet") and reported submitted, which reached the run record (attempt 3, page "SUBMITTED question", a tracker entry). A message in a submitted item's chat was refused with the toast above, no turn started, and the text was back in the draft. See BUG-490 for what the first retry did with its tab gone.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `9bbddb53`.
 
 ### BUG-475 [R2] Resume after a stopped item goes on to the next item, with nothing saying the stopped one stays parked
 - Severity: Minor
@@ -4889,6 +5017,7 @@ Entry format:
 - Actual: the run starts item 2. Item 1 stays parked; only its Retry would go on with it. This is §8.7's design, but after an attended handoff, where Resume does continue the item, the same button seems to mean "carry on with this one".
 - Expected: the paused run's Resume says what it does ("Resume: next item", or the parked item named with its Retry beside it).
 - Fixed (2026-11-29, uncommitted): a paused run's Resume reads "Resume: next item" while an item waits, with the tooltip "Runs <item> next. A parked item stays parked: its Retry runs it next." (`GaiaRunControls`), and a paused run's Retry now puts the item next (BUG-478). Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): run B paused on `1-one-page?r=s2` ("stopped by you"); the launch chat's card showed "Resume: next item" beside the parked row's Retry.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `2d04f572`.
 
 ### BUG-476 [R2] A question card ended by a stopped turn tells the agent "aborted: Gaia is aborted."
 - Severity: Minor
@@ -4897,6 +5026,7 @@ Entry format:
 - Actual: the `ask_user` tool result is "aborted: Gaia is aborted." (`gaia_chat_tools.dart`, the `_aborted` result for any card state other than accepted or rejected). The kill switch wasn't touched; the turn was only stopped.
 - Expected: a result that says the turn was stopped by the user (and the same for a control card).
 - Fixed (2026-11-29, uncommitted): a question, proposal or control card that ends with no answer gives "stopped: the user stopped this turn.", and "aborted: Gaia is aborted." only while Gaia is aborted (`GaiaChatTools._ended`); a permission card the same ("The user stopped this turn."). Tests: "a question card ended by a stopped turn says so, not that Gaia is aborted (BUG-476)"; the Abort tests in `gaia_tools_test.dart` now set the flag first, as Abort does. Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): a chat whose turn asked with `ask_user` (S/M/L) was stopped with the card open; the session log's tool result was "stopped: the user stopped this turn." (The attended `8-question` item handed off rather than asking, so this was a plain chat: the same code path.)
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `2d04f572`.
 
 ### BUG-477 [R3] Claude Code's auto-mode classifier refuses form steps Gaia's own gate allows: Submit, "Save and Continue", Enter, Ctrl+A
 - Severity: Major
@@ -4907,6 +5037,7 @@ Entry format:
 - Notes: this turn wasn't a routine item turn (BUG-474), so the Stop at Submit setting played no part. Possible fixes: start Gaia's CLI with a permission mode Gaia picks (with its own `--permission-prompt-tool` deciding), or an allow rule for Gaia's MCP tools, and check a real item's submit with Submit when sure before relying on it.
 - Notes (2026-11-28, rest of the run): the classifier refused nothing in the ten real item turns, including Workday's page steps on Motorola and T-Mobile. Every item stopped before Submit (Stop at Submit), so a real submit in an item turn is still untested.
 - Fixed (2026-11-29, uncommitted): in a routine's item chat, Gaia's Claude Code starts with `--allowedTools mcp__gaia` (`ClaudeCodeRunner`, through `GaiaGatedTools.gated`), an allow rule for its own tools, which `permit` allows anyway, so an account in auto mode no longer has the classifier judge them there; the item's own gates decide. Other chats don't get the rule and keep the classifier as a check (a process started the other way is restarted). Juno's earlier routine submit went through without it, so the classifier doesn't always refuse; the rule takes out the chance. Checked on CLI 2.1.332 with a stub MCP server in auto mode: the tool's permission decision took 307 ms with no rule (a classifier call) and 2 ms with `--allowedTools mcp__probe`. Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): every item CLI's command line had `--allowedTools mcp__gaia`, and the items' `os_*` calls ran (one submitted, one retried and submitted). After narrowing it (same setup, fresh bundle), a plain chat's CLI had no `--allowedTools` while `5-skip`'s item CLI had it, and the item skipped as it should. Test: "only an item chat's tools are gated, so only its CLI allows Gaia's own tools by rule (BUG-477)". **Not checked:** a real-site submit the classifier would have refused; that can't be brought about on purpose.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `2d04f572`.
 
 ### BUG-478 [R2] Retry on a parked item of a paused run only queues it last, with no sign anything happened
 - Severity: Minor
@@ -4915,6 +5046,7 @@ Entry format:
 - Actual: the item is put back as `waiting` at the end of the queue, behind the eight items not yet run (`retry` in `gaia_routine_runner.dart`: "A paused run runs it on Resume run"). Nothing starts and nothing says it was queued, so it looks like the click did nothing. It runs only after Resume and the other eight items. IBM's earlier Retry did the same.
 - Expected: Retry says what it did ("Queued: runs after 8 more when you Resume"), or on a paused run starts that item next.
 - Fixed (2026-11-29, uncommitted): on a paused run, Retry puts the item before the waiting ones (`gaiaQueueRetry(next:)`), and every Retry says where it went in a toast: "Queued to run again" (or "Sent to the item as a note" with a note) and "It runs next when you resume the run.", "It runs after the N items still waiting.", "It runs next." or "It runs now." (`_noteQueued`). Tests: the paused-run retry test (now expects it first) and `gaiaQueueRetry`'s. Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): run B paused on its first item; tapping Retry on the card showed "Queued to run again · It runs next when you resume the run." with the item first of three waiting; after Resume it ran first, in its own chat (attempt 2), and submitted.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `2d04f572`.
 
 ### BUG-479 [R3] When a run ends nothing comes to the front: the summary is only in the launch chat
 - Severity: Minor
@@ -4923,6 +5055,7 @@ Entry format:
 - Actual: the run is written `done` and the summary goes into the launch chat (§12), and nothing else happens: no window, no toast, no notification. The user found out by opening Gaia.
 - Expected: the end of a run is shown: the side panel opens on the finished run, or Gaia shows the launch chat, or a notification says "Routine done: 4 ready, 6 skipped".
 - Fixed (2026-11-29, uncommitted): a run done, ended or paused at the plan line opens the side panel on it (pointing the launch card at it), unless the Gaia window is in front or another routine's launch card is open (`_runFinished`). Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): run A (`8-question`, `5-skip`, `1-one-page`, unattended) with the panel closed and Gaia hidden: when it ended the panel came up on its own (window visible) showing "3 of 3 · done", "1 submitted, 1 need you, 1 skipped" and the parked row's Retry.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `2d04f572`.
 
 ### BUG-480 [R3] The finished run's card above the composer covers most of the chat and overlaps it
 - Severity: Minor
@@ -4933,6 +5066,7 @@ Entry format:
 - Notes: get a screenshot on the next run to pin down which widget overflows.
 - Cause: everything above the composer's field floats over the chat's foot (`GaiaChatBody`), the card had no height limit, and its fill was 5% white, so the messages showed through it.
 - Fixed (2026-11-29, uncommitted): the card is at most 40% of the chat's height (at least 160), its rows scroll inside under a fixed header, and its fill is solid (the hover tint over the scaffold colour). Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): a 12-item ended run (4 ready with note boxes, 8 skipped, put on the card in memory only) took the bottom ~40% of the window, the chat's summary stayed in full view above it, and a wheel over the card scrolled its rows under the header.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `2d04f572`.
 
 ### BUG-481 [R3] Closing a finished run's card loses its ready items' "I submitted it", notes and Retry, and `/routine` doesn't bring it back
 - Severity: Major
@@ -4941,6 +5075,7 @@ Entry format:
 - Actual: closing sets `routineLaunch` to null. The runner's `run` was already cleared when the run finished, so `/routine` with no name says "Which routine?", and with a name it opens a new launch card. The side panel shows "No run" too, since it finds the run through `routineLaunch`. "I submitted it", notes and Retry live only on the run card and the panel (`GaiaParkedItem`), and the Routines tab has only Answer these. So once you submit the ready items by hand, there's nowhere left to mark them, and they never get Jobs tracker entries.
 - Expected: `/routine` with no name, in the launch chat, brings back the latest run's card, or the run's row in the Routines tab opens its card or panel. With Stop at Submit, "I submitted it" is how every application gets into the tracker.
 - Fixed (2026-11-28, uncommitted): `/routine` with no name, in a chat that's a run's launch chat, with no run running or paused, brings back the latest such run's card (and so the side panel's run). Live (2026-11-28, `gaiaqa` from the `vwt-run` copy with a fresh bundle of `1a3806eb` + these fixes, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): a Stop at Submit run of `1-one-page?r=q5` ended with 1 ready. Closed its card, typed `/routine`: the card came back with the ready row's note box, "I submitted it" and Retry (`qa/shots/zz481-ready.png`). "I submitted it", clicked, made the item "submitted by you" and filed its tracker entry. Also checked on a done run of three submitted items.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `9bbddb53`.
 
 ### BUG-482 [R1] `os_pick` reports Greenhouse's phone Country picked, but the field stays empty
 - Severity: Minor
@@ -4951,6 +5086,7 @@ Entry format:
 - Notes: that's 5 tries, not a long hang. Add an intl-tel-input fixture to `qa/fixtures/routines`.
 - Cause: Chrome's own autofill list (UIA `List "Autofill"`, a child of the window, outside the page's Document) opens over the page's list when the Country box is typed into. `os_pick` counted its suggestions as options, and an option under that list was taken for a native select's popup and selected through UI Automation, which the page may not take. Seen with the new fixture's `?popup=1` (a datalist, which Chrome shows in the same autofill list): "2 controls are named "Canada": ListItem at 1006,982" (the suggestion), so the item went on with Esc and clicks of its own.
 - Fixed (2026-11-28, uncommitted): in a browser, `os_pick` lists only the page's options (a native select's are under its ComboBox, in the page, checked by a UIA probe). When the browser's own list is open over the option, it sends Esc once to close it, then clicks the option; a native select's list is still selected through UI Automation. New fixture `17-phone.html` (a Greenhouse-like Country combobox listing "Canada +1", which empties and shows the code beside it; `?popup=1` adds the autofill list, `?pointer=1` takes only a pointer press, which a select through UI Automation doesn't send). Tests: "a page's option under the browser's own list, as Chrome's autofill, gets that list closed with Esc and is clicked…" and the native select test. Live (2026-11-28, `gaiaqa` from the `vwt-run` copy with a fresh bundle of `1a3806eb` + these fixes, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): `17-phone?popup=1&pointer=1` and `?popup=1`: each picked "Canada +1" in one `os_pick` step ("picked "Canada +1" for "Country"", a click), and both pages showed "SUBMITTED phone: country=Canada +1". Not seen on Greenhouse itself.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `9bbddb53`.
 
 ### BUG-483 [R3] The run's counts leave out the running item, so they add up to one less than "X of N"
 - Severity: Cosmetic
@@ -4959,6 +5095,7 @@ Entry format:
 - Actual: `gaiaRunCounts` (`gaia_routines_tab.dart`) lists submitted, ready, need you, skipped, failed and waiting, not running, so the counts add up to 9 of 10. The running one shows only as "Now:".
 - Expected: "1 running" in the counts.
 - Fixed (2026-11-29, uncommitted): `gaiaRunCounts` lists running too. Test: "the counts take in the running item, so they add up (BUG-483)". Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): run A's panel during its third item read "2 of 3 · running" and "1 need you, 1 skipped, 1 running".
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `2d04f572`.
 
 ### BUG-484 [R3] The side panel goes away when an item chat opens, and Resume doesn't bring it back
 - Severity: Minor
@@ -4967,6 +5104,7 @@ Entry format:
 - Actual: the panel is the Gaia window in `GaiaMode.panel`. Opening a chat switches that window to `GaiaMode.window`, so the panel is gone, and only `startRoutine` calls `openRoutinePanel`. Resume (button or hotkey) doesn't, so for most of the run the panel was closed and the run couldn't be followed.
 - Expected: when the item chat is put away, or on Resume, the window goes back to the panel while the run is running.
 - Fixed (2026-11-29, uncommitted): Resume (hotkey, the card's or the panel's button, notes typed in a handoff's chat, Raise cap) opens the panel when the run is running after it (`resumeRoutine`), and Esc or close on a live run's item or launch chat in the Gaia window goes to the panel instead of hiding (`dismiss`). Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): run B, paused, Gaia window on the launch chat: tapping "Resume: next item" switched the window to the panel; then with the retried item running, `openRoutineItemChat` showed its chat in the window, and dismissing it brought the panel back.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `2d04f572`.
 
 ### BUG-485 [R2] A retried item's turn starts with "can see screen" off in its chat
 - Severity: Major
@@ -4976,6 +5114,7 @@ Entry format:
 - Expected: every item turn, including a retry, runs with the routine's screen and control grants.
 - Notes: cause not traced. Possibly the stop at 7:43 (or the user turn from BUG-474) turned the chat's grants off, and the retry doesn't grant them again.
 - Fixed (2026-11-28, uncommitted): every item turn in an existing item chat (a retry, a Resume) puts the chat in Auto first (`setAuto`, which turns on both grants), as a new item chat starts. Cause still not traced; any of Revoke, the hand or the toggles in that chat would leave it off. Live (2026-11-28, `gaiaqa` from the `vwt-run` copy with a fresh bundle of `1a3806eb` + these fixes, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): in `8-question`'s item chat, "can see screen" was turned off (hand Ask); the note typed there (BUG-474) started the retry with the chat back in Auto ("can see screen" on, hand Auto), and every `os_*` call of the retry ran.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `9bbddb53`.
 
 ### BUG-486 [R0] A named step on a control below the window resolves to a point outside Chrome instead of scrolling it into view, so the agent falls back to coordinates
 - Severity: Major
@@ -4986,6 +5125,7 @@ Entry format:
 - Notes: the §3.8 fixture pass checked scroll into view on a long one-page form. Workday's and IBM's scrolling containers weren't covered.
 - Cause: Chrome reports a control only partly in view, as one whose top is just above the window's bottom edge, as on screen (a UIA probe: a button from y 1788 to 1868 against a client bottom of about 1800 had IsOffscreen false), so Gaia aimed at its middle, outside the window, and never scrolled it.
 - Fixed (2026-11-28, uncommitted): a named control whose middle isn't inside the window counts as out of view and is scrolled into it first (`ScrollIntoView` centred it in the probe), which a control flagged on screen may now get. Test: "a control only partly in view, its middle past the window, is scrolled into it first (BUG-486)". New fixture `16-workday.html` (Workday-like: the page scrolls in an inner pane, and it opens with the first field just past the bottom edge). Live (2026-11-28, `gaiaqa` from the `vwt-run` copy with a fresh bundle of `1a3806eb` + these fixes, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off), runs `?r=q2` and `?r=q6`: "scrolled "Given Name(s) *" into view; typed into "Given Name(s) *" directly", no point outside Chrome, and no coordinate steps in either item. Not reproduced: "still out of view after Gaia scrolled to it" on a control Chrome flags off screen (Workday's "Sign In", IBM's radio).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `9bbddb53`.
 
 ### BUG-487 [R0] `os_pick` sees no options in Workday's "Select One" dropdowns and its multiselect search
 - Severity: Major
@@ -4996,6 +5136,7 @@ Entry format:
 - Notes: the R1 fixtures cover react-select and a delayed typeahead, but not Workday's button-and-popup list. A fixture copying it (a `Button` "Select One" opening a `ListBox` in a separate popup) would reproduce it.
 - Cause: Chrome gives a page's option the SelectionItem pattern only when it has `aria-selected`, and Workday's unselected options have none, so only "Select One" was listed (a UIA probe of the fixture showed exactly that).
 - Fixed (2026-11-28, uncommitted): an option is a ListItem with the SelectionItem pattern or the ARIA role `option`. A list opened by a click that shows the same options for a tenth of the wait, without the one wanted, is scrolled by its own scroller (within four levels of its first option, short of the page), while each scroll shows new ones, up to 30 times. A click-to-open field that showed no options is clicked once more (the list may have been open, and the click closed it). Tests: "a long list opened by a click is scrolled until its option shows", "a list scrolled to its end with no such option stops with all the options seen", "a list already open, which the click closes, is clicked open again". Fixture `16-workday.html`: button dropdowns opening a listbox in a popup at the end of the body, only the selected option with `aria-selected`; a Field of Study list that renders only the ten rows in view; a skills search that lists matches only on Enter; an unnamed "Select One Required". Live (2026-11-28, `gaiaqa` from the `vwt-run` copy with a fresh bundle of `1a3806eb` + these fixes, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): run `?r=q6` on the final build: Province (Ontario), Phone Device Type (Mobile), Field of Study (Computer Engineering, the 24th of 64, scrolled to), Skills (Java, Python, SQL) and the unnamed Yes, each in one `os_pick`, no coordinate steps, "SUBMITTED workday: prov=Ontario device=Mobile degree=Bachelors field=Computer Engineering auth=Yes skills=Java|Python|SQL from=5/2025 salary=30". Not checked on Workday itself, nor the "JJ" typing seen there.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `9bbddb53`.
 
 ### BUG-488 [R0] `os_type`'s read-back refuses a Workday month box that drops a leading zero
 - Severity: Minor
@@ -5005,6 +5146,7 @@ Entry format:
 - Expected: numeric read-backs compare as numbers (as phone numbers compare on their digits, §8.9), so 05 = 5.
 - Notes: the read-back did catch a real mangle on the same form: "CAD 83,200 (CAD 40/hour)" typed into the salary box became "8320040", and the agent retyped "83200". That check should stay.
 - Fixed (2026-11-28, uncommitted): `gaiaTypedMatches` takes a number with its leading zeros dropped as the same (05 = 5, 0 = 00); anything else as before, so "CAD 83,200 (CAD 40/hour)" against "8320040" still stops. Test: "a number shown without its leading zero matches (BUG-488)". Live (2026-11-28, `gaiaqa` from the `vwt-run` copy with a fresh bundle of `1a3806eb` + these fixes, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): `16-workday`'s Month box shows a typed 05 as 5; in all three runs "05" went through with no stop (the page read "from=5/2025"), and the salary box keeping only digits still stopped with "holds "30" after typing".
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `9bbddb53`.
 
 ### BUG-489 [R3] Skipped items call `report_outcome` after the skip, and it's refused
 - Severity: Cosmetic
@@ -5013,6 +5155,7 @@ Entry format:
 - Actual: `report_posting` with fit skip ends the item and says to close the tab. The agent sends Ctrl+W, then calls `report_outcome` anyway (the prompt says "End with report_outcome. Always."), and gets "This item is finished. End your turn now." It costs one call per skip.
 - Expected: the prompt's last rule says a skip already ends the item, or the skip's result says not to call `report_outcome`.
 - Fixed (2026-11-28, uncommitted): the skip's result says "The item is skipped, which ends it: don't call report_outcome. Close the tab…", and the prompt's last rule, the instructions template and `report_outcome`'s description say a skip ends the item. Tests: the skip test checks the result, and "the item prompt says a skip ends the item…". Live (2026-11-28, `gaiaqa` from the `vwt-run` copy with a fresh bundle of `1a3806eb` + these fixes, a scratch Chrome profile (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, routine "rt fixtures" on Standard (Sonnet), cap 1M, dummy mode off): `5-skip` (run `?r=q1`): `report_posting` skip, then only `os_key` Ctrl+W, no `report_outcome`.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `9bbddb53`.
 
 ### BUG-490 [R2] A retry whose tab was closed reads and focuses the browser window in front, the user's own
 - Severity: Major
@@ -5021,6 +5164,7 @@ Entry format:
 - Actual: `gaiaRetryMessage` says "Its tab is still open from the last try: go back to it rather than opening the URL again". The agent called `os_read_screen` on the window in front (the user's own Chrome, a Rivian posting), then `os_windows`, then `os_focus` on another of the user's Chrome windows (an IBM posting). The domain check parked the item there, "left the allowed sites (careers.ibm.com)", before any input; but the read had put the user's page in the item's context, and the user's window came to the front.
 - Expected: a retry checks its tab: when no window shows the item's address, it opens the URL again (or the retry message says so), and an item turn doesn't read a window outside the routine's allowed sites.
 - Fixed (2026-11-29, uncommitted): `gaiaRetryMessage` no longer says the tab is open: "if os_focused_window shows the item's site, read the page and carry on … Otherwise open the item's URL again with os_open; don't look for the tab in other windows." `GaiaRoutineGate.refuse` checks the window before an `os_read_screen` or `os_screenshot` and refuses one on a site the item doesn't allow, without parking ("… outside this item's sites, so it isn't read. Open the item's URL with os_open."). Test: "a read of a window on another site is refused before it runs, and a retry doesn't assume its tab is open (BUG-490)". Live (gaiaqa from `vwt-run` with a bundle of the working tree, scratch Chrome by HKCU `ChromeHTML` override, removed after; fixtures on localhost:8765, "rt fixtures" on Standard, unattended run `?r=v1` of `8-question`): parked needs you, the scratch Chrome stopped, then reopened in front on `127.0.0.1:8765/1-one-page.html`. Retry 1: `os_focused_window` (127.0.0.1), then `os_open` of the item's URL, with no other read or focus. Retry 2, with a note asking for a read first: `os_read_screen` refused with that text, then `os_open`, filled, check passed, submitted. Juno's own Chrome windows were never read or focused. Left as is: `os_focused_window` still shows the window in front's title and address, as `os_windows` shows titles.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 
 ### BUG-491 [R3] An item chat can run the `Agent` tool, and its subagent's `WebFetch`, past the item chat's tool limits and the domain check
@@ -5031,6 +5175,7 @@ Entry format:
 - Expected: item chats have no shell, file edits or web tools (§14). `GaiaRoutineGate.permits` allows only `Read` on an upload, so `Agent` and `WebFetch` should be refused. The domain check only watches `os_*` calls, so a subagent's fetch is a way off the allowed sites that the check never sees: a posting that injects "fetch https://…?q=<profile>" could send the profile out that way.
 - Notes: `ClaudeCodeRunner` passes only `--disallowedTools AskUserQuestion` and relies on `--permission-prompt-tool stdio` reaching `permit`. A tool the CLI doesn't ask about (`Agent` asks for no permission, and the CLI inherits `defaultMode: "auto"` from `~/.claude-1/settings.json`, BUG-477) never reaches `permit`. Not traced whether the subagent's `WebFetch` went through `permit`. Fix: item chats get a CLI tool list or `--disallowedTools` (`Agent`, `Task`, `WebFetch`, `WebSearch`, `Bash`, `PowerShell`, `Edit`, `Write`, …), not `permit` alone. Check after: an item chat's `init` lists none of them.
 - Fixed (2026-11-29, uncommitted): an item chat's CLI starts with `--tools Read` (`ClaudeCodeRunner`, `gated`): Read is its only built-in, for an upload. Gaia's MCP tools aren't built-ins and stay. Checked on 2.1.332: `claude -p --tools Read` lists `init` tools `['Read']`. Live (the BUG-490 run, `?r=v1`): the item chat's session `02dc0cdc` sent the API only `Read` and `advisor` (a server-side tool, not the CLI's) as built-ins, with all 37 Gaia tools, and no agent listing. The pre-fix item chat `01f52b86` had `Agent`, `Bash`, `PowerShell`, `Edit`, `Write`, `WebSearch`, `Cron*`, `SendMessage` and others. The item still ran through to submitted. Not covered: Codex item chats (Deep tier can't run on gaiaqa).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-492 [R1] `os_pick` stops with "3 controls are named …" when Chrome's own suggestions share the page option's name
 - Severity: Minor
@@ -5040,6 +5185,7 @@ Entry format:
 - Expected: the page's option is picked. Chrome suggests values typed before, which often match a site's options, so a real form hits this.
 - Notes: the same check answered the review's question: with Chrome's list covering the page's option (`?popup=2`), `os_pick`'s Esc is taken by Chrome's list and never reaches the page (page key log: every typed key, no Escape), so the page's list stays open and its option is clicked 210 ms later. Not seen with a real saved-address list, which the seeded address in the scratch profile never brought up.
 - Fixed (2026-11-28, uncommitted): a control match says whether it's the browser's own UI outside the page (`GaiaControlMatch.browserUi`), and `os_pick`'s option click keeps only the page's matches when there are any; a list with only browser-side matches is used as before. Test: "the page's option is picked where the browser's own list has one of the same name (BUG-492)", which fails with the old lookup. Live (2026-11-28, same setup): `?popup=1` (box narrowed so Chrome's list covers the page's): one `os_pick`, no stop, the page logged a pointer press on its own "Toronto" and City holds "Toronto".
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `9bbddb53`.
 
 ### BUG-493 [R1] `os_pick` and `os_type` send Ctrl+A to whatever has focus: on a native dropdown or a missed click it selects the whole page, and `os_pick`'s typing then changes a dropdown it failed to pick on
 - Severity: Major
@@ -5049,6 +5195,7 @@ Entry format:
 - Expected: a failed pick leaves the field as it was, and Ctrl+A only goes to a text box with focus.
 - Notes: `os_type` with a name and no append (`gaia_os_control.dart` ~1451) and `os_pick` on an `Edit` or `ComboBox` (~1653) send Ctrl+A after `_checkFocus`, which only checks that focus isn't on a sensitive field, not that it's in an editable text box. Chrome reports a native `<select>` as ComboBox, so `os_pick` types into it and Ctrl+A on it selects the page. The logs don't record which steps caused each highlight Juno saw; this is the only path that sends Ctrl+A. Fix: before Ctrl+A and typing, check that the focused control is an editable text box (UIA ValuePattern, not read-only); a native select is picked from its list without typing.
 - Fixed (2026-11-29, uncommitted): before Ctrl+A or typing, Gaia checks that the focus is a text box (`GaiaFocusState.editable`, `gaiaEditableText`): an Edit whose value isn't read-only, or a ComboBox that also has a TextPattern. A UIA probe of Chrome found that a native `<select>` is a ComboBox whose value it calls writable (`IsReadOnly` false) but with no TextPattern, while an `<input role=combobox>` has one; the first fix, by read-only alone, still typed into a focused select live. `os_type` into a named field stops with "What has focus after the click isn't a text box, so nothing was typed" instead; `os_pick` on a ComboBox whose focus isn't a text box opens its list with the click and picks from it, with no typing. Tests: "a native select … is opened by the click and its option picked, with no Ctrl+A or typing (BUG-493)", "nothing is selected or typed when the focus after the click is no text box … (BUG-493)", and the focus-settling ones in `gaia_window_context_test.dart`. Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile with a remote-debugging port to read the page (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, new fixture `18-icims`, picks by VM eval in the main instance): `os_pick` "Student" on "Current Industry *" (a native select without it), with the select closed, open, and focused: stopped "No option with "Student" showed … It holds "Software & IT Services"", the value unchanged, no key reached the page and nothing on it was selected; "Education" and "Retail" were selected directly, again with no keys. In the run below, no Ctrl+A selected the page.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-494 [R1] A field whose name or automation id has the word "account" (also "card", "credit", "debit", "routing") is treated as sensitive: Workday's LinkedIn field was refused
 - Severity: Minor
@@ -5058,6 +5205,7 @@ Entry format:
 - Expected: typed. Nothing about a LinkedIn URL field is sensitive.
 - Notes: `_sensitiveWords` in `gaia_window_context.dart` makes `(?:number|no|num)` optional after `card|credit|debit|account|routing|…`, so the bare word matches. With no name, the check goes by the automation id. Confirmed by Juno with Chrome's inspector: `<input type="text" id="socialNetworkAccounts--linkedInAccount" name="linkedInAccount" …>`, a plain text box. The check's split gives "social network accounts  linked in account", and the regex (run on that string) matches the final "account"; "accounts" alone doesn't match. Chrome also offers "Import passwords" on its right-click menu, which is Chrome's own guess from the word and not something the check reads. Fix: require the number word after those (account number, card number, routing number), and keep the bare words only where they can't mean something else (cvv, cvc, ssn, otp, password…). Test: "linkedInAccount" and "Credit Union" aren't sensitive; "accountNumber", "cardNumber" and "card no" are.
 - Fixed (2026-11-29, uncommitted): `_sensitiveWords` needs the number word after card, credit, debit, account and routing ("account number", "card no"); "credit card" and "debit card" stay sensitive bare, as do the identity words. Test: "a card, account or routing field only with its number word (BUG-494)" (linkedInAccount and Credit Union aren't sensitive; accountNumber, cardNumber, Card no, Routing number, Credit card are). Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile with a remote-debugging port to read the page (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, new fixture `18-icims`): the field `id="socialNetworkAccounts--linkedInAccount"` reads as `Edit "Please provide the URL to your LinkedIn profile."`, no longer "(sensitive, not read)"; `os_type` into it by VM eval typed the URL, and in the unattended run (`?r=w1`, Standard) the agent typed it and the page submitted it.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-495 [R1] `os_pick` can't fill Workday's "Type to Add Skills" box: only its first typed letter lands, so it searches "JavaJ" or "P" and finds nothing
 - Severity: Minor
@@ -5068,6 +5216,7 @@ Entry format:
 - Notes: `os_pick`'s click + Ctrl+A + typing left the earlier text in place and only one letter landed after it, so Ctrl+A didn't select inside the box and the rest of the keys went somewhere else; likely the box re-renders on its first keystroke. Not checked where the lost letters went. A fixture of a Workday-style multiselect (search runs on Enter, input re-mounted on the first key) would show it. Fix: after typing, read the box back and retype, as `_checkTyped` does for `os_type`, before waiting for options.
 - Fixed (2026-11-29, uncommitted): `os_pick` reads the box back after typing (`_typeOption`) and, if it doesn't hold the option, clicks it and types it once more before waiting for options. `18-icims`'s Skills box re-mounts on its first key into an empty box and takes the focus back 400 ms later, and lists matches only for 2 letters or more (Workday found nothing for "P"). Test: "a box that keeps only the first typed letter is clicked and typed again … (BUG-495)". Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile with a remote-debugging port to read the page (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, new fixture `18-icims`): `os_pick` "Python" by VM eval: the page logged "skills remounted with P", then "ython" landing on BODY, then the retype into the new box, Enter, and "skill Python". In the run (`?r=w1`), Java, Python and SQL were each recovered the same way, and the page submitted skills=Java|Python|SQL.
 - Reopened (2026-11-30) as BUG-517: the fix holds on `18-icims` but not on real Workday ("SS" for "Splunk").
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-496 [R1] `os_pick` doesn't decode HTML entities in option names: iCIMS's "Bachelor&#039;s Degree" doesn't match "Bachelor's Degree"
 - Severity: Minor
@@ -5077,6 +5226,7 @@ Entry format:
 - Expected: picked: the option's name has the entity undecoded, as the page's own markup has it.
 - Notes: the option names come from UIA as iCIMS gives them. Fix: decode HTML entities (`&#039;`, `&amp;`, `&quot;`, `&#NNN;`) in option names before matching, in `gaiaBestOption` or where `listItems` reads them, and in control names generally if reads show them elsewhere.
 - Fixed (2026-11-29, uncommitted): `gaiaBestOption` compares option names with HTML character references decoded (`gaiaDecodeEntities`: numbered ones and amp, lt, gt, quot, apos, nbsp), and returns the option's own name, which the click finds it by. Test: "an option's name with HTML entities left in it matches its text … (BUG-496)". Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile with a remote-debugging port to read the page (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, new fixture `18-icims`): `os_pick` "Bachelor's Degree" on "— Type to Search —", whose options read "Bachelor&#039;s Degree", picked it (page: degree=Bachelor's Degree), by VM eval and again by the agent in the run.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-497 [R1] With named steps refused on an unnamed dropdown, the agent typed into whatever had focus with single-key `os_key` steps (Tab, 2, 0, 2, 5)
 - Severity: Major
@@ -5086,6 +5236,7 @@ Entry format:
 - Expected: the prompt's rules ("Always name the field you type into", "Don't switch to… typing into what has focus") hold in the tools: an `os_key` that types text (a printable key) is refused on a web page in a routine item, as typing without a name is. A field with no name that can't be filled is left for the user and reported.
 - Notes: `os_key` only checks `typesText` against `_checkFocus` (not sensitive). Tab and arrows can stay allowed; printable keys and Alt+Down after Tab are the problem. A no-name field the agent can't name is also why the year couldn't be checked: report it as uncertain.
 - Fixed (2026-11-29, uncommitted): an item's gate refuses, on a web page, `os_type` with no name and an `os_key` that types (a printable key alone or with Shift, Space, Ctrl+V, Shift+Insert), with "Typing into what has focus on a web page is refused: name the field with os_type or os_pick. A field with no name to use is left for the user: report it as uncertain.", also after the submit check has passed. Tab, arrows, Alt+Down, Esc and Ctrl+ shortcuts still go; off a page (the Open dialog) typing still goes. The prompt adds that a field with no name that can't be filled by name is left for the user and reported uncertain. Test: "typing into what has focus is refused on a page, allowed in a native dialog (BUG-497)". Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile with a remote-debugging port to read the page (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, new fixture `18-icims`): during a real item turn on `6-account`, the live gate (reading Chrome's address) refused "2", "Shift+A", "Ctrl+V" and an unnamed `os_type`, and let "Tab" and "Alt+Down" through. Not seen: an agent meeting a field it can't name, since `18-icims`'s unnamed select gets an inferred label.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-498 [R3] An item won't press Next after the user has typed the password for a new account: "never create an account with a password" covers the user's own account too
 - Severity: Minor
@@ -5095,6 +5246,7 @@ Entry format:
 - Expected: once the user has filled the password fields and retried or resumed, Gaia may press Next and read what happens (an error means they're empty or rejected: hand off again). It still never types or reads a password.
 - Notes: the rule is in `gaiaRoutinePrompt` (`gaia_routines.dart`, "Never type a password or a one-time code, and never create an account with a password"). Fix: a line for a retry or resume after a password handoff: the user's password is in place, so continue with Next. Not traced why the second retry found the form blank.
 - Fixed (2026-11-29, uncommitted): `gaiaItemPrompt`'s password rule now says Gaia never creates such an account *itself*, and that on a retry or resume after a password handoff the user has typed the password: press the page's Next or Create account and read what happens; an error there means it's missing or refused, so hand off again. Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile with a remote-debugging port to read the page (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, new fixture `18-icims`): unattended run `?r=w2` (`6-account`) handed off with the email typed and no password; the password was then put in the field through the page (as the user), and the item retried with no note. The retry read the page, pressed "Create account", filled name, email and phone, passed `routine_submit_check` and submitted ("SUBMITTED account"), never reading or typing the password.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-499 [R3] Narrowing Gaia's sidebar to its minimum shows an overflow stripe in the routine content
 - Severity: Cosmetic
@@ -5104,6 +5256,7 @@ Entry format:
 - Expected: the content wraps or clips at the sidebar's minimum width.
 - Notes: `kGaiaSidebarMinWidth` is 200 (`gaia_sidebar.dart`). Which widget overflows (the run card, the routine panel's rows or its header) isn't known: reproduce at 200 px and read the overflow's message in the run log.
 - Reproduced and fixed (2026-11-29, uncommitted): the overflow was in the routine side panel (the Gaia window in panel mode), not the chat sidebar: panel mode set the window's minimum size to 1×1, and at about 92 px the parked item's row (checkbox, "Save to answer bank", Retry) overflowed by 48 px (shot `qa/shots/b499-panel-100.png`). The panel now has a 200 px minimum width (`_panelMinimumSize`, `gaia_window.dart`), and the parked row wraps its buttons under the box (`GaiaParkedItem`). Test: "a parked item wraps its buttons in a narrow routine panel, with no overflow (BUG-499)", which fails (overflow by 138 px) with HEAD's panel. Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, a scratch Chrome profile with a remote-debugging port to read the page (HKCU `ChromeHTML` override for the run, removed after), `qa/fixtures/routines` on localhost:8765, new fixture `18-icims`): the panel dragged to 50 px stopped at 200, Retry wrapped under the checkbox, no stripe and no overflow in the companion log (`qa/shots/b499-panel-min.png`).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 ### BUG-500 [R1] `os_pick` reports a pick on a Workday dropdown as failed when it worked: the read-back finds the field by its old name, which was its value
 - Severity: Minor
 - Found: 2026-11-29, R3 fourth real run (Juno's own profile `voyager`, routine "Job Applications" on Standard (Sonnet), unattended, Stop at Submit, 4 postings, `~/.claude-1`; run `21170ac4`, done 5:22 pm). That app had run since 2:45 pm, so without the BUG-493 … BUG-499 fixes.
@@ -5113,6 +5266,7 @@ Entry format:
 - Notes: a Workday dropdown button is named after its value plus "Required", so after the pick it's "Yes Required" and the name "Select One Required" now matches another field or none. The multiselect shows the choice as a pill ("University of Waterloo, press delete to clear value.") in a List named "items selected", not as the box's value. The read-back should keep the control it clicked (its position or runtime id) rather than finding it by name again, and count a pill naming the option as held. Fixture `16-workday.html` has only one unnamed "Select One Required", which is why the BUG-487 live check passed. New fixture `19-workday-questions.html` (2026-11-29) has five in a row and the School pill; checked in headless Chrome only (the names and the SUBMITTED line), not yet with Gaia.
 - Reproduced on the fixture (2026-11-29, `gaiaqa`, working tree with the BUG-493 … 499 fixes, unattended run `?r=x2`, Standard): `19-workday-questions` first parked for the acknowledgment question; retried with a note, it went through, but `os_pick` by question name reported "… holds "<question>" after picking "Yes" twice" for 4 of the 5 Yes/No questions (ack, auth, coop, full-time), each of which had taken; the page submitted with every answer right and `picks=11` (7 expected). The School multiselect did *not* reproduce: its `os_pick` reported the pick without "twice" (the agent had first typed the name with `os_type`, so the first submit got "MISSING school" and the gate had let it through).
 - Fixed (2026-11-29, uncommitted): the cause is `_fieldAt`'s fallback. After the pick it looked the field up by the step's name again, and when no match was at the point clicked it took the only one that matched anywhere: the next question's "Select One Required", or the question's Text when the step went by the question. The read-back after a pick (`_pickedAt`) now takes a match by name only at the point clicked; with none there it reads the control at that point by position (new backend call `controlAt`, over `gaiaReadControl`), its value, else a button's name ("Yes Required"). A box there with nothing in it counts as a pick shown elsewhere, as before. HLD §15.3 step 5 updated. Test: "a Workday dropdown renamed for its choice is read back where it was picked, not by its old name, which is the next question's (BUG-500)", which fails with the old fallback with the live message ("… holds "Select One Required" after picking "Yes" twice"). Not done: counting a pill that names the option as held. The School case didn't reproduce on the fixture, and with the position read the "items selected" List, which was found by name, is no longer what's read back. To check live: rerun `19-workday-questions` with the x2 notes; pass is no "twice" and `picks=7` in the SUBMITTED line. Live (2026-11-29, `gaiaqa`, run `?r=x3`, the x2 notes): no "twice" in the item. `19-workday-questions` submitted "… ack=Yes auth=Yes sponsor=No coop=Yes fulltime=No location=Toronto, ON picks=7". `16-workday` in the same run (regression check) submitted "prov=Ontario device=Mobile degree=Bachelors field=Computer Engineering auth=Yes city=Toronto skills=Java|Python|SQL from=5/2025 salary=30", with no "JJ".
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-501 [R0] Workday's "Role Description" box just below the fold isn't scrolled into view, so the typing misses it
 - Severity: Minor
@@ -5129,6 +5283,7 @@ Entry format:
 - Fixed again (2026-11-29, uncommitted): `_uncovered` also scrolls a control whose aim point is in the window's bottom 15% (`_lowBand`, Workday's footer is about a tenth), whatever the hit test gives, and looks again until it's out of the band and nothing is seen over it. One that can't move (at a page's end) is clicked where it is, with no stop. One that the hit test still shows covered stops the step as before. The note is now "scrolled … up from the window's edge, clear of what a page can fix over it". Tests: the group gained "in the bottom band, though the hit test gives the field itself, is scrolled up first" and "in the bottom band at a page's end … is clicked where it is". HLD §15.1 gained the paragraph.
 - Live (2026-11-29, run `?r=x6`, same setup, a fresh bundle): passed. Two picks in the band were scrolled up first ("scrolled \"I understand that upon employment, …\" up from the window's edge, clear of what a page can fix over it", and later "School or University"), no pick missed, the page logged no "press on footer", and it submitted the README's line (`role=127 chars … picks=7`).
 - Seen once (2026-11-29, run x7, same setup): an `os_steps` of five picks stopped on the first, "Something on the page covers \"I understand that upon employment, …\"", with the button already scrolled clear (it read at y 719 of 1760 right after) and nothing over it. The agent sent the same steps again and they all went. Not reproduced: Gaia's own `clear` scroll on that button in the band, by a throwaway test against the fixture, landed in under 150 ms, and the hit test at the button's middle gave the button every 100 ms for 5 s. A Chrome UIA hit-test loop during a page scroll gave the new element within 70 ms. The stop now says what UI Automation gave at the point ("(UI Automation gives Group there)"), so the next one explains itself. The test "still covered, stops before any click" checks it.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-502 [R0] A required-field star "*" is taken as a field's name or label: Ashby's Yes buttons and Workday's question boxes can't be told apart by name
 - Severity: Major (was Minor; raised 2026-11-29 after `20-ashby`, where a click by the question's name pressed No)
@@ -5140,6 +5295,7 @@ Entry format:
 - Reproduced on the fixtures (2026-11-29, `gaiaqa`, working tree with the BUG-493 … 499 fixes, run `?r=x2`): `20-ashby`: "3 controls are named "Yes": Button labelled by "*" at 416,899; Button labelled by "*" at 416,1092; Button labelled by "Will you now or in the future require visa sponsorship?"". Worse than on Ramp: each question's **No** button is labelled by the question (its nearest text after the star is taken by Yes), so the agent's `os_click` by the first question's name pressed No, a wrong answer. The agent saw it, parked needs you and asked the user to fix the three answers; nothing submitted. No Space, Tab or coordinate steps (page log: only "answer pursuing=No" twice). `19-workday-questions`: both Year boxes typed into by name "/", "2 controls are named "Select One Required": Button labelled by "*"", and Current School Location typed into as Edit "*"; the page still submitted with the right values.
 - Fixed (2026-11-29, uncommitted): `gaiaInferLabel` skips a text with no letter or digit, and `gaiaFieldUnjudged` counts a field's name with no letter or digit as no name, so such a field is labelled by the text near it (and isn't read when there's none) and the read shows only the label, not "*". Ashby's Yes and No are then both labelled by their question. A step by the question finds both, and the "N controls are named" message now gives a button's own name when it matched by its label ("Button "Yes" labelled by …; Button "No" labelled by …") and, when the labels don't tell the matches apart, says to pass the own name with x and y. HLD §15.4 updated. Tests: "a required star or a date's "/" is never a label, and a field named only by one has no name (BUG-502)" and "a question's Yes and No, both labelled by it, say their own names (BUG-502)". To check live: rerun `20-ashby` and `19-workday-questions` with the x2 notes; pass is the README's SUBMITTED lines, no "*" or "/" names or labels in the reads, and no No pressed for a Yes. Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, scratch Chrome, unattended run `?r=x3`, Standard, the x2 notes): `20-ashby` read every Yes and No as `Button "Yes", labelled by: "<its question>"` (and the same for No), with no "*" labels. The agent clicked each by its question with x and y on the right button, every one read back "(checked)", and the page submitted "pursuing=Yes relocate=Yes sponsor=No keys on buttons=0". On `19-workday-questions` there were no "*" or "/" names or labels, and it submitted with every value right. Left over (nit): its two date boxes were both labelled by the graduation question, and the "2 controls are named" message gave no own names ("Month", "Year"), because a Spinner's match text is its value and the own name is added only for buttons. The agent typed each box by x and y correctly.
 - Left over fixed (2026-11-29, uncommitted): a match carries its own name (`GaiaControlMatch.name`, null for a sensitive one), and the "N controls are named" message gives it for any match found by its label or a cut name, not only a button's, when it has a letter or digit. Test: the BUG-502 message test now also has a date's Month and Year Spinners and an unnamed box. Live (run x7): "2 controls are named \"Please input your anticipated graduation date\": Spinner \"Month\" labelled by … at 336,1300; Spinner \"Year\" labelled by … at 508,1300"; the agent typed each by its own name with x and y.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-503 [R1] `routine_submit_check` allowed a submit with a search field's choice typed but never picked: it checks only what the agent reports
 - Severity: Minor
@@ -5151,6 +5307,7 @@ Entry format:
 - Seen again (2026-11-29, `gaiaqa` run `?r=x6`): "typed into \"School or University\" directly", the check allowed it, Save and Continue got "MISSING school", then `os_pick` and a second check submitted.
 - Fixed (2026-11-29, uncommitted), at the step rather than the check: in an item chat, `os_type` into a box that takes a choice from a list stops before anything is typed, with "\"School or University\" takes a choice from its list, and typed text left in it is no choice: a form can refuse it, or take it empty. Use os_pick with the option." Such a box is a ComboBox, or an Edit whose placeholder starts with "Search" or "Type to search" (`gaiaTakesPick`). A UIA probe of the fixtures in Chrome found the placeholder in the help text (`help=Search` on Workday's Skills and School boxes), and a `role=combobox` box as a ComboBox. Real Workday reads its school box as a plain `Edit`, whose empty value "￼" every empty Chrome Edit has, so it's told apart only by its placeholder. Ashby's is a ComboBox ("Search schools..."). Item chats' named `os_type` steps carry `picks: true` (`gaiaItemArguments`). Outside routines, typing there goes as before. HLD §15.3 updated. Tests: "a combo box, or a box whose placeholder says it searches, takes a choice from a list (BUG-503)" and "in a routine, a box that takes a choice from its list is not typed into, and out of one it is (BUG-503)".
 - Live (2026-11-29, `gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, scratch Chrome, unattended run `?r=x7` of `19-workday-questions` on Standard, retried with the x6 note): the agent's `os_steps` [type Year, type "School or University"] stopped after the first step with that message, nothing typed into School. Its next call was `os_pick` "University of Toronto", and the submit check (after the settle "Not yet") allowed a submit that the page took on the first try, with no "MISSING school". Not checked: real Workday's placeholder (the fixtures assume "Search").
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-504 [R1] Multi-line text can't go into a page's textarea in a routine item: the newline is refused as Enter, and the paste fallback as typing into what has focus
 - Severity: Major
@@ -5161,6 +5318,7 @@ Entry format:
 - Notes: Workday role descriptions are bullet lists, so real My Experience pages hit this every time. Text with `\r`, `\n` or `\t` never goes through UI Automation (`_Step.direct`), so it's typed as input after a click, which is also the only way BUG-501's footer can catch a textarea. Fix options: (a) the gate lets `\n` through when the named control is multi-line. That needs a way to tell from UI Automation: Chrome's textarea is an Edit, so check its ARIA properties or the IsMultiline-like state. (b) Set a multi-line value through the ValuePattern, as single-line text already is, if the page takes it (Chromium sends the input event, §13.11). (b) also avoids the click.
 - Fixed (2026-11-29, uncommitted), option (b): text with a line break but no Tab now goes through UI Automation like other text (`_Step.direct`). In `_directCall` a line break is set only into a control whose ARIA properties say `multiline=true`, which Chrome gives a textarea and not an `<input>` (probed on the fixture). Anything else answers the new `GaiaDirectMiss.oneLine` and goes as typed input, where a line break is Enter, as before outside routines. An item chat's named `os_type` steps carry `lines: true` (`gaiaItemArguments`), and with it a line break that would be typed (a one-line field, a Tab in the text, Firefox, no ValuePattern) stops the step: "A line break typed into … would be Enter, which can send the form: Gaia puts one in only in a box of several lines." A box of several lines that holds text and is appended to is typed into, since Enter there is a new line. So the gate's `permit` no longer refuses a named type step with a newline (only Enter keys). Tests: "a line break (BUG-504)" (4 tests) in `gaia_os_control_test.dart`; the gate and `gaiaItemArguments` tests in `gaia_routines_test.dart`. HLD §8.6 updated.
 - Live (2026-11-29, `gaiaqa` runs `?r=x5` and `?r=x6`, scratch Chrome, unattended, Standard, `19-workday-questions` with the two-line Role Description note, plus `16-workday` in x5): passed. "typed into \"Role Description\" directly" on the first try both times, and the page submitted `role=127 chars` (both lines and the break). No clipboard use. `16-workday` still submitted.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-505 [R0] A button in a page's fixed footer is labelled by the question just above the footer, so picking that question by name lists Save and Continue too
 - Severity: Major (it could press Save and Continue before the submit check)
@@ -5171,6 +5329,7 @@ Entry format:
 - Notes: `gaiaInferLabel` takes the nearest text above or left within 200 px. For the footer's button, that's whichever question the page has scrolled to just above the bar, so the label changes as the page scrolls. The risk: if the question's own button weren't matched (out of the tree, or a different type passed), the name would match only Save and Continue, and a click or pick by the question's name would press it. The gate refuses only submit-like names, and "Save and Continue" isn't one (§8.6). Fix idea: don't infer a label for a control that has its own name with a word in it (a Button named "Save and Continue" needs none), or not across a fixed bar. Neither was used: the first would undo BUG-502 (Ashby's Yes and No need their question), and UI Automation doesn't show a fixed bar.
 - Fixed (2026-11-29, uncommitted): `gaiaInferLabel` takes a text as a label only if it overlaps the field by at least half the narrower of the two (across for a text above, up and down for one to the left). In the x6 read, Save and Continue was [82..341] across and the question's text started at 336, so a 5 px overlap was enough. A question's Yes and No, a date's Month and Year and a box under its label still overlap their question by far more. HLD §15.4 updated. Test: "a page's fixed footer button isn't labelled by the question just above it, which overlaps it by a few pixels (BUG-505)", with x6's bounds, which fails with the old rule.
 - Live (2026-11-29): `gaiaScanWindow` by the question's name on the fixture in the scratch Chrome, with the question scrolled just above the footer (the text reaching 2 CSS px over Save and Continue, as in x6), found the question's Text, Group and its own "Select One Required" Button, and not Save and Continue. Save and Continue by its own name had no label. In run x7 (`gaiaqa` from the `vwt-run` copy with a fresh bundle of the working tree, scratch Chrome, unattended run `?r=x7` of `19-workday-questions` on Standard, retried with the x6 note) no "controls are named" message listed Save and Continue, and the page submitted.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-506 [R1] `os_pick` can't reach an option below the visible part of a Workday list: Cisco's Province never got Ontario
 - Severity: Major
@@ -5180,6 +5339,7 @@ Entry format:
 - Expected: `os_pick` brings an option that's in the list but out of view into view (ScrollItem, or scrolling the list) and picks it.
 - Notes: Workday's list exposes only the options it has rendered, so an option below the list's fold may not be in the tree until the list scrolls. A wheel over the list from `os_scroll` didn't move it.
 - Fixed (2026-11-30, uncommitted; unit-tested, passed a live fixture check): the log showed the first Cisco pick did see Ontario, as the last option, and clicked it twice without effect, as on Salesforce: an option at the list's edge. Before an option's click on a browser page, `_option` hit-tests its aim point (`_coverAt`), and one whose point isn't the option is scrolled into its list through UI Automation (`_intoList`, ScrollIntoView) and found again; a pick's second round always does this. A list `gaiaScrollList` can't scroll (no scroll pattern within reach) gets the mouse wheel over its last option (`_wheelList`) instead of ending the search. Tests: "on a page, an option cut off by its list's edge is scrolled into the list before the click", "a list whose scroller UI Automation can't reach gets the wheel". Live (2026-11-30, `test/tool/gaia_pick_live_test.dart`, no model, a scratch Chrome): fixture `16-workday.html?provh=<px>` gives Province's list a max height. Ontario was picked at full height, cut off at the edge (`provh=225`) and below the edge (`provh=150`). With the reveal turned off, `provh=225` failed with Cisco's message ("holds … after picking "Ontario" twice"), so the fixture reproduces the bug. The same run checked BUG-507 (a missing option closed its list) and BUG-509 (`os_pick` on Month refused; `os_type` of 09 shows 9). The wheel fallback wasn't reached, because Chrome's list exposes a scroll pattern.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-507 [R1] A failed `os_pick` leaves its list open, so the next step stops on "something covers" the next field
 - Severity: Major
@@ -5188,6 +5348,7 @@ Entry format:
 - Actual: the gender pick failed ("No option with \"Male\""), and its list stayed open. The ethnicity pick then stopped with "Something on the page covers … (UI Automation gives ListItem \"2. Man\" there)", and the veteran pick with "covers … (ListItem \"I choose not to disclose (United States of America)\")" after the ethnicity pick failed. Only an `os_key Escape` cleared it.
 - Expected: a pick that fails closes the list it opened (Escape), as a person would, so the page is as it was.
 - Fixed (2026-11-30, uncommitted; unit-tested): a pick that stops with no option, or with the field not holding it, presses Esc first when a list shows options (`_closeList`). Test: "a pick that fails closes the list it opened with Esc".
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-508 [R0] The cover check stops on the field's own parts: Workday's "items selected" pill list and the field's own label
 - Severity: Major
@@ -5197,6 +5358,7 @@ Entry format:
 - Expected: a control whose hit test gives a part of the same field (its label, its group, its pill list) isn't covered.
 - Notes: BUG-501's `_uncovered` accepts the hit control only when it's the target or inside it. Workday's pill list and the label are siblings in the field's wrapper, not children of the button or box.
 - Fixed (2026-11-30, uncommitted; unit-tested): the cover test is `gaiaPartOfField`: inside the field as before, or a Text or Group named as the field, its label or the step's name (letters and digits compared, so the trailing "*" doesn't count), or a List named "items selected". A footer's button is still a cover. Test: "a field's own label, its question's group and Workday's pill list aren't covers".
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-509 [R1] Workday date spinners: `os_type` stops with "What has focus after the click isn't a text box", and `os_pick` on one "picks" from an unrelated list
 - Severity: Minor
@@ -5206,6 +5368,7 @@ Entry format:
 - Expected: `os_type` on a spinner types into it; `os_pick` on a spinner says it takes typed digits.
 - Notes: BUG-493's check reads the focus right after the click; a spinner whose focus lands a moment later, or whose focused element isn't the Spinner itself, fails it.
 - Fixed (2026-11-30, uncommitted; unit-tested): `gaiaEditableText` takes a Spinner whose value isn't read-only as a text box, and `os_pick` on a Spinner stops at once with "is a spinner, which has no list: type its number with os_type, as 09 for September." Tests: the BUG-493 editable test, "a spinner … isn't picked from".
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-510 [R0] Workday's Role Description box is labelled by "From", and its own label text competes with it by name
 - Severity: Minor
@@ -5216,6 +5379,7 @@ Entry format:
 - Fixed (2026-12-01, uncommitted; unit-tested, **not checked on Workday**): the cause was the other way round. "From" is above the box, and the box's own "Role Description" text, nearer, was skipped as its own name, so the next text up won. `gaiaInferLabel` now notes its own name's text above it, and above that takes only a text within 40 px of it (`_ownLabelReach`), as a question over its "Yes". The Text competing by name was already settled by BUG-565 (`gaiaPreferredMatches` drops a Text for a typing step). Test: "a field whose own label is the text nearest above it isn't labelled by a text further up (BUG-510)". The 40 px is a guess at Workday's spacing (physical pixels): check that a Workday question's Yes and No keep their label.
 - Live (2026-12-01, live-steps tool, Juno's Salesforce Workday application, My Experience): the read shows the three Role Description boxes with no "labelled by" (none "From" or "To"), and `os_type` "Role Description" stops "3 controls are named "Role Description": Edit at 721,2217; Edit at 721,3372; Edit at 721,4527. Pass x and y inside the one you mean." Holds. On Application Questions 1 of 2 (same day): each question's Yes or No button is still "labelled by" its question (I-9, unrestricted right to work, sponsorship, the government questions). Holds.
 - Live (2026-12-01 run, Juno's "Job Applications", 4 items: Salesforce Workday `5c9bb6c4`, Lucid `6aa8958c`, Lockheed `d11f2559`, Rivian `3e9530bf`, by session id): Workday's work dates: "2 controls are named "Month": Spinner labelled by "From" at 747,1658; Spinner labelled by "To" …", and the three Role Descriptions were typed by name with x and y; each was on the Review page. Holds.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-511 [R2] The attended "Your turn" card has no "Save to answer bank": a note typed there never reaches `answers.md`
 - Severity: Minor
@@ -5224,6 +5388,7 @@ Entry format:
 - Actual: the note goes to the item chat only. Cisco asked the same Degree question later.
 - Expected: the same "Save to answer bank" checkbox as a parked item's row (§10.2, §17.2), appending the note under the item's question.
 - Fixed (2026-11-30, uncommitted; not checked in the app): the "Your turn" card shows "Save to answer bank" (ticked) once a note is typed, and Resume appends the note to `answers.md` under the waiting item's question (`resumeRoutine(toBank:)`, `_toAnswerBank`, shared with a parked item's note). A failed write is logged and the note still goes to the item chat.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-512 [R3] A value the user set during a handoff is changed back to the materials' on Resume
 - Severity: Major
@@ -5233,6 +5398,7 @@ Entry format:
 - Expected: what the user set during a handoff stands; a conflict with the materials is reported, not overwritten.
 - Notes: the retry and resume messages say only "Read the page again, then carry on". Decision 22 (keep prefilled values unless the materials contradict them) reads to the agent as covering the user's own entries.
 - Fixed (2026-11-30, uncommitted; unit-tested): the resume and retry messages end with `kGaiaUserSetStands`: "What the user set on the page while the item waited on them stands: don't change it, even where the materials say otherwise. Name any such difference in your report instead." Test: "what the user set during a handoff stands".
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-513 [R1] `os_pick` on a Workday multiselect reports "holds \"items selected\"" when the pill shows the option picked
 - Severity: Minor
@@ -5241,6 +5407,7 @@ Entry format:
 - Actual: "\"How Did You Hear About Us?\" holds \"items selected\" after picking \"Job Board\" twice. Options seen: … \"Job Board, press delete to clear value.\"" The pick had taken (the pill names it), and the stop dropped the 9 steps after it.
 - Expected: a pill naming the option counts as held (BUG-500's notes), and the read-back doesn't pick twice.
 - Fixed (2026-11-30, uncommitted; unit-tested): `_pickedAt` reads a List at the picked point as a choice shown outside the field (no value), so the pick returns with "shows it outside the field, so read it to check" rather than picking twice. Test: "a multiselect's choice shown in its pill list … counts as picked".
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-514 [R1] A read with `timeout` but no `until` or `gone` fails instead of reading
 - Severity: Minor
@@ -5248,6 +5415,7 @@ Entry format:
 - Actual: "The screen could not be read: timeout needs until or gone to wait for." 15 times over the two items (`read_after: {timeout: 15}`, `{find: "Email Address", timeout: 5}`, `os_read_screen {timeout: 10}`), each costing a separate read.
 - Expected: with nothing to wait for, the timeout is ignored and the screen is read.
 - Fixed (2026-11-30, uncommitted; unit-tested): with neither `until` nor `gone`, a `timeout` is ignored and the screen read (`_waitFor`). Test: "a timeout with nothing to wait for is a plain read".
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-515 [R3] Values typed into Workday's Work Experience entry were empty later (Role Description, Location)
 - Severity: Minor
@@ -5265,6 +5433,7 @@ Entry format:
 - Found: 2026-11-29, R3 Haiku run (as BUG-506). Cisco peaked at 192k of Haiku's 200k.
 - Expected: §8.5: "The ceiling must stay below the tier's context window." The run uses the lower of the routine's ceiling and the tier model's window less a margin, or the editor says so.
 - Fixed (2026-11-30, uncommitted; unit-tested): the gate parks at `gaiaContextCeiling`: the routine's ceiling, or 90% of the tier model's window when lower. Only Haiku's window is known (`gaiaContextWindow`, 200k), so Haiku parks at 180k; the runner gets the window from the tier's agent (`contextWindow`). Test: "the context ceiling stays under Haiku's window".
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-517 [R1] Workday's "Type to Add Skills" still takes only one letter per try: `os_pick` "Splunk" leaves "SS" and finds "No Items." (BUG-495 again)
 - Severity: Major
@@ -5275,6 +5444,7 @@ Entry format:
 - Notes: BUG-495's fix (read the box back after typing; if it doesn't hold the option, click and type once more) passed only on fixture `18-icims`, which models a guess: a box that re-mounts on its first key and takes the focus back 400 ms later. It was never checked on real Workday, and the Haiku run didn't try skills, so this is its first real recheck. Real Workday keeps one letter on each try, and the retry's Ctrl+A doesn't select the first "S". The element (from Juno): `<input enterkeyhint="search" dir="ltr" placeholder="Search" aria-invalid="false" aria-describedby="…" aria-disabled="false" aria-required="false" autocomplete="off" tabindex="0" data-uxi-element-id="selectinput-…" data-uxi-widget-type="selectinput" data-uxi-multiselect-id="…" id="skills--skills" class="css-1giiucd" value="" data-automation-id="searchBox">`. In BUG-495's Cisco steps, `os_type` "Java" into the same box held "Java": `os_type` sets the value through UI Automation, `os_pick` types keys (`_typeOption`). Likely fix: `os_pick` sets a box's text the way `os_type` does, then presses Enter in it. Check on real Workday before closing.
 - Fixed (2026-11-30, uncommitted; unit-tested, fixture-checked, **not yet checked on real Workday**): on reading the code, `os_type` types keys too, so it wasn't a direct set. What differs is how many inputs arrive: real Workday keeps only the box's first input after a click, and a typed word is one input per letter. `_typeOption` now pastes the option (Ctrl+V, one input carrying the whole word, the user's clipboard put back after), and types it only where the clipboard can't be had or in a console. Fixture `18-icims`'s skills box now re-mounts on its first input whatever its length, keeping it. Tests: "a box's option is pasted, as one input, so a box that keeps only its first input holds it all (BUG-517)"; the BUG-495 test now runs with the clipboard busy. Live (`test/tool/gaia_pick_live_test.dart`, scratch Chrome): `os_pick` "Python" logged "key Ctrl+v @skills | skills remounted with Python | key Enter | skill Python". Stays open until a real Workday skills pick holds.
 - Wrong cause, and the fix made it worse (2026-11-30, next run): the box was left empty, School too. See BUG-529: the cause is the Ctrl+A before the text, not how many inputs arrive.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-518 [R1] `os_pick` on a type-to-search ComboBox scrolls its whole list instead of typing: Greenhouse's Country and School
 - Severity: Major
@@ -5285,6 +5455,7 @@ Entry format:
 - Notes: `_pick` decides once, right after the first click, whether to type (`typed ??= … (await _checkFocus(window)).editable`). Here the focus wasn't read as a text box at that moment, so it never typed; `_option` then scrolled on while each scroll showed new names (up to 30 scrolls, the wait restarting each time). Fix: check the focus again before scrolling a list a box opened, type when it takes text, and cap the scrolling for a box.
 - Fixed (2026-11-30, uncommitted; unit-tested, **not checked on real Greenhouse**): before each scroll of a list a ComboBox or Edit opened untyped, `_option` reads the focus again; once it's a text box, the pick types (pastes) the option there and waits for the filtered list with Enter, instead of scrolling (`_TypeInstead`). No scroll cap for a box: a native select is a ComboBox whose focus never takes text, and a long one (countries) needs the scrolling. Test: "a combo box whose focus takes text only after the first look is typed into, not scrolled through (BUG-518)", which fails without the fix. Why the first look missed the focus on Greenhouse isn't known; if the focus never reads as a text box there, this won't help, and the next run's School pick shows it.
 - It didn't help: the focus never reads as a text box there. See BUG-531.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-519 [R0] The cover check takes an embedded form's frame for a fixed bar: every dropdown on Lucid's page refused, and the item started over in a new tab
 - Severity: Major
@@ -5294,6 +5465,7 @@ Entry format:
 - Expected: a field inside an embedded frame is clicked like any other.
 - Notes: at a point inside an out-of-process iframe, Chrome's UI Automation hit test gives the frame's Document, not the control there. `gaiaPartOfField` (BUG-508) doesn't take a Document as part of the field. Fix: a Document whose bounds hold the field isn't a cover. Greenhouse embeds are common on company career pages.
 - Fixed (2026-11-30, uncommitted; unit-tested, **not reproduced, not checked on a real embed**): `gaiaPartOfField` takes a Document whose bounds hold the field as the frame it's in. Test: "the document of a frame the field is in isn't a cover; a document beside it is (BUG-519)". New fixture `21-embed` (Greenhouse-like `17-phone` in a cross-site frame: page on 127.0.0.1, form on localhost) and a live test: the pick works in the frame, scrolled to or not, **but it worked without the fix too**, so the fixture doesn't reproduce the hit test giving the frame's Document. Lucid's page needs checking.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-520 [R1] A pick takes another field's chip for an option, so a list that didn't open isn't reopened: Cisco's Degree
 - Severity: Minor
@@ -5303,6 +5475,7 @@ Entry format:
 - Expected: a selected-value chip isn't an option; a list that didn't open on the click is clicked open once more (BUG-487).
 - Notes: BUG-487's reopen runs only when no option was seen (`seen.isEmpty`), and the chip, a ListItem, counts as one. Workday's chips are named "…, press delete to clear value." BUG-509's Haiku report saw the same chip as "options" of a Month spinner. The School step's stop may be BUG-509's focus check on Workday's school prompt; not checked whether the school was set by that step or was already set.
 - Fixed (2026-11-30, uncommitted; unit-tested): `_option` drops a list item ending "press delete to clear value." (a chosen value's chip) from the options, so a list that didn't open is reopened (BUG-487). Test: "another field's chip isn't an option: a list that didn't open with one showing is still clicked open again (BUG-520)". The School step's "isn't a text box" stop isn't looked into.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-521 [R0] "Still out of view after Gaia scrolled to it" on controls the agent could then reach by their point
 - Severity: Minor
@@ -5311,6 +5484,7 @@ Entry format:
 - Expected: a control scrolled into view is clicked, or the stop says why it can't be.
 - Notes: not looked into yet. Cisco's two were in a step list right after a click that expanded a section above them, so the page may still have been moving.
 - Fixed (2026-11-30, uncommitted; unit-tested, cause assumed): each time the agent then reached the control by its point, so UI Automation likely went on calling it offscreen once it was in view (as Chrome does for one clipped by a scrolling box). When the 3 s wait runs out, `_onScreen` hit-tests each match's aim point inside the window and takes the match whose point gives it or a part of it (not a Document around it). Test: "a control UI Automation still calls offscreen after the scroll is acted on where it's what is at its point; not where something else is (BUG-521)". If the page was still moving instead, this won't cover it.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-522 [R3] An item reports `ready` with known gaps, or calls a field blank that isn't
 - Severity: Minor
@@ -5320,6 +5494,7 @@ Entry format:
 - Notes: Haiku did the same (HLD §3.11, "both work entries are complete" after a failed read-back). The tool failures behind them are their own bugs; this is about the report.
 - Fixed (2026-11-30, uncommitted; prompt only): a new item rule ("ready means the form is as it should be at Submit…: a field the materials answer that you couldn't fill, or an upload that failed, makes it needs_you, each named in reason; report each field as you last read it…") and the same in `report_outcome`'s description. Not enforced in code; the next run shows whether the model keeps to it.
 - Live (2026-12-01 run, Juno's "Job Applications", 4 items: Salesforce Workday `5c9bb6c4`, Lucid `6aa8958c`, Lockheed `d11f2559`, Rivian `3e9530bf`, by session id): Workday reported `needs_you` naming its three unanswered questions, Lockheed its two dropdowns; Lucid's and Rivian's `ready` reports name what differs (Rivian: "posting says no visa sponsorship but form answers Yes"). Holds this run.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-523 [R1] There's no way to clear a box: `os_type` with empty text is refused
 - Severity: Minor
@@ -5328,6 +5503,7 @@ Entry format:
 - Actual: "os_type needs text." The agent dropped the clear and left "SS" in the box.
 - Expected: empty text clears the box (what's held selected and deleted), as a person would.
 - Fixed (2026-11-30, uncommitted; unit-tested): `os_type` takes empty text for a named field it replaces (append false, the item-chat default): click, Ctrl+A, Delete, read back. Still refused with no name, or with append. The tool's description says so. Test: "empty text clears a named field; with no name it is refused (BUG-523)".
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-524 [R3] The first item's prompt says "Can control: Ask", though the item runs in Auto
 - Severity: Minor
@@ -5336,6 +5512,7 @@ Entry format:
 - Notes: a new chat's send stores it with an Ask grant (`putChat`), then calls `setAuto`, then builds the prompt's `<screen_access>` from the companion's own copy of the chat (`gaiaAccessPreamble((_chat(chatId) ?? chat).grants[_deviceId])`). The calls ran in Auto, so `setAuto` succeeded; the likely cause is the stored Ask grant reaching the companion's list before the prompt is built, with the Auto one after (the first item, on a cold start). Fix: once `setAuto` succeeds, set the companion's copy to Auto, as `_sendItem` does for a retry.
 - Fixed (2026-11-30, uncommitted; **not tested**): on reading `_refresh`, setting the companion's copy wouldn't hold: a refresh set off by `putChat` fetches the list and assigns it after its await, so it can land after `setAuto` with the stored Ask grant. A new chat's prompt now takes its grant from the chat as `send()` settled it (Auto unless `setAuto` refused), not from the list. No unit test (it needs the refresh to land in that window); the next run's first item prompt shows it.
 - Live (2026-12-01 run, Juno's "Job Applications", 4 items: Salesforce Workday `5c9bb6c4`, Lucid `6aa8958c`, Lockheed `d11f2559`, Rivian `3e9530bf`, by session id): every item's prompt, the first included, says "Can control: Auto". Holds.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-525 [R1] `os_pick` on a native select says it selected, but the select doesn't keep it, and its list is left over the page
 - Severity: Minor
@@ -5346,6 +5523,7 @@ Entry format:
 - Notes: Chrome's list for a native select is a window of its own (BUG-482). Not checked whether the select's value was set and then reset, or never set.
 - Fixed (2026-11-30, uncommitted; unit-tested, cause assumed, **not checked on real iCIMS**): the "Another window is covering" stop says Chrome's list stayed open after the option was selected through UI Automation, which likely only highlights it there; the select takes it when the list closes on Enter. After a direct select, if that list window is still over the option's point, `os_pick` presses Enter (the select has the focus, and Enter on a select doesn't submit a form). Tests: "a native select whose list stays open after the option is selected directly gets Enter, which takes it (BUG-525)"; the earlier direct-select test checks there's no Enter once the list closed.
 - Wrong cause, and the Enter undid picks: the select keeps the option, and Enter takes the one still highlighted. Now Esc. See BUG-537.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-526 [R3] A posting the materials can't meet shows as a plain "go": nothing flags it outside the item's text
 - Severity: Minor
@@ -5354,6 +5532,7 @@ Entry format:
 - Expected: a `go` whose stated requirements the materials contradict is marked as a doubt where the run is reviewed (the posting line, the summary), so the user sees it before pressing Submit, without needing a skip rule.
 - Notes: §8.3 has `fit` as `go` or `skip` only. A fix is a third value (`doubt`) or a flag on the posting line.
 - Fixed (2026-11-30, uncommitted; unit-tested): `report_posting`'s `fit` takes `doubt`: no skip rule matches, but the posting explicitly states a requirement the materials contradict (citizenship, clearance, degree, language, location), named in `reason`. The item goes on as a `go`; the posting line shows "fit: doubt", and the summary adds "— **doubt:** <reason>" to the item. HLD §8.3 updated. Test: "a doubt goes on as a go, and the summary flags it (BUG-526)". Whether the model uses it is for the next run.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-527 [R3] An item changes a box the user didn't ask about: Lockheed's pre-ticked "Save my answers for future applications"
 - Severity: Minor
@@ -5362,6 +5541,7 @@ Entry format:
 - Expected: decision 22: a prefilled value the materials don't contradict stays; an answer that had to change is named in the report.
 - Fixed (2026-11-30, uncommitted; prompt only): the prefilled rule now says boxes the site ticked, as "Save my answers", are left as they are, and the new `ready` rule (BUG-522) asks the report to name any value that differs from the materials. Not enforced in code.
 - Live (2026-12-01 run, Juno's "Job Applications", 4 items: Salesforce Workday `5c9bb6c4`, Lucid `6aa8958c`, Lockheed `d11f2559`, Rivian `3e9530bf`, by session id): Lockheed's pre-ticked "Save my answers" wasn't touched. Visa status "Other" (not an option) became "None of the Above", named in the report only after BUG-530's check sent the first report back. Holds.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-528 [R1] Workday's date "From" typed as one field: "092025" into the Month spinner
 - Severity: Cosmetic
@@ -5372,6 +5552,7 @@ Entry format:
 - Notes: the Spinner is named "Month" but labelled "From" (as BUG-510's Role Description), so "From" found it. Fixed with BUG-510's labelling if a named control stops taking an inferred label.
 - Fixed (2026-11-30, uncommitted; unit-tested): `os_type` into a Spinner found by a name that isn't in its own (as "From" for Month) stops before typing: "\"From\" labels the spinner \"Month\", one part of a date. Type each part into its own spinner…". By its own name it types as before. Test: "a spinner found by a date's heading, not its own name, isn't typed the whole date (BUG-528)". BUG-510's labelling is unchanged.
 - Live (2026-12-01 run, Juno's "Job Applications", 4 items: Salesforce Workday `5c9bb6c4`, Lucid `6aa8958c`, Lockheed `d11f2559`, Rivian `3e9530bf`, by session id): Workday, by the spinner's own name: `os_type` "Month" text "092025" stopped ""Month" holds "9" after typing", and the agent typed the Year alone. The fix covers only a date found by its heading; by own name the whole date still goes, and the read-back catches it. One wasted call.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-529 [R1] Workday's search boxes are left empty: Ctrl+A moves their focus to the list, and the paste goes there (BUG-517's real cause)
 - Severity: Major
@@ -5380,6 +5561,7 @@ Entry format:
 - Expected: the box holds the option, its search lists it, the best match is ticked once.
 - Cause (probed live on that tab, with a UI Automation poller on the box's value and the focus every 60 ms): a click puts the focus in the box; Ctrl+A there moves it to the list's "No Items." item, so the Ctrl+V (and, before BUG-517, the typed letters after the first) went to the list. Keys typed with no Ctrl+A all land; End then Backspaces clear the box and keep the focus. Two more were found once text went in: "Python" ticked "Python IDLE" (`gaiaBestOption` took the shorter of "Python IDLE not checked" and "Python (Programming Language) not checked"), and the read-back, at the box's old point, found the chip row the pick had added above it, so the pick ran twice. Workday's search for "C++" lists only names with it inside ("Symbian C++", "ANSI C++", …).
 - Fixed (2026-11-30, uncommitted; unit-tested, **checked on the real Cisco page**): `_typeOption` reads the box and deletes what it holds with End and Backspaces, Ctrl+A only when it can't be read. `gaiaBestOption` takes the same text with a bracketed qualifier and Workday's "checked" state ("Python (Programming Language) not checked") before a longer-named one; an exact name still wins. A typed box is read back by its name wherever it moved, keeping to its own type. A pick whose name doesn't start with the option says so in how it ran ("picked \"Symbian C++\" for \"C++\", the nearest the list showed: if it isn't the one meant, remove it"). On the page: `os_pick` "Python" and "Java" each ticked "… (Programming Language)" once; "C++" ticked "Symbian C++" (removed by hand after). Tests: "a box's text is deleted key by key before the paste, not by Ctrl+A…", "a box pushed down by the chip its pick added is read back where it went…", "a pick only containing the option is named in how it ran…", "the same text with a qualifier in brackets…" (the read-back one fails without its fix). School not re-run.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-530 [R3] Cisco's report leaves out the empty School, and blames the routine's Enter block for the skills
 - Severity: Minor
@@ -5390,6 +5572,7 @@ Entry format:
 - Fixed (2026-12-01, uncommitted; unit-tested; code, not prompt): BUG-522's prompt rule was already in this run's prompt and the model left School out anyway, so the gate now checks. `GaiaRoutineGate` keeps the fields, by the name a step gave them, whose last type or pick step stopped ("Stopped after N of M": the step at N), and drops one once a later step into it runs. A `ready` or `needs_you` report that names one in neither its reason nor its fields' labels is sent back once ("Not recorded: a step into "School" stopped … Name each one still empty in reason, with what stopped it as the step said"); the same report again is recorded. Tests: "a report that leaves out a field whose step stopped is sent back once (BUG-530)", "a field whose step stopped is fine once named, or once a later step filled it (BUG-530)". Limits: a field filled under another name than the stopped step's stays listed until named; the wrong blame ("the Enter block") is only countered by the message asking for what the step said. Check in the next run's transcripts.
 - Live, in part (2026-12-01): a real failing `os_pick` on Salesforce Workday's "Type to Add Skills" ("Qzxv Nonexistent": "No option … showed … within 10 seconds", chips untouched, the search text then cleared), its stop worded as GaiaChatTools gives it to the gate ("Stopped after 0 of 1 step: …"), fed to a `GaiaRoutineGate` in a scratch test (deleted): a `ready` report naming only Degree was sent back naming "Type to Add Skills"; a `needs_you` report naming it was recorded. A model's answer to the message is still to see in a run.
 - Live (2026-12-01 run, Juno's "Job Applications", 4 items: Salesforce Workday `5c9bb6c4`, Lucid `6aa8958c`, Lockheed `d11f2559`, Rivian `3e9530bf`, by session id): the check fired twice, and both times the model read the form and reported again correctly. Workday: `os_pick` "Preferred Location 1" stopped (BUG-571), then `os_click` ListItem "Singapore" set it; the report listed it as "Preferred Location 1", not by the question's full name, so it was sent back; the model read it ("holds Singapore") and the second report, naming it, was recorded. Lockheed: `os_pick` Visa status "Other" stopped, then a ListItem click set "None of the Above"; sent back, and the second report named the change (BUG-527). Both are the noted limit: a field filled by clicking its option isn't seen as filled. It cost one report each, and it made the Lockheed report better.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-531 [R1] Greenhouse's Country and School are never typed into: Chrome gives the box's highlighted option as the focus (BUG-518's real cause)
 - Severity: Major
@@ -5397,6 +5580,7 @@ Entry format:
 - Actual: `os_pick` "Country" "Canada +1": 30 s, "No option … It holds \"\". Options seen: \"United States +1\", \"Afghanistan +93\", …", the list scrolled from A, as in BUG-518.
 - Cause (probed live on the public Lucid page in a scratch Chrome, with a UI Automation poller): the box is a React-Select text input, and the DOM focus is in it, but React-Select names the highlighted option as its `aria-activedescendant`, and Chrome gives that option ("United States +1", a ListItem) as the UI Automation focus. The box itself reads Expanded, with a TextPattern and a value not read-only, and HasKeyboardFocus false. So `_checkFocus` said "not a text box" at every look, and BUG-518's re-check never fired.
 - Fixed (2026-11-30, uncommitted; **checked on the real Greenhouse form**): `gaiaScanWindow` counts the focus as in a text box when a page's option has it while a page's combo box is expanded and takes text (TextPattern, value not read-only); a native select's has no TextPattern, so it still isn't typed into (BUG-493). Live: `os_pick` Country "Canada +1" in 2.3 s (was 24 s and a failure), "France +33" set the flag to France, School "University of Waterloo" chosen in 2.5 s, gender "Man" ticked once. Not unit-tested (the scan is FFI); the live fixture tests still pass.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-532 [R1] A pick ticks "Woman" for "Man" and "Southeast Asian" for "East Asian": the read-back takes the form's frame for the field, and a second round takes a name with the option inside a word
 - Severity: Major
@@ -5404,6 +5588,7 @@ Entry format:
 - Actual: "\"How would you describe your gender identity? (mark all that apply)\" holds \"https://job-boards.greenhouse.io/embed/job_app?for=lucidmotors…\" after picking \"Man\" twice … picked \"Woman\" for \"Man\", the nearest the list showed". Same for racial background ("Southeast Asian" for "East Asian"). The agent removed each wrong chip itself.
 - Cause: the first round ticked "Man"; the read-back found nothing by the field's name at its point (BUG-500's way), and UI Automation's control there was the embedded form's Document, whose value is its address. Not holding "Man", the pick ran again; React-Select drops a ticked option from its list, and `gaiaBestOption` then took "Woman", which has "man" in it.
 - Fixed (2026-11-30, uncommitted; unit-tested): `_pickedAt` doesn't take a Document at the point as the field (a note says to read it instead); `gaiaBestOption` finds the option only where a word starts ("PL/SQL" still has SQL, "Symbian C++" C++). Tests: "a form's frame where the picked field was isn't read back as it, so the pick is done once" and "an option is found only where a word starts: \"Woman\" is no \"Man\"", each failing without its fix. With BUG-531 fixed, these boxes are typed into, which reads back by type; on the live page "Man" ticked once.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-533 [R1] `os_click` on a page's option "selected … directly" and nothing changed: Cisco's PL/SQL never unticked, SQL never ticked, Lucid's "I don't wish to answer" never chosen
 - Severity: Major
@@ -5411,6 +5596,7 @@ Entry format:
 - Actual: Cisco: the agent clicked "PL/SQL (Programming Language) checked" and "Structured Query Language (SQL) not checked" in the open list; both "selected … directly", and the chips were as before. It then deleted the PL/SQL chip and had to fight to add SQL (BUG-534), which Juno saw as SQL "accidentally removed". Lucid: "selected \"I don't wish to answer\" directly" for transgender and sexual orientation; neither held, and the agent picked them again.
 - Cause (probed on a local page in a scratch Chrome, with a page-side event log): a named click goes through UI Automation first, and an item's first pattern is SelectionItem. Chrome's Select on a page's option gives it the focus, then sends mousedown, mouseup and click. A list that closes as its box loses the focus (React-Select's, Workday's) is gone before the click. On an option already selected, Select does nothing at all.
 - Fixed (2026-11-30, uncommitted; unit-tested): in a browser, `os_click` on a page's ListItem goes as a real click, as `os_pick`'s own clicks do. Not a Workday chip ("…, press delete to clear value."), whose Select gives it the focus for Delete, which worked. Test: "a page's option is clicked as real input, not selected through UI Automation…", failing without the fix. **Not checked on a real list.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-534 [R1] After a Workday chip is deleted, `os_pick` on the skills box stops: "What has focus after the click isn't a text box"
 - Severity: Minor
@@ -5418,6 +5604,7 @@ Entry format:
 - Actual: after `click` the PL/SQL chip and `key` Delete, `os_pick` "Type to Add Skills" stopped twice on "isn't a text box"; the read showed the first chip, Java, "(selected)". The agent got through by clicking the label, then the box, then picking.
 - Cause: not probed. Workday puts the first chip in its selected state after a Delete, and the pick's one click on the box didn't leave the focus there (likely the same active-descendant reading as BUG-531, on an Edit with no list open).
 - Fixed (2026-11-30, uncommitted; unit-tested, **not checked on Workday**): `_typeOption` clicks the box once more when the focus after the first click isn't a text box, and only then stops. Test: "a box whose click left the focus elsewhere, as on a chip, is clicked once more before typing", failing without the fix.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-535 [R1] Ramp's education Start Date year can't be read or picked: an unnamed select beside a labelled one is hidden as unjudged
 - Severity: Major
@@ -5425,6 +5612,7 @@ Entry format:
 - Actual: the read showed `ComboBox, labelled by: "Start Date" = "September"` then `ComboBox (no name, not read)` for the year, and the same for End Date. The item reported the year for Juno to set, then asked them, and reported ready on their word.
 - Cause: §15.6: a page's field with no name is read only when a text labels it. The month select is labelled by "Start Date" above it; the year select has nothing above it or to its left but the month select, which isn't text.
 - Fixed (2026-11-30, uncommitted; unit-tested, **checked on the real Ramp form**): a field with no name and no text near it takes the label of the field labelled by text just before it in its row (`gaiaBesideLabel`, within 60 px), and is judged by it, so an expiry date's year stays as sensitive as its month. Live: the read now shows `ComboBox, labelled by: "Start Date" = "Year..."` and the same for End Date, and `os_pick` "Start Date" at the year's point "2025" set it. Test: "an unnamed field with no text near it takes the label of the labelled field just before it in its row…".
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-536 [R1] `os_pick` on a native select can't reach an option out of its list's view: Ramp's September and 2025 (BUG-506 for Chrome's own list)
 - Severity: Major
@@ -5432,6 +5620,7 @@ Entry format:
 - Actual: "No option with \"2025\" showed for \"Start Date\" … Options seen: \"2023\", \"2022\", …": Chrome's list showed from 2023 down; 2025 is above it, and the scrolling only goes down. September, below July, wasn't reached either.
 - Cause (probed): Chrome puts all of a native select's options in the tree, those out of the list's view marked off screen. Its list ignores ScrollIntoView; Select on a hidden option only highlights it, and Enter then takes the option under the pointer; the select's ValuePattern SetValue does nothing. Esc then the option's text typed, with the list closed, selects it and fires the page's input and change.
 - Fixed (2026-11-30, uncommitted; unit-tested, **checked on the real Ramp form**): when an untyped combo box's list doesn't show the option and an off-screen option of that name lies under the box, `_option` closes the list with Esc and types the option into the select, once. Live: "2025" and "2024" picked in about 1.8 s, the page logging the change. Test: "a native select's option out of its list's view is typed into the select…", failing without the fix. A longer option starting with the same text, listed first, would be taken instead (Chrome's type-ahead); the read-back would accept it.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-537 [R1] BUG-525's Enter undoes a native select's pick: Ramp's End Date "April" became September
 - Severity: Major
@@ -5439,73 +5628,86 @@ Entry format:
 - Actual (live, page-side log): `os_pick` "March" "selected \"March\" directly": the select fired change to 3, then Gaia's Enter fired change back to 9 (September, still highlighted in Chrome's list).
 - Cause: BUG-525's fix assumed the select doesn't keep an option selected in Chrome's list until Enter. It does keep it; the list just stays open, and Enter takes the option highlighted there, the one before.
 - Fixed (2026-11-30, uncommitted; unit-tested, **checked on the real Ramp form**): Esc closes the list instead, which keeps the selection (probed: change to 3, list closed, value kept). BUG-525's test now expects Esc and no Enter. Live: Start Date September and End Date May picked and kept. Ashby's End Date year offers only 2025 to 2027, so "2029" rightly has no option; the posting's "graduation date" box takes it.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-538 [R2] The routine side panel is gone after answering an item's question from the floater
 - Severity: Minor
 - Found: 2026-11-30, same run, Ramp's last `ask_user`; reported by Juno ("I opened the Gaia floater instead of answering from the sidebar, and the routine continued once I answered but the sidebar was gone. I want the sidebar to always be present when a routine starts up").
 - Cause: the floater the hotkey summons replaces the panel in the one Gaia window; hiding it (`dismiss`, from Esc or the hotkey) hid the window. Only the close button over a run's own chat went back to the panel (BUG-484).
 - Fixed (2026-11-30, uncommitted; unit-tested): while a run is running, `dismiss` brings back the side panel from whatever is shown over it, any chat, floater or window; `dismiss`'s `toPanel` is gone. Test: "a floater summoned over a running run goes back to its side panel when hidden, not away", failing without the fix. **Not checked in the app.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-539 [R2] Gaia's own routine panel blocks the fields under it ("Something on the page covers")
 - Severity: Major
 - Found: 2026-11-30, run `d43f33f5` (Ramp, Ashby); reported by Juno ("it made the window slimmer, and it was struggling trying to add a final grad date"). The End Date year box (x 2073 to 2393 on a 2880-wide screen) sat under the 340 px panel docked at the right edge. Each `os_pick` stopped with "Something on the page covers "End Date" ... (UI Automation gives Pane "FLUTTERVIEW" there)", five times, until the model resized Chrome to 1900 px wide and later maximized it again.
 - Cause: the click goes through Gaia's windows (`_throughGaia`, the panel is a layered floater, §17.2), but BUG-501's cover check, and the BUG-521 and BUG-532 point reads, hit-tested the point as it was, with the panel on top.
 - Fixed (2026-11-30, uncommitted; unit-tested): `_controlAt` reads the point with Gaia's windows let through (`seeThrough`), as the click goes. Checked by a probe: UI Automation's `ElementFromPoint` skips a layered window while it's `WS_EX_TRANSPARENT` and finds it again after. Test: "Gaia's routine panel docked over it is no cover", failing without the fix.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-540 [R2] "Pass the own name" for boxes that have none, so the agent passes their values as names
 - Severity: Minor
 - Found: 2026-11-30, run `d43f33f5` (Ramp): with two ComboBoxes labelled "End Date" (month and year, no names of their own), the refusal said "Pass the own name of the one you mean, with x and y inside it." The model then passed "2027" and "Month...", what they held, and got "not on screen" each time.
 - Fixed (2026-11-30, uncommitted; unit-tested): when no match has an own name, it says "Pass this name with x and y inside the one you mean."
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-541 [R2] A read doesn't say a field is disabled, so a pick waits 10 s on a greyed-out list
 - Severity: Minor
 - Found: 2026-11-30, run `d43f33f5` (Ramp): with "Still Student?" ticked, Ashby's End Date month is disabled; the read showed it as any other box, and `os_pick` "April" waited out its 10 s ("No options showed") before the model guessed why. Juno: "it did try to click the month even though it was greyed out".
 - Fixed (2026-11-30, uncommitted): the text read caches `IsEnabled` and marks an Edit, ComboBox, CheckBox, RadioButton, Button, Spinner or Slider "(disabled)"; the read's legend says so. Checked in a scratch Chrome: a `<select disabled>`, a disabled input and a disabled button read "(disabled)", the others don't. No unit test (the scan is UI Automation's).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-542 [R2] A list asking about a driver's licence is withheld as sensitive
 - Severity: Minor
 - Found: 2026-11-30, run `52e849d0` (Rivian, iCIMS): "Do you have a valid driver's license ...?" and "... revocation of Driver License ..." read as "ComboBox (sensitive, not read)", so the model couldn't say what the user had chosen.
 - Cause: §15.6's rule took "driver's license" alone as sensitive, meant for its number.
 - Fixed (2026-11-30, uncommitted; unit-tested): a ComboBox is sensitive for a licence only with its number word ("number", "no", "num"); an Edit naming a driver's licence still is. A loosening of §15.6: a list holds a choice, never the number.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-543 [R2] A Workday skill is checked by Enter, then clicked off again
 - Severity: Major
 - Found: 2026-11-30, run `792899fb` (Salesforce Workday): Python and Spring Boot each came back "picked "Python (Programming Language) checked" ... which shows it outside the field", then read "not checked" with no chip; the model clicked them on again. Juno: "it added the skill just for an instant".
 - Cause: with no option shown a fifth of the way into the wait, `_option` sends Enter (some search fields search only on it); Workday's Enter checks its first match. The option then read "... checked", and Gaia clicked it, which unchecks it.
 - Fixed (2026-11-30, uncommitted; unit-tested): an option whose name says it's checked (ends " checked", not " not checked") is taken as picked, not clicked. Test: "an option the Enter already checked ... is not clicked off again", failing without the fix. **Not checked on Workday.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-544 [R2] A name asked for without its required star "*" isn't found
 - Severity: Trivial
 - Found: 2026-11-30, run `d1db358e` (Lucid): `os_steps` clicking the demographic consent CheckBox by its name without the trailing "*" stopped "not on screen"; the model retried with the star.
 - Fixed (2026-11-30, uncommitted; unit-tested): `gaiaControlMatches` compares names without a trailing "*".
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-545 [R2] iCIMS's "Next" submitted the application: every other step was already completed
 - Severity: Major
 - Found: 2026-11-30, run `8379afeb` (Rivian, iCIMS), on the build before BUG-539's fixes. After Juno typed the password, the item replaced the profile's old resume, pressed Update Profile, and on Applicant Questions (step 2 of 4) clicked "Next". The step list read "Step 3 … (Completed Step)" and "Step 4 … (Completed Step)" from the earlier run, so iCIMS submitted ("Your application was submitted successfully"). The model reported it as needs_you, "ALREADY SUBMITTED". Juno: "iCIMs is weird like that".
 - Cause: the submit gate goes by the button's name (`gaiaIsSubmitWord`), and Next isn't one. The model didn't read the step list as meaning Next would submit.
 - Fixed (2026-11-30, uncommitted; unit-tested): the gate remembers a read that shows iCIMS's step list with every step "(Completed Step)" but the "(Current Step)" (`gaiaOnlyStepLeft`), for that read's address; a click on Next, Continue or Save and Continue there is refused until `routine_submit_check` passes. A later read of that page without a step list keeps it; one of another page, or with a step left, drops it. The routine prompt says the same: before Next where every other step shows completed, call `routine_submit_check`. Test: "Next where every other step shows completed … is refused until the check passes". FRAGILE: iCIMS's wording only; Workday's "current step 3 of 6" isn't matched.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-546 [R2] A control stretched far off the window's side is "still out of view": iCIMS's resume button
 - Severity: Minor
 - Found: 2026-11-30, run `8379afeb` (Rivian): `os_click` "My Computer (Opens new window) Please upload your resume …" stopped "still out of view after Gaia scrolled to it". UI Automation gave it [-5807,1149 6760x67], its right end at 953 on screen. The model zoomed Chrome to 25% through its menu, uploaded, and reset the zoom.
 - Fixed (2026-11-30, uncommitted; unit-tested): a step aims across at the middle of a control's part inside the window when it sticks out past a side (no scroll brings it in); up and down are as before, so one below the bottom is still scrolled to (BUG-486). The cover check (BUG-501) still guards the point. Test: "one stretched far past the window's side … is clicked in its part in view". **Not checked on iCIMS.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-547 [R2] Ctrl+- is refused as typing where the focus can't be told
 - Severity: Trivial
 - Found: 2026-11-30, run `8379afeb` (Rivian): `os_key` Ctrl+- (zoom out), seven of them, stopped "What has focus is a password, card or one-time code field … or Gaia couldn't tell what has focus".
 - Cause: `GaiaKeyChord.typesText` counted any one-character key as typing, whatever its modifiers.
 - Fixed (2026-11-30, uncommitted; unit-tested): a character with Ctrl or Alt alone is a shortcut and isn't checked; Ctrl+V and Ctrl+Alt (AltGr) still are. Test: "a shortcut with a character, as Ctrl+- to zoom out, types nothing".
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-548 [R2] `os_pick` doesn't see the option already chosen in a Workday multiselect: "It holds """
 - Severity: Minor
 - Found: 2026-11-30, run `ce6b3a5c` (Salesforce Workday): "How Did You Hear About Us?" already held the chip "Job Board, press delete to clear value." from the saved draft. The pick for "Job Board" waited 10 s ("Options seen: … External Career Site Sources not checked …", the search not listing it) and stopped saying the field held "".
 - Fixed (2026-11-30, uncommitted; unit-tested): on a browser page, a pick into an Edit first looks for the chip "<option>, press delete to clear value." inside the box; found, the step is done, with "already holds" in how it ran. Test: "a box already holding the option as its chip … is left as it is".
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-549 [R2] A list left open by the field before covers the next field: Workday's Province
 - Severity: Minor
 - Found: 2026-11-30, run `ce6b3a5c` (Salesforce Workday): `os_steps` typing City ("North York") then `os_pick` Province "Ontario" stopped "No options showed" after two rounds (~20 s); the model's own `os_click` on the button then opened the list. City sits just above Province.
 - Reproduced (fixture `16-workday.html?cityfirst=1`, new: City moved above Province): typing City opens its typeahead over Province, and the pick stopped "Something on the page covers … (UI Automation gives ListItem "Toronto Island" there)". The real run's message differs; the cause there (likely Chrome's own autofill under City, from Juno's saved address) isn't confirmed.
 - Fixed (2026-11-30, uncommitted; unit-tested, checked on the fixture): when what covers a control's point is a ListItem or List, `_uncovered` presses Esc once and looks again before scrolling; clear, the step goes on, with "closed the list open over" in how it ran. The fixture pick then took Ontario, with and without `?popup=1`. Test: "a list left open over it by the field before … is closed with Esc". **Not checked on Workday.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-550 [R2] A control named with x and y, once Gaia scrolls it, is looked for at the old point: stopped, or another control taken
 - Severity: Major
@@ -5514,6 +5716,7 @@ Entry format:
 - Fixed (2026-11-30, uncommitted; unit-tested): once scrolled, a control named with x and y is the one at the same place among the controls of its name, in the page's order, while their number holds (`_samePlace`). Tests: "one of several by its point, scrolled into view, is found by its place …" and "… scrolled clear, is found by its place, not by the point where another now is"; both fail without the fix with the live run's messages. **Not checked on Workday.**
 - Live (2026-11-30, run `503e28ca`, Salesforce Workday, a fresh build): "Add Another" by x and y (#16) was scrolled into view and pressed; no "still out of view" or "couldn't scroll it clear" stop came from a point given. Holds so far.
 - Live (2026-11-30, run `209ba960`, Salesforce Workday): the second and third jobs' fields by x and y (#15 to #18) and "Select One Required" by x and y (#41, scrolled clear of the footer) all went. Holds.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-551 [R2] Workday's footer "Back" is labelled by the question above it, so a question's name finds two controls
 - Severity: Minor
@@ -5524,6 +5727,7 @@ Entry format:
 - Seen again (2026-11-30, run `209ba960`, Salesforce Workday), the FRAGILE case: on the last question page, with nothing below the footer, #39's `os_pick` "Do you intend to enroll in a postgraduate degree …" stopped "2 controls are named …": its "Select One Required" at 721,1718 and "Save and Continue" at 2094,1670, labelled by it; #40 the same for the visa-type question with Back at 1870,1670. The model went on by x and y (#41). **Reopened**: the flow rule needs a text read after the footer lying below it, and the page's end has none.
 - Fixed again (2026-11-30, uncommitted; unit-tested): `gaiaInferLabel` takes a text above a control only when it starts no further left of the control than the control's width, or 200 px if that's more. A question's text starts where its box does, or a little before radios and checkboxes under it; it starts 1,149 px left of Back. The BUG-551 test now expects no label for Back and for Save and Continue at the page's end. All label tests pass unchanged. **Not checked on Workday** (it needs the last question page with nothing below the footer).
 - Live (2026-12-01, live-steps tool, Juno's Salesforce application, the last question page with nothing below the footer): `os_pick` of the postgraduate and visa-type questions by name went to their buttons; no "2 controls are named …", and the read gives Back and Save and Continue no label. Holds. (Untyped, the picks first hit BUG-565.)
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-552 [R2] `os_pick` "How Did You Hear About Us?" stops though Workday took the option itself
 - Severity: Minor
@@ -5534,6 +5738,7 @@ Entry format:
 - Nit fixed (2026-11-30, uncommitted; unit-tested): a pick the box took itself ends there. The BUG-552 test's box now empties as Workday's does, and the test fails without the fix with the run's second note.
 - Not checked live (2026-12-01): from Application Questions 2 of 2, Workday's Back asks "Discard Application? Are you sure you want to discard your changes?", so step 1 wasn't reached; Continue was pressed and nothing changed.
 - Live (2026-12-01, Salesforce Workday, My Information, run from the live steps tool): with the chip cleared so the box was empty, `os_pick` "How Did You Hear About Us?" "Job Board" ran in 4.6 s with the one note "took "Job Board" itself" and no second note; the read after showed the chip "Job Board, press delete to clear value." Holds, nit included.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-553 [R2] A Workday question just above the footer near the page's end can't be scrolled clear, or opens no list
 - Severity: Minor
@@ -5545,6 +5750,7 @@ Entry format:
 - Fixed (2026-11-30, uncommitted; unit-tested): when something else is at the point, `_uncovered` first finds the field again, by its place among the controls of its name, until two looks 100 ms apart agree (up to 3 s, `_still`), and judges it there. Test: "one the page is still moving, as when a question shows above it, is found again where it stays …"; it fails without the fix with the run's message. **Not checked on Workday.**
 - Live (2026-11-30, run `209ba960`, Salesforce Workday): #33 picked "Yes" for the sponsorship question, then eight more questions in the same call, three of them scrolled clear of the footer, with no stop; #41 picked the visa type the sponsorship answer had added. No "Something on the page covers" all run. Holds.
 - Live (2026-12-01, live-steps tool, Salesforce Workday, the last question page): sponsorship set to "No" (the visa questions went), then one `os_steps`: sponsorship "Yes", visa type "Other", the visa category typed into the box "Other" brings back, postgraduate "No". All 4 ran; the last pick, moved twice by the page, was scrolled up clear of the window's edge. Holds. Juno's answers ended as before. It needed BUG-566 and BUG-567.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-554 [R2] `os_click` on an option in Chrome's list for a native select stops "Another window is covering"
 - Severity: Minor
@@ -5558,6 +5764,7 @@ Entry format:
 - Fixed (2026-11-30, uncommitted; unit-tested and live): a page option whose point the hit test gives as something else with a name of its own (not a list item, and not the option's own text, as Workday's "Python (Programming Language)" in "Python (Programming Language) not checked") is taken as hidden in Chrome's list (`_hiddenOption`). It's selected through UI Automation, and Esc closes the list, in both `os_click` and `os_pick`. Tests: the group "an option hidden below where Chrome's list is scrolled to …" (three tests); the first fails without the fix. Live: expand, then `os_click` "Software & IT Services", went "selected … directly" and the select held it; `os_pick` from the list closed took 1.4 s, and with the list opened first 1.6 s; no file dialog opened. "Current Industry" was set back to blank, as Juno had it.
 - The live-steps tool also changed: it brought the window back with an Alt press whenever another window was in front, and the Alt closed Chrome's list (its own window). It now leaves a window of the same process in front.
 - Live (2026-12-01 run, Juno's "Job Applications", 4 items: Salesforce Workday `5c9bb6c4`, Lucid `6aa8958c`, Lockheed `d11f2559`, Rivian `3e9530bf`, by session id): **breaks Greenhouse embedded in lucidmotors.com**: see BUG-569.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-555 [R2] The taskbar, auto-hidden but shown, covers the bottom of the window: `os_pick` stops "Another window is covering"
 - Severity: Minor
@@ -5565,6 +5772,7 @@ Entry format:
 - Cause: Juno's taskbar auto-hides, and Chrome, maximized, takes the whole screen, but the taskbar comes up over its bottom while a button on it flashes (Juno: "a window has a notification and its icon glows orange"). Gaia checks a point's top-level window before a click: under the taskbar it's another window, and only `_uncovered`'s band at the window's bottom (15 %) moved a control up; an option clicked by `os_pick` was never moved. Which window was flashing isn't known. Gaia's own window flashes its button while a card waits on the user (`GaiaWindow.attend`, `FLASHW_TIMERNOFG`, until the user goes to it), and the iCIMS run had reported needs_you twice, but no question card is known in these runs.
 - Fixed (2026-11-30, uncommitted; unit-tested): in `_uncovered`, a point whose top-level window is a taskbar counts as one in the bottom band, so it's scrolled up clear; `os_pick` sends an option under a taskbar through `_uncovered` too; at a page's end, where it can't go up, `_pointOf` says "The Windows taskbar is covering x,y …" rather than "Another window". Tests: "under the taskbar, auto-hidden but shown (BUG-555)" (two) and "an option under the taskbar, auto-hidden but shown, is scrolled up clear of it and clicked …". **Not checked live.** An option in a native select's own list window can't be scrolled this way, nor a field at the page's end.
 - Live (2026-11-30, runs `209ba960` and `6f62fff7`): no stop at the window's bottom in either; whether the taskbar showed during them isn't known. Not exercised as far as can be told.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-556 [R2] `os_pick` can't fill iCIMS's "Degree": the click to retype closes its list
 - Severity: Major
@@ -5573,6 +5781,7 @@ Entry format:
 - Cause: `_typeOption` reads the field back after typing and, when it doesn't hold the option, clicks it and types again (BUG-495). Here the text is in the list's own search box, so the field never holds it, and the click closes the list.
 - Fixed (2026-11-30, uncommitted; unit-tested): a ComboBox that still holds what it held before the typing took none of it, so it isn't clicked again; the options are waited for as usual. Test: "a combo box that opens a search box of its own, as iCIMS's, gets the option typed there …"; it fails without the fix with the run's message. #21 and #24 (a pick on the search box by its own name) aren't looked into. **Not checked with Gaia on iCIMS** (the probe shows the steps it now takes work there).
 - Live (2026-11-30, run `6f62fff7`, Rivian iCIMS, posting 37934): #13 `os_pick` "Degree" → "BS" went: "picked "Bachelor of Science, BS" for "BS", the nearest the list showed", and the reads after show "Degree" holding it. Holds.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-557 [R2] `os_pick` of a Workday skill stops though the list shows it without brackets
 - Severity: Minor
@@ -5580,6 +5789,7 @@ Entry format:
 - Cause: `gaiaBestOption` takes the same text, an item with a bracketed qualifier the option lacks, or one with the option inside; not the same words without brackets, nor the option without its own qualifier.
 - Fixed (2026-11-30, uncommitted; unit-tested): after those, the same text but for brackets ("C++ Programming Language"), or the option without its own qualifier ("JavaScript"), comes before a name with the option inside, so "SQL" would beat "PL/SQL (Programming Language)" when listed. It's said as the nearest ("picked … for …"), since it doesn't start with the option. Test: "the same but for brackets, or for the option's own qualifier, beats a name with it inside". **Not checked on Workday.**
 - Live (2026-11-30, run `209ba960`, Salesforce Workday): #26 "JavaScript (Programming Language)" took "JavaScript", #29 "C++ (Programming Language)" took "C++ Programming Language", each said as the nearest. Holds. "SQL (Programming Language)" still took "PL/SQL (Programming Language)" (#26): Workday lists no plain "SQL"; see BUG-562.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-558 [R2] A step whose x and y an earlier step of the same call moved stops "is not on screen"
 - Severity: Minor
@@ -5589,6 +5799,7 @@ Entry format:
 - Live (2026-11-30, runs `209ba960` and `6f62fff7`): not exercised; no step by x and y missed.
 - Live (2026-12-01, live-steps tool, Salesforce Workday My Experience): `os_steps` [click "Add Another" by x and y, type "School or University" at its point from before]: stopped "No control "School or University" is at 1000,4290 now, though 2 are on the page, at 851,2477; 1065,2545: an earlier step may have moved it. Read the screen again." Holds.
 - Live (2026-12-01 run, Juno's "Job Applications", 4 items: Salesforce Workday `5c9bb6c4`, Lucid `6aa8958c`, Lockheed `d11f2559`, Rivian `3e9530bf`, by session id): Workday: `os_steps` [type Role Description, click "Add Another" at its old point] stopped "No control "Add Another" is at 836,2012 now, though 2 are on the page …"; the agent read and clicked the right one. Holds.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-559 [R2] `os_pick` on a native select whose list is already open stops "Another window is covering" the select
 - Severity: Minor
@@ -5600,6 +5811,7 @@ Entry format:
 - Live (2026-11-30, Juno's Chrome, posting 37934's Application Questions, native selects, the live-steps tool): with the list opened by `os_click`, `os_pick` "No" took and the select held it, but took 14.7 s, against 4.6 s with the list closed. The click meant to open the list closed it, and the pick waited its 10 s for options before opening it again (BUG-487's round). The false "picked" didn't happen here.
 - Fixed (2026-11-30, uncommitted; unit-tested and live): matches now carry a ComboBox's expanded state (`GaiaControlMatch.expanded`, from the scan's cached ExpandCollapseState). A pick on one already expanded presses Esc first, so its click opens the list. Gaia's list read wasn't used for this: it gives every list item on screen, such as iCIMS's step bar, so it can't tell whether this select's list is open. A ComboBox still empty after its option was clicked is no longer "picked … shows it outside the field": the pick tries again, then stops with what it holds. Tests: "a select whose list the agent left open has it closed before the click …" and "a select still empty after its option was clicked has no choice shown elsewhere …". Live: open, then pick, took 5.0 s and 4.6 s on two questions, and both took. Juno's answers were set back to "— Make a Selection —".
 - Live on the Candidate Profile (2026-11-30): with "Current Industry" opened by `os_click`, `os_pick` "Agriculture" took it in 4.7 s. The run's false "picked" for "Software & IT Services" was BUG-554's hidden option, fixed there.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-560 [R2] A run sat "Paused" for 4.5 minutes after the user answered its question
 - Severity: Major
@@ -5608,6 +5820,7 @@ Entry format:
 - Likely cause (unconfirmed): answering the card calls `resume()`, which clears `pausedAt`, but not `lastFront`. When the answer's click brings Gaia in front and the answer reaches the host before the 20 ms `_look` has seen Gaia there, the next look finds Gaia newly in front and pauses again, with no card left to answer. Gaia doesn't log the front window or pauses, so what Juno's keys did can't be told. All Gaia's global hotkeys need Ctrl+Alt, and "Gaia window" is unbound by default.
 - Fixed (2026-11-30, uncommitted; unit-tested): `resume()` now records the window in front as already seen (`lastFront`), so Gaia in front from the answer's click isn't a new pause. Test: "an answer that reaches Gaia before its look has seen Gaia come in front leaves no pause behind"; it fails without the fix. The log line wasn't added: the host's `debugPrint` goes to no file (only the companion has `companion.log`), so it needs a log of its own first. **Not checked live**; the cause is still unconfirmed.
 - To get going again when "Paused" shows: click into the window Gaia works in (Chrome). After 5 minutes, a pause stops the run.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-561 [R2] `read_after` with `until`, after a click that opens the file dialog, waits its whole timeout
 - Severity: Minor
@@ -5616,6 +5829,7 @@ Entry format:
 - Fixed (2026-11-30, uncommitted; unit-tested): a browser's dialog (`#32770`, `gaiaIsDialog`, injectable as `GaiaOsReads.dialog`) is waited on whole. Test: "in a browser's own dialog, as its file dialog, a wait looks at all of it". **Not checked live.**
 - Live (2026-12-01, iCIMS posting 37934's Candidate Profile, live-steps tool): **still broken**. `os_click` "My Computer", then `os_read_screen` with `until: "File name"`, gave up after 10.2 s over a read listing Text "File name:". The read was of Chrome's own window, with the "Open" dialog under it, not of the dialog, so `gaiaIsDialog` saw no dialog and the wait stayed on the page. While the dialog is up, Chrome's window is disabled and `GetWindow(GW_ENABLEDPOPUP)` gives the `#32770`.
 - Fixed again (2026-12-01, uncommitted): `GaiaOsReads.dialog` defaults to `gaiaShowsDialog`, true for a dialog or a window with a dialog as its enabled popup. Checked live: "Waited 2.5 s: "File name" showed"; the dialog was cancelled, nothing uploaded. The unit test is unchanged (it injects `dialog`).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-562 [R2] `os_pick` "SQL (Programming Language)" takes "PL/SQL (Programming Language)" over "Structured Query Language (SQL)"
 - Severity: Minor
@@ -5624,41 +5838,48 @@ Entry format:
 - Fixed (2026-11-30, uncommitted; unit-tested and live): an item naming the option (without its own qualifier) in its brackets now joins BUG-557's tier, so "Structured Query Language (SQL)" comes before "PL/SQL (Programming Language)" and "SQL Server" for "SQL (Programming Language)" or "SQL". Test: "one naming the option in its brackets beats a name with it inside". Live, on Juno's Salesforce application (My Experience): after "Structured Query Language (SQL)" was taken off, `os_pick` "SQL (Programming Language)" took "Structured Query Language (SQL)", though Workday also listed "PL/SQL (Programming Language)". Juno's ten skills were left as they were, SQL last; the page wasn't saved afterwards.
 - Seen on the way (2026-11-30): with the list left open from a pick, a chip taken off by Delete still showed "checked" in the list, and a pick then clicked it, which took nothing. That's Workday's own list going stale, not something Gaia can fix.
 - Checked and not a bug (2026-11-30): with the live-steps tool, an `os_steps` click on a chip followed by Delete didn't take the chip off, but the same as two calls did. The tool runs with no session, so its steps skip Gaia's 250 ms pace. In run `209ba960` (#26, #29) the same steps did take the chips off.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-563 [R2] A field under a page's sticky header, as Rivian's on iCIMS, is clicked through the header: no list opens
 - Severity: Minor
 - Found: 2026-11-30, by the live-steps tool on Juno's posting 37934 (Application Questions), while setting the first question back: "Are you flexible to work nights …" sat at [567,149 561x89], its top under Rivian's sticky header ([0,174 2850x154] on the page). `os_pick` waited 10 s twice, "No option … showed … No options showed" (23 s), on two tries in a row.
 - Cause: what's at the field's point is checked before input (BUG-501). Asked again by hand, Gaia's hit test there gave the header (Group, no name), which counts as a cover. On its first look it gave nothing, and `_coverAt` took that as clear. Chrome answers late on a first look, as BUG-521 saw.
 - Fixed (2026-11-30, uncommitted; unit-tested and live): `_coverAt` looks again after 100 ms when the hit test gives nothing. Test: "one Chrome first answers nothing for, as under Rivian's sticky header on iCIMS, is looked at again and scrolled clear"; it fails without the fix. Live: once Gaia's hit test saw the header, the same pick went "scrolled … up from the window's edge, clear of what a page can fix over it, selected … directly". The empty first answer wasn't brought about again live, so the second look itself is unit-tested only.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-564 [R2] `os_pick` on Workday's skills box with chips in it clicks its first chip
 - Severity: Major
 - Found: 2026-11-30, by the live-steps tool on Juno's Salesforce application (My Experience), while checking BUG-562: `os_pick` "Type to Add Skills" stopped "What has focus after the click isn't a text box, so nothing was typed", twice. UI Automation gives the box as [723,950 616x72], its first row, and its middle (1031,986) lies on the chip "Amazon Web Services (AWS)" [735,962 425x48], which the click selected. With 10 skills (Workday's most), the stop was the same, and for the same reason.
 - Cause: the box holds its chips, and Gaia clicks the middle of the bounds UI Automation gives.
 - Fixed (2026-11-30, uncommitted; unit-tested and live): before a pick clicks into a page's Edit, Gaia now checks what's at the click point; if a chip ("…, press delete to clear value.") is there, the click moves to 12 px inside the box's right end, where no chip is. Test: "a box whose first chip lies over its middle, as Workday's skills, is clicked at its free right end"; it fails without the fix. Live: the pick then went through, "picked "Structured Query Language (SQL) not checked" …".
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-565 [R2] `os_pick` by a Workday question's name takes the question's Group, not its button
 - Severity: Major
 - Found: 2026-12-01, by the live-steps tool on Juno's Salesforce application (Application Questions 2 of 2): `os_pick` "Do you intend to enroll in a postgraduate degree following completion of this internship term?" (no type) clicked the middle of Group "…term?*" [721,581 1408x169], and stopped after 20 s, "No option with "No" showed … It holds "…term?*"". The same for the visa-type question.
 - Cause: BUG-544's fix compares names without a trailing star, so the question's Group, named as the question with its star, now matches it exactly, and an exact match beats the button matched by its label. Once the pick went to the button, the read back found the Group again, as the first match around the click point, and read its name as the value.
 - Fixed (2026-12-01, uncommitted; unit-tested and live): a typed or picked field isn't a Group when something else matches (`gaiaPreferredMatches`), and `_fieldAt` never takes a Group. Tests: "a question's own group, named as it with its star, isn't picked over the button it labels" and "a Workday dropdown is read back as itself, not the question's group around it …"; both fail without the fix, the second with the live message. Live: both picks went through with no type.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-566 [R2] A field labelled by a question over 200 characters isn't found by the question
 - Severity: Major
 - Found: 2026-12-01, by the live-steps tool on Juno's Salesforce application: `os_pick` "Will you require sponsorship to continue or extend your current work authorization status? Sponsorship includes … J-1 sponsor extension." (211 characters) stopped "2 controls are named …: Group …; Text …"; the button under it wasn't among them.
 - Cause: a label is capped at 200 characters with "…", and a match by label had to be exact; names already match cut short (§15.7).
 - Fixed (2026-12-01, uncommitted; live): a label cut short matches as a name does (`gaiaControlMatchesCut`). Live: the pick took the button. No unit test: it's in the UI Automation walk.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-567 [R2] A step naming a field an earlier step of the same call adds stops "not on screen": Workday shows it a moment later
 - Severity: Major
 - Found: 2026-12-01, by the live-steps tool on Juno's Salesforce application: `os_steps` picked visa type "Other", then its next step, typing into "If you selected 'Other' from above, please provide your current visa category.", stopped "is not on screen" at once; a read 1.5 s later showed the box. In a run, the 250 ms pace between steps may or may not cover it.
 - Fixed (2026-12-01, uncommitted; unit-tested and live): when no control has the name at all, `_onScreen` looks again every 100 ms for up to 3 s (`_revealWait`) before stopping. Test: "a control an earlier step adds a moment later … is waited for"; it fails without the fix. Live: the type step then went through.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-568 [R2] "2 controls are named "Back"" advises "or its type" when the type was given
 - Severity: Trivial
 - Found: 2026-12-01, by the live-steps tool on Workday: `os_click` "Back", type Button, stopped "2 controls are named "Back": Button at 0,92; Button at 1870,1298. Pass x and y inside the one you mean, or its type." Chrome's own Back and the page's share name and type.
 - Fixed (2026-12-01, uncommitted; unit-tested): "or its type" only when the matches' types differ. Test: "controls sharing a name are told apart by their labels (§15.4, BUG-441)".
 - Live (2026-12-01, live-steps tool, Salesforce Workday Application Questions 1 of 2): `os_click` "Back", type Button: "2 controls are named "Back": Button at 0,92; Button at 1870,1670. Pass x and y inside the one you mean." Holds; nothing clicked.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-569 [R2] Greenhouse embedded in Lucid's page: every `os_pick`, and `os_click` on an option, goes "selected … directly" and the box stays empty (BUG-554's hidden-option check)
 - Severity: Major
@@ -5672,6 +5893,7 @@ Entry format:
 - Limit: phone "Country" draws a flag and "+1", not "Canada +1", so a pick there still stops "holds """ though it took. Re-picking "Canada +1" (what it held) did that; a shot showed the Canadian flag. Not fixed.
 - Second run (2026-12-01, Lucid `c2da54d7`): School "University of Waterloo", Discipline and End date month were each picked once, with no stop, so **the fix holds**. The phone Country limit hit in practice: the batch `os_steps` stopped at step 4, "Country" holds "" after picking "Canada" twice. Options seen: "Canada +1"", which stopped the 3 steps after it, and the model sent them again. The same happened in the first run.
 - Phone Country fixed (2026-12-01, uncommitted): the read-back also accepts the option's dial code shown on the box's row, within 150 px, as "+" "1" for "Canada +1" (in `_shownOver`, with BUG-573). Test: BUG-573's, second half, failing without it. Live (live-steps tool, Juno's Lucid tab): `os_pick` "Country" "Canada" took it once, in 2.9 s, with no stop. **Works.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-570 [R3] `os_drag` isn't checked by the routine gate: a drag from a control to itself is a click, Submit included
 - Severity: Major
@@ -5679,6 +5901,7 @@ Entry format:
 - Actual: `GaiaRoutineGate` checks only `click` steps for a submit word, Next after the last step, or a click at a bare point. A `drag` step (in `os_drag` or `os_steps`) from "Submit application" to itself, or from a bare x and y, goes through before `routine_submit_check`. Here it was only used on list options.
 - Expected: a drag is held to the click rules (§8.6): its `from` named with a submit word, or given only as a point, is refused until the check allows the submit.
 - Fixed (2026-12-01, uncommitted; unit-tested): the gate's submit-word, last-Next and click-at-a-point checks go over what a step presses on (`_pressed`): a click's control, and both ends of a drag. A drag between list options by name is still allowed. Test: "a drag is held to the click rules: from Submit to itself, or from a point, is refused until the check passes (BUG-570)", failing without the fix. Not live: the live-steps tool runs `os_*` with no gate, and the gate is plain code with no UI.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-571 [R2] `os_pick` on Workday's "Preferred Location 1" doesn't reach "Singapore" below the list's first options
 - Severity: Minor
@@ -5690,6 +5913,7 @@ Entry format:
 - Live attempt (2026-12-01): Juno's Salesforce Workday tab was on Review; the page's Back went to Voluntary Disclosures, and Back from there showed Workday's "Something went wrong. Please refresh the page and then try again." Left for Juno; page 4 not reached.
 - Live (2026-12-01, live-steps tool, Juno's Salesforce Workday Application Questions 2 of 2, after Juno refreshed it): `os_pick` "Preferred Location 2:" (blank, optional) "Singapore" went "scrolled "Singapore" into view" and took it in 0.8–1.0 s, twice; the box then read Button "Singapore". Each time it was set back with `os_pick` "Select One"; Location 1 kept "Singapore", and 2 and 3 are "Select One", as Juno had them. **Works.**
 - Second run (2026-12-01, Workday `fc619b4c`): not reached. That form's "Preferred Location 1" is a long US list, and "San Francisco" wasn't found there (BUG-574).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-572 [R3] `routine_submit_check` answers "Not yet" every time when each check follows an `os_scroll`
 - Severity: Major
@@ -5699,6 +5923,7 @@ Entry format:
 - Cause: in `GaiaRoutineGate`'s after-call hook, every `isGaiaOsControl` call, `os_scroll` included, sets `_changedAt`, `_settled = false` and `_waited = false`. The screenshot sent with the scroll came within 3 s of it, so it didn't count as a settled read, and the check after it waited and answered "Not yet" again. Workday `fc619b4c` passed on its second check because only an `os_read_screen` came between.
 - Fixed (2026-12-01, uncommitted): a call whose steps are all scrolls no longer sets `_changedAt` or clears `_settled` and `_waited`. Its stopped fields are still noted. Test: "a scroll changes no value: a read after it still counts, and the check passes (BUG-572)", failing without the fix. Can't be tested live: the live tool has no gate.
 - Run (2026-12-01 third run): both items reached "Not allowed: This routine stops at Submit" on their second check (Workday `c6eb1b3e`, Lucid `e89179fd`), each after one "Not yet" and a read. **Works.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-573 [R2] Greenhouse multi-selects ("mark all that apply") on Lucid: `os_pick` takes the option, then stops "No option with … showed", listing the option it took
 - Severity: Major
@@ -5709,6 +5934,7 @@ Entry format:
 - Cause confirmed live: the chip ("Text "Man"", with Button "Remove Man") takes the 10 px input's old place, and the input moves on past it. So the chip is to the right of the click point, on its row, not over it.
 - Fixed (2026-12-01, uncommitted): `_shownOver` accepts a Text named the option on the field's row within 150 px of the click point, on either side. Test: "a multi-select whose choice shows as a chip before its input, as Greenhouse's on Lucid's page, took it (BUG-573)", failing without the fix. A first version, which looked only left of the point, failed live and led to BUG-577.
 - Live (live-steps tool, a fresh Lucid form): gender "Man", ethnicity "East Asian" then "Southeast Asian", and orientation "I don't wish to answer" each took it in one pass, in 2.8–3.1 s. Their chips all show. **Works.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-574 [R2] Workday's "Preferred Location 1" on a long US list: `os_pick` "San Francisco" doesn't reach it below the first options
 - Severity: Minor
@@ -5728,6 +5954,7 @@ Entry format:
 - Cause found live: on this form "School or University" is a plain text box: no "Search" placeholder, no list, and "Please enter the full name of your current School or University" above it. Field of Study, a real search box, sits below it. The pick typed it, no list could show, and it stopped, which also skipped the rest of the batch.
 - Fixed (2026-12-01, uncommitted): when a typed Edit that isn't a search box (`picks` false, BUG-503) shows no options at all and holds exactly the option, the pick is done, with the note "typed … into …, which showed no list: it takes text as typed". A search box still stops. Test: "a plain text box, as Workday's "School or University" on Salesforce's form, that shows no list and holds the option as typed, took it (BUG-575)", failing without the fix.
 - Live (Juno's Workday, My Experience): `os_pick` "School or University" "University of Waterloo" ran with that note and no stop. It still waits out the 10 s for a list first (12 s in all).
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-576 [R2] Workday's Application Questions: `os_pick` stops "Something on the page covers …" when nothing fixed covers the field
 - Severity: Minor
@@ -5738,6 +5965,7 @@ Entry format:
 - Cause found live (Application Questions 1 of 2): a pick isn't stopped by Workday's fixed bar. A field partly under the bar was scrolled clear and picked in 0.9 s. The stops come from a list still open from the call before. Workday puts a catcher over the page behind an open list, which the hit test gives as the form's Group, and its options are taken for the next field's. Live, `os_click` opening "Do you have the unrestricted right…", then `os_pick` "Will you now… sponsorship…" "Yes", stopped "2 controls are named "Yes": ListItem at 725,723; ListItem at 725,980".
 - Fixed (2026-12-01, uncommitted): before a pick on a field that isn't typed into (a button, as Workday's), if a page list shows options (chips aside), Esc closes it first, as BUG-559 does for an open combo box. Test: "another field's list left open on a page, as Workday's, is closed before the click that opens this one … (BUG-576)", failing without the fix with the live stop's message. Two older tests whose fakes start with the list open ignore the Esc now (BUG-506, BUG-555).
 - Live: the same `os_click` then `os_pick` took "Yes" in 0.75 s with no stop. Both answers are unchanged (No, Yes). **Works.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-577 [R3] `os_pick` in a Greenhouse combo box presses Enter in the field, which sends the form, past the submit check
 - Severity: Blocker
@@ -5747,6 +5975,7 @@ Entry format:
 - Cause: `_option` presses Enter once in a typed box (`entered = !enter`), for search boxes that show their list only after Enter, as Workday's. Its only guard is that the focus is in the field.
 - Fixed (2026-12-01, uncommitted): no Enter in a combo box, which lists as it's typed into (`entered = !enter || field?.type == 'ComboBox'`). The BUG-518 path now passes `field` too, so the check applies there. Workday's search boxes are Edits, which still get it (BUG-552). Test: "a combo box typed into gets no Enter when no option shows: React-Select leaves it to the form, which sends it, as Greenhouse's on Lucid's page did (BUG-577)", failing without the fix.
 - Live (fresh Lucid form, required fields empty): `os_pick` gender "Zebra option" stopped "No option … showed" after 10 s. No "This field is required" error appeared and the form wasn't sent, so no Enter went. **Works.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-578 [R2] Greenhouse combo box on Lucid: `os_pick` with an option the list doesn't have stops "No options showed", with the guess left typed in the box
 - Severity: Major
@@ -5756,6 +5985,7 @@ Entry format:
 - Notes: the typed text is read back exactly ("It holds …"), so it can be deleted key by key, as `_typeOption` does. Not with Ctrl+A and Backspace: on an empty multi-select, React-Select's Backspace removes the last chip.
 - Fixed (2026-12-01, uncommitted): when a typed option shows no option at all and the box holds exactly what was typed, the pick deletes it key by key (End, then one Backspace per character), reads the list the box shows with nothing typed, and stops with "What was typed was taken out again … Pick one of them by its name. Options seen: …". Test: "a combo box typed into that matches nothing, as Greenhouse's Degree on Lucid's page, has the text taken out again, and its whole list said (BUG-578)".
 - Live (Juno's Lucid application, filled): `os_pick` "Degree" "Bachelor of Computer Science" stopped after 13 s with "What was typed was taken out again … Options seen: "Associate's Degree", "Bachelor's Degree", … "Master's Degree"". Degree still reads "Bachelor's Degree". On the multi-select "sexual orientation", "Decline" stopped the same way, listing the 7 options not chosen, and the chip "I don't wish to answer" stayed. **Works.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-579 [R2] Workday's "Preferred Location 1": the model reported "every option is a US city" from a screenshot of the top of the list; Toronto and Vancouver are at its bottom
 - Severity: Major
@@ -5766,6 +5996,7 @@ Entry format:
 - Fixed (2026-12-01, uncommitted): a named `os_click` on a page's Button or ComboBox now lists the options of any list showing afterwards, the ones out of its view included (up to 100), as "a list shows N options, those out of its view included: …". `gaiaListItems` takes `offscreen` for this. Test: "a click that opens a page's list says all its options, those out of its view too … (BUG-579)".
 - Live (Workday, Application Questions 2 of 2): `os_click` on Preferred Location 1 said "a list shows 22 options, those out of its view included: …", with "Fredericton/Halifax/Saint John, Canada", "Toronto, Canada" and "Vancouver, Canada". Toronto is unchanged. **Works.**
 - Review fix (2026-12-02, uncommitted): the note came after any such click whenever any list option was on the page, Save and Continue's included, so a list already there or on the next page read as the clicked control's. It now comes only when the clicked control says its list is open (UI Automation's ExpandCollapseState Expanded). A live probe on the same Workday page showed the button Expanded with its list open and LeafNode once closed. The note still lists the 22 options there, and Toronto is unchanged. Test: the BUG-579 one, its Save and Continue half failing without the fix.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-580 [R2] Workday: a pick right after an answer that adds a follow-up question clicks where the next field was, and opens the new question's list instead (BUG-576's second case)
 - Severity: Major
@@ -5775,6 +6006,7 @@ Entry format:
 - Notes: BUG-576 found the same move ("Button … 40 px under the field") and put it down to the open list; the Esc fix doesn't cover it. Workday adds the follow-up after a moment, apparently between the next call's look and its click. BUG-567's wait covers a step naming the new field, not one naming a field it moves.
 - Fixed (2026-12-01, uncommitted): after the click that opens a button's list, the pick looks for the field again. If it's the only one of its name on screen and no longer under the click, Esc closes the list that opened, and the field is clicked where it is now, once, in a round of its own. Test: "a field moved down from under the click, as Workday's next question when the answer before adds a follow-up … (BUG-580)", failing without the fix.
 - Live (Workday, Application Questions 2 of 2): sponsorship No, then Yes, then `os_pick` postgraduate "No" straight after. The first try stopped before the pick: UI Automation still gave the field at its old place, where Chrome's hit test gave the new visa type button, so the cover check stopped "Something on the page covers …" in 0.2 s. Added: the cover check looks again for up to 1 s while another field (Button, Edit, ComboBox, Spinner, CheckBox, RadioButton) is at the point, and before stopping, re-finds the field and judges it where it moved, once. Second try: the moved field, just above the footer, matched both its button and the footer's "Save and Continue", which a label also gives the question. Added: for `os_type` and `os_pick`, a field inside a Group of the name wins over one outside it. Third try: took "No" in 1.3 s, scrolled clear of the edge. Tests: "a field the tree still gives where another now is … (BUG-580, live)" (fails with both waits off) and "a question's field is the one in its Group, not a footer's button …". Visa type "Other" and its text were set back after. **Works.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-581 [R2] Workday: "Something on the page covers …" again on "Government Responsibilities", with BUG-576's fix in
 - Severity: Minor
@@ -5785,6 +6017,7 @@ Entry format:
 - Cause (likely, from the code): the cover check runs before the pick's own Esc for an open list (BUG-576), and only closed a list whose ListItem or List was what the hit test gave. Workday's catcher, given as the form's Group, wasn't.
 - Fixed (2026-12-01, uncommitted): the cover check also sends Esc first when a page list shows options, whatever the hit test gives. Test: "a list still open from the call before, its catcher over the page given as the form's Group, is closed before the pick … (BUG-581)", failing without the fix.
 - Live, first try: the run's case (a list left open, then a pick on a field in the window's bottom band) stopped as in the run. Chrome's hit test gives the field itself there, so the cover check's first look found nothing over it, and the Esc never came. Changed: Esc whenever a page list shows options, whatever the first look found. Test: "a list still open, with the field in the window's bottom band … (BUG-581, live)", failing with the earlier condition. Second try: "Regarding future positions…" took its option in 1.1 s right after another question's list was left open. **Works.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-582 [R2] Workday: a question whose button is just off screen matches only its Group and its Text: "2 controls are named …"
 - Severity: Minor
@@ -5794,6 +6027,7 @@ Entry format:
 - Notes: the Group's "labelled by" names the question above, which makes the choice look stranger than it is.
 - Fixed (2026-12-01, uncommitted): for `os_type` and `os_pick`, a name's Text and Group matches are dropped whenever a field also matches, on screen or not, before the on-screen ones are taken. The field off screen is then scrolled into view as it runs. `_uncovered` and `_still` count a field's place in that same list. Test: "a question's field just out of view, its Text and Group in it … (BUG-582)", failing without the fix. `os_click` is unchanged: clicking a Text or Group can be meant.
 - Live (Workday, Application Questions 1 of 2): with the question's text at y 1695 and its button below the window, `os_pick` "Are you currently … debarred…" "No" took the button, scrolled it into view, and picked in 0.8 s. **Works.** `os_click` on a question's name, as "Our Futureforce roles … Preferred Location 1:", still stops when its button is off screen: a click goes by the name itself (§15.4), which two older tests hold to.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-583 [R2] Workday's year-only "To (Actual or Expected)": `os_type` by the label stops "one part of a date", though the year is the only part
 - Severity: Minor
@@ -5802,6 +6036,7 @@ Entry format:
 - Expected: a label over a date with one spinner types into it, and the stop's advice fits the date it's about.
 - Fixed (2026-12-01, uncommitted): the "one part of a date" stop needs another part of its date beside it, a Month or Day spinner on its row (or a Year, for a Month or Day). A year-only date is typed into by its label. The BUG-528 test now has its Year beside its Month. Test: "a date's only spinner, as Workday's year-only "To (Actual or Expected)" … (BUG-583)". The "From" ambiguity with Button "Add Another" is unchanged.
 - Live (Workday, My Experience): no "one part of a date" stop. But typing by the label then failed: the direct call took the question's Group, the first match at the point, which has no value to set, and the click fallback on the 2×2 spinner found no text box. Fixed in `gaiaActOnControl`: a direct type skips a Group or Text match. A probe through `gaiaActOnControl` set "To (Actual or Expected)" from 2029 to 2028 and back. The live-steps tool itself didn't type into either year spinner directly, even by "Year" with x and y, though the run did ("typed into "Year" directly"); not looked into further. **Works** through the direct call.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-584 [R2] Workday's Field of Study: the pick's note names "Computer Science not checked"
 - Severity: Trivial
@@ -5809,6 +6044,7 @@ Entry format:
 - Actual: "picked "Computer Science not checked" for "Field of Study", which shows it outside the field". The option's name carries its checkbox's state.
 - Fixed (2026-12-01, uncommitted): the pick's notes name the option without a trailing " checked" or " not checked". Test: "an option said with its state, as Workday's "Computer Science not checked", is named without it in the note".
 - Live (Workday, My Experience): Computer Science's chip removed, then `os_pick` "Field of Study" "Computer Science" said "picked "Computer Science" for "Field of Study", …"; the chip is back. **Works.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-585 [R2] A handoff note saved to the answer bank: the item chat isn't told, tries `memory_propose`, and tells the user it wasn't saved
 - Severity: Minor
@@ -5816,6 +6052,7 @@ Entry format:
 - Actual: Juno resumed with "please save this in your answer bank" and Save to answer bank ticked. `answers.md` got it (17:20), but the resume message said nothing of it. The model called `memory_propose` ("Item chats can't use memory_propose") and told Juno to add it to the answer bank themselves.
 - Fixed (2026-12-01, uncommitted): when the panel's Resume writes the note to `answers.md`, `gaiaResumeMessage` adds "Gaia has added this note to the answer bank (answers.md) for later applications: nothing more to save." (`resumeRoutine` → `GaiaRoutineRunner.resume(saved:)`). A Retry's message already shows `answers.md` with the note in it. Tests: the attended Resume test checks it, and "handoff messages carry the notes". Can't be tested with the live-steps tool: it needs a run's handoff.
 - Live (fifth run, SpaceX `199784aa`): both resumes after a needs_you answered with "Save to answer bank" ticked said "Gaia has added this note to the answer bank (answers.md) for later applications: nothing more to save.", and the model made no `memory_propose` call. **Works.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-586 [R2] Workday: "Something on the page covers …" a third time on "Government Responsibilities", with BUG-581's fix in
 - Severity: Minor
@@ -5825,6 +6062,7 @@ Entry format:
 - Notes: cause not confirmed. The Group covers the whole form, so it isn't a fixed bar. It's most likely Workday's catcher, still up after the list before closed, which shows no options. BUG-581's Esc only fires when a list shows options. A scroll can't clear a cover that size, so "couldn't scroll it clear" follows. It could also be the footer itself if Chrome gives the form's Group for it. A live repro on Application Questions 1 of 2 would settle it: put "Government Responsibilities" next to the footer just after another pick.
 - Live repro (2026-12-01, Workday back on Application Questions 1 of 2): not reproduced. "Government Employment" then "Government Responsibilities", the latter's button at [721,1591] by the footer as in the run, picked and scrolled clear in 0.8 s. Re-picked with the values they held, so nothing changed.
 - Fixed (2026-12-01, uncommitted): when the cover check's scroll leaves the field where it was and something is still over it, Gaia waits a moment (`_treeLag`, 1 s) and runs the whole check once more, Esc for an open list included, before it stops. A cover that really can't be scrolled clear still stops, 1 s or so later. Test: "a scroll that didn't move it, as Workday's page held still a moment by the catcher of a list just closed, is tried once more (BUG-586)", failing without the fix. Live: can't be checked until it shows again in a run.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-587 [R2] A name that's the start of a question, without its ellipsis, says "The control … is not on screen"
 - Severity: Minor
@@ -5833,6 +6071,7 @@ Entry format:
 - Expected: a name that's the start of only one control's label, ending at a word, takes that control, as a cut name does (§15.7). Failing that, the stop says which control starts with it rather than "not on screen".
 - Fixed (2026-12-01, uncommitted): `gaiaControlMatchesCut` also takes a name of 6 words or more that a control's name or label starts with, ending at a word's end. As with a cut name, a step takes it only when it's the only match. Shorter names ("Are you") still need the whole name. Test: "cut-off names match by their start, either way (§15.7)", extended.
 - Live (Workday, Application Questions 1 of 2): `os_pick` "Do you have the unrestricted right to work in the country to which you're applying?" "No" scrolled it into view and picked it. "Will you now or could you in the future require sponsorship" "Yes" picked it. Both kept the values they held. **Works.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-588 [R2] A Greenhouse pick that took is read back as empty, and the retry picks into the field below
 - Severity: Major
@@ -5842,6 +6081,7 @@ Entry format:
 - Notes: The SpaceX page draws a choice as a Text over the 8-px ComboBox, as Lucid's does (BUG-569), so `_shownOver` should have seen it. Compare where it looks with where the field is after the list closes. Here GPA (Doctorate) happened to need that answer; on another form the stray pick would be wrong.
 - Fixed (2026-12-01, uncommitted): after the option's click, `_pick` finds a ComboBox again by its name (`_movedFrom`) before reading it back, so the read-back and any retry use where it is now. Test: "a combo box the page scrolled as its list opened … (BUG-588)", which without the fix stops with the run's message `"GPA (Graduate)" holds "" after picking … twice`.
 - Live (SpaceX Greenhouse form, Gaia profile, fresh): `os_pick` "ACT Score" "Did not take/Do not recall" at y 1655, the screen's bottom edge: its list scrolled the page 940 px (the box went to y 715), and the pick was confirmed with no retry; GRE Score stayed "Select...". GPA (Graduate) and GPA (Doctorate), off screen, were picked the same way (Doctorate moved up 92 px as its list opened). All set back to "Select..." afterwards. **Works.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-589 [R2] A Greenhouse combo box reads "￼" whether it holds a choice or not, so an empty one isn't seen
 - Severity: Major
@@ -5850,6 +6090,7 @@ Entry format:
 - Expected: a ComboBox reads with the choice drawn over it as its value (= "Waterloo, Ontario, Canada"), and = "" when nothing is chosen, so an empty one is plain.
 - Fixed (2026-12-01, uncommitted): in a page, a ComboBox whose value is only "￼" reads as the texts drawn on its row within 150 px of it (`gaiaComboShown`), joined by ", ", or "" when there are none. Test: "a page's combo box reading only its object mark holds the text drawn over it, or nothing (BUG-589)".
 - Live (SpaceX and Lyft Greenhouse forms, fresh): the phone's Country and Location (City) read `= ""`, untouched selects `= "Select..."`, and a picked one its choice (`= "3.8 out of 4.0"`, `= "No"`). The first live read showed React-Select's announcement too ("option Other/Not Applicable, selected., Other/Not Applicable", then "All selected options have been cleared., Select..."), a 432x38 text on the row: such announcements are now left out by their wording (`_reactSelectSays`), and the test has both. Every value set was set back. **Works.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-590 [R2] Values a site autofilled are kept even where the materials say otherwise
 - Severity: Major
@@ -5858,6 +6099,7 @@ Entry format:
 - Expected: every prefilled value is compared with the materials, and one they contradict is corrected (the employer's name without the city added to it, the city from the profile).
 - Fixed (2026-12-01, uncommitted): the item prompt's prefilled rule now says to compare each prefilled value, a site's autofill too, with the materials (employer, title, date, city, phone country) and correct one they contradict, with the "PlayStation Waterloo, ON" example. Prompt only: checkable in a run.
 - Live (2026-12-01 sixth run, `ff604aff` Lyft, `2399f361` SpaceX): Lyft's autofilled "CalendarCompanion Toronto, ON", "PlayStation Waterloo, ON" and "Infinity Tax Toronto, ON" were typed over as Cumo, PlayStation and Infinity Tax and named in the report; SpaceX's autofilled Location was picked as North York, Ontario, Canada. **Works.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-591 [R2] needs_you asks in two rounds: the first report came before the whole form was read
 - Severity: Minor
@@ -5866,6 +6108,7 @@ Entry format:
 - Expected: one needs_you with every open question.
 - Fixed (2026-12-01, uncommitted): the item prompt now says to leave a question that would be a guess, fill every other field on the page, then report needs_you once with every such question. The `os_pick` option's description also says to os_click a field to see its options rather than pick a guess or "zzz". Prompt only: checkable in a run.
 - Live (2026-12-01 sixth run): Lyft filled everything else first, then reported needs_you once with its one open question ("May we contact your current employer?"); SpaceX needed none. No "zzz" probes: the model os_clicked fields to see their lists. **Works.**
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-592 [R2] A Greenhouse pick that matched nothing, its field scrolled by its list, leaves what was typed and lists no options
 - Severity: Major
@@ -5876,6 +6119,7 @@ Entry format:
 - Notes: Both picks guessed an option. The model followed the page's hint text for GPA and its own "None" for Clearance; with the options listed, the next pick names one.
 - Live (SpaceX Greenhouse form, Gaia profile, fresh): `os_pick` "GPA (Graduate)" "Not applicable/Do not recall" with the box at y 1496, and "Active Security Clearance(s)" "None" at y 1425: each list scrolled the page (to y 1135 and 1175), and each stop listed the field's options ("Other/Not Applicable", …; "Never held a clearance", …), leaving the box "Select...". Both times the box's focus took no text, so the list was searched without typing; the typed path the run took (and the take-out it now gets) is covered by the test only. A typed "Noz" in GPA (Graduate) read back as `= "Noz"` there, so the field is found by name after the scroll. **Works** for what was seen.
 - Live (2026-12-01 seventh run, SpaceX `6a944296`): the typed path now seen in the run itself. `os_pick` "GPA (Graduate)" "Not applicable/Do not recall" stopped with "What was typed was taken out again … Options seen: "Other/Not Applicable", "4.0 out of 4.0", …", and the next pick named "Other/Not Applicable". **Works**.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
 
 ### BUG-593 [R2] A typed pick whose list shows only options with the text inside leaves the text, and says only those options
 - Severity: Major
@@ -5885,3 +6129,268 @@ Entry format:
 - Fixed (2026-12-01, uncommitted): `_pick` takes the typed text out whenever the box still holds it, not only when no option showed. The options said are those its list shows after that, not the ones it showed for the typed text. Test: "a combo box typed into whose list then shows only options with the text inside … (BUG-593)". Without the fix, it stops with the run's message `… It holds "No". Options seen: "I am currently working …"`.
 - Live (SpaceX Greenhouse form, Gaia profile, fresh): `os_pick` "SpaceX & SpaceXAI/SI Employment History" "No" stopped with "What was typed was taken out again … Options seen:" and all six options, from "I have never worked for SpaceX, SpaceXAI/SI, xAI, X, or Twitter" to the "… for another employer" one. The box read "Select..." afterwards. **Works**.
 - Notes: Lyft (`ae052201`) had two typed picks that matched nothing: pronouns "He/him" and relocation "Yes". Both got BUG-578's take-out with the whole list, and the next pick named an option from it.
+- Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `c2829928`.
+
+### BUG-594 [R2] Two controls sharing a name, one labelled: the hint says "pass the label", which other controls share too
+- Severity: Minor
+- Found: 2026-12-01 eighth run, Juno's "Job Applications": Lyft CareerPuck `2afb7f0a` (SWE Intern, Fullstack).
+- Actual: `os_steps` click "Attach" stopped with `2 controls are named "Attach": Button labelled by "Resume/CV" at 465,1561; Text at 1063,1559. Pass the label of the one you mean as its name, or x and y inside it.` The label "Resume/CV" also labels the Dropbox button, so the next call stopped with `2 controls are named "Resume/CV" … Pass the own name of the one you mean`, which led back to "Attach". A point alone was then refused as a possible Submit click. Three calls were spent and the resume was never clicked (the site had already attached it).
+- Expected: where each match has a type of its own, the hint names the type: "Attach" with type Button is the only one.
+- Fixed (2026-12-01, uncommitted): `_matchOf` gives "Pass this name with its type, or with x and y inside the one you mean." first whenever the matches' types all differ, before the label hint. Test: "controls sharing a name are told apart by their labels (§15.4, BUG-441)", the Lyft "Attach" case.
+- Live (Lyft CareerPuck ML form, Gaia profile, `gaia_live_steps_test`): `os_click` "Attach" stopped with `2 controls are named "Attach": Button labelled by "Resume/CV" at 409,1911; Text at 1007,1909. Pass this name with its type, or with x and y inside the one you mean.` **Works**.
+
+### BUG-595 [R2] "Pass x and y inside the one you mean" leads to a point with no name, which a routine refuses
+- Severity: Minor
+- Found: 2026-12-01 eighth run: Lyft CareerPuck `ac65a3bb` (SWE Intern, ML), and Robinhood Greenhouse `2dfe2f13` (iOS Intern) for a click.
+- Actual: `os_steps` type "Company name" stopped with `3 controls are named "Company name": Edit at 465,1887; … Pass x and y inside the one you mean.` The model sent `os_type` with x and y and no name, three times, and each was refused: "Typing into what has focus on a web page is refused: name the field …". It then tried name plus x and y, which worked. On Robinhood the same hint ("or x and y inside it") led to a click at a point, refused until routine_submit_check.
+- Expected: the hint says to keep the name with the point.
+- Fixed (2026-12-01, uncommitted): each hint that offers a point says "this name with x and y". Test: as BUG-594.
+- Live: not checked. The reopened Lyft form had only one "Company name", so no three-way tie to reach the hint. (Checking for one, `os_type` "Company name" "x" typed into that field; it was cleared again, as the rest of its Employment block was empty.)
+
+### BUG-596 [R2] A screen reader's hidden live text labels the control after it
+- Severity: Minor
+- Found: 2026-12-01 eighth run: Robinhood Greenhouse `2dfe2f13` (iOS Intern).
+- Actual: the demographic-consent checkbox was listed as `CheckBox labelled by "option I don't wish to answer, selected."`. That is React-Select's live region for the LGBTQ+ question above it, hidden from sight. In `a46cd943` (Enterprise Security Intern) the same checkbox had no label, because the live region was empty then. A UIA probe shows the Text itself at 577x41, but inside a Group of 2x3: the text spills out of a clipped box.
+- Expected: text hidden from sight labels nothing.
+- Fixed (2026-12-01, uncommitted): the UIA walk in `gaia_window_context.dart` marks everything under a box under 4x4 physical pixels as hidden, and a hidden Text isn't kept as a label for later controls. (A first try, skipping tiny texts in `gaiaInferLabel`, failed live: the Text isn't tiny.) No unit test: the walk needs real UIA.
+- Live (Robinhood Greenhouse Enterprise Security form, Gaia profile): after `os_pick` LGBTQ+ "I don't wish to answer", the live region read `Text "option I don't wish to answer, selected." [573,1438 577x41]`, and `os_click` on the consent checkbox's name stopped with `CheckBox at 573,1644; Text at 621,1640`: no label. Before the fix the same call said `CheckBox labelled by "option I don't wish to answer, selected."`. **Works**. The LGBTQ+ answer was cleared again (Backspace in the box).
+
+### BUG-597 [R2] os_open of a URL says "Untitled - Google Chrome" is in front
+- Severity: Cosmetic
+- Found: 2026-12-01 eighth run: all four items (`2afb7f0a`, `ac65a3bb`, `2dfe2f13`, `a46cd943`).
+- Actual: every `os_open` said `Google Chrome: "Untitled - Google Chrome" is in front, and later calls act on it.`, while its read after showed the page's title. Opened as a new tab in a window already open, the window's title is the old tab's, then "Untitled" (seen about 4 s after the open), then the page's.
+- Expected: a name for the window that is right.
+- Fixed (2026-12-01, uncommitted): `os_open` in a browser names the window by the URL it was asked to open (`Google Chrome: "https://example.net"`), not by its title, unless the window is only a guess (`unconfirmed`). A first try, waiting up to 2 s for the title to change, still said "Untitled" live. Test: "a URL's window is the browser's that opens its scheme, named by the URL, not a title from before its page (BUG-597)".
+- Live (Gaia-profile Chrome, `gaia_live_steps_test`): `os_open` https://example.net gave `front: Google Chrome: "https://example.net"`. **Works**. The example tabs opened for the check were closed.
+
+### BUG-598 [R2] A pick whose text is inside several options takes the first, as "Asian" for "East Asian"
+- Severity: Minor
+- Found: 2026-12-01 eighth run: Robinhood Greenhouse `2dfe2f13` (iOS Intern).
+- Actual: `os_pick` race "Asian" picked "East Asian" with the note `picked "East Asian" for "Asian", the nearest the list showed: if it isn't the one meant, remove it`. South Asian and Southeast Asian also have "Asian" in them. It was right only because `answers.md` says East Asian, and the model didn't check the note.
+- Expected: with the text only inside several options, none is picked, and the options are said.
+- Fixed (2026-12-01, uncommitted): `gaiaBestOption` gives null when its best has the text only inside and another option has it too (`gaiaOptionsWith`). `_option` then stops at once, rather than waiting for one to show, and the pick stops with `Several options have "Asian" in them, so none was picked for …` after BUG-578's take-out and the whole list. One option with the text inside, as "Symbian C++" for C++, is still picked. Tests: "an option only inside several is none of them (BUG-598)" and "a typed pick that several options have inside … (BUG-598)".
+- Live (Robinhood Greenhouse Enterprise Security form): `os_pick` race "Asian" stopped in 3 s with `Several options have "Asian" in them, so none was picked … What was typed was taken out again … Options seen: … "East Asian", … "South Asian", "Southeast Asian", "White".` The box read "Select..." afterwards. **Works**.
+
+### BUG-599 [M5] Light theme: journal settings' switches and selected On this day segment use the raw journal colour, so on and selected barely show
+- Severity: Cosmetic
+- Found: 2026-12-01, while verifying the BUG-424 … BUG-439 fixes (OnePlus 12R, Android 16, 361×794 dp; debug build of `c2829928` + uncommitted work, qa-130)
+- Steps: journal Alpha coloured #f2d5cf (the palette's first swatch). Settings → Appearance → Light. Journal → gear → Alpha settings.
+- Actual: the on switches (Mood bar, Weather, Quotes, Include in "All journals", Default view) have a #f2d5cf thumb on a faint pink track, on a cream dialog; on is hard to tell from off. The selected On this day segment, "Monthly + yearly", is #f2d5cf text on an 18% tint of the same colour, about 1.2:1, and nearly invisible next to the readable unselected Off and Yearly (`qa/shots/fix-12-settings.png`).
+- Expected: readable on state and selected segment (3:1 for the controls, 4.5:1 for the segment label), as BUG-424's fix does for the editor's controls with `themedLabelInk`.
+- Notes: the colour comes from `accent` in `lib/features/journal/journal_settings_dialog.dart` (`activeThumbColor: accent`, `selectedForegroundColor: accent`, `selectedBackgroundColor: accent.withValues(alpha: 0.18)`). Same cause as BUG-424, outside that bug's surfaces. Not fixed.
+- Notes (fixed 2026-12-02, uncommitted): in Light, `journal_settings_dialog.dart` fills the on switches' track and the selected segment with the journal colour darkened by `themedLabelInk`, with a cream thumb and label; Dark is unchanged. Test: `journal_settings_dialog_test.dart` "BUG-599 …" (3:1 for the track, thumb and segment, 4.5:1 for its label). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-02): Alpha (#f2d5cf) in Light: the on switches and "Monthly + yearly" stand out (`qa/shots/wrap_4.png`). `todo_settings_dialog.dart` still passes the raw list colour as `activeThumbColor`, so a pale list likely has the same problem (not checked, not changed). **Fixed and verified.**
+
+### BUG-600 [fix pass] Swiping over the task panel's subtasks drags a subtask to a new place instead of scrolling the panel
+- Severity: Major
+- Found: 2026-12-02, while verifying the BUG-446 … BUG-456 fixes (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work, qa-130)
+- Steps: To-Do → open "M2 task 13" → add six subtasks one at a time, about 5 s apart ("fix449 sub 1" … "fix449 sub 6"; the panel shows 6, 5, 4, 3, 2, 1). With the keyboard up, scroll the panel so the subtasks fill it, then swipe down to scroll back up: `input swipe 700 500 700 1500 300`, twice, starting on the top subtask row.
+- Actual: the panel doesn't scroll; each swipe picks up the subtask under the finger and drops it at the bottom. "sub 6" went first, then "sub 5", leaving 4, 3, 2, 1, 6, 5. The reorder is written and synced at once: in Firestore all six rows were rewritten at 19:54:00 (version 2) with `sortOrder` 0–5 in that order (`_reorderSubtasks` renumbers the whole list). The subtasks weren't looked at again until the panel was reopened after a reinstall, which is when the new order showed.
+- Expected: a swipe scrolls the panel; a subtask lifts only after a long press, as BUG-446's fix does for the task list.
+- Notes: same cause as BUG-446, in the task panel: `_buildSubtaskList` (`todo_edit_panel.dart`) sets `buildDefaultDragHandles: false` and wraps each subtask in `ReorderableDragStartListener`, which lifts on pointer-down: right for a mouse, wrong for touch. Since BUG-449's fix the fields and the subtasks scroll as one column, so the subtasks now cover more of the area you'd swipe to scroll the panel. The swipe was the harness's `input swipe`, a real touch gesture; a finger does the same. Not fixed.
+- Notes (fixed 2026-12-02, uncommitted): on Android each subtask is wrapped in `ReorderableDelayedDragStartListener`, so it lifts on a long press; desktop still lifts on pointer-down. Test: `mobile_bug457_600_test.dart` "BUG-600 …" (a swipe scrolls with the order unchanged, long press + drag moves; fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-02): swipes starting on "M2 task 13"'s subtasks scrolled the panel and the order stayed 4, 3, 2, 1, 6, 5; a long press released in place does nothing. Long press + drag was only checked in the widget test. **Fixed and verified.**
+
+### BUG-601 [M8] Calendar's Import dialog doesn't fit a phone: its button row overflows, and with the keyboard up the Cancel / Import buttons sit on top of the text field
+- Severity: Minor
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M8 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: Calendar → Import (the tray icon). The AI reply field takes focus and the keyboard opens. Paste a 14-event reply (`qa/steps/m8-import1.json`) with Gboard's clipboard chip.
+- Actual: as soon as the dialog opens, `A RenderFlex overflowed by 31 pixels on the right` (`calendar_import_dialog.dart:231`, the "Copy AI prompt · Into · Calendar" row): the calendar name is cut to "Cale…" under the yellow-and-black band (`qa/shots/m8-03-import.png`). After the paste, with the keyboard still up: `overflowed by 95 pixels on the bottom` (38 on the way): the event preview list is squeezed out, the band crosses the field, and the Cancel / "Import 14 events" buttons are drawn over the last lines of the pasted text (`m8-04-import-pasted.png`). With the keyboard down the dialog is fine: preview rows and buttons (`m8-05-import-nokbd.png`). The import itself worked (14 events, right dates and times, outbox 0).
+- Expected: the dialog fits 361 dp (the row wraps or shortens), and with the keyboard up its content scrolls instead of overflowing.
+- Notes: the content is a plain `Column(mainAxisSize: min)` inside `AlertDialog` with a 6–10-line field; nothing scrolls, so once the keyboard takes ~45% of the height the fixed parts don't fit. Same "no scroll with the keyboard up" shape as BUG-387 (login page).
+- Notes (fixed 2026-12-03, uncommitted): the button row is a `Wrap`, and the whole form (preview rows included) is one scroll view above the Cancel / Import buttons (`calendar_import_dialog.dart`). Test: `mobile_bug601_611_test.dart` "BUG-601 …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): keyboard up, a typed 3-event reply: nothing overflows, the preview scrolls into view, Cancel and "Import 3 events" stay clear of the field (`qa/shots/fix601-04-typed.png`, `fix601-05-scrolled.png`). **Fixed and verified.**
+
+### BUG-602 [M8] Week view at 361 dp: the "Add event" button overflows the period row
+- Severity: Minor
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M8 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: Calendar → Week.
+- Actual: `A RenderFlex overflowed by 20 pixels on the right` ("Week of Nov 30"), 11 px for "Week of Dec 7": the "+ Add event" button runs off the right edge under the yellow-and-black band, its label cut to "Add eve" (`qa/shots/m8-07-week.png`, `m8-10-week-dec7.png`). Month view puts Add event on its own line and fits.
+- Expected: no overflow; Week's row wraps like Month's or BUG-390's toolbar.
+- Notes: BUG-390's fix (the toolbar's left group as a `Wrap`) was verified in Month view; Week view's ‹ Week of … › + Add event row is a separate `Row`.
+- Notes (fixed 2026-12-03, uncommitted): the toolbar wraps as separate groups, so the period and "Add event" get a line each when they don't fit together (`_CalendarToolbar`, `calendar_page.dart`). Test: `mobile_bug601_611_test.dart` "BUG-602 …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): "Week of Nov 30" and "Week of Dec 7" on their own line, Add event and the date pill under them (`qa/shots/fix602-01-week.png`, `fix604-01-week-dec7.png`). **Fixed and verified.**
+
+### BUG-603 [M8] Month view on the phone: the "+N" more-events badge overlaps two-digit day numbers
+- Severity: Cosmetic
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M8 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: Calendar → Month (December) with two or more events on days 10–31.
+- Actual: the superscript "+1"/"+2" is drawn over the second digit: "10²", "11¹", "12²", "13²", "14²", "21¹", "28¹" read as garbled numbers (`qa/shots/m8-06-imported.png`, crop of the second row). Single-digit days ("7⁺¹", "9⁺⁶", "1⁺¹") are fine.
+- Expected: the badge sits clear of the date at the compact cell width.
+- Notes (fixed 2026-12-03, uncommitted): in a narrow cell (under 52 px) the day number starts at the left, leaving "+N" the right corner; the morph cells do the same (`calendar_day_grid.dart`). Test: `mobile_bug601_611_test.dart` "BUG-603 …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): "10 +1" and "9 +5" sit side by side (`qa/shots/fix603-02-month-all.png`); "+2" just touches today's circle but is readable. **Fixed and verified.**
+
+### BUG-604 [M8] Week view at 361 dp: overlapping events become untitled slivers
+- Severity: Minor
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M8 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: import six overlapping events on Wed Dec 9 between 10:00 and 13:00 (`m8-import1.json`, OV1–OV6). Calendar → Week of Dec 7. Also: tap an empty slot on Tue Dec 8 at 6:30 to make "M8 slot tap" (6:30–7:30), which overlaps that day's 7:00 "Daily walk".
+- Actual: Dec 9's six events are drawn as ~10 px-wide bars with no titles and no "+N" (`qa/shots/m8-10-week-dec7.png`); the only way to tell them apart is to tap each sliver. On Dec 8 the two-event overlap leaves "M8 slot tap" as an untitled bar and the walk as "D…" (`m8-32-after-enter.png`). A single event in a column shows only 2–4 characters ("We…", "T D…", "Dail…").
+- Expected: overlaps stay legible in compact (the plan's M8 item): a capped number of columns with a "+N" like Month, or a day list on tap.
+- Notes: desktop P10 found the side-by-side split fine at desktop widths; each day column here is ~45 dp.
+- Notes (fixed 2026-12-03, uncommitted): a timed block is never narrower than 24 px: the day column takes as many overlap columns as fit, and the rest go behind a "+N" chip on the block, which opens them as a list (`calendar_overlap_engine.dart`, `calendar_week_timeline.dart`). At 361 dp that is one column. Test: `mobile_bug601_611_test.dart` "BUG-604 …" (a unit test, and a widget test that fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): Dec 9 shows OV3, OV2 and "+4"; the chip lists OV6, OV1, OV4, OV5, and tapping one opens it (`qa/shots/fix604-01-week-dec7.png`, `fix604-02-more.png`). **Fixed and verified.**
+
+### BUG-605 [M8] The event panel opens with the keyboard up and doesn't fit above it: colours, Cancel and Save are hidden
+- Severity: Minor
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M8 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: Calendar → tap any event (or an empty slot / day, or Add event).
+- Actual: the Title is focused and the keyboard opens every time, also for an existing event opened just to look at it. With the keyboard up the panel overflows (`BOTTOM OVERFLOWED BY 66 PIXELS` band across the colour grid): the second colour row, Cancel, the done ✓ and Save are under the keyboard and the panel doesn't scroll (`qa/shots/m8-14-walk-fri.png`, `m8-31-tap-slot.png`). The keyboard's ✓ (Enter) saves and Back closes the panel saving the draft, so nothing is lost, but Cancel can't be reached without first hiding the keyboard.
+- Expected: the panel scrolls or shrinks to fit above the keyboard; on touch, opening an existing event doesn't raise the keyboard.
+- Notes: the overflow isn't printed in the run log as text (only the band shows), so it's easy to miss in log greps.
+- Notes (fixed 2026-12-03, uncommitted): on Android only a new event focuses the Title, and the panel scrolls when it is taller than the room above the keyboard (`calendar_page.dart`). Test: `mobile_bug601_611_test.dart` "BUG-605 …" (2; both fail without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): an existing event opens with the keyboard down; with it up, the panel scrolls to Cancel / Save (`qa/shots/fix605-01-existing.png`, `fix605-03-scrolled.png`). **Fixed and verified.**
+
+### BUG-606 [M8] Picking a date in the event panel raises the keyboard again on the phone
+- Severity: Minor
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M8 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: Calendar → Month → tap an event (the panel opens with the Title focused and the keyboard up, BUG-605) → tap the date chip ("Wed, Dec 16"): the keyboard goes down and the date popover opens → tap a day (or long-press + tap for a range).
+- Actual: the popover closes and the keyboard comes straight back up over the panel (`mInputShown=true`; `qa/shots/m8-37-range.png`, `m8-38-single-pick-kbdup.png`). After the time popover's Done and after the repeat popover the keyboard stays down (`m8-21-after-timedone.png`, `m8-40-after-repeat.png`), and a date pick made after hiding the keyboard with Back also leaves it down (`m8-17-after-datepick.png`).
+- Expected: as for time and repeat: after a pick on touch nothing is focused and the keyboard stays down (`calendar_event_panel.dart` `_refocusAfterPopover`, the M8 plan item).
+- Notes: from the code, the time (`_openTimePopover`) and repeat (`_openRepeatPopover`) handlers end with `_refocusAfterPopover()`, which unfocuses on touch; the date chip's `onTap` doesn't call it, so when the popover route pops, focus returns to the Title it came from and Android shows the keyboard.
+- Notes (fixed 2026-12-03, uncommitted): on touch the panel drops focus before any of its popovers opens (date, time, repeat, bell; `_dropTouchFocus`, `calendar_event_panel.dart`). Unfocusing after the close ran before Flutter gave focus back to the Title. The time popover had the same bug, contrary to the report: Done brought the keyboard back on the phone in this pass. Test: `mobile_bug601_611_test.dart` "BUG-606 …" (a date pick, and Done in the time popover; both fail without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): `mInputShown=false` after a date pick, after Done, after a repeat pick and with the bell's menu open. **Fixed and verified.**
+
+### BUG-607 [M8] Year view on the phone: every day cell overflows, so all twelve months show red-and-white stripes instead of dates
+- Severity: Minor
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M8 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: Calendar → Year (portrait, 361 dp).
+- Actual: each mini-month's day cells are drawn as tiny overflow bands (the red/white debug stripe) with the digits hidden under them (`qa/shots/m8-68-year.png`, `m8-69-year-again.png`, crop of January/February). The run log fills with `A RenderFlex overflowed by 5.2 pixels on the bottom` (also 5.0/5.1/5.4/8.x px; ~1,500 lines in one visit). The first frame after the morph also draws November over August for a moment (`m8-68-year.png`). In a release build the stripes go away but the clipped cells stay, so the dates can't be read. At 360×640 dp the cells don't draw at all, only the M T W T F S S rows (`m8-82-small-year.png`); in landscape every month card overflows 24 px (`m8-84-landscape-year2.png`). At tablet size (800 dp) Year is fine. Tapping a month still zooms into it (December → Month view, `m8-70-year-to-dec.png`).
+- Expected: the mini-month grids fit the compact width (smaller digits or no digits, dots only), with no FlutterError.
+- Notes: desktop P10 called the Year view's dot density "readable" at desktop widths.
+- Notes (fixed 2026-12-03, uncommitted): Year tiles have a minimum size and the grid scrolls when twelve don't fit; a cell's content scales as one piece. Zooming out lands on the month you came from, with all of it on screen (`CalendarYearGridLayout`, `calendar_grid.dart`). Test: `mobile_bug601_611_test.dart` "BUG-607 …" and the "lays out cleanly" tests (361×794, 360×640, landscape, text 2.0). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): every date is readable at 361 dp and 360×640 and in landscape, no FlutterError; January–March are a scroll up. Slowed 12×, the Month → Year zoom puts December in its tile and never draws November over August (`qa/shots/fix607-03-year-december.png`, `fix607-morph-1…9.png`). **Fixed and verified.**
+
+### BUG-608 [M8] Calendar at 360×640 dp and in landscape: the Month grid overflows in every cell and the page doesn't scroll
+- Severity: Minor
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M8 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: (a) `wm size 720x1280; wm density 320` (360×640 dp) → Calendar → Month. (b) Standard size, rotate to landscape (794 dp, expanded shell) → Calendar → Year, Month, Week.
+- Actual: (a) every Month cell shows "…RFLOWED" bands over the date, no events visible (`qa/shots/m8-81-small-month.png`); Week fits but shows only 8–9 AM. (b) the toolbar, Add event row and date capsule take the top half; Month's cells are 20–23 px overflow bands with no dates (`m8-85-landscape-month.png`), Week's timeline is a strip ~30 px high with no hours visible (`m8-86-landscape-week.png`), and a swipe on the page doesn't scroll it (`m8-87-landscape-week-swipe.png`). The run log also has `The _MorphLayoutDelegate custom multichild layout delegate provided invalid box constraints for the child with id "0"` (×3) and semantics assertions (`'!childSemantics.renderObject._needsLayout'`, `'!semantics.parentDataDirty'`) during the landscape view switches (`run-phone-20261202-221812.log`).
+- Expected: the grid gets the height it needs (the page scrolls or the toolbar collapses), with no FlutterError.
+- Notes (fixed 2026-12-03, uncommitted): the calendar area is at least 380 dp tall, and the page scrolls when there is less room; a drag past the end of the Week timeline or the Year grid carries on to the page (`calendar_page.dart`). Test: `mobile_bug601_611_test.dart` "lays out cleanly" at 360×640 and in landscape (fail without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): Month, Week and Year at 360×640 and in landscape show their content, and the page scrolls to the last row (`qa/shots/fix608-small-*.png`, `fix608-land-*.png`). The only overflows in the log came from the moment between `wm size` and `wm density` (206 dp wide). **Fixed and verified.**
+
+### BUG-609 [M8] Calendar at font scale 2.0: weekday labels break mid-word, the month title wraps over the grid, day numbers are clipped, and the Week toolbar overflows 154 px
+- Severity: Minor
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M8 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: `settings put system font_scale 2.0` → Calendar → Month, then Week.
+- Actual: Month: "Mo/n", "We/d" wrap mid-word; "Decemb" with "er" on a second line drawn over the Thursday column; the view switcher's labels are cut at the bottom ("Week", "Month", "Year"); day numbers overlap their "+N" badges and are cut in half (`qa/shots/m8-90-font2-month.png`). Week: `overflowed by 154 pixels on the right` (Add event off screen), the date row reads "Nov Dec Dec Dec…" with the day numbers cut off, event chips have no text (`m8-91-font2-week.png`).
+- Expected: the page stays usable at 2.0 (labels shorten to one letter, the title scales down, the toolbar wraps).
+- Notes (fixed 2026-12-03, uncommitted): the toolbar's text stops growing at 1.3× and the grid's doesn't scale: its morphs are computed from unscaled text, and its cells are fixed. So the dates and event chips stay at the normal size at 2.0. Test: `mobile_bug601_611_test.dart` "lays out cleanly" at text 2.0 (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): at 2.0 in portrait Month, Week and Year show no wrapped, cut or overflowing text (`qa/shots/fix608-font-*.png`). **Fixed and verified.**
+
+### BUG-610 [M8] A new event typed in the panel is lost on Home + process death (Back saves it)
+- Severity: Minor
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M8 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: Calendar → Add event → type "M8PDdraft2" (`qa/shots/m8-99-pd-typed.png`) → Home. Pull the DB, then `am kill com.example.voyager` (app cached, `curProcState=15`) → reopen from the launcher → Calendar → Add event.
+- Actual: nothing is written on Home (no row in `calendar_events_table` 4 s later), and after the kill the title is gone: the page opens with no event and Add event opens an empty panel (`m8-100-after-pd2.png`, `m8-101-addevent-after-pd.png`). The same with the text and Home sent in one adb shell (first try, "M8PDdraft"). Back with the same draft open saves it as an event (`m8-34-back-draft.png`), as Esc/click-outside does on desktop.
+- Expected: as the plan's page checks ask ("autosave on Home and on process death mid-edit"): the draft is saved (or kept) when the app goes to the background, as Back does.
+- Notes: from the code, the unsaved fields live in `calendarCaptureDraftProvider` (a `StateProvider`, `quick_capture.dart`), in memory only, and the panel saves only on its own dismissal. Android can kill a backgrounded app at any time (OxygenOS more than most).
+- Notes (fixed 2026-12-03, uncommitted): on Android a new event with a title is saved when the app goes to the background; Save then updates that row, and closing without a save deletes it (`onBackgrounded`, `calendar_event_panel.dart`; `_writeNewEvent`, `calendar_page.dart`). Test: `mobile_bug601_611_test.dart` "BUG-610 …" (2; both fail without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): title typed, Home, `am kill`, relaunch: the event is there. Home, back, Save: one row, with the later edit. Home, back, Cancel: the row is soft-deleted, so it shows in Trash. Unsaved edits to an *existing* event are still lost on Home + process death (not part of this report, not changed). **Fixed and verified.**
+
+### BUG-611 [M8] After a cold sign-in the Calendar page opens on the built-in calendar, not the restored default calendar
+- Severity: Cosmetic
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M8 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: set "M8 Work" as the default calendar (Manage calendars → ⋯ → Set as default). Force-stop and relaunch: Calendar opens on M8 Work (`qa/shots/m8-52-cal-after-relaunch.png`). Now sign out → `pm clear` → sign in again (`phone_session_end.ps1` / `phone_session_start.ps1`), wait for the pull, open Calendar.
+- Actual: the page shows "Calendar" (the built-in one) though `settings_table.default_calendar_id` is already M8 Work's id (`m8-105-relogin-cal.png`). After one more force-stop and relaunch it opens on M8 Work (`m8-106-relaunch-after-relogin.png`).
+- Expected: the page follows the default calendar once the settings arrive.
+- Notes: likely the page (built offstage at startup) picks its calendar before the startup pull delivers the settings and doesn't re-check. Everything else came back identical (23 event rows and 2 calendars, same md5).
+- Notes (fixed 2026-12-03, uncommitted): the page follows a default calendar that arrives after it was built, unless you have picked a view there or have an editor open (`_followChangedDefaultCalendar`, `calendar_page.dart`), as To-Do (BUG-228) and Journal (BUG-229) do. Test: `mobile_bug601_611_test.dart` "BUG-611 …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): sign out, `pm clear`, sign in, open Calendar: "Calendar" during the pull, then "M8 Work" when the pull ended, with no relaunch (`qa/shots/fix611-03-cold-signin.png`, `fix611-05-after-pull.png`). **Fixed and verified.**
+
+### BUG-612 [M9] Search's entry dialog at phone width: the Mood / weather / date row overflows, the Mood slider shrinks to a dot and the date is cut
+- Severity: Minor
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M9 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: Search (More → Search), type `commonword`, tap the result "Bulk 299".
+- Actual: the row under the Title overflows: "A RenderFlex overflowed by 31 pixels on the right" at 361 dp, 48–49 px at 360×640 (`search_page.dart:1621`). The Mood slider is squeezed to its thumb alone ("Mood ●"), so the mood can't be changed, and the date reads "Jun 12, 2025 at" with the time under the overflow stripes (`qa/shots/m9-78-double-tap.png`, `m9-54-small-dialog.png`). The dialog also reaches up under the status bar. Landscape (794 dp) and the tablet size (800 dp) show the full slider and date (`m9-58-land-dialog2.png`, `m9-69-tablet-dialog.png`).
+- Expected: the row wraps at compact width (slider on its own line, weather + date under it), as the Journal page's editor does on the phone.
+- Notes: the dream dialog was not seen overflowing (it has no mood row). Font 2.0 makes it 204 px: BUG-617.
+- Notes (fixed 2026-12-03, uncommitted): the Mood / weather / date row wraps below `_searchDialogMetadataRowMinWidth` (480 dp × text scale). The slider takes a line of its own, with weather and date under it, as on the Journal page. The dialog keeps clear of the status bar (`_searchDialogFrame`, `search_page.dart`). The dream dialog uses the same frame. Test: `mobile_bug612_623_test.dart` "BUG-612/617: the entry dialog fits a phone …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): "Bulk 299" at 361 dp shows the full slider and "Jun 12, 2025 at …" with no stripes; the run log has no overflow (`qa/shots/fix612-01-dialog-361.png`, at font 2.0 `fix612-02-dialog-font2.png`). **Fixed and verified.**
+
+### BUG-613 [M9] Search's entry dialog in landscape: with the keyboard up the dialog collapses to its title and buttons, hiding the field being typed in
+- Severity: Minor
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M9 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: rotate to landscape (auto-rotate off, `user_rotation 1`), Search → `commonword` → open "Bulk 299", tap the body text.
+- Actual: the keyboard takes ~420 of the 909 px. The dialog shrinks to "Journal entry" + Cancel / Save with two "BOTTOM OVERFLOWED BY 18 PIXELS" / "14 PIXELS" stripes; Title, Mood and the body are gone, so the text being typed can't be seen (`qa/shots/m9-67-land-kbd3.png`; the run log has the two bottom overflows).
+- Expected: the dialog content scrolls inside the space left, keeping the focused field in view (as in portrait, where the body field shrinks and stays visible: `m9-13-dlg-kbd.png`).
+- Notes (fixed 2026-12-03, uncommitted): two causes. `Dialog` eases the keyboard inset in over 100 ms, after the field has scrolled its caret into view, so in landscape the dialog then shrank past the caret. The inset is now applied at once outside the dialog (`_searchDialogFrame`: padding plus `MediaQuery.removeViewInsets`). Second, with under 200 dp of room the pinned buttons left the fields a strip a few px high, so they now end the scrolling content (`_searchDialogIsCramped`). Below 360 dp the title and paddings shrink (`_searchDialogIsShort`). Test: `mobile_bug612_623_test.dart` "BUG-613 …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): landscape, keyboard up, typing in the dialog's body: the caret line stays in view and Save is reached by scrolling (`qa/shots/fix613-07-land-kbd.png`; before the inset fix `fix613-04…05`; without the keyboard `fix613-00-landscape.png`). Typing in the page's query field in landscape with the keyboard up shows a separate, pre-existing overflow, filed as BUG-624. **Fixed and verified.**
+
+### BUG-614 [M9] Phone bottom bar: taps on the label row (the bottom ~10 dp of each destination) do nothing
+- Severity: Minor
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M9 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: on any page, tap a bottom-bar destination on its label ("More" at (1138, 2715) px, the centre `vm.ps1 find More` reports).
+- Actual: nothing happens, repeatedly. Tapping the icon (y ≈ 2650–2700 px) works. The window's navigation-bar inset is 56 px and the gesture inset 112 px; the label row sits inside the system gesture area, which takes the touches.
+- Expected: the whole destination, label included, is tappable; the bar's hit area lies above the gesture inset.
+- Notes: `shell_bottom_nav.dart` uses `SafeArea(top: false)` with height `shellNavItemHeight + VoyagerSpacing.sm`. Earlier phases saw "a tap on More sometimes missed" (M4/M5 leads); this is the cause, now reproducible. Users aim at the word as often as the icon.
+- Notes (fixed 2026-12-03, uncommitted): each bar destination's whole slot takes the tap: the bar's margin and the system inset under the 56 dp item (`_NavSlot`, `shell_bottom_nav.dart`). Test: `mobile_bug612_623_test.dart` "BUG-614 …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): not reproduced: Flutter sees a bottom inset of 0 on this phone (gesture bar hidden), so the miss in M9 couldn't be recreated, and the fix rests on the reasoning above. A tap at (380, 2755) physical, on the Dreams label's lower half 25 px above the screen's edge, opens Dreams (`qa/shots/fix614-05-dreams-label-low.png`; also `fix614-01-more-label.png`, `fix614-03-cal-label.png`). **Fixed; the original miss was not reproduced.**
+
+### BUG-615 [M9] Voyager's Search doesn't find Gaia messages, though GAIA_HLD §17 says Gaia's chat search "hooks into Voyager's search"
+- Severity: Minor
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M9 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: give qa-130 a Gaia chat whose messages contain "zebragaia" and "quillmoth" (`qa/steps/m9-gaia.dart.txt`; Gaia's own `searchMessages('zebragaia')` returns 2). Restart. Search → `zebragaia`; then Gaia page → its chat search → `quillmoth`.
+- Actual: Search: "No entries match “zebragaia”" (`qa/shots/m9-43-search-gaia.png`). Gaia page's search finds the chat (`m9-45-gaia-search-hit.png`).
+- Expected (GAIA_HLD §17, Desktop and Android): "Chats: search (hooks into Voyager's search; message text is indexed in a local drift FTS table on each device)". Either Search lists Gaia messages (with a scope or a section), or the HLD says Gaia has its own search only.
+- Notes: `search_page.dart` reads journal entries and dreams only. Desktop is the same code, so this isn't phone-specific; an HLD/app mismatch to decide.
+- Notes (fixed 2026-12-03, uncommitted): Search gained a `/gaia` scope (decided 2026-12-03: "Add Gaia to Search"). Typing `/gaia` gives a "Gaia chats" chip, as `/dream` does. Results are the matching messages from Gaia's FTS index (`searchMessages`), newest first, with the chat's title and a snippet that highlights the terms. Tapping one opens that chat (`GaiaRemoteChatPage`). Back from the chat leaves the keyboard as it was (`_backFromChat`: the page's arrival focus, BUG-088, re-fired after the pushed route). GAIA_HLD.md §17 now names the scope. Tests: "BUG-615: /gaia searches Gaia chat messages" and "BUG-615: back from a Gaia result, a put-away keyboard stays away" (both fail without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): `/gaia zebragaia` lists both messages of the M9 chat (`qa/shots/fix615-01-gaia-scope.png`). Tapping one opens the chat (`fix615-02-open-chat.png`), and Back leaves the keyboard down (`fix615-03-back-kbd-stays-down.png`). **Fixed and verified.**
+
+### BUG-616 [M9] Search's query field shows the keyboard's ✓ key, not a search key
+- Severity: Cosmetic
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M9 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: Search; the keyboard comes up with the field focused.
+- Actual: Gboard's action key is ✓ (`qa/shots/m9-09-ime-enter.png`); it hides the keyboard and keeps the query (the results are already live).
+- Expected: a 🔍 action key, as on other search fields on Android.
+- Notes: the field sets no `textInputAction`; `TextInputAction.search` gives the search key.
+- Notes (fixed 2026-12-03, uncommitted): the query field sets `TextInputAction.search` (through a new `textInputAction` on `TagHighlightedTextField`). Test: `mobile_bug612_623_test.dart` "BUG-616 …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): Gboard shows the 🔍 key (`qa/shots/fix616-01-search-key.png`). **Fixed and verified.**
+
+### BUG-617 [M9] Search at font scale 2.0: result snippets shrink to one word per line and the entry dialog's date row overflows by 204 px
+- Severity: Minor
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M9 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: `settings put system font_scale 2.0`; Search → `commonword`; open "Bulk 299".
+- Actual: each result shows "Bulk 299 / common / word r…" with the date column taking half the width, about three results per screen (`qa/shots/m9-70-font2-results.png`). The dialog's row overflows by 204 px: "Mood●", "Jun 12," then stripes (`m9-71-font2-dialog.png`).
+- Expected: the date moves under the snippet (or is dropped) at large font, and the dialog row wraps (see BUG-612).
+- Notes (fixed 2026-12-03, uncommitted): at large text a result's date moves under its snippet (`_snippetAndDate`). The dialog row wraps (BUG-612's fix). Tests: "BUG-617: at font 2.0 a result's date sits under its snippet" and "BUG-612/617 …" (fail without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): at font_scale 2.0 the snippets take the full width with the date below (`qa/shots/fix617-01-results-font2.png`). The dialog shows no stripes (`fix612-02-dialog-font2.png`). **Fixed and verified.**
+
+### BUG-618 [M9] Closing a Search result's dialog raises the keyboard over the results again
+- Severity: Cosmetic
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M9 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: Search → `commonword`, hide the keyboard (✓ or Back), scroll, tap a result, then close the dialog (Back, Save or Cancel).
+- Actual: the query field takes focus back and the keyboard comes up, covering the lower half of the results the user was reading (`qa/shots/m9-17-back2.png`). Query and scroll position are kept.
+- Expected: the keyboard stays down when it was down before the dialog opened.
+- Notes (fixed 2026-12-03, uncommitted): when the user had put the keyboard away (inset 0), the query field gives up focus before a result opens, so closing the dialog doesn't hand focus back (`_dropHiddenKeyboardFocus`). A keyboard that was up comes back as before. Tests: "BUG-618: a keyboard put away stays away after a result" and "… that was up comes back after a result" (the first fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): keyboard down, open "Bulk 299", Cancel: the results stay in view with no keyboard (`qa/shots/fix618-02-results.png`, `fix618-03-after-dialog.png`). **Fixed and verified.**
+
+### BUG-619 [M9] Gaia page on the phone: the chat search box is about 70 dp wide and shows only the last two characters typed
+- Severity: Cosmetic
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M9 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: Gaia page (More → Gaia) at 361 dp, tap the chat search, type `quillmoth`.
+- Actual: the box sits squeezed beside the header buttons and shows "th" (`qa/shots/m9-45-gaia-search-hit.png`). Results ("No chats match" for a miss) work.
+- Expected: the search box takes the header's width (or opens as a full-width bar) at compact width.
+- Notes (fixed 2026-12-03, uncommitted): at compact width the Gaia page's chat search box takes a line of its own above the buttons (`gaia_page.dart`). Test: `mobile_bug612_623_test.dart` "BUG-619 …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): the box spans the page and "quillmoth" fits (`qa/shots/fix619-00-gaia.png`, `fix619-01-gaia-search.png`). **Fixed and verified.**
+
+### BUG-620 [M9] Search's dream scope at 361 dp: the field's hint is cut to "Search drea…"
+- Severity: Cosmetic
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M9 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: Search, type `/dream`.
+- Actual: the "Dream journals ×" chip takes most of the row and the hint reads "Search drea…" (`qa/shots/m9-23-dream-scope.png`).
+- Expected: the hint fits (shorter, e.g. "Search dreams") or the chip sits above the field at compact width.
+- Notes (fixed 2026-12-03, uncommitted): at compact width the scope chip sits above the field. The field keeps its place in the tree, and with it its focus. Test: `mobile_bug612_623_test.dart` "BUG-620 …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): `/dream` shows the "Dream journals ×" chip on its own line and the full hint (`qa/shots/fix620-01-dream-hint.png`). **Fixed and verified.**
+
+### BUG-621 [M9] Search's empty state repeats the whole query: a long paste fills the page with it
+- Severity: Cosmetic
+- Found: 2026-12-02, MOBILE_TEST_PLAN.md M9 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `c2829928` + uncommitted work in `lib/`; qa-130)
+- Steps: Search, paste a 5,000-character word (via Gboard's clipboard chip).
+- Actual: "No entries match “zqzq…”" prints all 5,000 characters, filling the page under the field (`qa/shots/m9-79-long-query2.png`). No lag, no error.
+- Expected: the echoed query is cut ("No entries match “zqzqzq…”"), e.g. one or two lines.
+- Notes (fixed 2026-12-03, uncommitted): the "No entries match" line echoes at most 40 characters of the query, then "…" (`_echoedQueryLength`). Test: `mobile_bug612_623_test.dart` "BUG-621 …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): a pasted long word gives one short line (`qa/shots/fix621-01-long-query.png`). **Fixed and verified.**
+
+### BUG-622 [fix pass] Landscape at font scale 2.0: the navigation rail's items overflow by 1–3 px
+- Severity: Cosmetic
+- Found: 2026-12-03, while verifying the BUG-601 … BUG-611 fixes (OnePlus 12R, Android 16, landscape; debug build of `c2829928` + uncommitted work, qa-130)
+- Steps: rotate to landscape, `settings put system font_scale 2.0`, open Calendar.
+- Actual: the rail's To-Do item has an overflow band across its label; the run log repeats `A RenderFlex overflowed by 1.00 pixels on the bottom` (once 3.0). The clock above the rail wraps to two lines. No screenshot kept (overwritten by the portrait run).
+- Expected: the rail fits, or its items scroll, with no FlutterError.
+- Notes: the shell's rail, not the Calendar page. The cause wasn't looked at. Not fixed.
+- Notes (fixed 2026-12-03, uncommitted): the rail's labels are capped at text scale 1.3, as the bottom bar's are (BUG-397), and the clock above the rail scales down to fit rather than wrapping (`app_shell.dart`). Test: `mobile_bug612_623_test.dart` "BUG-622 …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): landscape at font_scale 2.0: the rail has no stripes, the clock is on one line, and the run log has no overflow (`qa/shots/fix622-01-rail-font2.png`). **Fixed and verified.**
+
+### BUG-623 [fix pass] Unsaved edits to an existing event are lost on Home + process death
+- Severity: Minor
+- Found: 2026-12-03, from the code while reviewing the BUG-610 fix (not reproduced on the phone)
+- Steps: Calendar → open an existing event → change its title or notes → Home → `am kill com.example.voyager` → reopen → Calendar → open the event.
+- Actual (from the code): the BUG-610 background save applies only to new events (`onBackgrounded` is passed only when `event == null && isAndroid`, `calendar_page.dart`), so the edits are held in memory only. After the kill the event opens as it was before the edit. The event itself is unchanged; only the unsaved changes are lost.
+- Expected: the unsaved edits survive the kill, or are offered back when the event is reopened.
+- Notes: the BUG-610 approach (write the row on hide, soft-delete it on Cancel) doesn't carry over. Cancel would have to write the original back, and that copy is lost if the process dies first. The background write would sync a version the user never saved, and then sync the original again on Cancel. A repeating event's save asks "this / following / all", which can't be answered in the background. A local draft of the unsaved fields, offered back on relaunch, would avoid all three. Not fixed.
+- Notes (fixed 2026-12-03, uncommitted): on Android an open panel for an existing event writes its unsaved fields to `calendar_edit_draft.json` (app support dir) when the app is hidden, synchronously, before Android can kill it (`calendar_edit_draft.dart`). Nothing goes to the event row or sync (decided 2026-12-03: "Silent restore"). At the next launch the Calendar page loads the draft. Reopening the same occurrence fills the panel with it, still unsaved, unless the event was saved since (`baseUpdatedAt`). Save or Cancel deletes the file. Test: `mobile_bug612_623_test.dart` "BUG-623 …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + this pass, 2026-12-03): "M8 offline evt", typed "fx623 unsaved note" in Notes, Home, `am kill` (process gone, the file held the note). Relaunch, then open the event: Notes reads "fx623 unsaved note" (`qa/shots/fix623-02-edited.png`, `fix623-04-restored.png`). Cancel, reopen: Notes empty, file gone (`fix623-05-after-cancel.png`). **Fixed and verified.**
+
+### BUG-624 [fix pass] Search in landscape with the keyboard up: the results column overflows at the bottom
+- Severity: Cosmetic
+- Found: 2026-12-03, while verifying the BUG-612 … BUG-623 fixes (OnePlus 12R, Android 16, landscape; debug build of `c2829928` + uncommitted work, qa-130)
+- Steps: Search in portrait, rotate to landscape (`settings put system user_rotation 1`), tap the query field, type `commonword`.
+- Actual: overflow stripes under the results; the run log has "A RenderFlex overflowed by 15 pixels on the bottom" from the page's Column (`search_page.dart`, the Column whose comment begins "Always under the Column…") (`qa/shots/fix613-09-query-kbd-land.png`). Present in `c2829928` too, so not from this pass.
+- Expected: the results shrink or scroll in the room left above the keyboard, with no FlutterError.
+- Notes: not fixed.

@@ -495,6 +495,7 @@ class ReminderEngine extends ChangeNotifier {
             body: view.subtitle,
             fireAt: view.evaluation!.nextFireAt!,
             occurrenceKey: view.evaluation!.nextKey,
+            wallClock: _isWallClock(view),
           ),
     ]..sort((a, b) => a.fireAt.compareTo(b.fireAt));
     // Well under Android's 500-alarm ceiling; the rest are scheduled as the
@@ -505,11 +506,28 @@ class ReminderEngine extends ChangeNotifier {
     final signature = [
       for (final alert in planned)
         '${alert.sourceKey}@${alert.fireAt.toUtc().toIso8601String()}|'
-            '${alert.title}|${alert.body}',
+            '${alert.title}|${alert.body}|${alert.wallClock}',
     ].join('\n');
     if (signature == _alertSignature) return;
     _alertSignature = signature;
     unawaited(_os.schedule(planned));
+  }
+
+  /// Whether [view]'s next alert is a time of day, which a timezone change
+  /// moves, rather than an instant, which it doesn't — as evaluation computes
+  /// each (BUG-469). A snooze ends at an instant whatever it snoozed.
+  static bool _isWallClock(ReminderSourceView view) {
+    final evaluation = view.evaluation!;
+    if (evaluation.phase == ReminderPhase.snoozed &&
+        evaluation.nextFireAt == evaluation.snoozeUntil) {
+      return false;
+    }
+    return switch (view.sourceKind) {
+      ReminderSourceKind.scheduledRule ||
+      ReminderSourceKind.photoSeries => true,
+      ReminderSourceKind.todo => !(view.task?.dueHasTime ?? false),
+      ReminderSourceKind.calendarEvent => view.event?.isFullDay ?? false,
+    };
   }
 
   /// Wakes for the next fire time, and at least once a minute so a changed

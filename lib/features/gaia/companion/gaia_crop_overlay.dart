@@ -6,7 +6,8 @@ import 'package:voyager/features/gaia/companion/gaia_style.dart';
 
 /// The region capture's crop (GAIA_HLD.md §3.2, §15.1 C): the frozen frame
 /// of the monitor at 1:1, dimmed outside the region being dragged out.
-/// Letting go crops to it; Enter takes the whole monitor; Esc cancels.
+/// Letting go crops to it, or starts over if it's tiny; Enter takes the whole
+/// monitor; Esc cancels.
 /// [onDone] gets the region in the frame's pixels, or null.
 class GaiaCropOverlay extends StatefulWidget {
   const GaiaCropOverlay({
@@ -25,6 +26,10 @@ class GaiaCropOverlay extends StatefulWidget {
   @override
   State<GaiaCropOverlay> createState() => _GaiaCropOverlayState();
 }
+
+/// The shortest side a crop can have, in the frame's pixels. Anything smaller
+/// is a click, or a drag the user gave up to start somewhere else.
+const _minimumSide = 24;
 
 class _GaiaCropOverlayState extends State<GaiaCropOverlay> {
   Offset? _start;
@@ -74,8 +79,9 @@ class _GaiaCropOverlayState extends State<GaiaCropOverlay> {
                     setState(() => _end = details.localPosition),
                 onPanEnd: (_) {
                   final region = _region;
-                  // A click, not a drag: nothing to crop to yet.
-                  if (region == null || region.width < 4 || region.height < 4) {
+                  if (region == null ||
+                      region.shortestSide * widget.pixelWidth / view.width <
+                          _minimumSide) {
                     return setState(() => _start = _end = null);
                   }
                   _finish(region, view);

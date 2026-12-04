@@ -207,12 +207,19 @@ class _EditSidePanelHostState extends State<EditSidePanelHost> {
                         // rows straight through the editor — so the host lays
                         // down the scaffold tone the list sits on, which is
                         // exactly what push mode shows behind the panel.
-                        if (!push)
-                          Positioned.fill(
-                            child: ColoredBox(
-                              color: Theme.of(context).scaffoldBackgroundColor,
-                            ),
+                        //
+                        // Always built, clear in push mode: a backdrop that
+                        // came and went shifted the panel's slot, and a
+                        // rotation between the two modes rebuilt the panel,
+                        // dropping the focus of the field being typed in
+                        // (BUG-459).
+                        Positioned.fill(
+                          child: ColoredBox(
+                            color: push
+                                ? Colors.transparent
+                                : Theme.of(context).scaffoldBackgroundColor,
                           ),
+                        ),
                         Positioned.fill(
                           child: widget.panel ?? const SizedBox.shrink(),
                         ),

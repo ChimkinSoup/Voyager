@@ -141,7 +141,7 @@ void main() {
       expect(parseRecallAnswer('[]', candidates), isEmpty);
       expect(
         parseRecallAnswer(
-          'Picked: ["3", "nope", "1", "3", 7]',
+          'Picked: ["3", "nope", "1", "3"]',
           candidates,
         ).map((m) => m.id),
         ['3', '1'],
@@ -157,6 +157,23 @@ void main() {
       expect(parseRecallAnswer('["a", "b", "c"]', long).map((m) => m.id), [
         'a',
         'c',
+      ]);
+      // Brackets in words after the array aren't ids.
+      expect(
+        parseRecallAnswer(
+          '["3", "1"] — I left out [5] since it\'s older',
+          candidates,
+        ).map((m) => m.id),
+        ['3', '1'],
+      );
+      expect(
+        parseRecallAnswer('[] (none fit [the topic])', candidates),
+        isEmpty,
+      );
+      // Haiku sometimes leaves the quotes off.
+      expect(parseRecallAnswer('[3, 1]', candidates).map((m) => m.id), [
+        '3',
+        '1',
       ]);
       expect(
         () => parseRecallAnswer('None.', candidates),

@@ -627,6 +627,57 @@ void main() {
     expect(gaiaSelectionSource(window('Notepad', '')), 'Notepad');
   });
 
+  test("a folded text's children come up a level with it", () {
+    expect(
+      gaiaFoldGroups(
+        [
+          'Group "Terms" [0,0 90x20]',
+          '  Text = "Terms" [5,5 40x10]',
+          '    Hyperlink "Terms" [5,5 40x10]',
+          'Button "OK" [0,20 90x20]',
+        ],
+        {'Group "Terms" [0,0 90x20]': '  Text = "Terms"'},
+      ),
+      [
+        'Text = "Terms" [5,5 40x10]',
+        '  Hyperlink "Terms" [5,5 40x10]',
+        'Button "OK" [0,20 90x20]',
+      ],
+    );
+  });
+
+  test('a group holding only a text of its own name folds into it', () {
+    expect(
+      gaiaFoldGroups(
+        [
+          'Group "Question 1 options:" [0,0 90x90]',
+          '  Group "phobias" [0,0 90x20]',
+          '    Text = "phobias" [5,5 40x10]',
+          '  Group "True", labelled by: "Question 2" [0,20 90x20]',
+          '    Text = "True" [5,25 40x10]',
+          '  Group "Chart" [0,40 90x20]',
+          '    Button "Zoom" [5,45 40x10]',
+          '  Group "Last" [0,60 90x20]',
+        ],
+        {
+          '  Group "phobias" [0,0 90x20]': '    Text = "phobias"',
+          '  Group "True" [0,20 90x20]': '    Text = "True"',
+          '  Group "Chart" [0,40 90x20]': '    Text = "Chart"',
+          '  Group "Last" [0,60 90x20]': '    Text = "Last"',
+        },
+      ),
+      [
+        'Group "Question 1 options:" [0,0 90x90]',
+        '  Text = "phobias" [5,5 40x10]',
+        '  Group "True", labelled by: "Question 2" [0,20 90x20]',
+        '    Text = "True" [5,25 40x10]',
+        '  Group "Chart" [0,40 90x20]',
+        '    Button "Zoom" [5,45 40x10]',
+        '  Group "Last" [0,60 90x20]',
+      ],
+    );
+  });
+
   test('a selection is quoted line by line under its source', () {
     expect(
       gaiaQuoteSelection('one\r\ntwo\n', 'Notepad — notes.txt'),

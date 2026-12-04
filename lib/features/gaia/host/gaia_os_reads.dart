@@ -276,14 +276,15 @@ class GaiaOsReads {
       text: _framed(window, scan.url, [
         'Each control: its type, its name, = its value, then '
             '[left,top widthxheight] in physical screen pixels. Indented '
-            "under what it's in, and with no name when it has the name of "
-            "what it's in. (checked), (mixed) or (selected) when it is, and "
-            "(disabled) for a field that can't be used yet.",
+            "under what it's in, and with no name when that's its value "
+            "or the name of what it's in. (checked), (mixed) or "
+            "(selected) when it is, and (disabled) for a field that can't "
+            'be used yet.',
         ?waited,
         if (filtered) 'Only the controls that match, each under what it\'s in.',
         if (offscreen)
-          'Off-screen controls too, marked (off screen): scroll to one before '
-              'clicking it.',
+          'Off-screen controls too, marked (off screen), or (above) or (below) '
+              'the window, with no position. A step that names one scrolls to it.',
         if (scan.cut) 'Cut short: the window has more than this.',
         '',
         if (scan.tree.isEmpty && filtered)

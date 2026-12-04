@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/text/list_text_editing.dart';
 import 'package:voyager/core/vim/vim_text_scope.dart';
 import 'package:voyager/core/vim/vim_enabled_scope.dart';
@@ -35,9 +37,14 @@ import 'package:voyager/core/widgets/voyager_dialog.dart';
 import 'package:voyager/core/widgets/voyager_menu_catalog.dart';
 import 'package:voyager/core/widgets/weather_icon.dart';
 import 'package:voyager/domain/models/dream_models.dart';
+import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/domain/models/journal_models.dart';
 import 'package:voyager/features/dream_journal/dream_journal_page.dart';
 import 'package:voyager/features/dream_journal/dream_sticky_note.dart';
+import 'package:voyager/features/gaia/companion/gaia_controller.dart'
+    show gaiaPlainSnippet;
+import 'package:voyager/features/gaia/page/gaia_providers.dart';
+import 'package:voyager/features/gaia/page/gaia_remote_chat.dart';
 import 'package:voyager/features/journal/journal_entry_delete.dart';
 import 'package:voyager/features/search/dream_search.dart';
 import 'package:voyager/features/search/search_dream_save_helper.dart';
@@ -70,6 +77,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   final _queryFocusNode = FocusNode();
   final _resultsController = ScrollController();
 
+  /// Set while a Gaia chat opened from the results is up: the page coming
+  /// back on screen after it is no arrival, so focus stays as it was left.
+  bool _backFromChat = false;
+
   final Map<String, JournalEntry> _localUpdates = {};
 
   /// Entries deleted from the search results this session, hidden immediately
@@ -100,6 +111,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   /// Entered by typing [dreamSearchCommand], left through the scope chip, Esc,
   /// or Backspace on an empty query.
   bool _dreamScope = false;
+
+  /// Whether the query field is searching Gaia's chat messages, entered by
+  /// typing [_gaiaSearchCommand] and left the same ways as the dream scope
+  /// (GAIA_HLD.md §17, BUG-615).
+  bool _gaiaScope = false;
 
   /// [_localUpdates] and [_deletedIds] for the dream scope, pruned the same
   /// way by [_mergeAndPruneDreams]. Its own list needs its own ScrollPosition
@@ -140,7 +156,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     // query field is the page's only control: without this, what the user
     // typed on arrival went nowhere until they clicked it (BUG-088).
     final onScreen = TickerMode.valuesOf(context).enabled;
-    if (onScreen && !_onScreen) {
+    if (onScreen && !_onScreen && !_backFromChat) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _isForeground()) _queryFocusNode.requestFocus();
       });
@@ -205,11 +221,24 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     if (_resultsController.hasClients) _resultsController.jumpTo(0);
   }
 
-  void _exitDreamScope() {
+  void _enterGaiaScope(String query) {
+    _queryDebounce?.cancel();
+    _queryController.value = TextEditingValue(
+      text: query,
+      selection: TextSelection.collapsed(offset: query.length),
+    );
+    setState(() {
+      _gaiaScope = true;
+      _activeQuery = query;
+    });
+  }
+
+  void _exitScope() {
     _queryDebounce?.cancel();
     _queryController.clear();
     setState(() {
       _dreamScope = false;
+      _gaiaScope = false;
       _activeQuery = '';
     });
     if (_dreamResultsController.hasClients) _dreamResultsController.jumpTo(0);
@@ -229,21 +258,27 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   /// query is empty by then and Normal mode's `h` has nothing to move over;
   /// it and the chip's own button are the exits a Vim user is left with.
   KeyEventResult _handleQueryKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent || !_dreamScope) return KeyEventResult.ignored;
+    if (event is! KeyDownEvent || !(_dreamScope || _gaiaScope)) {
+      return KeyEventResult.ignored;
+    }
     if ((event.logicalKey == LogicalKeyboardKey.escape && !_vimOwnsEscape) ||
         (event.logicalKey == LogicalKeyboardKey.backspace &&
             _queryController.text.isEmpty)) {
-      _exitDreamScope();
+      _exitScope();
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
   }
 
   void _onQueryChanged(String value) {
-    if (!_dreamScope) {
+    if (!_dreamScope && !_gaiaScope) {
       final handoff = dreamSearchCommandQuery(value);
       if (handoff != null) {
         _enterDreamScope(handoff);
+        return;
+      }
+      if (_gaiaSearchCommandPattern.hasMatch(value)) {
+        _enterGaiaScope(value.substring(_gaiaSearchCommand.length).trimLeft());
         return;
       }
     }
@@ -660,12 +695,16 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final query = _activeQuery.trim();
     final muted = theme.colorScheme.onSurface.withValues(alpha: 0.6);
     if (count == 0) {
+      // Cut, or a pasted 5,000-character word filled the page (BUG-621).
+      final echoed = query.characters.length > _echoedQueryLength
+          ? '${query.characters.take(_echoedQueryLength)}\u2026'
+          : query;
       return Padding(
         padding: const EdgeInsets.only(top: 24),
         child: Align(
           alignment: Alignment.topCenter,
           child: Text(
-            query.isEmpty ? nothingYet : '$noMatches \u201c$query\u201d',
+            query.isEmpty ? nothingYet : '$noMatches \u201c$echoed\u201d',
             style: theme.textTheme.bodyMedium?.copyWith(color: muted),
             textAlign: TextAlign.center,
           ),
@@ -702,22 +741,37 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final accentColor = Color(
       settings?.accentColor ?? theme.colorScheme.primary.toARGB32(),
     );
+    final scopeChip = _dreamScope || _gaiaScope
+        ? _ScopeChip(
+            label: _dreamScope ? 'Dream journals' : 'Gaia chats',
+            icon: _dreamScope
+                ? PhosphorIconsRegular.moon
+                : PhosphorIconsRegular.sparkle,
+            accentColor: accentColor,
+            onRemove: _exitScope,
+          )
+        : null;
+    final chipAbove = context.isCompactWidth;
 
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
         children: [
+          // On a phone the chip beside the field cut its hint to "Search
+          // drea…", so it sits above the field there (BUG-620). The field keeps
+          // its place in the tree either way, and with it its focus.
+          if (scopeChip != null && chipAbove) ...[
+            Align(alignment: Alignment.centerLeft, child: scopeChip),
+            const SizedBox(height: 8),
+          ],
           // The chip takes its height from the field beside it rather than
           // from its own contents, so the two line up top and bottom.
           IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (_dreamScope) ...[
-                  _DreamScopeChip(
-                    accentColor: accentColor,
-                    onRemove: _exitDreamScope,
-                  ),
+                if (scopeChip != null && !chipAbove) ...[
+                  scopeChip,
                   const SizedBox(width: 8),
                 ],
                 Expanded(
@@ -730,8 +784,12 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     tagScope: _dreamScope ? TagScope.dream : TagScope.journal,
                     onKeyEvent: _handleQueryKey,
                     cursorColor: accentColor,
+                    // The keyboard's search key rather than its ✓ (BUG-616).
+                    textInputAction: TextInputAction.search,
                     hintText: _dreamScope
                         ? 'Search dreams or #tag'
+                        : _gaiaScope
+                        ? 'Search Gaia chats'
                         : 'Search keywords or #tag',
                     onChanged: _onQueryChanged,
                     decoration: const InputDecoration(
@@ -749,6 +807,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           Expanded(
             child: _dreamScope
                 ? _dreamResults(theme, accentColor)
+                : _gaiaScope
+                ? _gaiaResults(theme)
                 : entriesAsync.when(
                     skipLoadingOnReload: true,
                     data: (entries) => journalsAsync.when(
@@ -787,6 +847,24 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                               final emphasisTheme = ProseEmphasisTheme.of(
                                 theme.colorScheme,
                                 theme.colorScheme.primary,
+                              );
+                              final shown = _snippetAndDate(
+                                context,
+                                snippet: searchHighlightedText(
+                                  searchSnippet(
+                                    entry.body,
+                                    keywords: keywords,
+                                    fold: true,
+                                  ),
+                                  style: bodyStyle,
+                                  keywords: keywords,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  emphasisTheme: emphasisTheme,
+                                  brightness: theme.brightness,
+                                  fold: true,
+                                ),
+                                date: entry.entryDate,
                               );
                               return ContextMenuRegion(
                                 items: [
@@ -829,30 +907,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                                     brightness: theme.brightness,
                                     fold: true,
                                   ),
-                                  subtitle: searchHighlightedText(
-                                    searchSnippet(
-                                      entry.body,
-                                      keywords: keywords,
-                                      fold: true,
-                                    ),
-                                    style: bodyStyle,
-                                    keywords: keywords,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    emphasisTheme: emphasisTheme,
-                                    brightness: theme.brightness,
-                                    fold: true,
-                                  ),
-                                  trailing: Text(
-                                    DateFormat.yMMMd().format(
-                                      entry.entryDate.toLocal(),
-                                    ),
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: theme.colorScheme.onSurface
-                                          .withValues(alpha: 0.6),
-                                    ),
-                                  ),
+                                  subtitle: shown.subtitle,
+                                  trailing: shown.trailing,
                                   onTap: () async {
+                                    _dropHiddenKeyboardFocus();
                                     await showVoyagerDialog<void>(
                                       context: context,
                                       builder: (context) => _SearchEntryDialog(
@@ -899,6 +957,111 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     );
   }
 
+  /// A result's snippet with its date beside it, or under it once large text
+  /// would leave the snippet a word a line beside the date (BUG-617).
+  ({Widget subtitle, Widget? trailing}) _snippetAndDate(
+    BuildContext context, {
+    required Widget snippet,
+    required DateTime date,
+  }) {
+    final theme = Theme.of(context);
+    final dateText = Text(
+      DateFormat.yMMMd().format(date.toLocal()),
+      style: theme.textTheme.labelSmall?.copyWith(
+        color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+      ),
+    );
+    if (MediaQuery.textScalerOf(context).scale(10) <= 13) {
+      return (subtitle: snippet, trailing: dateText);
+    }
+    return (
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [snippet, dateText],
+      ),
+      trailing: null,
+    );
+  }
+
+  /// On the phone, a query field whose keyboard the user put away gives up
+  /// focus before a result opens: closing it hands focus back, and with it
+  /// the keyboard over the results (BUG-618).
+  void _dropHiddenKeyboardFocus() {
+    if (isAndroid && View.of(context).viewInsets.bottom == 0) {
+      _queryFocusNode.unfocus();
+    }
+  }
+
+  /// The results list for the Gaia scope: messages whose text matches, newest
+  /// first, from the index each device keeps (GAIA_HLD.md §17, BUG-615).
+  Widget _gaiaResults(ThemeData theme) {
+    final query = _activeQuery.trim();
+    final hitsAsync = query.isEmpty
+        ? const AsyncData(<GaiaSearchHit>[])
+        : ref.watch(gaiaMessageSearchProvider(query));
+    final titles = {
+      for (final chat in ref.watch(gaiaChatsProvider).valueOrNull ?? const [])
+        chat.id: chat.title,
+    };
+    final bodyStyle = theme.textTheme.bodyMedium!;
+    final lit = bodyStyle.copyWith(
+      color: theme.colorScheme.primary,
+      fontWeight: FontWeight.w600,
+    );
+    return hitsAsync.when(
+      skipLoadingOnReload: true,
+      data: (hits) => _resultsOrMessage(
+        theme,
+        count: hits.length,
+        noMatches: 'No Gaia messages match',
+        nothingYet: 'Type to search the messages in your Gaia chats.',
+        // Its own Material: the page transition that opens a chat puts a
+        // ColoredBox between the tiles and the shell's.
+        list: () => Material(
+          type: MaterialType.transparency,
+          child: ListView.builder(
+            itemCount: hits.length,
+            itemBuilder: (context, i) {
+              final hit = hits[i];
+              return ListTile(
+                title: Text(
+                  titles[hit.chatId] ?? 'Chat',
+                  style: bodyStyle.copyWith(fontWeight: FontWeight.w600),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text.rich(
+                  TextSpan(children: _gaiaSnippetSpans(hit, lit)),
+                  style: bodyStyle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () async {
+                  _dropHiddenKeyboardFocus();
+                  _backFromChat = true;
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => GaiaRemoteChatPage(chatId: hit.chatId),
+                    ),
+                  );
+                  // Past the frame that shows the page again.
+                  WidgetsBinding.instance.addPostFrameCallback(
+                    (_) => _backFromChat = false,
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ),
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => _loadFailure(
+        'Could not search Gaia chats.',
+        () => ref.invalidate(gaiaMessageSearchProvider(query)),
+      ),
+    );
+  }
+
   /// The results list for the dream scope.
   ///
   /// Watched here rather than beside the journal providers in [build] so a
@@ -939,6 +1102,20 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             itemCount: results.length,
             itemBuilder: (_, i) {
               final entry = results[i];
+              final shown = _snippetAndDate(
+                context,
+                snippet: searchHighlightedText(
+                  searchSnippet(entry.body, keywords: keywords, fold: true),
+                  style: bodyStyle,
+                  keywords: keywords,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  emphasisTheme: emphasisTheme,
+                  brightness: theme.brightness,
+                  fold: true,
+                ),
+                date: entry.entryDate,
+              );
               return ContextMenuRegion(
                 items: [
                   ContextMenuItem(
@@ -964,23 +1141,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     brightness: theme.brightness,
                     fold: true,
                   ),
-                  subtitle: searchHighlightedText(
-                    searchSnippet(entry.body, keywords: keywords, fold: true),
-                    style: bodyStyle,
-                    keywords: keywords,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    emphasisTheme: emphasisTheme,
-                    brightness: theme.brightness,
-                    fold: true,
-                  ),
-                  trailing: Text(
-                    DateFormat.yMMMd().format(entry.entryDate.toLocal()),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                    ),
-                  ),
+                  subtitle: shown.subtitle,
+                  trailing: shown.trailing,
                   onTap: () async {
+                    _dropHiddenKeyboardFocus();
                     await showVoyagerDialog<void>(
                       context: context,
                       builder: (context) => _SearchDreamDialog(
@@ -1009,12 +1173,19 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   }
 }
 
-/// The scope indicator the query field grows when [dreamSearchCommand] is
-/// typed: the command itself leaves the field, and this stands in its place
-/// until it is removed.
-class _DreamScopeChip extends StatelessWidget {
-  const _DreamScopeChip({required this.accentColor, required this.onRemove});
+/// The scope indicator the query field grows when [dreamSearchCommand] or
+/// [_gaiaSearchCommand] is typed: the command itself leaves the field, and
+/// this stands in its place until it is removed.
+class _ScopeChip extends StatelessWidget {
+  const _ScopeChip({
+    required this.label,
+    required this.icon,
+    required this.accentColor,
+    required this.onRemove,
+  });
 
+  final String label;
+  final IconData icon;
   final Color accentColor;
   final VoidCallback onRemove;
 
@@ -1038,12 +1209,9 @@ class _DreamScopeChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(PhosphorIconsRegular.moon, size: 14, color: ink),
+          Icon(icon, size: 14, color: ink),
           const SizedBox(width: 6),
-          Text(
-            'Dream journals',
-            style: theme.textTheme.labelMedium?.copyWith(color: ink),
-          ),
+          Text(label, style: theme.textTheme.labelMedium?.copyWith(color: ink)),
           IconButton(
             tooltip: 'Search journal entries',
             iconSize: 14,
@@ -1059,6 +1227,32 @@ class _DreamScopeChip extends StatelessWidget {
     );
   }
 }
+
+/// The query-field command that switches Search to Gaia's chat messages,
+/// matched like [dreamSearchCommand]: at a word boundary, case-sensitive.
+const _gaiaSearchCommand = '/gaia';
+final _gaiaSearchCommandPattern = RegExp('^$_gaiaSearchCommand(\$| )');
+
+/// How much of a query the "No entries match" line echoes (BUG-621).
+const _echoedQueryLength = 40;
+
+/// [hit]'s snippet as plain text, its matched terms in [lit], as Gaia's own
+/// search draws it.
+List<TextSpan> _gaiaSnippetSpans(GaiaSearchHit hit, TextStyle lit) => [
+  for (final (i, piece) in gaiaPlainSnippet(
+    hit.snippet,
+    inCode: hit.inCode,
+  ).split(GaiaSearchHit.start).indexed)
+    if (i == 0)
+      TextSpan(text: piece)
+    else if (piece.split(GaiaSearchHit.end) case [
+      final term,
+      ...final rest,
+    ]) ...[
+      TextSpan(text: term, style: lit),
+      TextSpan(text: rest.join()),
+    ],
+];
 
 /// Splits a raw query into its `#tag` filters and its plain keywords.
 ///
@@ -1081,6 +1275,49 @@ class _DreamScopeChip extends StatelessWidget {
   }
   return (tags: tags, keywords: keywords.join(' '));
 }
+
+/// The width the entry dialog's Mood / weather / date row needs on one line,
+/// at text scale 1 (BUG-612).
+const double _searchDialogMetadataRowMinWidth = 480;
+
+/// The height a Search dialog has, between the system bars and the keyboard.
+double _searchDialogRoom(BuildContext context) =>
+    MediaQuery.sizeOf(context).height -
+    MediaQuery.viewInsetsOf(context).bottom -
+    MediaQuery.paddingOf(context).vertical;
+
+/// Whether a Search dialog has too little height for its title and roomy
+/// paddings: landscape on a phone with the keyboard up left the fields no
+/// room at all (BUG-613).
+bool _searchDialogIsShort(BuildContext context) =>
+    _searchDialogRoom(context) < 360;
+
+/// Whether a Search dialog is too short to pin its buttons as well: with the
+/// keyboard up in landscape they left the fields a strip a few pixels high
+/// (BUG-613). They end the scrolling content instead.
+bool _searchDialogIsCramped(BuildContext context) =>
+    _searchDialogRoom(context) < 200;
+
+/// A Search dialog, clear of the system bars and the keyboard. The keyboard's
+/// inset is applied here, at once: [Dialog] eases it in over 100 ms, after
+/// the field being typed in has scrolled its caret into view, and in
+/// landscape the dialog then shrank past the caret (BUG-613).
+Widget _searchDialogFrame(BuildContext context, {required Widget dialog}) =>
+    SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: MediaQuery.removeViewInsets(
+          context: context,
+          removeBottom: true,
+          child: dialog,
+        ),
+      ),
+    );
+
+const _shortDialogContentPadding = EdgeInsets.fromLTRB(24, 12, 24, 8);
+const _shortDialogActionsPadding = EdgeInsets.fromLTRB(24, 0, 24, 12);
 
 /// How long typing in a Search dialog pauses before it is autosaved.
 const _searchDialogAutosaveDelay = Duration(milliseconds: 1500);
@@ -1548,6 +1785,17 @@ class _SearchEntryDialogState extends ConsumerState<_SearchEntryDialog>
     _journalRepository = ref.watch(journalRepositoryProvider);
 
     final dialogWidth = math.min(920.0, MediaQuery.sizeOf(context).width - 48);
+    final short = _searchDialogIsShort(context);
+    final cramped = _searchDialogIsCramped(context);
+    final buttons = [
+      GlassButton(onPressed: _cancelAndClose, label: 'Cancel', dense: true),
+      GlassButton(
+        onPressed: _saveAndClose,
+        label: 'Save',
+        color: _accentColor,
+        dense: true,
+      ),
+    ];
 
     final dialog = EnterToSubmitScope(
       onSubmit: () async {
@@ -1565,163 +1813,194 @@ class _SearchEntryDialogState extends ConsumerState<_SearchEntryDialog>
             },
           ),
         },
-        child: AlertDialog(
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 24,
-            vertical: 24,
-          ),
-          title: const Text('Journal entry'),
-          content: SizedBox(
-            width: dialogWidth,
-            child: VoyagerScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      LabeledTextField(
-                        label: 'Title',
-                        controller: _titleController,
-                        focusNode: _titleFocusNode,
-                        textInputAction: TextInputAction.done,
-                        accentColor: _accentColor,
-                        contentPadding: const EdgeInsets.fromLTRB(
-                          16,
-                          16,
-                          40,
-                          16,
+        child: _searchDialogFrame(
+          context,
+          dialog: AlertDialog(
+            insetPadding: EdgeInsets.symmetric(
+              horizontal: 24,
+              vertical: short ? 8 : 24,
+            ),
+            title: short ? null : const Text('Journal entry'),
+            contentPadding: short ? _shortDialogContentPadding : null,
+            actionsPadding: short ? _shortDialogActionsPadding : null,
+            content: SizedBox(
+              width: dialogWidth,
+              child: VoyagerScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        LabeledTextField(
+                          label: 'Title',
+                          controller: _titleController,
+                          focusNode: _titleFocusNode,
+                          textInputAction: TextInputAction.done,
+                          accentColor: _accentColor,
+                          contentPadding: const EdgeInsets.fromLTRB(
+                            16,
+                            16,
+                            40,
+                            16,
+                          ),
+                          onChanged: (_) => _scheduleAutosave(),
+                          onSubmitted: (_) => _saveAndClose(),
                         ),
-                        onChanged: (_) => _scheduleAutosave(),
-                        onSubmitted: (_) => _saveAndClose(),
-                      ),
-                      Positioned(
-                        top: 0,
-                        right: 10,
-                        child: JournalTitleCornerFlag(
-                          colorValue: _accentColor.toARGB32(),
-                          onSelected: _moveToJournal,
-                          selectedValue: _entry.journalId,
-                          items: [
-                            for (final journal in widget.journals)
-                              ScopeSwitcherItem<String>(
-                                value: journal.id,
-                                label: journal.name,
-                                color: Color(
-                                  journal.colorValue ?? _accentColor.toARGB32(),
+                        Positioned(
+                          top: 0,
+                          right: 10,
+                          child: JournalTitleCornerFlag(
+                            colorValue: _accentColor.toARGB32(),
+                            onSelected: _moveToJournal,
+                            selectedValue: _entry.journalId,
+                            items: [
+                              for (final journal in widget.journals)
+                                ScopeSwitcherItem<String>(
+                                  value: journal.id,
+                                  label: journal.name,
+                                  color: Color(
+                                    journal.colorValue ??
+                                        _accentColor.toARGB32(),
+                                  ),
                                 ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    // At phone width the row overflowed, squeezing the slider
+                    // to its thumb and cutting the date: the slider takes a line
+                    // of its own there, as on the Journal page (BUG-612, 617).
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final mood = <Widget>[
+                          Text('Mood', style: TextStyle(color: _accentColor)),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: MoodGradientSlider(
+                              value: _mood,
+                              accent: _accentColor,
+                              onChanged: (value) {
+                                setState(() => _mood = value);
+                                _scheduleAutosave();
+                              },
+                            ),
+                          ),
+                        ];
+                        List<Widget> controls({required bool fitDate}) => [
+                          PopupMenuButton<VoyagerMenuCatalogEntry>(
+                            tooltip: 'Weather',
+                            icon: Icon(
+                              weatherIconData(_weatherIcon),
+                              color: _accentColor,
+                            ),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 40,
+                              minHeight: 40,
+                            ),
+                            // The theme's edge is the app accent;
+                            // this menu belongs to the journal.
+                            shape: VoyagerMenuTheme.shape(_accentColor),
+                            onSelected: (entry) {
+                              setState(
+                                () => _weatherIcon = entry.weatherIconValue!,
+                              );
+                              _scheduleAutosave();
+                            },
+                            itemBuilder: (context) => buildCatalogMenu(
+                              context,
+                              from: weatherMenuEntries,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 14,
                               ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Text('Mood', style: TextStyle(color: _accentColor)),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: MoodGradientSlider(
-                          value: _mood,
-                          accent: _accentColor,
-                          onChanged: (value) {
-                            setState(() => _mood = value);
-                            _scheduleAutosave();
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      PopupMenuButton<VoyagerMenuCatalogEntry>(
-                        tooltip: 'Weather',
-                        icon: Icon(
-                          weatherIconData(_weatherIcon),
-                          color: _accentColor,
-                        ),
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(
-                          minWidth: 40,
-                          minHeight: 40,
-                        ),
-                        // The theme's edge is the app accent;
-                        // this menu belongs to the journal.
-                        shape: VoyagerMenuTheme.shape(_accentColor),
-                        onSelected: (entry) {
-                          setState(
-                            () => _weatherIcon = entry.weatherIconValue!,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            flex: fitDate ? 1 : 0,
+                            child: Builder(
+                              builder: (ctx) {
+                                final label =
+                                    '${DateFormat.yMMMd().format(_entry.entryDate.toLocal())} at ${formatTime12Hour(_entry.entryDate.toLocal())}';
+                                return SelectorPill(
+                                  dense: false,
+                                  ellipsize: fitDate,
+                                  isActive: _isDatePickerOpen,
+                                  label: label,
+                                  accentColor: _accentColor,
+                                  onTap: () => _changeEntryDateAndTime(ctx),
+                                );
+                              },
+                            ),
+                          ),
+                        ];
+                        if (constraints.maxWidth <
+                            MediaQuery.textScalerOf(context)
+                                .scale(_searchDialogMetadataRowMinWidth)) {
+                          return Column(
+                            children: [
+                              Row(children: mood),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: controls(fitDate: true),
+                              ),
+                            ],
                           );
-                          _scheduleAutosave();
-                        },
-                        itemBuilder: (context) => buildCatalogMenu(
-                          context,
-                          from: weatherMenuEntries,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 14,
+                        }
+                        return Row(
+                          children: [
+                            ...mood,
+                            const SizedBox(width: 12),
+                            ...controls(fitDate: false),
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: 480,
+                      child: _withImages(
+                        TagHighlightedTextField(
+                          controller: _bodyController,
+                          focusNode: _bodyFocusNode,
+                          tagScope: TagScope.journal,
+                          onKeyEvent: _body.onKey,
+                          onChanged: _body.onChanged,
+                          cursorColor: _accentColor,
+                          expands: true,
+                          // Lifts the last line clear of the image fan.
+                          scrollPastEnd: _fanHasImages
+                              ? MediaFanStack.tallest + 8
+                              : 0,
+                          hintText: 'Start writing...',
+                          decoration: const InputDecoration(
+                            filled: false,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Builder(
-                        builder: (ctx) {
-                          final label =
-                              '${DateFormat.yMMMd().format(_entry.entryDate.toLocal())} at ${formatTime12Hour(_entry.entryDate.toLocal())}';
-                          return SelectorPill(
-                            dense: false,
-                            ellipsize: false,
-                            isActive: _isDatePickerOpen,
-                            label: label,
-                            accentColor: _accentColor,
-                            onTap: () => _changeEntryDateAndTime(ctx),
-                          );
-                        },
+                    ),
+                    if (cramped) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        spacing: 8,
+                        children: buttons,
                       ),
                     ],
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    height: 480,
-                    child: _withImages(
-                      TagHighlightedTextField(
-                        controller: _bodyController,
-                        focusNode: _bodyFocusNode,
-                        tagScope: TagScope.journal,
-                        onKeyEvent: _body.onKey,
-                        onChanged: _body.onChanged,
-                        cursorColor: _accentColor,
-                        expands: true,
-                        // Lifts the last line clear of the image fan.
-                        scrollPastEnd: _fanHasImages
-                            ? MediaFanStack.tallest + 8
-                            : 0,
-                        hintText: 'Start writing...',
-                        decoration: const InputDecoration(
-                          filled: false,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
+            actions: cramped ? null : buttons,
           ),
-          actions: [
-            GlassButton(
-              onPressed: _cancelAndClose,
-              label: 'Cancel',
-              dense: true,
-            ),
-            GlassButton(
-              onPressed: _saveAndClose,
-              label: 'Save',
-              color: _accentColor,
-              dense: true,
-            ),
-          ],
         ),
       ),
     );
@@ -2072,6 +2351,17 @@ class _SearchDreamDialogState extends ConsumerState<_SearchDreamDialog>
 
     final accent = widget.accentColor;
     final dialogWidth = math.min(920.0, MediaQuery.sizeOf(context).width - 48);
+    final short = _searchDialogIsShort(context);
+    final cramped = _searchDialogIsCramped(context);
+    final buttons = [
+      GlassButton(onPressed: _cancelAndClose, label: 'Cancel', dense: true),
+      GlassButton(
+        onPressed: _saveAndClose,
+        label: 'Save',
+        color: accent,
+        dense: true,
+      ),
+    ];
 
     final dialog = EnterToSubmitScope(
       onSubmit: () async {
@@ -2087,131 +2377,135 @@ class _SearchDreamDialogState extends ConsumerState<_SearchDreamDialog>
             },
           ),
         },
-        child: AlertDialog(
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 24,
-            vertical: 24,
-          ),
-          title: const Text('Dream'),
-          content: SizedBox(
-            width: dialogWidth,
-            child: VoyagerScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  LabeledTextField(
-                    label: 'Title',
-                    controller: _titleController,
-                    focusNode: _titleFocusNode,
-                    textInputAction: TextInputAction.done,
-                    accentColor: accent,
-                    onChanged: (_) => _scheduleAutosave(),
-                    onSubmitted: (_) => _saveAndClose(),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Builder(
-                        builder: (ctx) {
-                          final local = _entry.entryDate.toLocal();
-                          return SelectorPill(
-                            dense: false,
-                            ellipsize: false,
-                            isActive: _isDatePickerOpen,
-                            label:
-                                '${DateFormat.yMMMd().format(local)}'
-                                ' at ${formatTime12Hour(local)}',
-                            accentColor: accent,
-                            onTap: () => _changeEntryDateAndTime(ctx),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    height: 480,
-                    // The scratchpad floats over the body the way it does on
-                    // the Dream Journal page — [DreamStickyNote] is a
-                    // [Positioned], so it needs this Stack to sit in.
-                    child: Stack(
+        child: _searchDialogFrame(
+          context,
+          dialog: AlertDialog(
+            insetPadding: EdgeInsets.symmetric(
+              horizontal: 24,
+              vertical: short ? 8 : 24,
+            ),
+            title: short ? null : const Text('Dream'),
+            contentPadding: short ? _shortDialogContentPadding : null,
+            actionsPadding: short ? _shortDialogActionsPadding : null,
+            content: SizedBox(
+              width: dialogWidth,
+              child: VoyagerScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    LabeledTextField(
+                      label: 'Title',
+                      controller: _titleController,
+                      focusNode: _titleFocusNode,
+                      textInputAction: TextInputAction.done,
+                      accentColor: accent,
+                      onChanged: (_) => _scheduleAutosave(),
+                      onSubmitted: (_) => _saveAndClose(),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
                       children: [
-                        // The same images the Dream Journal page shows for
-                        // this dream, attached the same way.
-                        Positioned.fill(
-                          child: MediaPasteScope(
-                            collection: FirestoreCollections.dreamEntries,
-                            documentId: _entry.id,
-                            fieldTakesBoth: true,
-                            child: MediaDropTarget(
+                        // Shrinks at large text rather than overflowing.
+                        Flexible(
+                          child: Builder(
+                            builder: (ctx) {
+                              final local = _entry.entryDate.toLocal();
+                              return SelectorPill(
+                                dense: false,
+                                ellipsize: true,
+                                isActive: _isDatePickerOpen,
+                                label:
+                                    '${DateFormat.yMMMd().format(local)}'
+                                    ' at ${formatTime12Hour(local)}',
+                                accentColor: accent,
+                                onTap: () => _changeEntryDateAndTime(ctx),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: 480,
+                      // The scratchpad floats over the body the way it does on
+                      // the Dream Journal page — [DreamStickyNote] is a
+                      // [Positioned], so it needs this Stack to sit in.
+                      child: Stack(
+                        children: [
+                          // The same images the Dream Journal page shows for
+                          // this dream, attached the same way.
+                          Positioned.fill(
+                            child: MediaPasteScope(
                               collection: FirestoreCollections.dreamEntries,
                               documentId: _entry.id,
-                              child: TagHighlightedTextField(
-                                controller: _bodyController,
-                                focusNode: _bodyFocusNode,
-                                tagScope: TagScope.dream,
-                                onKeyEvent: _body.onKey,
-                                onChanged: _body.onChanged,
-                                cursorColor: accent,
-                                expands: true,
-                                // Lifts the last line clear of the image fan
-                                // and the sticky note.
-                                scrollPastEnd: _fanHasImages
-                                    ? MediaFanStack.tallest +
-                                          DreamStickyNote.edgeInset
-                                    : DreamStickyNote.collapsedReach,
-                                hintText: 'Describe your dream...',
-                                decoration: const InputDecoration(
-                                  filled: false,
-                                  border: InputBorder.none,
-                                  enabledBorder: InputBorder.none,
-                                  focusedBorder: InputBorder.none,
+                              fieldTakesBoth: true,
+                              child: MediaDropTarget(
+                                collection: FirestoreCollections.dreamEntries,
+                                documentId: _entry.id,
+                                child: TagHighlightedTextField(
+                                  controller: _bodyController,
+                                  focusNode: _bodyFocusNode,
+                                  tagScope: TagScope.dream,
+                                  onKeyEvent: _body.onKey,
+                                  onChanged: _body.onChanged,
+                                  cursorColor: accent,
+                                  expands: true,
+                                  // Lifts the last line clear of the image fan
+                                  // and the sticky note.
+                                  scrollPastEnd: _fanHasImages
+                                      ? MediaFanStack.tallest +
+                                            DreamStickyNote.edgeInset
+                                      : DreamStickyNote.collapsedReach,
+                                  hintText: 'Describe your dream...',
+                                  decoration: const InputDecoration(
+                                    filled: false,
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                        Positioned(
-                          right: DreamStickyNote.besideInset,
-                          bottom: DreamStickyNote.edgeInset,
-                          child: MediaFanStack(
-                            collection: FirestoreCollections.dreamEntries,
-                            documentId: _entry.id,
-                            accentColor: accent,
-                            onHasImages: (has) {
-                              if (has != _fanHasImages) {
-                                setState(() => _fanHasImages = has);
-                              }
-                            },
+                          Positioned(
+                            right: DreamStickyNote.besideInset,
+                            bottom: DreamStickyNote.edgeInset,
+                            child: MediaFanStack(
+                              collection: FirestoreCollections.dreamEntries,
+                              documentId: _entry.id,
+                              accentColor: accent,
+                              onHasImages: (has) {
+                                if (has != _fanHasImages) {
+                                  setState(() => _fanHasImages = has);
+                                }
+                              },
+                            ),
                           ),
-                        ),
-                        DreamStickyNote(
-                          controller: _notesController,
-                          focusNode: _notesFocusNode,
-                          accentColor: accent,
-                          onChanged: _notes.onChanged,
-                        ),
-                      ],
+                          DreamStickyNote(
+                            controller: _notesController,
+                            focusNode: _notesFocusNode,
+                            accentColor: accent,
+                            onChanged: _notes.onChanged,
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                    if (cramped) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        spacing: 8,
+                        children: buttons,
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
+            actions: cramped ? null : buttons,
           ),
-          actions: [
-            GlassButton(
-              onPressed: _cancelAndClose,
-              label: 'Cancel',
-              dense: true,
-            ),
-            GlassButton(
-              onPressed: _saveAndClose,
-              label: 'Save',
-              color: accent,
-              dense: true,
-            ),
-          ],
         ),
       ),
     );

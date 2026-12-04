@@ -8,6 +8,7 @@ import 'package:voyager/core/dev/fps_monitor_controller.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/adapters/gaia_agent_runner.dart';
 import 'package:voyager/features/gaia/companion/gaia_comet.dart';
+import 'package:voyager/features/gaia/companion/gaia_compacting.dart';
 import 'package:voyager/features/gaia/companion/gaia_moon.dart';
 import 'package:voyager/features/gaia/companion/gaia_sky.dart';
 import 'package:voyager/features/gaia/tools/gaia_mcp.dart';
@@ -154,6 +155,12 @@ class GaiaDebug extends ChangeNotifier {
   /// How a satellite crossing the sky looks.
   var skySatellite = GaiaSatellite.trail;
 
+  /// How the line under a reply looks while its session compacts.
+  var compactLook = GaiaCompactLook.stardustAlone;
+
+  /// How [GaiaCompactLook.stardustAlone] hands over to what replaces it.
+  var compactEnding = GaiaCompactEnding.comet;
+
   /// How the sky's comets look.
   var skyComet = GaiaCometLook.greatV3;
 
@@ -255,6 +262,12 @@ class GaiaDebug extends ChangeNotifier {
       skySatellite =
           GaiaSatellite.values.asNameMap()[json['skySatellite']] ??
           skySatellite;
+      compactLook =
+          GaiaCompactLook.values.asNameMap()[json['compactLook']] ??
+          compactLook;
+      compactEnding =
+          GaiaCompactEnding.values.asNameMap()[json['compactEnding']] ??
+          compactEnding;
       skyComet = GaiaCometLook.values.asNameMap()[json['skyComet']] ?? skyComet;
       skyCometHead =
           GaiaCometHead.values.asNameMap()[json['skyCometHead']] ??
@@ -402,6 +415,15 @@ class GaiaDebug extends ChangeNotifier {
   Future<void> setSkySatellite(GaiaSatellite value) =>
       _set(() => skySatellite = value);
 
+  Future<void> setCompactLook(GaiaCompactLook value) =>
+      _set(() => compactLook = value);
+
+  /// Stardust alone, ending as [value].
+  Future<void> setCompactEnding(GaiaCompactEnding value) => _set(() {
+    compactLook = GaiaCompactLook.stardustAlone;
+    compactEnding = value;
+  });
+
   Future<void> setSkyComet(GaiaCometLook value) => _set(() => skyComet = value);
 
   Future<void> setSkyCometHead(GaiaCometHead value) =>
@@ -540,6 +562,8 @@ class GaiaDebug extends ChangeNotifier {
           'skyEventInterval': skyEventInterval,
           'skyAurora': skyAurora,
           'skySatellite': skySatellite.name,
+          'compactLook': compactLook.name,
+          'compactEnding': compactEnding.name,
           'skyComet': skyComet.name,
           'skyCometHead': skyCometHead.name,
           'skyAuroraExit': skyAuroraExit.name,
@@ -1038,6 +1062,13 @@ class GaiaDebugRetry extends GaiaDebugStep {
   final int? status;
 }
 
+/// The CLI compacts the session's context for [duration].
+class GaiaDebugCompact extends GaiaDebugStep {
+  const GaiaDebugCompact(this.duration);
+
+  final Duration duration;
+}
+
 /// The stream cut off mid-message: its last text block is thrown away, as
 /// the CLI's `abandoned_blocks` throws it away, and a new message starts.
 class GaiaDebugCut extends GaiaDebugStep {
@@ -1195,6 +1226,11 @@ class GaiaScriptedRunner {
             ),
           );
           if (!await wait(delay)) return;
+        case GaiaDebugCompact(:final duration):
+          onEvent(const GaiaCompacting(active: true));
+          if (!await wait(duration)) return;
+          onEvent(const GaiaCompacting(active: false));
+          onEvent(const GaiaCompacted(preTokens: 367847, postTokens: 38733));
         case GaiaDebugCut():
           if (block > 0) onEvent(GaiaBlocksAbandoned(block - 1));
           final kept = reply.toString().substring(0, cut);
@@ -1855,6 +1891,20 @@ const _scripts = {
       GaiaDebugRetry(1, 10, Duration(seconds: 2), status: 529),
       GaiaDebugRetry(2, 10, Duration(seconds: 3), status: 529),
       GaiaDebugText('Nothing unusual in them.'),
+    ],
+  ),
+  '/compacting': GaiaDebugScript(
+    "/compact: the compacting bar, then the compaction's chip on its own",
+    [GaiaDebugCompact(Duration(seconds: 5))],
+  ),
+  '/compacting2': GaiaDebugScript(
+    'Auto-compacted mid-reply: the compacting bar between tool calls',
+    [
+      GaiaDebugText("I'll read the rest of the module."),
+      GaiaDebugTool('Read', Duration(milliseconds: 600)),
+      GaiaDebugCompact(Duration(seconds: 5)),
+      GaiaDebugTool('Read', Duration(milliseconds: 600)),
+      GaiaDebugText('The leak is the timer in `dispose`.'),
     ],
   ),
   '/cut': GaiaDebugScript(

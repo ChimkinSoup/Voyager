@@ -554,6 +554,8 @@ class CodexAppServerClient {
           case 'agentMessage':
             turn?.held = '';
             turn?.onEvent(const GaiaTextStart());
+          case 'contextCompaction':
+            turn?.onEvent(const GaiaCompacting(active: true));
           case 'fileChange':
             _changes[_string(item, 'id', line)] = _field<List<Object?>>(
               item,
@@ -600,7 +602,12 @@ class CodexAppServerClient {
         _changes.remove(item['id']);
         _commands[threadId]?.remove(item['id']);
         if (turn == null) return;
-        if (type == 'contextCompaction') turn.compacted = true;
+        if (type == 'contextCompaction') {
+          turn.compacted = true;
+          turn.onEvent(const GaiaCompacting(active: false));
+          // Codex doesn't say how far it shrank.
+          turn.onEvent(const GaiaCompacted());
+        }
         if (type == 'agentMessage') {
           turn.lastText = _string(item, 'text', line).trimRight();
         } else if (!_notTools.contains(type)) {
@@ -1181,8 +1188,9 @@ class CodexAppServerRunner implements GaiaAgentRunner {
           if (!toolless) await _recordThread(threadId, kCodexToolsHash);
         },
       );
-      // A compaction has no reply of its own to show.
-      if (compact && !result.isError) {
+      // A compaction has no reply of its own to show: its part, or this when
+      // Codex didn't report one.
+      if (compact && !result.isError && !result.compacted) {
         onEvent(const GaiaTextStart());
         onEvent(const GaiaTextDelta('Compacted.'));
       }

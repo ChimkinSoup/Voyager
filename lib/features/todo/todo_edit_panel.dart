@@ -14,6 +14,8 @@ import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/dev/todo_sort_debug_logger.dart';
 import 'package:voyager/core/media/widgets/media_gallery_strip.dart';
 import 'package:voyager/core/media/widgets/media_paste_scope.dart';
+import 'package:voyager/core/layout/touch_target.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/sync/firestore_collections.dart';
 import 'package:voyager/core/sync/pending_text_merge.dart';
 import 'package:voyager/core/sync/remote_sync_service.dart';
@@ -46,8 +48,8 @@ import 'package:voyager/features/todo/todo_list_actions.dart';
 import 'package:voyager/features/todo/todo_subtask_draft_store.dart';
 import 'package:voyager/core/widgets/scroll_offset_isolate.dart';
 import 'package:voyager/core/widgets/tag_highlighted_text_field.dart';
-import 'package:voyager/core/widgets/voyager_scroll_view.dart';
 import 'package:voyager/core/widgets/voyager_checkbox.dart';
+import 'package:voyager/features/shell/shell_back_interceptor.dart';
 
 /// The metric every field in this panel takes, matching the one the Jobs and
 /// Rankings editors share (`jobsFieldContentPadding`). Not imported from jobs:
@@ -121,10 +123,25 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
   // _TodoPageState's completion queue.
   late final ProviderContainer _container;
 
+  /// Lets Android Back close the panel, with its edits saved, before it
+  /// leaves the page (BUG-448).
+  late final VoidCallback _removeBackInterceptor;
+
+  bool _handleSystemBack() {
+    if (!mounted) return false;
+    // The page stays mounted while other sections show.
+    if (!TickerMode.getValuesNotifier(context).value.enabled) return false;
+    unawaited(_close());
+    return true;
+  }
+
   @override
   void initState() {
     super.initState();
     _container = ProviderScope.containerOf(context, listen: false);
+    _removeBackInterceptor = ShellBackInterceptors.instance.register(
+      _handleSystemBack,
+    );
     _lifecycleFlushCallback = _lifecycleFlush;
     PendingFlushRegistry.instance.register(_lifecycleFlushCallback);
     _lastNonEmptyTitle = widget.task.title;
@@ -377,6 +394,7 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
 
   @override
   void dispose() {
+    _removeBackInterceptor();
     PendingFlushRegistry.instance.unregister(_lifecycleFlushCallback);
     // Flush, don't drop. Title and notes are debounced by _saveDebounce, and
     // _close() is only one of the ways this panel goes away: the page also
@@ -1212,62 +1230,37 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
               ),
             ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _PanelHeader(onClose: () => unawaited(_close())),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // The fields scroll; the subtask list takes what is
-                      // left. Capped rather than given a flex share of its
-                      // own: a scroll view handed one takes all of it whether
-                      // or not its content fills it, which on a tall panel
-                      // would leave the reorder list a strip at the bottom
-                      // and the space the fields did not use as a gap under
-                      // it. With no subtasks there is nothing to reserve
-                      // room for, so the fields may take the whole height:
-                      // on a short panel the cap hid the image strip and
-                      // "Add subtask" above an empty area (BUG-070).
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: _subtasks.isEmpty
-                              ? constraints.maxHeight
-                              : constraints.maxHeight * 0.6,
-                        ),
-                        child: VoyagerScrollView(
-                          // The top inset clears the title's floating label,
-                          // which rides half its own height above the field
-                          // and would otherwise be clipped by the viewport.
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                          child: _buildFields(theme, listColor),
-                        ),
-                      ),
-                      Expanded(child: _buildSubtaskList(listColor)),
-                    ],
-                  ),
-                ),
+          child: _PanelColumn(
+            header: _PanelHeader(onClose: () => unawaited(_close())),
+            // The fields and the subtasks scroll as one column. The fields
+            // had a scroll view of their own capped at 60% of the panel, and
+            // on a short panel, the keyboard up, that hid the image strip and
+            // "Add subtask" under the subtask rows (BUG-449).
+            body: _buildSubtaskList(
+              listColor,
+              // The top inset clears the title's floating label, which rides
+              // half its own height above the field and would otherwise be
+              // clipped by the viewport.
+              header: Padding(
+                padding: const EdgeInsets.only(top: 12, bottom: 16),
+                child: _buildFields(theme, listColor),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Divider(height: 24),
-                    Text(
-                      'Created ${DateFormat.yMMMd().add_jm().format(widget.task.createdAt.toLocal())}',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurface.withValues(
-                          alpha: 0.6,
-                        ),
-                      ),
+            ),
+            footer: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Divider(height: 24),
+                  Text(
+                    'Created ${DateFormat.yMMMd().add_jm().format(widget.task.createdAt.toLocal())}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1330,6 +1323,7 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
                         top: 0,
                         right: 10,
                         child: JournalTitleCornerFlag(
+                          tooltip: 'Move to list',
                           colorValue:
                               widget.listColor ??
                               theme.colorScheme.primary.toARGB32(),
@@ -1353,134 +1347,131 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
         ),
         const SizedBox(height: 16),
         // The pill and the repeat toggle group on the left; "Reset due
-        // date" is pushed to the right edge by the Expanded, so it reads
-        // as the row's escape hatch rather than as a third setting.
-        Row(
-          children: [
-            Expanded(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Builder(
-                      builder: (context) {
-                        final localDue = _dueDate?.toLocal();
-                        final hasTime = localDue != null && _dueHasTime;
-                        final label = localDue == null
-                            ? 'Set date & time'
-                            : DateFormat(
-                                    'EEE, MMM d',
-                                  ).format(_dueDate!.toLocal()) +
-                                  (hasTime
-                                      ? ' at ${formatTime12Hour(_dueDate!.toLocal())}'
-                                      : '');
+        // date" is pushed to the right edge, so it reads as the row's
+        // escape hatch rather than as a third setting.
+        _DueDateRow(
+          // On a phone, either way up, the panel is too narrow for both:
+          // beside Reset, the date was cut to "Sat,…" (BUG-450).
+          stackWhenNarrow: isAndroid,
+          controls: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Builder(
+                  builder: (context) {
+                    final localDue = _dueDate?.toLocal();
+                    final hasTime = localDue != null && _dueHasTime;
+                    final label = localDue == null
+                        ? 'Set date & time'
+                        : DateFormat('EEE, MMM d').format(_dueDate!.toLocal()) +
+                              (hasTime
+                                  ? ' at ${formatTime12Hour(_dueDate!.toLocal())}'
+                                  : '');
 
-                        return SelectorPill(
-                          dense: false,
-                          isActive: _isDatePickerOpen,
-                          label: label,
-                          accentColor: listColor,
-                          onTap: () async {
-                            setState(() => _isDatePickerOpen = true);
-
-                            final initialDt = _dueDate != null && hasTime
-                                ? _dueDate!.toLocal()
-                                : (_dueDate != null
-                                      ? _dueDate!.toLocal().copyWith(
-                                          hour: 12,
-                                          minute: 0,
-                                        ) // default time 12:00 PM if none
-                                      : DateTime.now().toLocal());
-
-                            final picked =
-                                await showContextualPopover<DateTimePick>(
-                                  context: context,
-                                  buttonContext: context,
-                                  width: kDateTimeSelectorPopoverSize.width,
-                                  height: kDateTimeSelectorPopoverSize.height,
-                                  accentColor: listColor,
-                                  builder: (ctx) => DateTimeSelectorPopover(
-                                    initialDateTime: initialDt,
-                                    accentColor: listColor,
-                                    optionalTime: true,
-                                    initialHasTime: hasTime,
-                                  ),
-                                );
-
-                            if (mounted)
-                              setState(() => _isDatePickerOpen = false);
-
-                            if (picked != null) {
-                              final newDue = picked.dateTime.toUtc();
-                              final previousDue = widget.task.dueDate;
-                              setState(() {
-                                _dueDate = newDue;
-                                _dueHasTime = picked.hasTime;
-                              });
-                              widget.onTaskOptimistic?.call(
-                                widget.task.copyWith(
-                                  dueDate: newDue,
-                                  dueHasTime: picked.hasTime,
-                                  dueDateSetAt: utcNow(),
-                                ),
-                              );
-                              unawaited(
-                                _save(
-                                  dueDate: newDue,
-                                  dueHasTime: picked.hasTime,
-                                  reorderDueDate: previousDue != newDue,
-                                ),
-                              );
-                            }
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Builder(
-                    builder: (buttonContext) => RepeatIconButton(
-                      rule: _recurrence,
-                      anchor: (_dueDate ?? DateTime.now()).toLocal(),
+                    return SelectorPill(
+                      dense: false,
+                      isActive: _isDatePickerOpen,
+                      label: label,
                       accentColor: listColor,
-                      isOpen: _isRepeatPickerOpen,
-                      // A repeat is measured from the due date, so
-                      // without one there is nothing to repeat. The rule
-                      // itself is left alone: clearing a due date parks
-                      // the repeat rather than throwing it away, and
-                      // setting a due date again lights it back up.
-                      enabled: _dueDate != null,
-                      disabledTooltip: 'Set a due date to repeat',
-                      onPressed: () => _openRepeatPicker(buttonContext),
-                    ),
-                  ),
-                  ReminderBellButton(
-                    offsetMinutes: entityReminderOffset(
-                      ref.watch(entityRemindersProvider.settled).valueOrNull ??
-                          const [],
-                      ReminderSourceKind.todo,
-                      widget.task.id,
-                    ),
-                    accentColor: listColor,
-                    // A reminder counts back from the due date, so without
-                    // one there is nothing to count from.
-                    enabled: _dueDate != null,
-                    disabledTooltip: 'Set a due date to add a reminder',
-                    onChanged: (minutes) => unawaited(_setReminder(minutes)),
-                  ),
-                ],
+                      onTap: () async {
+                        setState(() => _isDatePickerOpen = true);
+
+                        final initialDt = _dueDate != null && hasTime
+                            ? _dueDate!.toLocal()
+                            : (_dueDate != null
+                                  ? _dueDate!.toLocal().copyWith(
+                                      hour: 12,
+                                      minute: 0,
+                                    ) // default time 12:00 PM if none
+                                  : DateTime.now().toLocal());
+
+                        final picked =
+                            await showContextualPopover<DateTimePick>(
+                              context: context,
+                              buttonContext: context,
+                              width: kDateTimeSelectorPopoverSize.width,
+                              height: kDateTimeSelectorPopoverSize.height,
+                              accentColor: listColor,
+                              builder: (ctx) => DateTimeSelectorPopover(
+                                initialDateTime: initialDt,
+                                accentColor: listColor,
+                                optionalTime: true,
+                                initialHasTime: hasTime,
+                              ),
+                            );
+
+                        if (mounted) {
+                          setState(() => _isDatePickerOpen = false);
+                        }
+
+                        if (picked != null) {
+                          final newDue = picked.dateTime.toUtc();
+                          final previousDue = widget.task.dueDate;
+                          setState(() {
+                            _dueDate = newDue;
+                            _dueHasTime = picked.hasTime;
+                          });
+                          widget.onTaskOptimistic?.call(
+                            widget.task.copyWith(
+                              dueDate: newDue,
+                              dueHasTime: picked.hasTime,
+                              dueDateSetAt: utcNow(),
+                            ),
+                          );
+                          unawaited(
+                            _save(
+                              dueDate: newDue,
+                              dueHasTime: picked.hasTime,
+                              reorderDueDate: previousDue != newDue,
+                            ),
+                          );
+                        }
+                      },
+                    );
+                  },
+                ),
               ),
-            ),
-            if (_dueDate != null) ...[
-              const SizedBox(width: 8),
-              GlassButton(
-                dense: true,
-                onPressed: _clearDueDate,
-                label: 'Reset due date',
-                color: listColor,
+              const SizedBox(width: 4),
+              Builder(
+                builder: (buttonContext) => RepeatIconButton(
+                  rule: _recurrence,
+                  anchor: (_dueDate ?? DateTime.now()).toLocal(),
+                  accentColor: listColor,
+                  isOpen: _isRepeatPickerOpen,
+                  // A repeat is measured from the due date, so
+                  // without one there is nothing to repeat. The rule
+                  // itself is left alone: clearing a due date parks
+                  // the repeat rather than throwing it away, and
+                  // setting a due date again lights it back up.
+                  enabled: _dueDate != null,
+                  disabledTooltip: 'Set a due date to repeat',
+                  onPressed: () => _openRepeatPicker(buttonContext),
+                ),
+              ),
+              ReminderBellButton(
+                offsetMinutes: entityReminderOffset(
+                  ref.watch(entityRemindersProvider.settled).valueOrNull ??
+                      const [],
+                  ReminderSourceKind.todo,
+                  widget.task.id,
+                ),
+                accentColor: listColor,
+                // A reminder counts back from the due date, so without
+                // one there is nothing to count from.
+                enabled: _dueDate != null,
+                disabledTooltip: 'Set a due date to add a reminder',
+                onChanged: (minutes) => unawaited(_setReminder(minutes)),
               ),
             ],
-          ],
+          ),
+          reset: _dueDate == null
+              ? null
+              : GlassButton(
+                  dense: true,
+                  onPressed: _clearDueDate,
+                  label: 'Reset due date',
+                  color: listColor,
+                ),
         ),
         const SizedBox(height: 16),
         SizedBox(
@@ -1535,6 +1526,9 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
               const SizedBox(width: 8),
               GlassButton(
                 dense: true,
+                // A fingertip's 48 on a phone (BUG-457); the row grows to it.
+                width: isAndroid ? 48 : null,
+                height: isAndroid ? 48 : null,
                 onPressed: _addSubtask,
                 color: listColor,
                 icon: const Icon(PhosphorIconsRegular.plus),
@@ -1547,14 +1541,13 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
     );
   }
 
-  Widget _buildSubtaskList(Color listColor) {
+  Widget _buildSubtaskList(Color listColor, {required Widget header}) {
     // The panel holds other scrollables that share one page-storage slot
     // with this list — see [ScrollOffsetIsolate].
     return ScrollOffsetIsolate(
       child: ReorderableListView(
         key: _subtaskListKey,
-        // Its own, because it sits outside the scroll view's padding: the
-        // rows line up with the fields above them.
+        header: header,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         cacheExtent: 10000.0,
         buildDefaultDragHandles: false,
@@ -1572,7 +1565,12 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
         onReorderItem: _reorderSubtasks,
         children: [
           for (var i = 0; i < _subtasks.length; i++)
-            ReorderableDragStartListener(
+            // On a touch screen a swipe over the subtasks has to scroll the
+            // panel, so a subtask lifts on a long press there, as the task
+            // rows do (BUG-600).
+            (isAndroid
+                ? ReorderableDelayedDragStartListener.new
+                : ReorderableDragStartListener.new)(
               key: ValueKey(_subtasks[i].id),
               index: i,
               child: _SubtaskRow(
@@ -1590,6 +1588,74 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// The panel's close row, its scrolling body and the "Created" line under it.
+///
+/// A landscape phone with the keyboard up leaves the panel too little height
+/// for the close row and the footer alone, which overflowed (BUG-455): below
+/// [_fullHeight] the footer gives up its room. The three are built by the
+/// panel and only placed here.
+class _PanelColumn extends StatelessWidget {
+  const _PanelColumn({
+    required this.header,
+    required this.body,
+    required this.footer,
+  });
+
+  final Widget header;
+  final Widget body;
+  final Widget footer;
+
+  static const _fullHeight = 240.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          header,
+          Expanded(child: body),
+          if (constraints.maxHeight >= _fullHeight) footer,
+        ],
+      ),
+    );
+  }
+}
+
+/// The due date's controls and its "Reset due date" button, the button at the
+/// row's right edge. With [stackWhenNarrow], the button goes under the
+/// controls when the two don't fit side by side.
+class _DueDateRow extends StatelessWidget {
+  const _DueDateRow({
+    required this.stackWhenNarrow,
+    required this.controls,
+    required this.reset,
+  });
+
+  final bool stackWhenNarrow;
+  final Widget controls;
+  final Widget? reset;
+
+  @override
+  Widget build(BuildContext context) {
+    final reset = this.reset;
+    if (stackWhenNarrow) {
+      return OverflowBar(
+        spacing: 8,
+        overflowSpacing: 8,
+        alignment: MainAxisAlignment.spaceBetween,
+        children: [controls, ?reset],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: controls),
+        if (reset != null) ...[const SizedBox(width: 8), reset],
+      ],
     );
   }
 }
@@ -1615,7 +1681,10 @@ class _PanelHeader extends StatelessWidget {
             onPressed: onClose,
             tooltip: 'Close',
             iconSize: 16,
-            visualDensity: VisualDensity.compact,
+            // A fingertip's 48 on a phone, where this is the way back to the
+            // list (BUG-457).
+            visualDensity: isAndroid ? null : VisualDensity.compact,
+            constraints: isAndroid ? kMinTouchTarget : null,
             icon: const Icon(PhosphorIconsRegular.x),
           ),
         ],

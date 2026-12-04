@@ -13,6 +13,8 @@ import 'package:uuid/uuid.dart';
 import 'package:voyager/core/sync/connectivity_status.dart';
 import 'package:voyager/core/text/merge_aware_undo.dart';
 import 'package:voyager/core/utils/ids.dart';
+import 'package:voyager/features/gaia/adapters/claude_code/claude_code_runner.dart'
+    show claudeConfigRoot;
 import 'package:voyager/features/gaia/adapters/claude_code/claude_code_setup.dart';
 import 'package:voyager/features/gaia/adapters/codex/codex_runner.dart'
     as codex;
@@ -30,6 +32,7 @@ import 'package:voyager/features/gaia/companion/gaia_greetings.dart';
 import 'package:voyager/features/gaia/companion/gaia_handoff.dart';
 import 'package:voyager/features/gaia/companion/gaia_image_render.dart';
 import 'package:voyager/features/gaia/companion/gaia_memory_review.dart';
+import 'package:voyager/features/gaia/companion/gaia_ocr.dart';
 import 'package:voyager/features/gaia/companion/gaia_routine_runner.dart';
 import 'package:voyager/features/gaia/companion/gaia_routines.dart';
 import 'package:voyager/features/gaia/companion/gaia_settings_panel.dart';
@@ -70,6 +73,11 @@ const _captionWait = Duration(seconds: 20);
 /// How much of the reply before a message recall matches along with it
 /// (GAIA_MEMORY_TOPICS_HLD.md §4.2).
 const _recallContext = 1000;
+
+/// The most text from a message's images recall reads (§33), and how long it
+/// waits for OCR to read one.
+const _imageTextLength = 2000;
+const _imageTextWait = Duration(seconds: 2);
 
 /// How long a chat this device ran sits idle before the memory curator
 /// reads its new turns (§11).
@@ -140,6 +148,7 @@ class GaiaController extends ChangeNotifier {
     Future<String> Function()? clipboard,
     Future<void> Function(Uint8List png)? copyPng,
     String? draftDirectory,
+    this._readImageText = gaiaReadImageText,
     this._toolResults,
     this._reach,
     this._usageSources = const {},
@@ -208,6 +217,26 @@ class GaiaController extends ChangeNotifier {
 
   /// Where the draft's images wait until they're sent.
   final String _draftDirectory;
+
+  /// The text in the image at a path, for recall
+  /// (GAIA_MEMORY_TOPICS_HLD.md §33).
+  final Future<String> Function(String path) _readImageText;
+
+  /// [_readImageText], with none for an image that can't be read in time.
+  Future<String> _imageText(String path) async {
+    final elapsed = Stopwatch()..start();
+    try {
+      final text = await _readImageText(path).timeout(_imageTextWait);
+      debugPrint(
+        '[gaia] image text: ${text.length} characters in '
+        '${elapsed.elapsedMilliseconds} ms',
+      );
+      return text;
+    } catch (error) {
+      debugPrint('[gaia] image text: $error');
+      return '';
+    }
+  }
 
   /// What the `os_*` reads run here answered (§15.6); null keeps none.
   final GaiaToolResultStore? _toolResults;
@@ -308,7 +337,9 @@ class GaiaController extends ChangeNotifier {
   /// [attachImage] for an image already in a file the draft can own.
   void _attachFile(String path, {bool capture = false}) {
     final label = _nextDraftLabel();
-    draftImages.add(GaiaDraftImage(label: label, path: path));
+    draftImages.add(
+      GaiaDraftImage(label: label, path: path, text: _imageText(path)),
+    );
     _insertInDraft(gaiaImageToken(label));
     notifyListeners();
     unawaited(_ingest(path, capture: capture));
@@ -1568,6 +1599,28 @@ class GaiaController extends ChangeNotifier {
 
   GaiaRetry? retryingOf(String messageId) => _retrying[messageId];
 
+  /// Replies whose backend is compacting the session's context, by message
+  /// id: shown under the reply until what follows the compaction shows, or
+  /// the turn ends, so the line is replaced where it stood rather than
+  /// leaving a gap. Not saved.
+  /// With how many parts the reply had when the compaction started: the
+  /// index of the part that takes its place.
+  final _compacting = <String, int>{};
+
+  bool compacting(String messageId) => _compacting.containsKey(messageId);
+
+  /// For a reply whose compaction just ended, the index of the part that
+  /// took its place, for its arrival to play as it first shows
+  /// ([GaiaCompactArrival]). Kept a moment, not saved.
+  final _compactArrivals = <String, int>{};
+
+  int? compactArrival(String messageId) => _compactArrivals[messageId];
+
+  void _compactEnded(String messageId, int at) {
+    _compactArrivals[messageId] = at;
+    Timer(const Duration(seconds: 1), () => _compactArrivals.remove(messageId));
+  }
+
   /// Replies whose streamed text the backend took back as it asks again
   /// ([GaiaBlocksAbandoned]): noted under the reply until the new try shows
   /// something. Not saved.
@@ -2737,6 +2790,65 @@ class GaiaController extends ChangeNotifier {
   /// The account [adapter]'s next message runs on (§6.5).
   GaiaAccount currentAccount(String adapter) =>
       gaiaCurrentAccount(adapter, accounts, _currentAccounts, _claudeConfigDir);
+
+  /// Debug (the chat menu's Copy transcript paths): [chat]'s title and id,
+  /// and the file of each of its CLI sessions on this device, to hand to a
+  /// Claude Code chat about it.
+  Future<String> transcriptPaths(GaiaChat chat) async {
+    final lines = ['Gaia chat "${chat.title}" (id ${chat.id})'];
+    for (final MapEntry(:key, value: session) in chat.agentSessions.entries) {
+      final [device, adapter, ...rest] = key.split('/');
+      final accountId = rest.firstOrNull ?? kGaiaDefaultAccountId;
+      final account = accountsFor(
+        adapter,
+      ).firstWhereOrNull((account) => account.id == accountId);
+      String? path;
+      String? failed;
+      try {
+        path = device == _deviceId && account != null
+            ? await _transcriptPath(adapter, account, session.sessionId)
+            : null;
+      } on FileSystemException catch (error) {
+        failed = error.message;
+      }
+      lines.add(
+        '${key.substring(device.length + 1)}: '
+        '${path ?? '${session.sessionId} (${failed == null ? 'no file on this device' : 'not found: $failed'})'}',
+      );
+    }
+    return lines.join('\n');
+  }
+
+  /// Where [account] keeps [adapter]'s session [id]: Claude Code's
+  /// `projects/<cwd slug>/<id>.jsonl`, or a Codex rollout ending in
+  /// `-<id>.jsonl` under Gaia's own Codex home's `sessions`.
+  Future<String?> _transcriptPath(
+    String adapter,
+    GaiaAccount account,
+    String id,
+  ) async {
+    if (adapter == kGaiaCodexAdapter) {
+      final sessions = Directory(
+        p.join(await codex.gaiaCodexHomesRoot(), account.id, 'sessions'),
+      );
+      if (!await sessions.exists()) return null;
+      await for (final entry in sessions.list(recursive: true)) {
+        if (entry is File && entry.path.endsWith('-$id.jsonl')) {
+          return entry.path;
+        }
+      }
+      return null;
+    }
+    final projects = Directory(
+      p.join(claudeConfigRoot(account.dir), 'projects'),
+    );
+    if (!await projects.exists()) return null;
+    await for (final project in projects.list()) {
+      final file = File(p.join(project.path, '$id.jsonl'));
+      if (await file.exists()) return file.path;
+    }
+    return null;
+  }
 
   /// Moves [adapter] to [account], for every chat: each resumes a copy of its
   /// session there on its next message (§6.5). A run already going finishes
@@ -7110,10 +7222,19 @@ class GaiaController extends ChangeNotifier {
           prompt: prompt,
           account: account,
           promptId: btw.id,
+          // The chat's, which its system prompt lists: the btw's fork reads
+          // the chat's prompt cache only with the same (GAIA_BTW_HLD.md §6).
+          directories: await _runDirectories(
+            chat.id,
+            _messages[chat.id] ?? const [],
+          ),
           fork: fork == null
               ? null
               : (sessionId: fork.sourceSessionId, keepAt: fork.keepAt),
           toolless: true,
+          // Gated as its item chat's routine turns are, so its flags, and with
+          // them its prompt cache, are the chat's (GAIA_BTW_HLD.md §6).
+          tools: _BtwTools(gated: _runItemIn(chat.id) != null),
           tier: tier,
           onEvent: onEvent,
         );
@@ -8585,6 +8706,18 @@ class GaiaController extends ChangeNotifier {
         ),
       );
     }
+    // What recall matches on besides the prompt (GAIA_MEMORY_TOPICS_HLD.md
+    // §33). An edited image's own text may be cropped out or covered, so
+    // it's read again as sent.
+    final imageText = [
+      for (final (i, image) in labeled.indexed)
+        (
+          label: image.label,
+          text:
+              (image.edits.isEmpty ? image.text : null) ??
+              _imageText(imageInputs[i].path),
+        ),
+    ];
     var tier = remote == null
         ? nextTier
         : remote.tier ?? chat.tier ?? defaultTier ?? lastTier;
@@ -8605,7 +8738,13 @@ class GaiaController extends ChangeNotifier {
           debug.scriptFor(prompt) == null) {
         // Dropped by the returns before handedOver awaits it: its error
         // mustn't go unhandled.
-        recalling = _recall(chatId, question.seq, prompt, const [])..ignore();
+        recalling = _recall(
+          chatId,
+          question.seq,
+          prompt,
+          const [],
+          images: imageText,
+        )..ignore();
       }
       tier = await _utility?.route(topic) ?? tier;
       // In the picker at once, not once the chat is saved below.
@@ -8952,6 +9091,7 @@ class GaiaController extends ChangeNotifier {
                   prompt,
                   toldRecalled,
                   pinned: toldPins,
+                  images: imageText,
                 ));
       // Shown on the reply, or a retry's earlier chip taken off it.
       if (recalled.isNotEmpty || reply.parts.firstOrNull is GaiaRecallPart) {
@@ -9074,7 +9214,17 @@ class GaiaController extends ChangeNotifier {
       } else if (_retrying.remove(reply.id) != null) {
         notifyListeners();
       }
+      if (event case GaiaCompacting(
+        active: true,
+      ) when !_compacting.containsKey(reply.id)) {
+        _compacting[reply.id] = reply.parts.length;
+        notifyListeners();
+      }
       if (!builder.apply(event)) return;
+      if (_compacting.remove(reply.id) case final at?) {
+        _compactEnded(reply.id, at);
+        notifyListeners();
+      }
       reply = _replace(
         reply,
         reply.copyWith(parts: _keepChecks(reply, withRecall(builder.parts))),
@@ -9382,20 +9532,10 @@ class GaiaController extends ChangeNotifier {
         }
       }
       final sent = await handedOver();
-      // Where every file the chat has attached is, not just this message's:
-      // the agent may go back to one. Those from another device aren't here.
-      // Checked off the UI thread: an offline drive can take seconds to say.
-      // The project's folder on this device too, never as the cwd
-      // (GAIA_PROJECTS_HLD.md §4).
-      final directories = {
-        for (final directory in {
-          for (final message in _messages[chatId] ?? list)
-            for (final file in message.parts.whereType<GaiaFilePart>())
-              file.folder ? file.path : p.dirname(file.path),
-          ?projectFolder(_chat(chatId)?.projectId),
-        })
-          if (await Directory(directory).exists()) directory,
-      };
+      final directories = await _runDirectories(
+        chatId,
+        _messages[chatId] ?? list,
+      );
       // Stopped while its chat was saved or its context gathered: no runner
       // had started to hear it, so it ends here, cancelled.
       if (_stopping.contains(chatId)) throw StateError('Stopped.');
@@ -9655,6 +9795,9 @@ class GaiaController extends ChangeNotifier {
       persistSoon?.cancel();
       _lastPersist.remove(reply.id);
       _retrying.remove(reply.id);
+      if (_compacting.remove(reply.id) case final at?) {
+        _compactEnded(reply.id, at);
+      }
       _cutOff.remove(reply.id);
       _liveContext.remove(chatId);
       _reportRuns();
@@ -9939,7 +10082,7 @@ class GaiaController extends ChangeNotifier {
   /// wasn't given yet ([recalled]) nor carries pinned ([pinned], null for
   /// those pinned now) (GAIA_MEMORY_TOPICS_HLD.md §4.2-§4.4),
   /// matched with the end of the reply before it too, so a vague follow-up
-  /// still has context. With [GaiaDebug.recallPick] on, the utility model
+  /// still has context, and with the text in its [images] (§33). With [GaiaDebug.recallPick] on, the utility model
   /// picks them on the chat's first message, and on a later one with a new
   /// strong candidate; stage 1's picks otherwise, or when it fails. None when
   /// the main instance can't say.
@@ -9949,6 +10092,7 @@ class GaiaController extends ChangeNotifier {
     String prompt,
     List<String> recalled, {
     List<String>? pinned,
+    List<({int label, Future<String> text})> images = const [],
   }) async {
     final last = (_messages[chatId] ?? const <GaiaMessage>[])
         .where(
@@ -9964,7 +10108,21 @@ class GaiaController extends ChangeNotifier {
     if (before.length > _recallContext) {
       before = before.substring(before.length - _recallContext);
     }
-    final text = [prompt, if (before.isNotEmpty) before].join('\n\n');
+    var imageText = [
+      for (final image in images)
+        if (await image.text case final text when text.isNotEmpty)
+          'Text read in image ${image.label}:\n$text',
+    ].join('\n\n');
+    if (imageText.length > _imageTextLength) {
+      imageText = imageText.substring(0, _imageTextLength);
+    }
+    // Not in `message`, whose words alone can run stage 2 on a later one: a
+    // screenful of text would on most of them.
+    final text = [
+      prompt,
+      if (imageText.isNotEmpty) imageText,
+      if (before.isNotEmpty) before,
+    ].join('\n\n');
     if (text.trim().isEmpty) return const [];
     final GaiaRecall found;
     try {
@@ -10005,6 +10163,7 @@ class GaiaController extends ChangeNotifier {
           prompt,
           first ? null : chat?.title,
           found.candidates,
+          imageText: imageText,
         ) ??
         found.picks;
   }
@@ -10709,6 +10868,24 @@ class GaiaController extends ChangeNotifier {
     await _persist(updated);
   }
 
+  /// Where every file the chat has attached is, not just this message's:
+  /// the agent may go back to one. Those from another device aren't here.
+  /// Checked off the UI thread: an offline drive can take seconds to say.
+  /// The project's folder on this device too, never as the cwd
+  /// (GAIA_PROJECTS_HLD.md §4).
+  Future<Set<String>> _runDirectories(
+    String chatId,
+    List<GaiaMessage> messages,
+  ) async => {
+    for (final directory in {
+      for (final message in messages)
+        for (final file in message.parts.whereType<GaiaFilePart>())
+          file.folder ? file.path : p.dirname(file.path),
+      ?projectFolder(_chat(chatId)?.projectId),
+    })
+      if (await Directory(directory).exists()) directory,
+  };
+
   /// A new chat's title until the utility model gives it one (§5.1). Its
   /// images' tokens are in it; its files aren't.
   String _firstLineTitle(
@@ -10887,6 +11064,31 @@ String gaiaPlainSnippet(String snippet, {bool inCode = false}) {
       plain.contains(GaiaSearchHit.start) ||
       !snippet.contains(GaiaSearchHit.start);
   return (kept ? plain : snippet).replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+/// A side question's: its hook refuses every call first, so these only refuse
+/// too, as no tools would.
+class _BtwTools implements GaiaTurnTools, GaiaGatedTools {
+  const _BtwTools({required this.gated});
+
+  @override
+  final bool gated;
+
+  @override
+  Future<GaiaToolResult> call(String name, Map<String, Object?> arguments) =>
+      Future.value(
+        const GaiaToolResult(
+          text: 'A side question has no tools.',
+          isError: true,
+        ),
+      );
+
+  @override
+  Future<GaiaPermission> permit({
+    required String tool,
+    required Map<String, Object?> input,
+    required String description,
+  }) => Future.value((allow: false, message: 'A side question has no tools.'));
 }
 
 /// A side question's in dummy mode: its script has no cards, which never

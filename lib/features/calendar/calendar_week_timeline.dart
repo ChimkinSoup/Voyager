@@ -914,6 +914,66 @@ class _AllDayShelfMoreButton extends StatelessWidget {
   }
 }
 
+/// The "+N" at the foot of a block overlapped by more than its day column has
+/// room for: opens the rest in the month cell's "+N" popover.
+class _OverlapMoreButton extends StatelessWidget {
+  const _OverlapMoreButton({
+    required this.day,
+    required this.entries,
+    required this.onEventTap,
+    required this.onTodoTap,
+    this.entryMenuBuilder,
+    this.editingEventId,
+  });
+
+  final DateTime day;
+  final List<CalendarDayEntry> entries;
+  final CalendarWeekEventTap onEventTap;
+  final CalendarWeekTodoTap onTodoTap;
+  final CalendarEntryMenuBuilder? entryMenuBuilder;
+  final String? editingEventId;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Builder(
+      builder: (buttonContext) => Material(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(calendarEventCornerRadius),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(calendarEventCornerRadius),
+          canRequestFocus: false,
+          onTap: () => showCalendarOverflowEventsPopover(
+            badgeContext: buttonContext,
+            day: day,
+            overflowEvents: [for (final entry in entries) ?entry.event],
+            overflowTodos: [for (final entry in entries) ?entry.todo],
+            editingEventId: editingEventId,
+            entryMenuBuilder: entryMenuBuilder,
+            onEntryTap: (entry) => entry.isTodo
+                ? onTodoTap(entry.todo!)
+                : onEventTap(entry.event!, day),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                '+${entries.length}',
+                style: AppFonts.style(
+                  fontSize: 10,
+                  height: 1,
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _DayTimedColumn extends StatelessWidget {
   const _DayTimedColumn({
     required this.day,
@@ -947,6 +1007,7 @@ class _DayTimedColumn extends StatelessWidget {
       todos: calendarTodoMarkersForDay(todoMarkers, day),
       pxPerHour: calendarWeekPxPerHour,
       taskBarHeight: calendarWeekTaskBarHeight,
+      columnWidth: columnRect.width,
     );
 
     return Positioned(
@@ -987,6 +1048,28 @@ class _DayTimedColumn extends StatelessWidget {
                 ),
               ),
             ),
+          for (final slot in slots)
+            if (slot.overflow.isNotEmpty)
+              Positioned(
+                right: 0,
+                top:
+                    slot.top +
+                    calendarWeekTimelineScrollPadding +
+                    slot.height -
+                    calendarWeekTaskBarHeight,
+                height: calendarWeekTaskBarHeight,
+                child: IgnorePointer(
+                  ignoring: !interactive,
+                  child: _OverlapMoreButton(
+                    day: day,
+                    entries: slot.overflow,
+                    onEventTap: onEventTap,
+                    onTodoTap: onTodoTap,
+                    entryMenuBuilder: entryMenuBuilder,
+                    editingEventId: editingEventId,
+                  ),
+                ),
+              ),
         ],
       ),
     );

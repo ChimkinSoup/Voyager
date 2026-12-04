@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/theme/palette_color.dart';
 import 'package:voyager/core/widgets/contextual_popover.dart';
 import 'package:voyager/core/widgets/scope_switcher.dart';
@@ -50,10 +51,19 @@ class JournalTitleCornerFlag extends StatelessWidget {
                 appAccent: Theme.of(context).colorScheme.primary,
               ),
             ),
-            child: JournalBookmarkFlag(
-              colorValue: colorValue,
-              size: size,
-              snapToTopEdge: true,
+            // A fingertip missed the bare 22px flag and landed in the
+            // field (BUG-428): on Android the tap area grows to 48px, down and
+            // to the left over the field's trailing padding, the flag staying
+            // put at the corner.
+            child: Padding(
+              padding: isAndroid
+                  ? EdgeInsets.only(left: 48 - size, bottom: 48 - size)
+                  : EdgeInsets.zero,
+              child: JournalBookmarkFlag(
+                colorValue: colorValue,
+                size: size,
+                snapToTopEdge: true,
+              ),
             ),
           ),
         ),

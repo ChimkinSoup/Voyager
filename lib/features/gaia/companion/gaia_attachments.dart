@@ -11,6 +11,7 @@ class GaiaDraftImage {
     this.edits = GaiaImageEdits.none,
     this.preview,
     this.mediaId,
+    this.text,
   });
 
   final int label;
@@ -27,6 +28,10 @@ class GaiaDraftImage {
   /// [path] with [edits] applied, for the thumbnail; null without edits.
   final String? preview;
 
+  /// The text OCR reads in [path], begun when it joined the draft so a send
+  /// needn't wait for it; null when it wasn't.
+  final Future<String>? text;
+
   GaiaDraftImage copyWith({
     int? label,
     GaiaImageEdits? edits,
@@ -38,6 +43,7 @@ class GaiaDraftImage {
     edits: edits ?? this.edits,
     preview: edits == null ? this.preview : preview,
     mediaId: mediaId ?? this.mediaId,
+    text: text,
   );
 }
 

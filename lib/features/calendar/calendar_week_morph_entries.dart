@@ -252,6 +252,7 @@ List<CalendarWeekMorphEntry> calendarWeekMorphEntries({
       todos: calendarTodoMarkersForDay(todoMarkers, weekDates[c]),
       pxPerHour: calendarWeekPxPerHour,
       taskBarHeight: calendarWeekTaskBarHeight,
+      columnWidth: innerWidth,
     );
     for (final slot in slots) {
       final rect = Rect.fromLTWH(

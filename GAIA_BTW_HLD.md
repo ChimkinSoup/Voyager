@@ -226,10 +226,32 @@ never has (and `:` can't be in a Windows file name).
 
 A btw only answers.
 
-- **Claude Code:** no `--mcp-config` (none of Gaia's host tools) and `--tools ""`, which
-  leaves none of the CLI's own (its `init` lists `tools: []`, checked on 2.1.319, through
-  `cmd /c` as the runner starts it). A `toolless` flag on `send` says so, and the btw's
-  process is killed once its turn ends.
+- **Claude Code:** the chat's own tool flags and `--add-dir`s, so the fork's prompt prefix is
+  the chat's and reads its prompt cache. `--tools ""` broke that: the tool list leads the
+  prefix, so a btw on a 195k-token chat wrote ~175k to the cache instead of reading it.
+  Instead, the `initialize` request registers a `PreToolUse` hook (`matcher: null`) whose
+  `hook_callback` Gaia answers with `permissionDecision: "deny"`, so every call, Gaia's
+  and the CLI's own (`Read`, `Bash`, `Agent`), fails with the reason as its result
+  (checked on 2.1.334). Settings hooks, `--permission-mode dontAsk`/`manual` and
+  `--permission-prompts none` don't do it: `--safe-mode` skips settings hooks, and
+  read-only tools run without asking. Blanket `--disallowedTools` changes the list. A
+  `toolless` flag on `send` says so, and the btw's process is killed once its turn ends.
+  Two more things must match for the cache: the `--add-dir`s, which the system prompt lists
+  (the btw passes its chat's, `_runDirectories`), and the system prompt's first line. The
+  CLI opens the system prompt with "You are Claude Code, …" when the process has non-blank
+  text to append (`--append-system-prompt-file`; whitespace counts, an empty file doesn't)
+  and with "You are a Claude agent, …" otherwise. A process that cuts a session
+  (`--resume-session-at`: a btw, a chat's fork, a take-back) takes that line from its own
+  flags but the appended text from the session, so a chat started with memories and cut
+  with no file missed everything after the tools: live in `gaiaqa`, whose GAIA.md is empty
+  as Juno's is, a btw read 57k and wrote 7k. A plain resume keeps its session's line
+  either way. So the runner always passes a file to append, a blank one (`\n`) when there's
+  nothing, and every session has the first line; one started before that with no text
+  misses once when cut (checked on 2.1.334, by the first line in the sessions' request
+  shapes). Live in `gaiaqa` with the fix (2.1.334, Haiku), a btw right after a chat's
+  first turn read 64,249 and wrote 149, and one that tried `Read` was refused by the hook
+  with every call read from the cache. Checked by the contract scenario "a btw's tool-less
+  fork reads the chat's prompt cache" in `test/gaia_cli_contract_test.dart`.
 - **Codex:** `thread/start` with `approvalPolicy: "never"`, `sandbox: "read-only"`, no
   `dynamicTools`, and `environments: []`. With no environment the thread has no shell:
   asked to run a command, it says it can't (checked on 0.166.0; without `environments`
@@ -426,7 +448,7 @@ tool-less fork's `thread/fork` and `turn/start` params.
 
 1. **Native, idle.** In a Claude Code chat, have Gaia run a command whose output no reply
    repeats, then `/btw what number did the command print?`. It answers with the number.
-   Its CLI command line has `--fork-session` and `--tools ""`; the btw's row has
+   Its CLI command line has `--fork-session` and the chat's tool flags; the btw's row has
    `session_json`; the chat's JSONL has no btw prompt.
 2. **Native, mid-reply.** Start a long reply, and ask a btw at once (within a second, so
    P_live hasn't reached the file). The btw knows the earlier turns and what's being

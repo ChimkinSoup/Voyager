@@ -19,6 +19,7 @@ class PlannedReminderAlert {
     required this.fireAt,
     this.body,
     this.occurrenceKey,
+    this.wallClock = false,
   });
 
   final String sourceKey;
@@ -29,6 +30,12 @@ class PlannedReminderAlert {
   /// The occurrence a scheduled reminder alarm raises
   /// (`ReminderEvaluation.nextKey`).
   final String? occurrenceKey;
+
+  /// Whether [fireAt] is a time of day the source names (a scheduled rule, a
+  /// date-only bell, a photo series), which follows the device to a new
+  /// timezone. False for an instant (a timed to-do or event, a snooze's end),
+  /// which stays put through one (BUG-469).
+  final bool wallClock;
 }
 
 enum ReminderPermission { granted, denied, unsupported }
@@ -380,12 +387,13 @@ class LocalNotificationsReminderOsNotifier implements ReminderOsNotifier {
         final wall = alert.fireAt.toLocal();
         await _plugin.zonedSchedule(
           id: id,
-          // As a wall-clock time in this device's zone, which the plugin keeps
-          // beside each alarm: a timezone change while the app is closed
-          // moves every alarm to the same time in the new zone (see
-          // VoyagerTimeZoneChangedReceiver), as the app does when it runs.
-          // An instant in UTC where the zone isn't known.
-          scheduledDate: zone == null
+          // A wall-clock alert as a time in this device's zone, which the
+          // plugin keeps beside each alarm: a timezone change while the app is
+          // closed moves it to the same time in the new zone (see
+          // VoyagerTimeZoneChangedReceiver), as the app does when it runs. An
+          // instant goes in UTC, which the receiver leaves alone, as it does
+          // any alert where the zone isn't known (BUG-469).
+          scheduledDate: zone == null || !alert.wallClock
               ? tz.TZDateTime.from(alert.fireAt.toUtc(), tz.UTC)
               : tz.TZDateTime(
                   zone,

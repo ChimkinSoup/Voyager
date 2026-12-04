@@ -38,6 +38,18 @@ double paletteViewportHeight(
   return height;
 }
 
+/// The swatch radius, up to [maxRadius], for a grid [width] wide. When the
+/// last column at [maxRadius] would leave more than half a column empty (two
+/// columns of big swatches and a gap at phone width, BUG-425), the swatches
+/// shrink so one more column fills the width.
+double paletteSwatchRadiusToFill(double width, double maxRadius) {
+  final room = width - 32 + _paletteSpacing;
+  final cell = _swatchVisualRadius(maxRadius) * 2 + _paletteSpacing;
+  final columns = math.max(1, (room / cell).round());
+  final diameter = room / columns - _paletteSpacing;
+  return math.min(maxRadius, diameter / 2 / _swatchVisualScale);
+}
+
 /// Sizes a palette grid to its own content, picking a column count that aims
 /// for a roughly 4:3 shape without exceeding [maxWidth]. Height caps at
 /// [maxHeight] (setting `scrollable`); `contentWidth`/`contentHeight` keep the
@@ -197,6 +209,7 @@ class ColorPaletteGrid extends StatelessWidget {
                 selected: isSelected,
                 used: usedColors.map(normalizeColorValue).contains(normalized),
                 radius: _swatchVisualRadius(swatchRadius),
+                revealOnMount: needsScroll && isSelected,
                 onTap: () => onSelected(normalized),
                 selectOnFocus: keyboardSelect,
                 autofocus: keyboardSelect && isSelected,
@@ -380,21 +393,29 @@ class _PalettePickDialogState extends State<_PalettePickDialog> {
           contentPadding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
           content: SizedBox(
             width: 520,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: paletteViewportHeight(32, visibleRows: 3),
-              ),
-              child: ColorPaletteGrid(
-                palette: widget.palette,
-                selected: _picked,
-                usedColors: widget.usedColors,
-                onSelected: (color) => setState(() => _picked = color),
-                swatchRadius: 32,
-                maxWidth: 520,
-                maxHeight: paletteViewportHeight(32, visibleRows: 3),
-                tightLayout: true,
-                keyboardSelect: true,
-              ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final radius = paletteSwatchRadiusToFill(
+                  constraints.maxWidth,
+                  32,
+                );
+                return ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: paletteViewportHeight(radius, visibleRows: 3),
+                  ),
+                  child: ColorPaletteGrid(
+                    palette: widget.palette,
+                    selected: _picked,
+                    usedColors: widget.usedColors,
+                    onSelected: (color) => setState(() => _picked = color),
+                    swatchRadius: radius,
+                    maxWidth: 520,
+                    maxHeight: paletteViewportHeight(radius, visibleRows: 3),
+                    tightLayout: true,
+                    keyboardSelect: true,
+                  ),
+                );
+              },
             ),
           ),
           actions: [
@@ -415,13 +436,14 @@ class _PalettePickDialogState extends State<_PalettePickDialog> {
   }
 }
 
-class _ColorSwatch extends StatelessWidget {
+class _ColorSwatch extends StatefulWidget {
   const _ColorSwatch({
     required this.colorValue,
     required this.selected,
     required this.used,
     required this.radius,
     required this.onTap,
+    this.revealOnMount = false,
     this.selectOnFocus = false,
     this.autofocus = false,
   });
@@ -431,11 +453,45 @@ class _ColorSwatch extends StatelessWidget {
   final bool used;
   final double radius;
   final VoidCallback onTap;
+
+  /// Scrolls the grid to this swatch when it first appears, so a selection
+  /// below the fold isn't hidden when the picker opens (BUG-425).
+  final bool revealOnMount;
   final bool selectOnFocus;
   final bool autofocus;
 
   @override
+  State<_ColorSwatch> createState() => _ColorSwatchState();
+}
+
+class _ColorSwatchState extends State<_ColorSwatch> {
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.revealOnMount) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final box = context.findRenderObject();
+      // The grid's own scroller only: the dialog around it would otherwise
+      // scroll the Name field away too.
+      if (box != null) {
+        Scrollable.maybeOf(context)?.position.ensureVisible(
+          box,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        );
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final colorValue = widget.colorValue;
+    final selected = widget.selected;
+    final used = widget.used;
+    final radius = widget.radius;
+    final onTap = widget.onTap;
+    final selectOnFocus = widget.selectOnFocus;
+    final autofocus = widget.autofocus;
     final theme = Theme.of(context);
     final usedRingColor = theme.colorScheme.onSurface.withValues(alpha: 0.88);
     final diameter = radius * 2;

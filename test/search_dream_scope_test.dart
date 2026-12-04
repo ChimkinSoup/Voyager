@@ -14,7 +14,6 @@ import 'package:voyager/domain/models/dream_models.dart';
 import 'package:voyager/domain/models/journal_models.dart';
 import 'package:voyager/core/text/list_text_editing.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
-import 'package:voyager/features/dream_journal/dream_sticky_note.dart';
 
 import 'support/search_page_harness.dart';
 
@@ -266,7 +265,7 @@ void main() {
     await tester.enterText(dialogFields.at(1), 'I was above the bridge');
     await settle(tester);
 
-    await tester.tap(find.byType(DreamStickyNote));
+    await tester.tap(find.byIcon(Icons.sticky_note_2_outlined));
     await settle(tester);
     // The note's own field, now the last editable in the dialog.
     await tester.enterText(dialogFields.last, 'woke up at 5am');
@@ -371,7 +370,7 @@ void main() {
     await _enterDreamScope(tester, '/dream flying');
     await tester.tap(find.text('Flying over water'));
     await settle(tester);
-    await tester.tap(find.byType(DreamStickyNote));
+    await tester.tap(find.byIcon(Icons.sticky_note_2_outlined));
     await settle(tester);
 
     final note = find

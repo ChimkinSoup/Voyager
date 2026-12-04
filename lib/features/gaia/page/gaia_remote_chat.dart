@@ -10,6 +10,7 @@ import 'package:voyager/core/widgets/voyager_text_field.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/companion/gaia_activity_chip.dart';
 import 'package:voyager/features/gaia/companion/gaia_card_view.dart';
+import 'package:voyager/features/gaia/companion/gaia_compacting.dart';
 import 'package:voyager/features/gaia/companion/gaia_memory_card.dart';
 import 'package:voyager/features/gaia/companion/gaia_markdown.dart';
 import 'package:voyager/features/gaia/companion/gaia_orb_materials.dart';
@@ -845,6 +846,10 @@ class GaiaTranscriptMessage extends ConsumerWidget {
                     Navigator.of(context).popUntil((route) => route.isFirst);
                   },
                 ),
+              ),
+              GaiaCompactPart() => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: GaiaCompactChip(part: part),
               ),
               GaiaCardPart() when part.id == openCard?.id => GaiaCardView(
                 card: part,

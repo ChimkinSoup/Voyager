@@ -112,6 +112,8 @@ void main() {
     expect(find.widgetWithText(TextField, 'Add subtask'), findsOneWidget);
   });
 
+  // This and the narrowest-width test are the desktop row: on Android, Reset
+  // goes under the date when the two don't fit (BUG-450).
   testWidgets('reset sits at the right edge with repeat beside the pill', (
     tester,
   ) async {
@@ -144,7 +146,7 @@ void main() {
     // All three share the row.
     expect((pill.center.dy - repeat.center.dy).abs(), lessThan(24));
     expect((reset.center.dy - repeat.center.dy).abs(), lessThan(24));
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('the repeat toggle is present with no due date, reset is not', (
     tester,
@@ -185,5 +187,5 @@ void main() {
       tester.getRect(find.byIcon(PhosphorIconsRegular.repeat)).right,
       lessThanOrEqualTo(reset.left + 1),
     );
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }

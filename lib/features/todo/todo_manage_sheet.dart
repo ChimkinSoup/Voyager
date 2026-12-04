@@ -96,6 +96,9 @@ class _TodoListManageDialogState extends ConsumerState<_TodoListManageDialog> {
     );
     await ref.read(todoRepositoryProvider).upsertList(list);
     ref.read(remoteSyncServiceProvider).pushTodoList(list);
+    // Its Settings, a step away in this dialog, waits for the list to be in
+    // the provider (BUG-452).
+    ref.invalidate(todoListsProvider);
     _createdListId = list.id;
     await _reload();
   }

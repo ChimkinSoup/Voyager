@@ -2,13 +2,15 @@ import 'dart:async';
 import 'dart:math' show max;
 import 'dart:ui' show lerpDouble;
 
-import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, listEquals, precisionErrorTolerance;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/sound/app_sounds.dart';
 import 'package:voyager/core/constants/calendar_constants.dart';
 import 'package:voyager/core/dev/dev_flags.dart';
@@ -27,12 +29,14 @@ import 'package:voyager/domain/services/calendar_recurrence_editing.dart';
 import 'package:voyager/core/widgets/context_menu.dart';
 import 'package:voyager/core/widgets/glass_button.dart';
 import 'package:voyager/core/widgets/scope_switcher.dart';
+import 'package:voyager/core/widgets/voyager_scroll_view.dart';
 import 'package:voyager/core/widgets/voyager_toast.dart';
 import 'package:voyager/domain/models/calendar_models.dart';
 import 'package:voyager/domain/models/enums.dart';
 import 'package:voyager/domain/models/settings_models.dart';
 import 'package:voyager/domain/models/todo_models.dart';
 import 'package:voyager/core/widgets/contextual_popover.dart';
+import 'package:voyager/features/calendar/calendar_edit_draft.dart';
 import 'package:voyager/features/calendar/calendar_event_panel.dart';
 import 'package:voyager/features/calendar/calendar_grid.dart';
 import 'package:voyager/features/calendar/calendar_keyboard_shortcuts.dart';
@@ -59,6 +63,9 @@ import 'package:voyager/features/todo/todo_list_actions.dart';
 /// style, so the whole closed trigger is ~125px; the rest is headroom
 /// for user-named calendars. Anything longer ellipsises in place.
 const double _calendarScopeSlotWidth = 170;
+
+/// The largest text the toolbar's fixed-height controls hold.
+const double _maxToolbarTextScale = 1.3;
 
 /// Shared [DateFormat] instance — avoids repeated allocation on every build.
 final _mmmmFormat = DateFormat.MMMM();
@@ -132,6 +139,11 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
   /// second chance at it — see [_applySavedCalendarPreferences].
   bool _appliedSavedCalendarView = false;
 
+  /// The default calendar the saved view was applied with, and whether the
+  /// user has picked a view here since — see [_followChangedDefaultCalendar].
+  String? _appliedDefaultCalendarId;
+  bool _userChoseView = false;
+
   _CalendarSidebarKind _sidebarKind = _CalendarSidebarKind.none;
   CalendarEvent? _sidebarEvent;
 
@@ -197,6 +209,13 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
   // (year or month view) and refreshed on resize. All tap handlers read from
   // here; no render-object measurement at animation time.
   CalendarLayoutCache? _layoutCache;
+
+  /// Where the year grid is scrolled to, on a screen too small to show all
+  /// twelve months; 0 wherever they fit.
+  double _yearScrollOffset = 0;
+
+  /// Scrolls the whole page where the calendar can't get its minimum height.
+  final _pageScrollController = ScrollController();
 
   // Month ↔ week morph state.
   late final AnimationController _weekMorphController;
@@ -297,6 +316,15 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
       ref.read(calendarsProvider).valueOrNull,
     );
     _ensureDefaultCalendar();
+    // Edits a killed process left unsaved, ready for the event they belong
+    // to (BUG-623).
+    if (isAndroid) {
+      unawaited(
+        loadCalendarEditDraft(
+          ProviderScope.containerOf(context, listen: false),
+        ),
+      );
+    }
   }
 
   /// Reopens the default calendar if one is set, otherwise the calendar the
@@ -319,6 +347,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
         // A default replaces the whole "reopen where you left off" restore,
         // as the To-Do and Journal defaults do.
         _appliedSavedCalendarView = true;
+        _appliedDefaultCalendarId = defaultId;
         _lastSpecificCalendarId = defaultId;
         _selectedCalendarId = defaultId;
         return;
@@ -346,15 +375,44 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
     AppSettings? settings,
     List<Calendar>? calendars,
   ) {
-    if (_appliedSavedCalendarView || settings == null) return;
+    if (settings == null) return;
     final before = _selectedCalendarId;
-    _restoreSavedCalendarView(settings, calendars);
+    if (_appliedSavedCalendarView) {
+      _followChangedDefaultCalendar(settings, calendars);
+    } else {
+      _restoreSavedCalendarView(settings, calendars);
+    }
     // This build already watched the events of the calendar it started on.
     if (_selectedCalendarId != before) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) setState(() {});
       });
     }
+  }
+
+  /// Opens into a default calendar that arrived after the saved view was
+  /// applied — the pull of a cold sign-in, or another device setting one — as
+  /// long as the user hasn't chosen a view here since (BUG-611).
+  void _followChangedDefaultCalendar(
+    AppSettings settings,
+    List<Calendar>? calendars,
+  ) {
+    final defaultId = settings.defaultCalendarId;
+    if (_userChoseView ||
+        defaultId == null ||
+        defaultId == _appliedDefaultCalendarId ||
+        // The user is already working here.
+        _sidebarKind != _CalendarSidebarKind.none ||
+        _isZooming ||
+        _isWeekMorphing) {
+      return;
+    }
+    // The pull can write the setting before the calendar itself; wait for a
+    // later build that has it.
+    if (calendars == null || !calendars.any((c) => c.id == defaultId)) return;
+    _appliedDefaultCalendarId = defaultId;
+    _lastSpecificCalendarId = defaultId;
+    _selectedCalendarId = defaultId;
   }
 
   Future<void> _persistCalendarView() async {
@@ -548,6 +606,14 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
       fullWeekdayStyle: full,
       weekWeekdayStyle: weekdayStyle,
     );
+    // Year's toolbar can take a line more than Month's, so the area the zoom
+    // out was scrolled for shrinks as it ends.
+    if (_mode == CalendarViewMode.year) {
+      _yearScrollOffset = _layoutCache!.yearScrollShowing(
+        _monthTargetForYear(_focused.year).month,
+        _yearScrollOffset,
+      );
+    }
   }
 
   void _startMorphAnimation({
@@ -612,7 +678,8 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
       rect: rect,
       event: event,
       date: day ?? _focused,
-      focusTitle: focusTitle,
+      // On a phone focus means the keyboard, over an event opened to look at.
+      focusTitle: focusTitle && (event == null || !isAndroid),
       timedByDefault: timedByDefault,
       draft: draft,
     );
@@ -662,6 +729,8 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
     final sharesDraft =
         event == null &&
         (draft != null || container.read(calendarCaptureDraftProvider) == null);
+    // A new event written while the app was away, until it is saved for real.
+    String? backgroundSavedId;
     await showContextualPopoverAt(
       context: context,
       targetRect: rect,
@@ -684,7 +753,14 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
           onDraft: sharesDraft
               ? (d) => storeCalendarCaptureDraft(container, d)
               : null,
+          onBackgrounded: event == null && isAndroid
+              ? (data) {
+                  backgroundSavedId = data['id'] as String;
+                  unawaited(_writeNewEvent(container, data));
+                }
+              : null,
           onSave: (data) {
+            backgroundSavedId = null;
             // Close popup first so the user sees immediate feedback, then
             // persist asynchronously.
             if (Navigator.of(ctx).canPop()) Navigator.of(ctx).pop();
@@ -701,12 +777,52 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
     );
     // Popup closed for any reason (save, cancel, barrier tap).
     if (mounted && generation == _popupGeneration) _resetSidebar();
+    // Closed without a save: the copy written in the background goes too.
+    if (backgroundSavedId case final id?) {
+      await _newEventWrites;
+      await container.read(calendarRepositoryProvider).softDeleteEvent(id);
+      container.invalidate(calendarEventsProvider);
+    }
+  }
+
+  /// The last [_writeNewEvent], which the next one waits for.
+  Future<void> _newEventWrites = Future.value();
+
+  /// Writes a new event from its panel's payload, over the row the panel
+  /// already wrote if the app went to the background meanwhile (BUG-610).
+  Future<void> _writeNewEvent(
+    ProviderContainer container,
+    Map<String, dynamic> data,
+  ) {
+    return _newEventWrites = _newEventWrites.catchError((_) {}).then((_) async {
+      final repo = container.read(calendarRepositoryProvider);
+      final row = newCalendarEventFromPanel(data);
+      final written = await repo.getEvent(row.id);
+      await repo.upsertEvent(
+        written == null
+            ? row
+            : written.copyWith(
+                calendarId: row.calendarId,
+                title: row.title,
+                start: row.start,
+                end: row.end,
+                isFullDay: row.isFullDay,
+                colorValue: row.colorValue,
+                notes: row.notes,
+                recurrence: row.recurrence,
+              ),
+      );
+      container.invalidate(calendarEventsProvider);
+    });
   }
 
   /// Records [ctx] as the open editor's, for [_closeOpenPopup].
+  ///
+  /// Scrolls, for a panel taller than the room above a phone's keyboard
+  /// (BUG-605).
   Widget _popupContextFor(BuildContext ctx, Widget panel) {
     _popupContext = ctx;
-    return panel;
+    return VoyagerScrollView(child: panel);
   }
 
   /// Closes the editor open over the page, if any, as a click outside it
@@ -918,6 +1034,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
     }
 
     final occurrenceDay = _sidebarOccurrenceDay;
+    final container = ProviderScope.containerOf(context, listen: false);
     final repo = ref.read(calendarRepositoryProvider);
     // Re-read: the row may have been marked done from the open panel, and
     // rebuilding from the copy the panel opened with would undo that. A
@@ -1016,8 +1133,12 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
         !event.recurrence.repeats ||
         event.isRecurrenceOverride ||
         occurrenceDay == null) {
-      await repo.upsertEvent(edited);
-      ref.invalidate(calendarEventsProvider);
+      if (event == null) {
+        await _writeNewEvent(container, result);
+      } else {
+        await repo.upsertEvent(edited);
+        ref.invalidate(calendarEventsProvider);
+      }
       ref.read(appSoundsProvider).play(AppSound.saved);
       resetSidebar();
       return;
@@ -1406,6 +1527,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
       _isWeekMorphing = false;
       _weekMorphForward = true;
       _clearWeekMorphCache();
+      _userChoseView = true;
       if (!shownHere) _selectedCalendarId = null;
       _dayViewDate = null;
       _mode = CalendarViewMode.month;
@@ -1569,6 +1691,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
   /// [_lastSpecificCalendarId] is kept across the all-view so leaving it — and
   /// filing a new event from inside it — has a calendar to fall back on.
   void _selectCalendarFromSwitcher(String? calendarId) {
+    _userChoseView = true;
     setState(() {
       _selectedCalendarId = calendarId;
       if (calendarId != null) _lastSpecificCalendarId = calendarId;
@@ -1579,6 +1702,8 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
   /// The gear beside the switcher: create, rename, recolour and delete
   /// calendars, all in one dialog rather than a menu nested in the picker.
   Future<void> _openCalendarManageSheet() async {
+    // Setting a default there is for the next launch, not this view.
+    _userChoseView = true;
     final createdId = await showCalendarManageSheet(context, ref);
     if (!mounted) return;
     final calendars = await ref.read(calendarsProvider.future);
@@ -1710,6 +1835,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
     _zoomController.dispose();
     _weekMorphController.dispose();
     _weekTimelineScrollController.dispose();
+    _pageScrollController.dispose();
     _eventTapState.dispose();
     super.dispose();
   }
@@ -1978,16 +2104,16 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
       return;
     }
 
-    final idx = morphMonth.month - 1;
-    final morphTileRect = cache.tileBounds[idx];
+    _yearScrollOffset = cache.yearScrollShowing(
+      morphMonth.month,
+      _yearScrollOffset,
+    );
+    final (bounds: morphTileRect, cells: destRects, zoom: zoomMatrix) = cache
+        .yearTile(morphMonth.month, _yearScrollOffset);
     final sourceRects = cache.destRects;
-    final destRects = cache.tileSourceRects[idx];
     final areaSize = cache.areaSize;
 
-    _yearMatrixTween = Matrix4Tween(
-      begin: cache.tileZoomMatrices[idx],
-      end: Matrix4.identity(),
-    );
+    _yearMatrixTween = Matrix4Tween(begin: zoomMatrix, end: Matrix4.identity());
 
     final generation = _prepareMorphSession();
     _zoomController.duration = _chainedMorphDuration;
@@ -2151,10 +2277,8 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
     if (cache == null) return false;
 
     final morphMonth = DateTime(month.year, month.month, 1);
-    final idx = morphMonth.month - 1;
-    final morphTileRect = cache.tileBounds[idx];
-    final sourceRects = cache.tileSourceRects[idx];
-    final zoomMatrixEnd = cache.tileZoomMatrices[idx];
+    final (bounds: morphTileRect, cells: sourceRects, zoom: zoomMatrixEnd) =
+        cache.yearTile(morphMonth.month, _yearScrollOffset);
     final destRects = cache.destRects;
     final areaSize = cache.areaSize;
 
@@ -2349,16 +2473,16 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
     final cache = _layoutCache;
     if (cache == null) return false;
 
-    final idx = morphMonth.month - 1;
-    final morphTileRect = cache.tileBounds[idx];
+    _yearScrollOffset = cache.yearScrollShowing(
+      morphMonth.month,
+      _yearScrollOffset,
+    );
+    final (bounds: morphTileRect, cells: destRects, zoom: zoomMatrix) = cache
+        .yearTile(morphMonth.month, _yearScrollOffset);
     final sourceRects = cache.destRects;
-    final destRects = cache.tileSourceRects[idx];
     final areaSize = cache.areaSize;
 
-    _yearMatrixTween = Matrix4Tween(
-      begin: cache.tileZoomMatrices[idx],
-      end: Matrix4.identity(),
-    );
+    _yearMatrixTween = Matrix4Tween(begin: zoomMatrix, end: Matrix4.identity());
 
     final generation = _prepareMorphSession();
 
@@ -2620,7 +2744,25 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
       highlightedWeekStart: highlightedWeekStart,
       weekHighlightOpacity: weekHighlightOpacity,
       weekEntryFadeEnabled: weekEntryFadeEnabled,
+      yearScrollOffset: _yearScrollOffset,
+      onYearScrolled: (offset) => _yearScrollOffset = offset,
     );
+  }
+
+  /// Carries a drag past the end of the year grid on to the page, which has no
+  /// other bare spot to drag when the grid fills a short screen.
+  bool _scrollPageOnOverscroll(OverscrollNotification notification) {
+    if (notification.metrics.axis == Axis.vertical &&
+        _pageScrollController.hasClients) {
+      final position = _pageScrollController.position;
+      position.jumpTo(
+        (position.pixels + notification.overscroll).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+    }
+    return false;
   }
 
   /// Inactive month rows (5 of 6) for the week morph — no card, no chrome.
@@ -3110,6 +3252,184 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
 
     const indicators = <CalendarDayIndicator>[];
 
+    // Groups rather than one Row: when a narrow window cannot hold them on one
+    // line (a half-screen snap), the right-hand ones drop to lines of their
+    // own instead of overflowing.
+    final toolbar = _CalendarToolbar(
+      children: [
+        // A Wrap, so on a phone the calendar picker drops below
+        // the view switch instead of overflowing (BUG-390).
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            _buildViewModeSelector(
+              weekStartsMonday,
+              accentColor: calendarAccentColor,
+            ),
+            _buildGoToTodayButton(weekStartsMonday),
+            const SizedBox(width: 8),
+            _buildCalendarSelector(context, calendars),
+          ],
+        ),
+        // Stays put whichever period is on screen, so paging
+        // ahead still shows where "now" is.
+        // A faint accent wash at the toolbar controls' height and
+        // corner radius, so it reads as one of them.
+        Container(
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            color: Theme.of(
+              context,
+            ).colorScheme.primary.withValues(alpha: 0.12),
+            border: Border.all(
+              color: Theme.of(
+                context,
+              ).colorScheme.primary.withValues(alpha: 0.35),
+            ),
+            borderRadius: BorderRadius.circular(VoyagerTheme.fieldRadius),
+          ),
+          // Hugs the text; an aligned Container would take the
+          // whole toolbar width.
+          child: Center(
+            widthFactor: 1,
+            child: Text(
+              _todayFormat.format(today),
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                // Darkened in light like Add event's label
+                // (BUG-214).
+                color: themedLabelInk(
+                  Theme.of(context),
+                  Theme.of(context).colorScheme.primary,
+                ),
+              ),
+            ),
+          ),
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (ref
+                .watch(devSettingsProvider)
+                .showCalendarInstantViewSwitch) ...[
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Instant Switch:',
+                    style: TextStyle(fontSize: 10, color: Colors.grey),
+                  ),
+                  const SizedBox(width: 4),
+                  GlassButton(
+                    onPressed: () => _instantSwitchToWeekView(weekStartsMonday),
+                    label: 'W',
+                    dense: true,
+                  ),
+                  const SizedBox(width: 4),
+                  GlassButton(
+                    onPressed: () =>
+                        _instantSwitchToMonthView(weekStartsMonday),
+                    label: 'M',
+                    dense: true,
+                  ),
+                  const SizedBox(width: 4),
+                  GlassButton(
+                    onPressed: _instantSwitchToYearView,
+                    label: 'Y',
+                    dense: true,
+                  ),
+                ],
+              ),
+              const SizedBox(width: 8),
+            ],
+            if (_isWeekMorphing)
+              _buildMorphFocusHeader(context, weekStartsMonday)
+            else if (_mode != CalendarViewMode.month && _dayViewDate == null)
+              _buildFocusHeader(context, weekStartsMonday),
+            const SizedBox(width: 8),
+          ],
+        ),
+        // Outlined in the view selector's style rather than a
+        // filled plate, so it sits with the rest of the
+        // toolbar; tinted like the selected calendar.
+        Builder(
+          key: _addEventButtonKey,
+          builder: (_) => ExcludeFocus(
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                // Light darkens a pale tint to read on cream
+                // (BUG-214).
+                foregroundColor: themedLabelInk(
+                  Theme.of(context),
+                  calendarAccentColor ?? Theme.of(context).colorScheme.primary,
+                ),
+                elevation: 0,
+                // The view selector's height.
+                fixedSize: const Size.fromHeight(34),
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(VoyagerTheme.fieldRadius),
+                ),
+              ),
+              onPressed: _addEvent,
+              icon: const Icon(PhosphorIconsRegular.plus, size: 16),
+              label: const Text('Add event'),
+            ),
+          ),
+        ),
+      ],
+    );
+    final area = eventsAsync.when(
+      data: (events) {
+        final rawTodos = todosAsync.valueOrNull ?? const <CalendarTodoMarker>[];
+        final showTodos =
+            _selectedCalendarId == null ||
+            _selectedCalendarId == defaultCalendarIdFor(calendars, settings);
+        final todos = showTodos ? rawTodos : const <CalendarTodoMarker>[];
+        final calendarEvents = _isWeekMorphing && _weekMorphEvents != null
+            ? _weekMorphEvents!
+            : _isZooming && _morphEvents != null
+            ? _morphEvents!
+            : events;
+        if (!_isZooming && !_isWeekMorphing) {
+          _latestEvents = events;
+          _latestIndicators = indicators;
+          _latestTodos = todos;
+        }
+        return CalendarEventTapScope(
+          tapState: _eventTapState,
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (event) {
+              _lastPointerDown = event.position;
+            },
+            child: NotificationListener<OverscrollNotification>(
+              onNotification: _scrollPageOnOverscroll,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  _refreshLayoutCache(constraints.biggest);
+                  return KeyedSubtree(
+                    key: _calendarAreaKey,
+                    child: _buildMainCalendar(
+                      events: calendarEvents,
+                      indicators: indicators,
+                      todoMarkers: todos,
+                      weekStartsMonday: weekStartsMonday,
+                      accentColor: calendarAccentColor,
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+      },
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => Center(child: Text('$e')),
+    );
+
     return CalendarKeyboardShortcuts(
       navigateLeftKey: settings.calendarNavigateLeftKey,
       navigateRightKey: settings.calendarNavigateRightKey,
@@ -3118,211 +3438,55 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
       child: Stack(
         children: [
           const Positioned(left: 0, top: 0, child: _EventPanelWarmup()),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Two groups rather than one Row: when a narrow window cannot
-                // hold both on one line (a half-screen snap), the right-hand
-                // group drops to a second line instead of overflowing.
-                _CalendarToolbar(
-                  children: [
-                    // A Wrap, so on a phone the calendar picker drops below
-                    // the view switch instead of overflowing (BUG-390).
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        _buildViewModeSelector(
-                          weekStartsMonday,
-                          accentColor: calendarAccentColor,
-                        ),
-                        _buildGoToTodayButton(weekStartsMonday),
-                        const SizedBox(width: 8),
-                        _buildCalendarSelector(context, calendars),
-                      ],
-                    ),
-                    // Stays put whichever period is on screen, so paging
-                    // ahead still shows where "now" is.
-                    // A faint accent wash at the toolbar controls' height and
-                    // corner radius, so it reads as one of them.
-                    Container(
-                      height: 34,
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      decoration: BoxDecoration(
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.primary.withValues(alpha: 0.12),
-                        border: Border.all(
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.primary.withValues(alpha: 0.35),
-                        ),
-                        borderRadius: BorderRadius.circular(
-                          VoyagerTheme.fieldRadius,
-                        ),
-                      ),
-                      // Hugs the text; an aligned Container would take the
-                      // whole toolbar width.
-                      child: Center(
-                        widthFactor: 1,
-                        child: Text(
-                          _todayFormat.format(today),
-                          style: Theme.of(context).textTheme.titleSmall
-                              ?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                // Darkened in light like Add event's label
-                                // (BUG-214).
-                                color: themedLabelInk(
-                                  Theme.of(context),
-                                  Theme.of(context).colorScheme.primary,
-                                ),
-                              ),
-                        ),
-                      ),
-                    ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (ref
-                            .watch(devSettingsProvider)
-                            .showCalendarInstantViewSwitch) ...[
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Text(
-                                'Instant Switch:',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: Colors.grey,
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              GlassButton(
-                                onPressed: () =>
-                                    _instantSwitchToWeekView(weekStartsMonday),
-                                label: 'W',
-                                dense: true,
-                              ),
-                              const SizedBox(width: 4),
-                              GlassButton(
-                                onPressed: () =>
-                                    _instantSwitchToMonthView(weekStartsMonday),
-                                label: 'M',
-                                dense: true,
-                              ),
-                              const SizedBox(width: 4),
-                              GlassButton(
-                                onPressed: _instantSwitchToYearView,
-                                label: 'Y',
-                                dense: true,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(width: 8),
-                        ],
-                        if (_isWeekMorphing)
-                          _buildMorphFocusHeader(context, weekStartsMonday)
-                        else if (_mode != CalendarViewMode.month &&
-                            _dayViewDate == null)
-                          _buildFocusHeader(context, weekStartsMonday),
-                        const SizedBox(width: 8),
-                        // Outlined in the view selector's style rather than a
-                        // filled plate, so it sits with the rest of the
-                        // toolbar; tinted like the selected calendar.
-                        Builder(
-                          key: _addEventButtonKey,
-                          builder: (_) => ExcludeFocus(
-                            child: OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                // Light darkens a pale tint to read on cream
-                                // (BUG-214).
-                                foregroundColor: themedLabelInk(
-                                  Theme.of(context),
-                                  calendarAccentColor ??
-                                      Theme.of(context).colorScheme.primary,
-                                ),
-                                elevation: 0,
-                                // The view selector's height.
-                                fixedSize: const Size.fromHeight(34),
-                                visualDensity: VisualDensity.compact,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(
-                                    VoyagerTheme.fieldRadius,
-                                  ),
-                                ),
-                              ),
-                              onPressed: _addEvent,
-                              icon: const Icon(
-                                PhosphorIconsRegular.plus,
-                                size: 16,
-                              ),
-                              label: const Text('Add event'),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Expanded(
-                  child: eventsAsync.when(
-                    data: (events) {
-                      final rawTodos =
-                          todosAsync.valueOrNull ??
-                          const <CalendarTodoMarker>[];
-                      final showTodos =
-                          _selectedCalendarId == null ||
-                          _selectedCalendarId ==
-                              defaultCalendarIdFor(calendars, settings);
-                      final todos = showTodos
-                          ? rawTodos
-                          : const <CalendarTodoMarker>[];
-                      final calendarEvents =
-                          _isWeekMorphing && _weekMorphEvents != null
-                          ? _weekMorphEvents!
-                          : _isZooming && _morphEvents != null
-                          ? _morphEvents!
-                          : events;
-                      if (!_isZooming && !_isWeekMorphing) {
-                        _latestEvents = events;
-                        _latestIndicators = indicators;
-                        _latestTodos = todos;
-                      }
-                      return CalendarEventTapScope(
-                        tapState: _eventTapState,
-                        child: Listener(
-                          behavior: HitTestBehavior.translucent,
-                          onPointerDown: (event) {
-                            _lastPointerDown = event.position;
-                          },
-                          child: LayoutBuilder(
-                            builder: (context, constraints) {
-                              _refreshLayoutCache(constraints.biggest);
-                              return KeyedSubtree(
-                                key: _calendarAreaKey,
-                                child: _buildMainCalendar(
-                                  events: calendarEvents,
-                                  indicators: indicators,
-                                  todoMarkers: todos,
-                                  weekStartsMonday: weekStartsMonday,
-                                  accentColor: calendarAccentColor,
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      );
-                    },
-                    loading: () =>
-                        const Center(child: CircularProgressIndicator()),
-                    error: (e, _) => Center(child: Text('$e')),
+          // The calendar fills what the toolbar leaves, down to a minimum:
+          // below that (landscape, a small phone) the page scrolls (BUG-608).
+          CustomScrollView(
+            controller: _pageScrollController,
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.all(16),
+                sliver: SliverToBoxAdapter(
+                  // The controls are a fixed 34px tall.
+                  child: MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: _maxToolbarTextScale,
+                    child: toolbar,
                   ),
                 ),
-              ],
-            ),
+              ),
+              SliverLayoutBuilder(
+                builder: (context, constraints) {
+                  // Short by a rounding error, so a page that fits never has
+                  // an extent to scroll.
+                  final room =
+                      constraints.viewportMainAxisExtent -
+                      constraints.precedingScrollExtent -
+                      16 -
+                      precisionErrorTolerance;
+                  return SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    sliver: SliverToBoxAdapter(
+                      child: SizedBox(
+                        height: max(calendarMinAreaHeight, room),
+                        child: ScrollConfiguration(
+                          // Clamped, not bouncing, where the page scrolls too:
+                          // only then is a drag past the end reported, for
+                          // [_scrollPageOnOverscroll].
+                          behavior: ScrollConfiguration.of(context).copyWith(
+                            physics: room < calendarMinAreaHeight
+                                ? const ClampingScrollPhysics()
+                                : null,
+                          ),
+                          // Cells, labels and the view morphs are laid out from
+                          // text measured at its own size, in cells with no
+                          // room for a larger one (BUG-609).
+                          child: MediaQuery.withNoTextScaling(child: area),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
         ],
       ),
@@ -3415,7 +3579,7 @@ class CalendarLayoutCache {
     required this.areaSize,
     required this.tileBounds,
     required this.tileSourceRects,
-    required this.tileZoomMatrices,
+    required this.yearMaxScroll,
     required this.destRects,
     required this.monthCellRects,
     required this.weekColumnRects,
@@ -3435,8 +3599,34 @@ class CalendarLayoutCache {
   /// 42 source-cell [Rect]s inside each tile's [MonthDayGrid] (index = month−1).
   final List<List<Rect>> tileSourceRects;
 
-  /// Zoom [Matrix4] (tile → full area) for each of the 12 tiles.
-  final List<Matrix4> tileZoomMatrices;
+  /// How far the year grid scrolls: 0 where all twelve tiles fit the area.
+  final double yearMaxScroll;
+
+  /// Where [month]'s tile and its cells are with the year grid scrolled to
+  /// [scroll], and the zoom that takes the tile to the full area.
+  ({Rect bounds, List<Rect> cells, Matrix4 zoom}) yearTile(
+    int month,
+    double scroll,
+  ) {
+    final shift = Offset(0, -scroll.clamp(0.0, yearMaxScroll));
+    final bounds = tileBounds[month - 1].shift(shift);
+    return (
+      bounds: bounds,
+      cells: [for (final cell in tileSourceRects[month - 1]) cell.shift(shift)],
+      zoom: _zoomMatrixForTile(bounds, areaSize),
+    );
+  }
+
+  /// [current] if it shows all of [month]'s tile, else an offset that centres
+  /// it.
+  double yearScrollShowing(int month, double current) {
+    final tile = tileBounds[month - 1];
+    final offset = current.clamp(0.0, yearMaxScroll);
+    if (tile.top >= offset && tile.bottom <= offset + areaSize.height) {
+      return offset;
+    }
+    return (tile.center.dy - areaSize.height / 2).clamp(0.0, yearMaxScroll);
+  }
 
   /// 42 destination-cell [Rect]s for the full-screen month view.
   final List<Rect> destRects;
@@ -3468,12 +3658,6 @@ class CalendarLayoutCache {
         MorphDayEventStack.maxMonthEvents,
       )];
 
-  // Year-grid layout constants — must match _YearGrid.
-  static const _crossAxisCount = 3;
-  static const _rowCount = 4;
-  static const _crossAxisSpacing = 8.0;
-  static const _mainAxisSpacing = 6.0;
-
   /// Gap below weekday labels in week view — must match [calendarWeekHeaderGap].
   static const weekHeaderGap = calendarWeekHeaderGap;
 
@@ -3488,25 +3672,17 @@ class CalendarLayoutCache {
     required TextStyle fullWeekdayStyle,
     required TextStyle weekWeekdayStyle,
   }) {
-    final tileW =
-        (areaSize.width - _crossAxisSpacing * (_crossAxisCount - 1)) /
-        _crossAxisCount;
-    final tileH =
-        (areaSize.height - _mainAxisSpacing * (_rowCount - 1)) / _rowCount;
+    final year = CalendarYearGridLayout.compute(
+      areaSize,
+      monthNameStyle: yearTileNameStyle,
+      weekdayStyle: compactWeekdayStyle,
+    );
 
     final tileBounds = <Rect>[];
     final tileSourceRects = <List<Rect>>[];
-    final tileZoomMatrices = <Matrix4>[];
 
     for (var i = 0; i < 12; i++) {
-      final col = i % _crossAxisCount;
-      final row = i ~/ _crossAxisCount;
-      final tileRect = Rect.fromLTWH(
-        col * (tileW + _crossAxisSpacing),
-        row * (tileH + _mainAxisSpacing),
-        tileW,
-        tileH,
-      );
+      final tileRect = year.tileRect(i);
       tileBounds.add(tileRect);
       tileSourceRects.add(
         _calendarWarmupSourceRects(
@@ -3515,7 +3691,6 @@ class CalendarLayoutCache {
           compactWeekdayStyle,
         ),
       );
-      tileZoomMatrices.add(_zoomMatrixForTile(tileRect, areaSize));
     }
 
     final destRects = MonthTitleHeader.dayCellRects(
@@ -3536,7 +3711,7 @@ class CalendarLayoutCache {
       areaSize: areaSize,
       tileBounds: tileBounds,
       tileSourceRects: tileSourceRects,
-      tileZoomMatrices: tileZoomMatrices,
+      yearMaxScroll: year.maxScroll,
       destRects: destRects,
       monthCellRects: destRects,
       weekColumnRects: weekColumnRects,
@@ -3762,6 +3937,7 @@ class _MorphProgress extends InheritedWidget {
     required this.monthMorphEventMetrics,
     required this.chainedYearWeekTransition,
     required this.yearEventDotsOpacity,
+    required this.monthNumbersAtStart,
     this.accentColor,
     required super.child,
   });
@@ -3783,6 +3959,9 @@ class _MorphProgress extends InheritedWidget {
 
   /// Fades year-tile event dots in/out during chained week↔year zoom.
   final double yearEventDotsOpacity;
+
+  /// Whether the month end's cells are [calendarMonthCellIsNarrow].
+  final bool monthNumbersAtStart;
 
   /// Selected calendar's color; falls back to the theme accent when null.
   final Color? accentColor;
@@ -3882,6 +4061,7 @@ class _MorphAnimationLayerState extends State<_MorphAnimationLayer> {
   late final String _monthName;
   late final double _navCenterYBegin;
   late final double _navCenterYEnd;
+  late final bool _monthNumbersAtStart;
 
   @override
   void initState() {
@@ -3902,6 +4082,10 @@ class _MorphAnimationLayerState extends State<_MorphAnimationLayer> {
     final monthCellRects = widget.morphReverse
         ? widget.sourceRects
         : widget.destRects;
+
+    _monthNumbersAtStart = calendarMonthCellIsNarrow(
+      calendarMonthCellLayoutWidth(monthCellRects.first.width),
+    );
 
     _sourceWeekdayRect = MorphWeekdayHeader.rowRectFromDayCells(
       tileCellRects,
@@ -4036,6 +4220,7 @@ class _MorphAnimationLayerState extends State<_MorphAnimationLayer> {
               monthMorphEventMetrics: widget.monthMorphEventMetrics,
               chainedYearWeekTransition: widget.chainedYearWeekTransition,
               yearEventDotsOpacity: yearEventDotsOpacity,
+              monthNumbersAtStart: _monthNumbersAtStart,
               accentColor: widget.accentColor,
               child: Stack(
                 fit: StackFit.expand,
@@ -4206,7 +4391,7 @@ class _MorphCell extends StatelessWidget {
   }
 
   // Cell margin (creates the gap between adjacent cells).
-  static const _compactCellMargin = 0.5; // compact.cellMargin.top
+  static const _compactCellMargin = 0.0; // compact.cellMargin.top
   static const _fullCellMargin = 1.0; // full.cellMargin.top
   // Cell padding (inset inside the border, before the day number).
   static final _compactCellPadding = MonthDayCellStyle.compact.cellPadding;
@@ -4321,7 +4506,9 @@ class _MorphCell extends StatelessWidget {
 
               final cellAlignment = Alignment.lerp(
                 yearAlignment,
-                Alignment.topCenter,
+                progress.monthNumbersAtStart
+                    ? Alignment.topLeft
+                    : Alignment.topCenter,
                 styleT,
               )!;
 
@@ -4338,35 +4525,36 @@ class _MorphCell extends StatelessWidget {
                   children: [
                     Align(
                       alignment: yearAlignment,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: CalendarDayNumber(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CalendarDayNumber(
                               date: date,
                               month: month,
                               fontSize: MonthDayCellStyle.compact.fontSize,
                               mutedWhenAdjacent: !inMonth,
                               accentColor: progress.accentColor,
                             ),
-                          ),
-                          if (events.isNotEmpty) ...[
-                            const SizedBox(height: 1),
-                            Opacity(
-                              opacity: dotsOpacity.clamp(0.0, 1.0),
-                              child: CalendarDayEventDots(
-                                events: events
-                                    .where((e) => e != null)
-                                    .cast<CalendarEvent>()
-                                    .toList(),
-                                dotSize: MonthDayCellStyle.compact.eventDotSize,
-                                maxDots:
-                                    MonthDayCellStyle.compact.maxEventLines,
+                            if (events.isNotEmpty) ...[
+                              const SizedBox(height: 1),
+                              Opacity(
+                                opacity: dotsOpacity.clamp(0.0, 1.0),
+                                child: CalendarDayEventDots(
+                                  events: events
+                                      .where((e) => e != null)
+                                      .cast<CalendarEvent>()
+                                      .toList(),
+                                  dotSize:
+                                      MonthDayCellStyle.compact.eventDotSize,
+                                  maxDots:
+                                      MonthDayCellStyle.compact.maxEventLines,
+                                ),
                               ),
-                            ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
                     ?todoOverlay,
@@ -5171,17 +5359,18 @@ class _EventPanelWarmupState extends ConsumerState<_EventPanelWarmup> {
 }
 
 /// The toolbar: the left-hand group, today's date centred on the page, and the
-/// right-hand group, in that order.
+/// right-hand pair of period switcher and "Add event", in that order.
 ///
 /// Centred on the page rather than in the gap between the groups, which are
 /// far from the same width — a [Wrap] would leave the date well off centre.
 /// Where the centre would overlap a group, the date slides along the gap
-/// instead. When a narrow window has no gap wide enough, the right-hand
-/// group drops to a second line, the date centred beside it, or below it when
-/// even that does not fit.
+/// instead. When a narrow window has no gap wide enough, the right-hand pair
+/// drops to a second line — one line each where a phone is too narrow for both
+/// (BUG-602) — with the date beside it, or below it when even that does not
+/// fit.
 class _CalendarToolbar extends MultiChildRenderObjectWidget {
   const _CalendarToolbar({required super.children})
-    : assert(children.length == 3);
+    : assert(children.length == 4);
 
   @override
   _RenderCalendarToolbar createRenderObject(BuildContext context) =>
@@ -5207,8 +5396,8 @@ class _RenderCalendarToolbar extends RenderBox
   @override
   void performLayout() {
     final width = constraints.maxWidth;
-    final [left, date, right] = getChildrenAsList();
-    for (final child in [left, date, right]) {
+    final [left, date, period, add] = getChildrenAsList();
+    for (final child in [left, date, period, add]) {
       child.layout(BoxConstraints(maxWidth: width), parentUsesSize: true);
     }
     final dateX = (width - date.size.width) / 2;
@@ -5226,18 +5415,33 @@ class _RenderCalendarToolbar extends RenderBox
       y += height + _runSpacing;
     }
 
-    final rightX = width - right.size.width;
+    final rightWidth = period.size.width + add.size.width;
+    final rightX = width - rightWidth;
     // Nudged off centre into the gap before the toolbar gives up a line.
     final gapStart = left.size.width + _gap;
     final gapEnd = rightX - _gap - date.size.width;
     if (gapStart <= gapEnd) {
-      line([(left, 0), (date, dateX.clamp(gapStart, gapEnd)), (right, rightX)]);
+      line([
+        (left, 0),
+        (date, dateX.clamp(gapStart, gapEnd)),
+        (period, rightX),
+        (add, rightX + period.size.width),
+      ]);
     } else {
       line([(left, 0)]);
-      if (right.size.width + _gap <= dateX) {
-        line([(right, 0), (date, dateX)]);
+      final List<(RenderBox, double)> last;
+      if (rightWidth <= width) {
+        last = [(period, 0), (add, period.size.width)];
       } else {
-        line([(right, 0)]);
+        line([(period, 0)]);
+        last = [(add, 0)];
+      }
+      final (end, endX) = last.last;
+      final dateStart = endX + end.size.width + _gap;
+      if (dateStart + date.size.width <= width) {
+        line([...last, (date, max(dateX, dateStart))]);
+      } else {
+        line(last);
         line([(date, dateX)]);
       }
     }

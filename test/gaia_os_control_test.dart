@@ -3007,20 +3007,21 @@ void main() {
         expect(result['front'], 'Real App: "Real App"');
       });
 
-      test("a URL's window is the browser's that opens its scheme", () async {
+      test("a URL's window is the browser's that opens its scheme, named by "
+          'the URL, not a title from before its page (BUG-597)', () async {
         const chrome = (
           hwnd: 60,
           pid: 60,
           exe: 'chrome',
           app: 'Google Chrome',
-          title: 'Example - Google Chrome',
+          title: 'Untitled - Google Chrome',
           console: false,
         );
         backend.handlers['https'] = (exe: 'chrome', appId: 'Chrome');
         backend.onLaunch = () =>
             backend.listed = [listed(stray), listed(chrome), listed(_target)];
         final result = await act('os_open', {'target': 'https://example.com'});
-        expect(result['front'], 'Google Chrome: "Example - Google Chrome"');
+        expect(result['front'], 'Google Chrome: "https://example.com"');
         // And a browser the user excluded is refused before it launches.
         backend.launched.clear();
         excluded = ['chrome'];
@@ -5959,6 +5960,46 @@ void main() {
         expect(typed, isEmpty);
       });
 
+      test('a typed pick that several options have inside, as "Asian" in '
+          'East, South and Southeast Asian, picks none of them, says so, and '
+          'takes the text out (BUG-598)', () async {
+        const races = ['East Asian', 'South Asian', 'Southeast Asian', 'White'];
+        backend.matches = [_field(type: 'ComboBox', text: '')];
+        backend.items = [];
+        var typed = '';
+        backend.onSend = () {
+          final last = backend.calls.last;
+          if (last.contains(const GaiaKeyEvent(0x56, up: false))) {
+            typed = backend.clipboard.last;
+          }
+          final backs = last
+              .where((e) => e == const GaiaKeyEvent(VK_BACK, up: false))
+              .length;
+          if (backs > 0) typed = typed.substring(0, typed.length - backs);
+          backend.matches = [_field(type: 'ComboBox', text: typed)];
+          backend.items = typed.isEmpty
+              ? races
+              : [
+                  for (final race in races)
+                    if (race.contains(typed)) race,
+                ];
+        };
+        final started = DateTime.now();
+        final result = await go('os_pick', {
+          'name': 'What is your race or ethnicity?',
+          'option': 'Asian',
+        });
+        expect(
+          result['stopped'],
+          contains('Several options have "Asian" in them, so none was picked'),
+        );
+        expect(result['stopped'], contains('"Southeast Asian"'));
+        expect(result['how'], isNull);
+        expect(typed, isEmpty);
+        // Not the wait for an option that might still show.
+        expect(DateTime.now().difference(started).inSeconds, lessThan(5));
+      });
+
       test('a multi-select whose choice shows as a chip before its input, as '
           "Greenhouse's on Lucid's page, took it (BUG-573)", () async {
         GaiaControlMatch chip(int left, int right) => (
@@ -6401,6 +6442,38 @@ void main() {
       ]);
       expect(backend.directs.first.$3, (x: 20, y: 910));
       expect(result['how'], contains('scrolled "Submit" into view'));
+    });
+
+    test('a choice in view that others out of view share the name of needs a '
+        'point; a button is the one in view', () async {
+      backend.matches = [
+        _field(type: 'Group', label: 'Is the sky blue?'),
+        _field(
+          type: 'Group',
+          top: 900,
+          offscreen: true,
+          label: 'Is grass red?',
+        ),
+      ];
+      await expectLater(
+        plan('os_click', {'name': 'b) False'}),
+        refused(
+          'Pass this name with x and y inside the one you mean. One out of '
+          "view is scrolled to, so don't scroll first.",
+        ),
+      );
+      final card = await plan('os_click', {
+        'name': 'b) False',
+        'x': 15,
+        'y': 15,
+      });
+      expect(stepsOf(card).single['resolved'], isTrue);
+      backend.matches = [
+        _field(type: 'Button'),
+        _field(type: 'Button', top: 900, offscreen: true),
+      ];
+      final button = await plan('os_click', {'name': 'Yes'});
+      expect(stepsOf(button).single['resolved'], isTrue);
     });
 
     test("a question's field just out of view, its Text and Group in it, as "
@@ -7006,19 +7079,49 @@ void main() {
         refused(
           'CheckBox labelled by "Are you a Canadian citizen? *" at 10,10; '
           'CheckBox labelled by "Do you need sponsorship? *" at 10,50. '
-          'Pass the label of the one you mean as its name',
+          'Pass the label of the one you mean as its name, with its type, or '
+          'this name with x and y inside it.',
         ),
       );
-      // With no labels, x and y; a type only where theirs differ (BUG-568).
+      // Not a group's, as a quiz's "a) True" under several questions: a click
+      // by the label would land on the question's text.
+      backend.matches = [
+        _field(type: 'Group', label: 'Is the sky blue?'),
+        _field(type: 'Group', top: 50, label: 'Is grass red?'),
+      ];
+      await expectLater(
+        plan('os_click', {'name': 'a) True'}),
+        refused(
+          'Group labelled by "Is grass red?" at 10,50. '
+          'Pass this name with x and y inside the one you mean.',
+        ),
+      );
+      // With no labels, x and y with the name, which a point alone is
+      // refused without in a routine (BUG-595); a type only where theirs
+      // differ (BUG-568).
       backend.matches = [_button(), _button(left: 50)];
       await expectLater(
         plan('os_click', {'name': 'Back', 'type': 'Button'}),
-        refused('Pass x and y inside the one you mean.'),
+        refused('Pass this name with x and y inside the one you mean.'),
       );
       backend.matches = [_button(), _field(type: 'Text', top: 50)];
       await expectLater(
         plan('os_click', {'name': 'Yes'}),
-        refused('Pass x and y inside the one you mean, or its type.'),
+        refused(
+          'Pass this name with its type, or with x and y inside the one you '
+          'mean.',
+        ),
+      );
+      // Of types all their own, by type, not by a label other controls may
+      // share, as Lyft's "Attach" and "Dropbox" both labelled "Resume/CV"
+      // (BUG-594).
+      backend.matches = [
+        _field(type: 'Button', label: 'Resume/CV'),
+        _field(type: 'Text', top: 50),
+      ];
+      await expectLater(
+        plan('os_click', {'name': 'Yes'}),
+        refused('Pass this name with its type'),
       );
     });
 
@@ -7440,6 +7543,23 @@ void main() {
       'PL/SQL (Programming Language) not checked',
     );
     expect(gaiaBestOption('C++', ['Symbian C++']), 'Symbian C++');
+  });
+
+  test('an option only inside several is none of them (BUG-598)', () {
+    const races = ['East Asian', 'South Asian', 'Southeast Asian', 'White'];
+    expect(gaiaBestOption('Asian', races), isNull);
+    expect(gaiaOptionsWith('Asian', races), [
+      'East Asian',
+      'South Asian',
+      'Southeast Asian',
+    ]);
+    // The one it starts, or the same text, still is.
+    expect(gaiaBestOption('East Asian', races), 'East Asian');
+    expect(
+      gaiaBestOption('Toronto', ['North Toronto', 'Toronto, ON, Canada']),
+      'Toronto, ON, Canada',
+    );
+    expect(gaiaBestOption('Asian', ['East Asian', 'White']), 'East Asian');
   });
 
   test('the same but for brackets, or for the option\'s own qualifier, beats '

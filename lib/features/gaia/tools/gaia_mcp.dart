@@ -599,7 +599,8 @@ const kGaiaToolDefinitions = <Map<String, Object?>>[
         'this before os_screenshot, and use it rather than a screenshot to '
         'check a value: its text is cheaper on every later turn than an '
         'image. A field with no name of its own, or sharing it with others, '
-        'shows the text by it as "labelled by", which steps take as its name. '
+        'shows the text by it as "labelled by", which steps take as its name, '
+        'with its type. '
         'Password, card and one-time code fields are never read. Refused for '
         'apps and sites the user has excluded, and unless "can see screen" is '
         'on for this chat. Asked about a list or a long page, read all of it: '
@@ -1005,7 +1006,8 @@ const _controlTarget = <String, Object?>{
     'description':
         "The control's name, as os_read_screen shows it. For one with no "
         'name, or sharing it with others (three checkboxes named Yes), its '
-        '"labelled by" text. A long name cut short with an ellipsis works as '
+        '"labelled by" text with its type, or for a Group or Text, its own '
+        'name with x and y. A long name cut short with an ellipsis works as '
         'shown.',
   },
   'type': {

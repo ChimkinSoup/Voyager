@@ -435,31 +435,51 @@ void main() {
       expect(turn.whereType<ClaudeTextDelta>(), isEmpty);
       final result = turn.whereType<ClaudeResult>().single;
       expect(
-        claudeCommandOutput(result.text, null),
+        claudeCommandOutput(result.text),
         startsWith('```\nReloaded skills:'),
       );
     });
 
     test('command output keeps its layout in a fence longer than its own', () {
       expect(
-        claudeCommandOutput('\n  Plan   12%\n  Week    3%\n\n', null),
+        claudeCommandOutput('\n  Plan   12%\n  Week    3%\n\n'),
         '```\n  Plan   12%\n  Week    3%\n```',
       );
-      expect(claudeCommandOutput('a ```` b', null), '`````\na ```` b\n`````');
+      expect(claudeCommandOutput('a ```` b'), '`````\na ```` b\n`````');
     });
 
-    test('/compact shows how far the session shrank', () {
+    test('/compact shows how far the session shrank as its part, with no '
+        'output of its own', () {
       final turn = _turns(events)[2];
       expect(turn.whereType<ClaudeTextDelta>(), isEmpty);
       final compacted = turn.whereType<ClaudeCompacted>().single;
-      expect(compacted.preTokens, isNotNull);
-      expect(compacted.postTokens, isNotNull);
-      expect(turn.whereType<ClaudeResult>().single.text, isEmpty);
+      final event = gaiaEventOf(compacted)! as GaiaCompacted;
+      expect(event.preTokens, compacted.preTokens);
+      expect(event.postTokens, compacted.postTokens);
+      expect(event.preTokens, isNotNull);
+      expect(event.postTokens, isNotNull);
+      final result = turn.whereType<ClaudeResult>().single;
+      expect(result.text, isEmpty);
+      expect(claudeCommandOutput(result.text), isEmpty);
+      // Saved with the reply, as it came.
+      final part = _build(turn).whereType<GaiaCompactPart>().single;
+      expect(part.preTokens, compacted.preTokens);
+      expect(part.postTokens, compacted.postTokens);
+      final back = GaiaPart.fromJson(part.toJson()) as GaiaCompactPart;
+      expect(back.preTokens, part.preTokens);
+      expect(back.postTokens, part.postTokens);
+    });
+
+    test('/compact reports when it starts and when it ends', () {
+      final turn = _turns(events)[2];
+      expect(turn.whereType<ClaudeCompacting>().map((e) => e.active), [
+        true,
+        false,
+      ]);
       expect(
-        claudeCommandOutput('', compacted),
-        matches(RegExp(r'^Compacted: [\d.]+k? → [\d.]+k? tokens\.$')),
+        gaiaEventOf(const ClaudeCompacting(active: true)),
+        isA<GaiaCompacting>().having((e) => e.active, 'active', isTrue),
       );
-      expect(claudeCommandOutput('', const ClaudeCompacted()), 'Compacted.');
     });
 
     test('blocked commands are caught by name or alias, at the start only', () {

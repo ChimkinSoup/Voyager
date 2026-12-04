@@ -39,6 +39,7 @@ import 'package:voyager/core/widgets/glass_button.dart';
 import 'package:voyager/core/widgets/voyager_dialog.dart';
 import 'package:voyager/core/theme/voyager_list_item_surface.dart';
 import 'package:voyager/core/theme/voyager_spacing.dart';
+import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/theme/voyager_menu_theme.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:voyager/core/widgets/confirm_dialog.dart';
@@ -3099,16 +3100,22 @@ class _JournalPageState extends ConsumerState<JournalPage> {
                                   // toggles are off.
                                   LayoutBuilder(
                                     builder: (context, constraints) {
+                                      // A pale journal colour on the light
+                                      // theme's cream read at 1.2:1 (BUG-424).
+                                      final controlInk = themedLabelInk(
+                                        Theme.of(context),
+                                        accentColor,
+                                      );
                                       final moodBar = <Widget>[
                                         Text(
                                           'Mood',
-                                          style: TextStyle(color: accentColor),
+                                          style: TextStyle(color: controlInk),
                                         ),
                                         const SizedBox(width: 12),
                                         Expanded(
                                           child: MoodGradientSlider(
                                             value: _mood,
-                                            accent: accentColor,
+                                            accent: controlInk,
                                             onChanged: (value) {
                                               setState(() {
                                                 _mood = value;
@@ -3135,7 +3142,7 @@ class _JournalPageState extends ConsumerState<JournalPage> {
                                             tooltip: 'Weather',
                                             icon: Icon(
                                               _weatherData(_weatherIcon),
-                                              color: accentColor,
+                                              color: controlInk,
                                             ),
                                             padding: EdgeInsets.zero,
                                             constraints: const BoxConstraints(
@@ -3232,7 +3239,7 @@ class _JournalPageState extends ConsumerState<JournalPage> {
                                                 _addImages(_selectedEntry!.id),
                                             icon: Icon(
                                               PhosphorIconsRegular.imageSquare,
-                                              color: accentColor,
+                                              color: controlInk,
                                             ),
                                           ),
                                           const SizedBox(width: 8),

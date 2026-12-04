@@ -15,6 +15,7 @@ import 'package:voyager/features/gaia/companion/gaia_button_studies.dart';
 import 'package:voyager/features/gaia/companion/gaia_calendar_draft.dart';
 import 'package:voyager/features/gaia/companion/gaia_card_view.dart';
 import 'package:voyager/features/gaia/companion/gaia_comet_studies.dart';
+import 'package:voyager/features/gaia/companion/gaia_compacting.dart';
 import 'package:voyager/features/gaia/companion/gaia_control_showcase.dart';
 import 'package:voyager/features/gaia/companion/gaia_memory_card.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
@@ -377,6 +378,41 @@ class _DebugMenuState extends State<_DebugMenu> {
             ('Cut off, retried', '/cut'),
             ('May be incomplete', '/incomplete'),
             ('Gave up', '/gaveup'),
+          ])
+            GaiaButton(
+              label: label,
+              onPressed: debug.scriptedReplies && !controller.currentRunning
+                  ? () {
+                      Navigator.of(context).pop();
+                      controller.send(command);
+                    }
+                  : null,
+            ),
+        ],
+      ),
+      heading('Compaction'),
+      Text(
+        "Stardust alone, with each way it can hand over to the result, "
+        'cycling live. Click one to use it. The buttons play it in the open '
+        'chat, as /compact and as an auto-compaction mid-reply. They need '
+        'scripted replies.',
+        style: muted,
+      ),
+      const SizedBox(height: 8),
+      _CompactPreview(
+        picked: debug.compactLook == GaiaCompactLook.stardustAlone
+            ? debug.compactEnding
+            : null,
+        onPick: (ending) => unawaited(debug.setCompactEnding(ending)),
+      ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final (label, command) in const [
+            ('/compact', '/compacting'),
+            ('Mid-reply', '/compacting2'),
           ])
             GaiaButton(
               label: label,
@@ -2194,4 +2230,128 @@ class _GaiaOrbMessagePreviewState extends State<GaiaOrbMessagePreview> {
       borderRadius: BorderRadius.circular(height / 2),
     ),
   );
+}
+
+/// Stardust alone with every [GaiaCompactEnding] at once, each cycling from
+/// compacting to the line that replaces it, so the endings are compared
+/// without leaving the menu. A row picks its ending.
+class _CompactPreview extends StatefulWidget {
+  const _CompactPreview({required this.picked, required this.onPick});
+
+  /// Null when another look is in use.
+  final GaiaCompactEnding? picked;
+  final ValueChanged<GaiaCompactEnding> onPick;
+
+  @override
+  State<_CompactPreview> createState() => _CompactPreviewState();
+}
+
+class _CompactPreviewState extends State<_CompactPreview> {
+  Timer? _next;
+  var _done = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _schedule();
+  }
+
+  /// Straight to the other half of the cycle, the timer starting over.
+  void _flip() {
+    _next?.cancel();
+    setState(() => _done = !_done);
+    _schedule();
+  }
+
+  void _schedule() {
+    // Scaled by [timeDilation] so slow animations get the whole ending.
+    _next = Timer(
+      (_done
+              ? const Duration(milliseconds: 3000)
+              : const Duration(seconds: 4)) *
+          timeDilation,
+      () {
+        if (!mounted) return;
+        setState(() => _done = !_done);
+        _schedule();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _next?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final result = theme.textTheme.bodyMedium;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GaiaButton(
+          label: _done ? 'Back to compacting' : 'Finish compacting',
+          onPressed: _flip,
+        ),
+        const SizedBox(height: 6),
+        for (final ending in GaiaCompactEnding.values)
+          Tooltip(
+            message: ending.description,
+            waitDuration: const Duration(milliseconds: 600),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: () => widget.onPick(ending),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(6),
+                  color: ending == widget.picked
+                      ? theme.colorScheme.primary.withValues(alpha: 0.12)
+                      : null,
+                ),
+                constraints: const BoxConstraints(minHeight: 36),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 84,
+                      child: Text(
+                        ending.label,
+                        style: theme.textTheme.labelMedium,
+                      ),
+                    ),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        // The result in the text style the arrival reads
+                        // its line height from.
+                        child: DefaultTextStyle.merge(
+                          style: result,
+                          child: _done
+                              ? GaiaCompactArrival(
+                                  play: true,
+                                  ending: ending,
+                                  child: const Text(
+                                    'Compacted: 21.1k → 3.6k tokens.',
+                                  ),
+                                )
+                              : GaiaCompactingLine(
+                                  look: GaiaCompactLook.stardustAlone,
+                                  style: style,
+                                ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }

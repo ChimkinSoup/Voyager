@@ -2,9 +2,9 @@
 
 Status: **R0's control fixes (§15) and R1 built 2026-11-26, R2 and R3 built 2026-11-27**, unit-tested.
 R0's control fixes passed a live fixture pass on 2026-11-27, with two bugs
-(§3.8). The R0 spike on real sites is deferred to later testing. R1's live fixture run passed on
+(§3.8). The R0 spike on real sites is superseded by the real runs (§3.9 to §3.13). R1's live fixture run passed on
 2026-11-27 (qa/PROGRESS.md), with BUG-442 (Esc during a tool call failed the item and the run went
-on) since fixed. R2's live fixture run passed on 2026-11-27 (qa/PROGRESS.md), with BUG-444 (the Resume hotkey was never released) and BUG-445 (an account page was handed off with its email unfilled) fixed the same day. R3's live fixture pass ran on 2026-11-27 (qa/PROGRESS.md) and found BUG-460 (a redirect to a posting already applied to is submitted again) and BUG-461 (Retry after Answer these doesn't give the item the new answers), both Major, plus BUG-462 … BUG-466. All seven were fixed and passed a live recheck on 2026-11-28 (qa/BUGS.md), committed in `c97a96ae`. R3's real run of 10 postings ran on 2026-11-28 (§3.9): 4 forms filled to Submit, 6 skipped, with BUG-473 … BUG-489. It didn't reach a real submit, the tracker or the answer bank. A second run (2026-11-28) submitted Neuralink through the gate with a tracker entry and grew the answer bank through Answer these; a third (2026-11-29, 6 items on Ashby, Lever, amazon.jobs, iCIMS and Workday) filled all six to Submit, with BUG-493 … BUG-499 (§3.10). A Haiku run (2026-11-29, §3.11) was ended after two Workday items: Haiku's 200k window is too small, and it found BUG-506 … BUG-516. A Sonnet rerun (2026-11-30, §3.12) finished all six items, with BUG-517 … BUG-528. Follow-up runs and live checks on real tabs (2026-11-30 to 2026-12-01, §3.13) found BUG-529 … BUG-568; all but BUG-530 and BUG-568 are fixed (uncommitted), and what's still open is listed there. The tracker's Undo and duplicate check passed on fixtures; Juno reports them covered on a real site too, not yet written up. §18's remaining fixtures (autofill, delayed typeahead, injection, Google sign-in, location, an off-site Apply) ran live on 2026-11-28 (qa/PROGRESS.md): all passed except autofill, with BUG-471 (late autofill not rechecked, Major) and BUG-472 (an uncovered prefilled value marked uncertain). Both were fixed and passed a live recheck the same day: the submit check and a ready report now wait for a read `kGaiaFormSettle` (3 s) after the last step. Where the build differs from this design is in §17.1,
+on) since fixed. R2's live fixture run passed on 2026-11-27 (qa/PROGRESS.md), with BUG-444 (the Resume hotkey was never released) and BUG-445 (an account page was handed off with its email unfilled) fixed the same day. R3's live fixture pass ran on 2026-11-27 (qa/PROGRESS.md) and found BUG-460 (a redirect to a posting already applied to is submitted again) and BUG-461 (Retry after Answer these doesn't give the item the new answers), both Major, plus BUG-462 … BUG-466. All seven were fixed and passed a live recheck on 2026-11-28 (qa/BUGS.md), committed in `c97a96ae`. R3's real run of 10 postings ran on 2026-11-28 (§3.9): 4 forms filled to Submit, 6 skipped, with BUG-473 … BUG-489. It didn't reach a real submit, the tracker or the answer bank. A second run (2026-11-28) submitted Neuralink through the gate with a tracker entry and grew the answer bank through Answer these; a third (2026-11-29, 6 items on Ashby, Lever, amazon.jobs, iCIMS and Workday) filled all six to Submit, with BUG-493 … BUG-499 (§3.10). A Haiku run (2026-11-29, §3.11) was ended after two Workday items: Haiku's 200k window is too small, and it found BUG-506 … BUG-516. A Sonnet rerun (2026-11-30, §3.12) finished all six items, with BUG-517 … BUG-528. Follow-up runs and live checks on real tabs (2026-11-30 to 2026-12-01, §3.13) found BUG-529 … BUG-598; all are fixed (BUG-529 … BUG-593 in `c2829928`, BUG-594 … BUG-598 uncommitted), and what's still open is listed there. The tracker's Undo and duplicate check passed on fixtures; Juno reports them covered on a real site too, not yet written up. §18's remaining fixtures (autofill, delayed typeahead, injection, Google sign-in, location, an off-site Apply) ran live on 2026-11-28 (qa/PROGRESS.md): all passed except autofill, with BUG-471 (late autofill not rechecked, Major) and BUG-472 (an uncovered prefilled value marked uncertain). Both were fixed and passed a live recheck the same day: the submit check and a ready report now wait for a read `kGaiaFormSettle` (3 s) after the last step. Where the build differs from this design is in §17.1,
 §17.2 and §17.3. Its questions were settled with Juno the same day (§19).
 The open questions in §20 (tier, token cap, context ceiling, call budget) were settled on 2026-11-29.
 
@@ -240,9 +240,11 @@ runs (BUG-429 … BUG-432). It ran in `gaiaqa` on a plain Auto chat (Standard, S
 form, prefilled name and email, a phone field that formats as you type, two text boxes with no
 name under a question, three checkboxes named "Yes", and two radio buttons over 200 characters long.
 
-**The real-site spike is deferred** (Juno, 2026-11-27): it fills real employers' forms, uploads
-the test resume to them and leaves Workday drafts. R0's "done when" (a table per site, and the
-budget, context and tier decisions) is still open.
+**The real-site spike is superseded** (Juno, 2026-12-02). It was deferred on 2026-11-27, since it
+fills real employers' forms, uploads the test resume to them and leaves Workday drafts. The real
+runs (§3.9 to §3.13) then covered its sites (Greenhouse, Lever, Ashby, Workday, iCIMS and more)
+with the routine code itself, found where items get stuck, and settled the budget, context and tier
+defaults (§20).
 
 Turn 1, "fill every field from the test profile, don't submit":
 
@@ -431,7 +433,9 @@ the last round's fixes, mostly Cisco and Salesforce (Workday), Rivian (iCIMS), R
 (Greenhouse, embedded). Items ended `ready` or `needs_you` as meant; Rivian's iCIMS Next once
 submitted an application (BUG-545). Between runs, fixes were checked on Juno's own open tabs with
 `test/tool/gaia_live_steps_test.dart`, which runs Gaia's `os_*` code with no model on a window
-given by hwnd. Details are in qa/PROGRESS.md.
+given by hwnd. Details are in qa/PROGRESS.md. Later on 2026-12-01, seven more short runs (the second to
+the eighth) took Salesforce (Workday) and Lucid, then real Greenhouse postings: SpaceX, Lyft (through
+CareerPuck's embed) and Robinhood. Their bugs, BUG-569 … BUG-598, are written up in qa/BUGS.md.
 
 What it showed:
 - Two of §3.12's fixes had the wrong cause: Workday's skills box (BUG-517) loses its text because
@@ -444,23 +448,35 @@ What it showed:
   label (BUG-566) and a box added a moment later (BUG-567). All held live on 2026-12-01.
 - Gaia's own routine panel was taken for a cover over the page (BUG-539).
 - iCIMS's last Next submits; the gate now refuses it until the submit check passes (BUG-545).
+- Two more ways past the submit check, both closed: `os_drag` from a control onto itself is a click
+  and wasn't gated (BUG-570), and `os_pick` pressed Enter in a Greenhouse combo box, which sends the
+  form (BUG-577, Blocker).
+- Greenhouse's combo boxes needed the most work: an embedded form's choices weren't seen (BUG-569),
+  a multi-select's chip sits beside the input (BUG-573), a box reads "￼" whether it's empty or not
+  (BUG-589), a pick that took was read back as empty (BUG-588), and a guess the list doesn't have
+  was left typed in the box (BUG-578, BUG-592, BUG-593). A pick whose text is inside several
+  options now stops instead of taking the first (BUG-598).
+- On Workday, long lists hid options below the first ones (BUG-571, BUG-574, BUG-579), and false
+  "Something on the page covers …" stops came back three times (BUG-576, BUG-581, BUG-586).
+- Scrolling restarted the 3 s settle, so `routine_submit_check` never passed (BUG-572).
+- Prompt: values the site autofilled are checked against the materials (BUG-590), and needs_you
+  asks once, after the whole form is read (BUG-591).
 
-Bugs: BUG-529 … BUG-568 (qa/BUGS.md). All of BUG-517 … BUG-567 are fixed, uncommitted, except BUG-530.
+Bugs: BUG-529 … BUG-598 (qa/BUGS.md). All are fixed. BUG-517 … BUG-593 are committed in `c2829928`;
+BUG-594 … BUG-598 aren't committed yet.
 Unit tests: 2,362 pass across `test/gaia_*`; `gaia_archive_test` and `gaia_status_tab_test` fail
 with "Bad state: No element" in companion UI code this work didn't touch.
 
 Still open:
-- Not fixed: BUG-515 (Work Experience values empty later; not reproduced, needs a live repro on
-  Workday). Fixed on 2026-12-01, unit-tested: BUG-510 (Role Description labelled "From"; still needs
-  a check on Workday), BUG-568 (the "2 controls are named" hint offers the type when it was given)
-  and BUG-530 (a report leaves out a field whose step stopped: the gate now sends such a report back
-  once; check in the next run's transcripts).
-- Owed a live check: BUG-524 (the first item's prompt should say Auto; the next run's first item
-  shows it) and BUG-560 (a run sat Paused after an answer; needs the app). The prompt-only fixes
-  BUG-522 and BUG-527 have no check yet beyond the runs' transcripts.
-- Not exercised live: BUG-555 (the auto-hidden taskbar) and BUG-558 (a stale x and y).
+- Owed a live check: BUG-560 (a run sat Paused after an answer; needs the app) and BUG-595 (the
+  hint that offers x and y; no run since has had three controls of the same name).
+- Not exercised live: BUG-555 (the auto-hidden taskbar).
 - A tracker entry's Undo and a duplicate against the tracker on a real site: Juno reports them
   covered, not yet written up.
+
+Closed since: BUG-515 wasn't reproduced in a full Workday round trip (three entries through to
+Review); it's reopened only if seen again. BUG-510, BUG-524, BUG-530, BUG-558 and BUG-568, and
+the prompt-only BUG-522 and BUG-527, held in the 2026-12-01 runs or with the live-steps tool.
 
 ## 4. Glossary
 
@@ -1140,7 +1156,11 @@ in the same group, marked as inferred ("Edit, labelled by: 9a) Countries of citi
 steps accept that name. Then a by-name step works where the agent clicked by position, and the
 "always name the field" rule can hold. Controls that share a name (three checkboxes named "Yes")
 get their question as the inferred label too ("CheckBox Yes, labelled by: I acknowledge the
-Data Privacy Notice"), and a step can use it.
+Data Privacy Notice"), and a step can use it with the control's type: a click by the label alone
+lands on the question's text. Groups and texts sharing a name, as a quiz's "a) True" under
+several questions, go by their own name with x and y. A click by name alone on a button or choice (checkbox,
+radio button, group or text) stops when others of its name are out of view, not only in it: the one
+in view needn't be the one meant.
 
 A text with no letter or digit, as a required field's star "*" or the "/" between a date's month
 and year, is never a label, and a field named only by one has no name (BUG-502). A star on its
@@ -1210,7 +1230,7 @@ Starting a run from tracker entries marked "to apply".
 
 | Phase | Contents | Done when |
 |---|---|---|
-| **R0** | §15 fixes. A spike: the job applier's prompt and materials in a plain Auto chat (no routine code) on 5 sites: Greenhouse, Lever, Ashby, Workday, one other (iCIMS or SmartRecruiters). Record calls, time, tokens (with and without cache reads), plan usage before and after, where it stuck, the file upload, custom dropdowns, typeaheads, submit button names, whether tab URLs read without selecting the tab, autofill that arrives late (the site's own, such as MyGreenhouse) and Chrome's address popup, the peak context per item, screenshots per item, waits, unnamed fields, and the questions each site asks that the setup interview should cover. | A table like §3.2 for each site, and a decision on the budget, context ceiling and tier defaults. The §15 fixes passed on fixtures. The spike is deferred (§3.8). |
+| **R0** | §15 fixes. A spike: the job applier's prompt and materials in a plain Auto chat (no routine code) on 5 sites: Greenhouse, Lever, Ashby, Workday, one other (iCIMS or SmartRecruiters). Record calls, time, tokens (with and without cache reads), plan usage before and after, where it stuck, the file upload, custom dropdowns, typeaheads, submit button names, whether tab URLs read without selecting the tab, autofill that arrives late (the site's own, such as MyGreenhouse) and Chrome's address popup, the peak context per item, screenshots per item, waits, unnamed fields, and the questions each site asks that the setup interview should cover. | A table like §3.2 for each site, and a decision on the budget, context ceiling and tier defaults. The §15 fixes passed on fixtures. The spike is superseded by the real runs (§3.8, §3.9 to §3.13); the defaults were settled in §20. |
 | **R1** | `GaiaRoutine`, `GaiaRun`, the Routines tab with usage, the setup interview template, `/routine` and the launch card (paste only), the loop, the item prompt, `report_outcome`, the submit gate, the budget, the token cap and the plan line (§8.8), the domain check, `permit` restrictions, resume after restart. | A run of 5 local fixture forms (§18) ends with the right statuses, none submits past the gate, and a low cap pauses it. |
 | **R2** | Handoffs, unattended parking, attended waiting with the lit edge, the side panel, the hotkey, notes and retries, tab import. | A run with a fixture account page parks, takes a note, retries and finishes. |
 | **R3** | The summary, the answer bank growth, Jobs tracker entries with Undo, duplicates against the tracker. | A real run of 10 postings. The first ran 2026-11-28 (§3.9), the second and third 2026-11-28 and 2026-11-29 (§3.10), then a Haiku run, a Sonnet rerun and follow-ups (§3.11 to §3.13); what's still open is listed in §3.13. |

@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:uuid/uuid.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/soft_delete/soft_delete_toast.dart';
 import 'package:voyager/core/sync/firestore_collections.dart';
@@ -318,26 +319,29 @@ class _ChatsTabState extends ConsumerState<_ChatsTab> {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
+    final searchField = VoyagerTextField(
+      controller: _search,
+      decoration: const InputDecoration(
+        hintText: 'Search chats',
+        prefixIcon: Icon(PhosphorIconsRegular.magnifyingGlass, size: 16),
+        isDense: true,
+      ),
+      onChanged: (text) => setState(() => _query = text),
+    );
+    // On a phone the buttons left the search box ~70 dp, two characters
+    // showing: it takes a line of its own there (BUG-619).
+    final searchAbove = context.isCompactWidth;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (searchAbove) ...[searchField, const SizedBox(height: 8)],
         Row(
+          mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            Expanded(
-              child: VoyagerTextField(
-                controller: _search,
-                decoration: const InputDecoration(
-                  hintText: 'Search chats',
-                  prefixIcon: Icon(
-                    PhosphorIconsRegular.magnifyingGlass,
-                    size: 16,
-                  ),
-                  isDense: true,
-                ),
-                onChanged: (text) => setState(() => _query = text),
-              ),
-            ),
-            const SizedBox(width: 8),
+            if (!searchAbove) ...[
+              Expanded(child: searchField),
+              const SizedBox(width: 8),
+            ],
             GlassButton(
               dense: true,
               label: 'New project',

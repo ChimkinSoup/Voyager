@@ -203,8 +203,8 @@ class GaiaMemories {
   /// out the memories its session was already given ([recalled]) and those
   /// its system prompt carries ([pinned]; null for those pinned now, as a
   /// new session's will). [message] is the user's own part of [text], for
-  /// the rare words (§4.3). [projectId] is the chat's project, for a new
-  /// chat not saved here yet.
+  /// the rare words and the topics it names (§4.3). [projectId] is the chat's
+  /// project, for a new chat not saved here yet.
   Future<GaiaRecall> recall(
     String chatId,
     String text, {
@@ -246,13 +246,20 @@ class GaiaMemories {
       for (final candidate in candidates)
         if (!given.contains(candidate.memory.id)) candidate,
     ];
+    final named = tree.named(message);
     return (
       picks: [
         for (final memory in gaiaRecallPicks(candidates, recalled: given))
           shown(memory),
       ],
       candidates: [for (final candidate in fresh) shown(candidate.memory)],
-      strong: fresh.map(gaiaRecallStrong).nonNulls.firstOrNull,
+      // A named topic only runs stage 2: what's in it isn't strong for that,
+      // or stage 1's own picks would be any five of its memories.
+      strong:
+          fresh.map(gaiaRecallStrong).nonNulls.firstOrNull ??
+          (fresh.any((c) => c.memory.topicIds.any(named.contains))
+              ? 'topic'
+              : null),
     );
   }
 
@@ -2725,7 +2732,7 @@ const kGaiaRecallRareWords = 2;
 /// A term is rare when at most this share of the memories hold it, or at most
 /// [_rareFloor] of them, so it still means something with few memories.
 const _rareShare = 0.1;
-const _rareFloor = 2;
+const _rareFloor = 5;
 
 /// Why a candidate counts as strong (§4.3), for the log: its strength, its
 /// rare words, or both. Null when it doesn't.
@@ -3128,6 +3135,18 @@ class GaiaTopicTree {
       }
     }
     return ids;
+  }
+
+  /// The topics [message] names, with every word of their name in it, and
+  /// those under them (GAIA_MEMORY_TOPICS_HLD.md §4.3).
+  Set<String> named(String message) {
+    final said = _recallTerms(message).toSet();
+    return {
+      for (final topic in _topics.values)
+        if (_recallTerms(topic.name) case final terms
+            when terms.isNotEmpty && said.containsAll(terms))
+          ...subtree(topic.id),
+    };
   }
 
   /// The topics [name] names, case aside: a name, or the end of a path such

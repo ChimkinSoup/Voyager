@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/layout/hover_inset.dart';
+import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/widgets/glass_button.dart';
 import 'package:voyager/core/widgets/voyager_dialog.dart';
 import 'package:voyager/core/widgets/voyager_scroll_view.dart';
@@ -99,6 +100,12 @@ class _JournalSettingsDialog extends ConsumerWidget {
     final accent = Color(
       journal.colorValue ?? theme.colorScheme.primary.toARGB32(),
     );
+    // A pale journal colour on the light theme's cream barely showed as the
+    // on switch or the selected segment's label, so there the colour, darkened
+    // until it reads, fills the track and the segment instead (BUG-599).
+    final isLight = theme.brightness == Brightness.light;
+    final ink = themedLabelInk(theme, accent);
+    final onInk = isLight ? theme.colorScheme.surface : accent;
     final defaultJournalId = settings?.defaultJournalId;
     final isDefault = defaultJournalId == journal.id;
     final currentDefault = defaultJournalId == null
@@ -127,7 +134,8 @@ class _JournalSettingsDialog extends ConsumerWidget {
             children: [
               _toggle(
                 context,
-                accent: accent,
+                thumb: onInk,
+                track: isLight ? ink : null,
                 title: 'Mood bar',
                 subtitle:
                     'Hiding it leaves the mood on each entry untouched — turn it '
@@ -138,7 +146,8 @@ class _JournalSettingsDialog extends ConsumerWidget {
               ),
               _toggle(
                 context,
-                accent: accent,
+                thumb: onInk,
+                track: isLight ? ink : null,
                 title: 'Weather',
                 value: journal.showWeather,
                 onChanged: (v) =>
@@ -146,7 +155,8 @@ class _JournalSettingsDialog extends ConsumerWidget {
               ),
               _toggle(
                 context,
-                accent: accent,
+                thumb: onInk,
+                track: isLight ? ink : null,
                 title: 'Quotes',
                 subtitle: globalQuotesOff
                     ? 'Quotes are off for every journal in Settings, so this has '
@@ -183,7 +193,12 @@ class _JournalSettingsDialog extends ConsumerWidget {
                       ),
                       ButtonSegment(
                         value: OnThisDayCadence.monthlyAndYearly,
-                        label: Text('Monthly + yearly', softWrap: false),
+                        // Two lines at phone width rather than clipped to
+                        // "Monthly" (BUG-427).
+                        label: Text(
+                          'Monthly + yearly',
+                          textAlign: TextAlign.center,
+                        ),
                       ),
                     ],
                     selected: {journal.onThisDayCadence},
@@ -192,8 +207,10 @@ class _JournalSettingsDialog extends ConsumerWidget {
                     // left "Monthly + yearly" a few pixels short of one line.
                     style: SegmentedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(horizontal: 4),
-                      selectedBackgroundColor: accent.withValues(alpha: 0.18),
-                      selectedForegroundColor: accent,
+                      selectedBackgroundColor: isLight
+                          ? ink
+                          : accent.withValues(alpha: 0.18),
+                      selectedForegroundColor: onInk,
                     ),
                     onSelectionChanged: (selection) => _saveJournal(
                       ref,
@@ -205,7 +222,8 @@ class _JournalSettingsDialog extends ConsumerWidget {
               const Divider(height: 24),
               _toggle(
                 context,
-                accent: accent,
+                thumb: onInk,
+                track: isLight ? ink : null,
                 title: 'Include in "All journals"',
                 subtitle:
                     'Off keeps these entries out of the combined list. They stay '
@@ -216,7 +234,8 @@ class _JournalSettingsDialog extends ConsumerWidget {
               ),
               _toggle(
                 context,
-                accent: accent,
+                thumb: onInk,
+                track: isLight ? ink : null,
                 title: 'Default view',
                 subtitle: isDefault
                     ? 'The journal page always opens here.'
@@ -243,7 +262,8 @@ class _JournalSettingsDialog extends ConsumerWidget {
 
   Widget _toggle(
     BuildContext context, {
-    required Color accent,
+    required Color thumb,
+    required Color? track,
     required String title,
     required bool value,
     required ValueChanged<bool> onChanged,
@@ -251,7 +271,8 @@ class _JournalSettingsDialog extends ConsumerWidget {
   }) {
     return SwitchListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: kHoverRowInset),
-      activeThumbColor: accent,
+      activeThumbColor: thumb,
+      activeTrackColor: track,
       title: Text(title),
       subtitle: subtitle == null
           ? null

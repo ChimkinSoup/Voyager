@@ -1200,10 +1200,14 @@ class GaiaOsControl {
         }
         // One out of view is scrolled to as it runs (GAIA_ROUTINES_HLD.md
         // §15.1).
-        final match = _matchOf(end, [
-          for (final match in _fieldsOf(end, await _matches(plan.window!, end)))
-            if (!match.offscreen) match,
-        ]);
+        final all = _fieldsOf(end, await _matches(plan.window!, end));
+        final match = _matchOf(
+          end,
+          _withTwins(end, all, [
+            for (final match in all)
+              if (!match.offscreen) match,
+          ]),
+        );
         end.resolved = match != null;
         end.match = match;
         if ((end.action == _Action.type || end.action == _Action.pick) &&
@@ -1313,6 +1317,39 @@ class GaiaOsControl {
         : fields;
   }
 
+  /// [shown], those of [all] in view, or with the one a click would take, a
+  /// choice others out of view share the name and type of, as a quiz's
+  /// "b) False" under several questions, all of those: the one in view needn't
+  /// be the one meant. Not a button: one repeated, as "Apply" at the top and
+  /// bottom of a form, does the same.
+  List<GaiaControlMatch> _withTwins(
+    _Step step,
+    List<GaiaControlMatch> all,
+    List<GaiaControlMatch> shown,
+  ) {
+    if (step.action != _Action.click || step.x != null) return shown;
+    final preferred = gaiaPreferredMatches(shown, field: false);
+    if (preferred.length != 1) return shown;
+    final one = preferred.single;
+    if (!one.exact ||
+        !const {
+          'CheckBox',
+          'RadioButton',
+          'Group',
+          'Text',
+        }.contains(one.type)) {
+      return shown;
+    }
+    final twins = [
+      for (final match in all)
+        if (match.exact &&
+            match.type == one.type &&
+            match.browserUi == one.browserUi)
+          match,
+    ];
+    return twins.length > 1 ? twins : shown;
+  }
+
   /// The one control [step] means. Several with no point to choose by can't be
   /// resolved, and the agent is told where they are.
   GaiaControlMatch? _matchOf(_Step step, List<GaiaControlMatch> matches) {
@@ -1343,13 +1380,24 @@ class GaiaOsControl {
     bool named(GaiaControlMatch m) =>
         !m.exact &&
         (m.name ?? '').contains(RegExp(r'[\p{L}\p{N}]', unicode: true));
-    final pass = !matches.any((m) => m.label != null)
-        ? 'Pass x and y inside the one you mean'
-              '${types.length > 1 ? ', or its type' : ''}.'
-        : labels.length == matches.length
-        ? 'Pass the label of the one you mean as its name, or x and y '
-              'inside it.'
-        : matches.any(named)
+    // The label is a text on the page, which a click by it alone lands on, and
+    // a group's type is its question's group's too, as a quiz's "a) True"
+    // under several questions: those go by a point.
+    final byLabel = !matches.any((m) => m.type == 'Text' || m.type == 'Group');
+    // Each of its own type: the type alone tells them apart, where a label
+    // can be shared with controls of other names, as Lyft's "Attach" and
+    // "Dropbox" both labelled "Resume/CV" (BUG-594). A point always goes with
+    // this name: one alone is typing into the focus, or a click that could be
+    // Submit, which a routine refuses (BUG-595).
+    final pass = types.length == matches.length
+        ? 'Pass this name with its type, or with x and y inside the one you '
+              'mean.'
+        : !matches.any((m) => m.label != null)
+        ? 'Pass this name with x and y inside the one you mean.'
+        : labels.length == matches.length && byLabel
+        ? 'Pass the label of the one you mean as its name, with its type, or '
+              'this name with x and y inside it.'
+        : labels.length < matches.length && matches.any(named)
         ? 'Pass the own name of the one you mean, with x and y inside it.'
         // None has one of its own, as Ashby's date boxes (BUG-540): what one
         // holds isn't its name.
@@ -1362,7 +1410,8 @@ class GaiaOsControl {
     throw GaiaReadException(
       '${matches.length} controls are named ${jsonEncode(step.name)}: '
       '${matches.map(where).join('; ')}. '
-      '$pass',
+      '$pass'
+      '${matches.any((m) => m.offscreen) ? " One out of view is scrolled to, so don't scroll first." : ''}',
     );
   }
 
@@ -1798,7 +1847,9 @@ class GaiaOsControl {
     ];
     GaiaControlMatch? ofStep(List<GaiaControlMatch> among) =>
         _samePlace(step, matches, place, among);
-    if (ofStep(shown()) case final match?) return match;
+    if (ofStep(_withTwins(step, matches, shown())) case final match?) {
+      return match;
+    }
     final what = jsonEncode(step.name);
     // Given a point that none is at now, as one an earlier step of the same
     // call moved, the ones there are say so (BUG-558).
@@ -2480,8 +2531,13 @@ class GaiaOsControl {
         await _closeList(window, active);
         throw _Stopped(
           [
-            'No option with ${jsonEncode(option)} showed for $what within '
-                '${_controlWait.inSeconds} seconds.',
+            if (gaiaOptionsWith(option, seen.toList()).length > 1 &&
+                gaiaBestOption(option, seen.toList()) == null)
+              'Several options have ${jsonEncode(option)} in them, so none '
+                  'was picked for $what.'
+            else
+              'No option with ${jsonEncode(option)} showed for $what within '
+                  '${_controlWait.inSeconds} seconds.',
             if (cleared)
               'What was typed was taken out again: with nothing typed, its '
                   'list shows the options below. Pick one of them by its '
@@ -2722,7 +2778,16 @@ class GaiaOsControl {
             item,
       ];
       seen.addAll(items);
-      if (gaiaBestOption(step.text!, items) case final best?) {
+      // Several with it inside and none the one, among all it has shown: not
+      // one of them, and no wait for another once the list has ended
+      // (BUG-598). One scrolled to may show only one of those.
+      final all = seen.toList();
+      final several =
+          gaiaOptionsWith(step.text!, all).length > 1 &&
+          gaiaBestOption(step.text!, all) == null;
+      if (several && listEnded) return null;
+      if ((several ? null : gaiaBestOption(step.text!, items))
+          case final best?) {
         // Already chosen, as Workday checks its first match on the Enter
         // below, an option says so: a click would take it off (BUG-543).
         final said = best.toLowerCase();
@@ -3389,7 +3454,15 @@ class GaiaOsControl {
         'label': window.app,
       });
     }
-    active.front = '${window.app}: ${jsonEncode(window.title)}';
+    // A browser's title is the page it showed before, then "Untitled", until
+    // the new page's comes in, seconds later: what it was asked to open names
+    // it instead (BUG-597).
+    active.front =
+        step.action == _Action.open &&
+            gaiaIsBrowser(window.exe) &&
+            active.unconfirmed == null
+        ? '${window.app}: ${jsonEncode(step.target)}'
+        : '${window.app}: ${jsonEncode(window.title)}';
   }
 
   /// Gaia in front is the user looking: wait, as any step does (§5.2).
@@ -4939,7 +5012,29 @@ String? gaiaBestOption(String option, List<String> items) {
       best = item;
     }
   }
-  return qualified ?? loose ?? best;
+  if (qualified ?? loose case final found?) return found;
+  // Only inside several, as "Asian" in East, South and Southeast Asian: none
+  // is the one meant more than another (BUG-598).
+  if (best != null &&
+      !plain(best).startsWith(wanted) &&
+      gaiaOptionsWith(option, items).length > 1) {
+    return null;
+  }
+  return best;
+}
+
+/// Those of [items] with [option] inside them where a word starts, as
+/// [gaiaBestOption] finds them.
+List<String> gaiaOptionsWith(String option, List<String> items) {
+  String plain(String text) => gaiaDecodeEntities(text).trim().toLowerCase();
+  final atWord = RegExp(
+    '(^|[^\\p{L}\\p{N}])${RegExp.escape(plain(option))}',
+    unicode: true,
+  );
+  return [
+    for (final item in items)
+      if (atWord.hasMatch(plain(item))) item,
+  ];
 }
 
 /// [text] with its HTML character references decoded: named ones for the

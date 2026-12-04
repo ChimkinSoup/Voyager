@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/utils/ids.dart';
 import 'package:voyager/data/database/app_database.dart';
 import 'package:voyager/data/remote/in_memory_sync.dart';
@@ -23,7 +24,11 @@ const _secondId = 'journal-two';
 /// Pumps a page holding one "open" button per journal, over an in-memory
 /// database with two journals in it. Both buttons share a container, so a
 /// setting written from one journal's sheet is visible from the other's.
-Future<AppDatabase> pumpSettingsLauncher(WidgetTester tester) async {
+Future<AppDatabase> pumpSettingsLauncher(
+  WidgetTester tester, {
+  int colorValue = 0xFF3366FF,
+  ThemeData? theme,
+}) async {
   // Tall enough for all five switch rows: the sheet scrolls when it has to,
   // and a row parked below the fold is one `tester.tap` cannot reach.
   tester.view.physicalSize = const Size(1200, 1600);
@@ -39,7 +44,7 @@ Future<AppDatabase> pumpSettingsLauncher(WidgetTester tester) async {
       Journal(
         id: entry.$1,
         name: entry.$2,
-        colorValue: 0xFF3366FF,
+        colorValue: colorValue,
         createdAt: now,
         updatedAt: now,
       ),
@@ -61,6 +66,7 @@ Future<AppDatabase> pumpSettingsLauncher(WidgetTester tester) async {
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
+        theme: theme,
         home: Consumer(
           builder: (context, ref, _) => Scaffold(
             body: Column(
@@ -230,6 +236,49 @@ void main() {
     expect(
       (await DriftSettingsRepository(db).getSettings()).defaultJournalId,
       _secondId,
+    );
+  });
+
+  testWidgets('BUG-599: a pale journal colour reads on the light theme', (
+    tester,
+  ) async {
+    await pumpSettingsLauncher(
+      tester,
+      colorValue: 0xFFF2D5CF,
+      theme: VoyagerTheme.light(),
+    );
+    await openSettings(tester, _firstId);
+    double contrast(Color a, Color b) {
+      final (la, lb) = (
+        a.computeLuminance() + 0.05,
+        b.computeLuminance() + 0.05,
+      );
+      return la > lb ? la / lb : lb / la;
+    }
+
+    final dialog = Theme.of(
+      tester.element(find.byType(AlertDialog)),
+    ).dialogTheme.backgroundColor!;
+    final tile = tester.widget<SwitchListTile>(
+      find.widgetWithText(SwitchListTile, 'Mood bar'),
+    );
+    expect(contrast(tile.activeTrackColor!, dialog), greaterThan(3));
+    expect(
+      contrast(tile.activeThumbColor!, tile.activeTrackColor!),
+      greaterThan(3),
+    );
+
+    final style = tester
+        .widget<SegmentedButton<OnThisDayCadence>>(
+          find.byType(SegmentedButton<OnThisDayCadence>),
+        )
+        .style!;
+    const selected = {WidgetState.selected};
+    final fill = style.backgroundColor!.resolve(selected)!;
+    expect(contrast(fill, dialog), greaterThan(3));
+    expect(
+      contrast(style.foregroundColor!.resolve(selected)!, fill),
+      greaterThan(4.5),
     );
   });
 }

@@ -3,7 +3,9 @@
 // channel: the `initialize` request that registers Gaia's tools as an
 // `sdk` MCP server, and the `control_response`s answering the CLI's
 // `mcp_message` and `can_use_tool` requests (observed on 2.1.312; the
-// Agent SDK's own protocol, undocumented). See claude_code_events.dart.
+// Agent SDK's own protocol, undocumented). A tool-less run's `initialize`
+// also registers a `PreToolUse` hook, answered on its `hook_callback`
+// (checked on 2.1.334: the call fails with the reason as its result). See claude_code_events.dart.
 //
 // FRAGILE(cli): taking a stopped turn back (GAIA_HLD.md §9.6) leans on two
 // flags `claude --help` hides, found in the CLI's own source and checked on
@@ -172,9 +174,9 @@ String? claudeBlockedCommandIn(String prompt) {
 }
 
 /// What a turn that ran a command the CLI handles itself shows, when nothing
-/// streamed (GAIA_NATIVE_COMMANDS.md §5): its output, or for `/compact`,
-/// how far the session shrank.
-String claudeCommandOutput(String result, ClaudeCompacted? compacted) {
+/// streamed (GAIA_NATIVE_COMMANDS.md §5): its output. `/compact` has none:
+/// its compaction shows as the reply's [GaiaCompactPart].
+String claudeCommandOutput(String result) {
   // Laid out for a terminal, so kept monospace with its line breaks, in a
   // fence longer than any backtick run inside it.
   if (result.trim().isNotEmpty) {
@@ -184,13 +186,7 @@ String claudeCommandOutput(String result, ClaudeCompacted? compacted) {
     final body = result.replaceFirst(RegExp(r'^\s*\n'), '').trimRight();
     return '$fence\n$body\n$fence';
   }
-  if (compacted == null) return '';
-  String tokens(int n) => n < 1000 ? '$n' : '${(n / 1000).toStringAsFixed(1)}k';
-  return switch (compacted) {
-    ClaudeCompacted(preTokens: final pre?, postTokens: final post?) =>
-      'Compacted: ${tokens(pre)} → ${tokens(post)} tokens.',
-    _ => 'Compacted.',
-  };
+  return '';
 }
 
 /// A stopped turn taken back (§9.6): [sessionId] resumed only up to the
@@ -359,7 +355,7 @@ class ClaudeCodeRunner
     }
     // A command the CLI ran itself: its output comes whole, in the result.
     if (!result.isError && !streamed && prompt.trimLeft().startsWith('/')) {
-      final output = claudeCommandOutput(result.text, compacted);
+      final output = claudeCommandOutput(result.text);
       if (output.isNotEmpty) {
         onEvent(const GaiaTextStart());
         onEvent(GaiaTextDelta(output));
@@ -494,6 +490,14 @@ class ClaudeCodeRunner
         sessionInstructions,
       );
       if (instructions != instructionsFile) sessionFile = instructions;
+      // Always a file to append, a blank one for nothing: the CLI opens the
+      // system prompt with one identity line given non-blank text to append
+      // and another ("You are a Claude agent…") without. A cut (a fork's, a
+      // take-back's) takes that line from its own flags, though the text
+      // from its session, so a session started with text and cut with none
+      // missed the prompt cache from there (checked on 2.1.334;
+      // GAIA_BTW_HLD.md §6). A plain resume keeps its session's line.
+      final append = instructions ?? await _blankAppendFile();
       process = await _ClaudeProcess.start(
         workingDirectory: workingDirectory,
         model: model,
@@ -508,10 +512,8 @@ class ClaudeCodeRunner
         toolless: toolless,
         gated: gated,
         sessionArgs: [
-          if (instructions != null) ...[
-            '--append-system-prompt-file',
-            instructions,
-          ],
+          '--append-system-prompt-file',
+          append,
           ...switch ((sessionId, forking)) {
             (final String id, _) => ['--resume', id, ...?cut?.args],
             (null, final fork?) => [
@@ -625,6 +627,15 @@ class ClaudeCodeRunner
         sessionInstructions.trim(),
       ].where((text) => text.isNotEmpty).join('\n\n'),
     );
+    return file.path;
+  }
+
+  /// A file to append that adds nothing but counts as text (see [_send]).
+  Future<String> _blankAppendFile() async {
+    final file = File(p.join(p.dirname(instructionsFile), 'append-blank.md'));
+    // Written once: rewriting it truncates it first, and a CLI starting for
+    // another chat could read it empty in that gap.
+    if (!await file.exists()) await file.writeAsString('\n');
     return file.path;
   }
 
@@ -1109,31 +1120,27 @@ class _ClaudeProcess {
           '--verbose',
           '--include-partial-messages',
           '--safe-mode',
-          // None of Gaia's, nor the CLI's own (GAIA_BTW_HLD.md §6): an empty
-          // list, which `init` then lists none of (checked on 2.1.319).
-          if (toolless) ...[
-            '--tools',
-            '',
-          ] else ...[
-            '--mcp-config',
-            mcpConfig,
-            '--permission-prompt-tool',
-            'stdio',
-            '--disallowedTools',
-            'AskUserQuestion',
-            // In an item chat, Gaia's own tools by rule, as
-            // [GaiaChatTools.permit] allows them anyway: an account in auto
-            // mode would otherwise have its classifier overrule the item's
-            // gates on a submit or a page step (BUG-477). A rule skips the
-            // classifier (checked on 2.1.332: the decision took 2 ms with it,
-            // 307 ms without). Other chats keep the classifier as a check.
-            if (gated) ...['--allowedTools', 'mcp__$kGaiaMcpServer'],
-            // An item chat's only built-in is Read, for an upload (§14).
-            // `Agent` asks no permission, so [GaiaChatTools.permit] never
-            // saw it, nor its subagent's WebFetch (BUG-491). Gaia's MCP
-            // tools aren't built-ins, so they stay.
-            if (gated) ...['--tools', 'Read'],
-          ],
+          // A tool-less run too, so its tool list is the chat's and its fork
+          // reads the chat's prompt cache: its `PreToolUse` hook refuses
+          // every call instead (GAIA_BTW_HLD.md §6).
+          '--mcp-config',
+          mcpConfig,
+          '--permission-prompt-tool',
+          'stdio',
+          '--disallowedTools',
+          'AskUserQuestion',
+          // In an item chat, Gaia's own tools by rule, as
+          // [GaiaChatTools.permit] allows them anyway: an account in auto
+          // mode would otherwise have its classifier overrule the item's
+          // gates on a submit or a page step (BUG-477). A rule skips the
+          // classifier (checked on 2.1.332: the decision took 2 ms with it,
+          // 307 ms without). Other chats keep the classifier as a check.
+          if (gated) ...['--allowedTools', 'mcp__$kGaiaMcpServer'],
+          // An item chat's only built-in is Read, for an upload (§14).
+          // `Agent` asks no permission, so [GaiaChatTools.permit] never
+          // saw it, nor its subagent's WebFetch (BUG-491). Gaia's MCP
+          // tools aren't built-ins, so they stay.
+          if (gated) ...['--tools', 'Read'],
           '--model',
           model,
           if (effort != null) ...['--effort', effort],
@@ -1163,11 +1170,23 @@ class _ClaudeProcess {
       gated,
     );
     // Registers the `sdk` server the config names; the CLI then lists its
-    // tools through [_answer].
+    // tools through [_answer]. A tool-less run's hook, answered there too,
+    // refuses each call; `--safe-mode` skips settings hooks, not these.
     process._write({
       'type': 'control_request',
       'request_id': 'gaia_initialize',
-      'request': {'subtype': 'initialize'},
+      'request': {
+        'subtype': 'initialize',
+        if (toolless)
+          'hooks': {
+            'PreToolUse': [
+              {
+                'matcher': null,
+                'hookCallbackIds': ['gaia_toolless'],
+              },
+            ],
+          },
+      },
     });
     return process;
   }
@@ -1297,6 +1316,16 @@ class _ClaudeProcess {
                     ? 'The user declined.'
                     : decision.message,
               };
+      // Only a tool-less run registers one: every call refused.
+      case 'hook_callback':
+        response = {
+          'hookSpecificOutput': {
+            'hookEventName': 'PreToolUse',
+            'permissionDecision': 'deny',
+            'permissionDecisionReason':
+                'A side question has no tools: answer from the conversation.',
+          },
+        };
       default:
         return _refuse(request, 'unsupported request ${request.subtype}');
     }

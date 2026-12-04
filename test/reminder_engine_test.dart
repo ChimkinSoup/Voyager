@@ -598,6 +598,48 @@ void main() {
     expect(engine.due.single.title, 'Call the bank');
   });
 
+  test('BUG-469: timed bells are scheduled as instants, rules and date-only '
+      'bells as wall-clock times', () async {
+    await repository.upsertRule(_rule());
+    final stamp = DateTime.utc(2026, 9, 1);
+    TodoTask task(String id, {required bool timed}) => TodoTask(
+      id: id,
+      createdAt: stamp,
+      updatedAt: stamp,
+      listId: 'l',
+      title: id,
+      dueDate: timed
+          ? DateTime(2026, 9, 14, 16).toUtc()
+          : DateTime(2026, 9, 15).toUtc(),
+      dueHasTime: timed,
+    );
+    for (final id in ['timed', 'dated']) {
+      await repository.upsertEntityReminder(
+        EntityReminder(
+          id: 'todo:$id',
+          createdAt: stamp,
+          updatedAt: stamp,
+          sourceKind: ReminderSourceKind.todo,
+          entityId: id,
+          enabled: true,
+          offsetMinutes: 60,
+          armedAt: stamp,
+        ),
+      );
+    }
+    final os = _FakeOs(raisesDueAlertsInApp: false);
+    final engine = engineWith(os);
+    await feed(
+      engine,
+      tasks: [task('timed', timed: true), task('dated', timed: false)],
+    );
+
+    expect(
+      {for (final alert in os.schedules.last) alert.sourceKey: alert.wallClock},
+      {'todo:timed': false, 'todo:dated': true, 'rule:r1': true},
+    );
+  });
+
   test('registering a device creates it once and keeps a removal', () async {
     final first = DateTime.utc(2026, 9, 14, 8);
     await registerThisDevice(repository, _deviceId, now: first);

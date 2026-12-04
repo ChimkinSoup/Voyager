@@ -8,7 +8,11 @@ import 'package:voyager/core/widgets/color_picker_field.dart';
 import 'package:voyager/domain/services/color_palette_codec.dart';
 
 export 'package:voyager/core/widgets/color_picker_field.dart'
-    show ColorPaletteGrid, paletteViewportHeight, pickColorFromPalette;
+    show
+        ColorPaletteGrid,
+        paletteSwatchRadiusToFill,
+        paletteViewportHeight,
+        pickColorFromPalette;
 
 Future<int?> pickPaletteColorWithRef(
   WidgetRef ref,

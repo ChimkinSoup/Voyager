@@ -131,6 +131,14 @@ final gaiaSearchProvider = FutureProvider.autoDispose
       return ref.watch(gaiaRepositoryProvider).searchChatIds(query);
     });
 
+/// Messages matching the query, newest first, for Voyager's Search
+/// (§17). Re-run when the chats change, as [gaiaSearchProvider] is.
+final gaiaMessageSearchProvider = FutureProvider.autoDispose
+    .family<List<GaiaSearchHit>, String>((ref, query) {
+      ref.watch(gaiaChatsProvider);
+      return ref.watch(gaiaRepositoryProvider).searchMessages(query);
+    });
+
 /// The action log (§10, §15.6, §17), newest first. Read again on every
 /// write to the chats or messages, since an undo changes a card without
 /// touching its chat.

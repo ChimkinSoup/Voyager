@@ -223,6 +223,20 @@ void main() {
         expect(rare('Obsidian note'), 0);
         expect(rare('Obsidian vault on the NAS'), 2);
       });
+
+      test('with few memories, a word is rare in up to 5 of them', () {
+        int rare(int holders) => gaiaRecallCandidates(
+          [
+            for (var i = 0; i < holders; i++) _memory('v$i', 'Vault fact $i'),
+            for (var i = 0; i < 20; i++) _memory('n$i', 'Tea number $i'),
+          ],
+          tree,
+          'vault',
+          message: 'vault',
+        ).first.rare;
+        expect(rare(5), 1);
+        expect(rare(6), 0);
+      });
     });
 
     test('common words alone match nothing', () {
@@ -383,6 +397,69 @@ void main() {
       expect(found.strong, 'rare words');
       // Given by stage 1 too, for when stage 2 can't run.
       expect([for (final m in found.picks) m.id], ['snippets']);
+    });
+
+    group('a topic the message names runs stage 2 (§4.3)', () {
+      const message =
+          'Can you read my A5 assignment in my Obsidian vault and see if all '
+          'of the work for question 1 is correct?';
+
+      test(
+        'however many memories it holds, without stage 1 picking any',
+        () async {
+          for (var i = 0; i < 30; i++) {
+            await repository.upsertMemory(
+              _memory(
+                'o$i',
+                'Obsidian vault setup number $i plugin theme hotkey',
+                topicIds: ['obsidian'],
+              ),
+            );
+          }
+          await repository.upsertMemory(
+            _memory(
+              'path',
+              r'My Obsidian vault is at C:\Users\Juno\Obsidian Vault\Vault',
+              topicIds: ['obsidian'],
+            ),
+          );
+          final found = await memories.recall(
+            'loose',
+            message,
+            message: message,
+          );
+          expect(found.strong, 'topic');
+          expect(found.picks, isEmpty);
+          expect([for (final m in found.candidates) m.id], contains('path'));
+        },
+      );
+
+      test('only by the message, not the reply matched with it', () async {
+        final found = await memories.recall(
+          'loose',
+          'Do that one too\n\nIt is in Obsidian',
+          message: 'Do that one too',
+        );
+        expect(found.candidates, isNotEmpty);
+        expect(found.strong, isNull);
+      });
+
+      test('not when the session was given all of it', () async {
+        final found = await memories.recall(
+          'loose',
+          'Obsidian',
+          message: 'Obsidian',
+          recalled: ['vault', 'daily'],
+        );
+        expect(found.strong, isNull);
+      });
+
+      test('by every word of its name, and with the topics under it', () {
+        expect(tree.named('a trip'), isEmpty);
+        expect(tree.named('my trip to Japan'), {'project-trip'});
+        expect(tree.named('my cs246 work'), {'cs246', 'a1'});
+        expect(tree.named('what is the'), isEmpty);
+      });
     });
 
     test("a new chat not saved yet goes by the project it's given", () async {

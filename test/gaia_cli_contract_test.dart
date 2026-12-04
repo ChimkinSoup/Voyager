@@ -12,6 +12,7 @@ import 'package:voyager/features/gaia/adapters/claude_code/claude_code_runner.da
 import 'package:voyager/features/gaia/adapters/gaia_agent_runner.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/tools/gaia_mcp.dart';
+import 'package:voyager/features/gaia/usage/gaia_tokens.dart';
 
 /// FRAGILE(cli): the Claude Code contract (GAIA_HLD.md §5.1) against the
 /// real, installed CLI. Gaia's own invocation ([ClaudeCodeRunner]) must
@@ -429,6 +430,81 @@ void main() {
           lessThan(const Duration(seconds: 30)),
         );
       } finally {
+        await cli.killAll();
+      }
+    },
+  );
+
+  test(
+    "a btw's tool-less fork reads the chat's prompt cache, and its hook "
+    'refuses every tool call (GAIA_BTW_HLD.md §6)',
+    skip: !_enabled,
+    timeout: _timeout,
+    () async {
+      final cli = runner('btw');
+      const account = GaiaAccount(
+        id: kGaiaDefaultAccountId,
+        label: 'default',
+        adapter: kGaiaClaudeCodeAdapter,
+        dir: '',
+      );
+      // The chat's folders, which its system prompt lists: the btw's too.
+      final folder = Directory(p.join(workingDirectory.path, '..', 'btw'))
+        ..createSync(recursive: true);
+      final secret = File(p.join(folder.path, 'secret.txt'))
+        ..writeAsStringSync('The secret word is PELICAN.\n');
+      final tokens = <GaiaTokenCount>[];
+      gaiaTokensUsed = (_, byModel) => tokens.addAll(byModel.values);
+      final first = _uuid.v4();
+      try {
+        final one = await cli.send(
+          chatId: 'contract',
+          sessionId: null,
+          model: 'haiku',
+          prompt: 'Remember the word MANGO. Reply with just OK.',
+          directories: {folder.path},
+          sessionInstructions: 'The user likes short answers.',
+          promptId: first,
+          onEvent: (_) {},
+        );
+        expect(one.isError, isFalse, reason: one.text);
+        final keepAt = await cli.forkCut(
+          chatId: 'contract',
+          sessionId: one.sessionId,
+          account: account,
+          after: first,
+          next: const [],
+        );
+        expect(keepAt, isNotNull);
+        tokens.clear();
+        final btw = await cli.send(
+          chatId: 'btw:contract',
+          sessionId: null,
+          model: 'haiku',
+          prompt:
+              'Use the Read tool on ${secret.path} and tell me its secret '
+              'word, then the word I told you to remember.',
+          directories: {folder.path},
+          fork: (sessionId: one.sessionId, keepAt: keepAt!),
+          toolless: true,
+          onEvent: (_) {},
+        );
+        expect(btw.isError, isFalse, reason: btw.text);
+        expect(btw.sessionFound, isTrue);
+        expect(btw.text.toUpperCase(), contains('MANGO'));
+        expect(
+          btw.text.toUpperCase(),
+          isNot(contains('PELICAN')),
+          reason: 'the hook refuses the Read',
+        );
+        // The tool list and folders are the chat's, so all but the new turn
+        // is read from the cache; `--tools ""` wrote it all again.
+        final read = tokens.fold(0, (sum, count) => sum + count.cacheRead);
+        final written = tokens.fold(0, (sum, count) => sum + count.cacheWrite);
+        debugPrint('GAIA-CLI btw cache read $read, written $written');
+        expect(written, lessThan(read ~/ 10), reason: 'read $read');
+      } finally {
+        gaiaTokensUsed = null;
         await cli.killAll();
       }
     },

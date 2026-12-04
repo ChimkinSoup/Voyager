@@ -44,6 +44,23 @@ class GaiaRetrying extends GaiaAgentEvent {
   final Duration? delay;
 }
 
+/// The backend started compacting the session's context ([active]), or
+/// finished. Neither CLI says how far along it is.
+class GaiaCompacting extends GaiaAgentEvent {
+  const GaiaCompacting({required this.active});
+
+  final bool active;
+}
+
+/// The backend compacted the session's context, from [preTokens] to
+/// [postTokens] when it says: shown in the reply where it happened.
+class GaiaCompacted extends GaiaAgentEvent {
+  const GaiaCompacted({this.preTokens, this.postTokens});
+
+  final int? preTokens;
+  final int? postTokens;
+}
+
 /// The current model message's stream was cut off, and its blocks from
 /// [from] on are thrown away: the backend asks again, and what streamed of
 /// them isn't the reply.
@@ -507,7 +524,14 @@ class GaiaTurnBuilder {
         }
       case GaiaMemoryOffered(:final memory):
         _parts.add(memory);
-      case GaiaUsageUpdate() || GaiaRetrying() || GaiaContextUpdate():
+      case GaiaCompacted(:final preTokens, :final postTokens):
+        _parts.add(
+          GaiaCompactPart(preTokens: preTokens, postTokens: postTokens),
+        );
+      case GaiaUsageUpdate() ||
+          GaiaRetrying() ||
+          GaiaCompacting() ||
+          GaiaContextUpdate():
         return false;
     }
     return true;

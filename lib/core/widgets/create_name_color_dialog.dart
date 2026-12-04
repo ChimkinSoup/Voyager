@@ -121,21 +121,35 @@ class _CreateNameColorDialogState extends State<_CreateNameColorDialog> {
                 // Part of the field for taps, so a swatch click leaves the
                 // caret in Name and Enter still creates (BUG-179).
                 TextFieldTapRegion(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: paletteViewportHeight(32, visibleRows: 3),
-                    ),
-                    child: ColorPaletteGrid(
-                      palette: widget.palette,
-                      selected: _selectedColor,
-                      usedColors: widget.usedColors,
-                      onSelected: (color) =>
-                          setState(() => _selectedColor = color),
-                      swatchRadius: 32,
-                      maxWidth: 520,
-                      maxHeight: paletteViewportHeight(32, visibleRows: 3),
-                      tightLayout: true,
-                    ),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final radius = paletteSwatchRadiusToFill(
+                        constraints.maxWidth,
+                        32,
+                      );
+                      return ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: paletteViewportHeight(
+                            radius,
+                            visibleRows: 3,
+                          ),
+                        ),
+                        child: ColorPaletteGrid(
+                          palette: widget.palette,
+                          selected: _selectedColor,
+                          usedColors: widget.usedColors,
+                          onSelected: (color) =>
+                              setState(() => _selectedColor = color),
+                          swatchRadius: radius,
+                          maxWidth: 520,
+                          maxHeight: paletteViewportHeight(
+                            radius,
+                            visibleRows: 3,
+                          ),
+                          tightLayout: true,
+                        ),
+                      );
+                    },
                   ),
                 ),
               ],

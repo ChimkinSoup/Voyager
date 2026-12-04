@@ -17,6 +17,7 @@ import 'package:voyager/core/widgets/glass_button.dart';
 import 'package:voyager/core/widgets/labeled_text_field.dart';
 import 'package:voyager/core/widgets/scope_switcher.dart';
 import 'package:voyager/core/widgets/voyager_dialog.dart';
+import 'package:voyager/core/widgets/voyager_scroll_view.dart';
 import 'package:voyager/core/widgets/voyager_toast.dart';
 import 'package:voyager/domain/models/calendar_models.dart';
 import 'package:voyager/domain/models/reminder_models.dart';
@@ -218,107 +219,113 @@ class _CalendarImportDialogState extends ConsumerState<_CalendarImportDialog> {
       title: const Text('Import events'),
       content: SizedBox(
         width: 520,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Copy the prompt, paste it into an AI followed by your '
-              'content, then paste its reply below.',
-              style: muted,
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                GlassButton(
-                  dense: true,
-                  onPressed: _copyPrompt,
-                  icon: Icon(
-                    _copied
-                        ? PhosphorIconsRegular.check
-                        : PhosphorIconsRegular.copy,
-                    size: 16,
-                  ),
-                  label: _copied ? 'Prompt copied' : 'Copy AI prompt',
-                ),
-                const Spacer(),
-                Text('Into', style: muted),
-                const SizedBox(width: 8),
-                ScopeSwitcher<String>(
-                  selectedValue: _calendarId,
-                  accent: selected?.colorValue != null
-                      ? paletteColor(selected!.colorValue!, context)
-                      : primary,
-                  onSelected: (id) => setState(() => _calendarId = id),
-                  items: [
-                    for (final calendar in widget.calendars)
-                      ScopeSwitcherItem<String>(
-                        value: calendar.id,
-                        label: calendar.name,
-                        color: paletteColor(
-                          calendar.colorValue ?? primary.toARGB32(),
-                          context,
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            LabeledTextField(
-              label: 'AI reply',
-              controller: _controller,
-              hintText: '[ { "title": …, "date": "YYYY-MM-DD", … } ]',
-              minLines: 6,
-              maxLines: 10,
-              autofocus: true,
-              snippetsAllowed: false,
-              autocorrectAllowed: false,
-              onChanged: _parse,
-            ),
-            if (parsed != null) ...[
+        // One scroller for the whole form, the preview included: with a phone's
+        // keyboard up the fixed parts alone don't fit, and a list scrolling
+        // inside it would take every swipe (BUG-601).
+        child: VoyagerScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Copy the prompt, paste it into an AI followed by your '
+                'content, then paste its reply below.',
+                style: muted,
+              ),
               const SizedBox(height: 12),
-              Flexible(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 220),
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: parsed.errors.isNotEmpty
-                        ? [
-                            for (final error in parsed.errors)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 3,
-                                ),
-                                child: Text(
-                                  error,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: theme.colorScheme.error,
+              // Wraps on a phone, where the two don't fit one line (BUG-601).
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  runSpacing: 8,
+                  children: [
+                    GlassButton(
+                      dense: true,
+                      onPressed: _copyPrompt,
+                      icon: Icon(
+                        _copied
+                            ? PhosphorIconsRegular.check
+                            : PhosphorIconsRegular.copy,
+                        size: 16,
+                      ),
+                      label: _copied ? 'Prompt copied' : 'Copy AI prompt',
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('Into', style: muted),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: ScopeSwitcher<String>(
+                            selectedValue: _calendarId,
+                            accent: selected?.colorValue != null
+                                ? paletteColor(selected!.colorValue!, context)
+                                : primary,
+                            onSelected: (id) =>
+                                setState(() => _calendarId = id),
+                            items: [
+                              for (final calendar in widget.calendars)
+                                ScopeSwitcherItem<String>(
+                                  value: calendar.id,
+                                  label: calendar.name,
+                                  color: paletteColor(
+                                    calendar.colorValue ?? primary.toARGB32(),
+                                    context,
                                   ),
                                 ),
-                              ),
-                          ]
-                        : [
-                            for (final event in parsed.events)
-                              _ImportPreviewRow(
-                                event: event,
-                                color: event.colorValue ?? _defaultColor,
-                              ),
-                          ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              LabeledTextField(
+                label: 'AI reply',
+                controller: _controller,
+                hintText: '[ { "title": …, "date": "YYYY-MM-DD", … } ]',
+                minLines: 6,
+                maxLines: 10,
+                autofocus: true,
+                snippetsAllowed: false,
+                autocorrectAllowed: false,
+                onChanged: _parse,
+              ),
+              if (parsed != null) ...[
+                const SizedBox(height: 12),
+                if (parsed.errors.isNotEmpty)
+                  for (final error in parsed.errors)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Text(
+                        error,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.error,
+                        ),
+                      ),
+                    )
+                else
+                  for (final event in parsed.events)
+                    _ImportPreviewRow(
+                      event: event,
+                      color: event.colorValue ?? _defaultColor,
+                    ),
+              ],
+              if (_importError != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _importError!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
                   ),
                 ),
-              ),
+              ],
             ],
-            if (_importError != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                _importError!,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
       actions: [

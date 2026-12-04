@@ -14,10 +14,12 @@ import org.json.JSONObject;
  * Voyager's, not the plugin's: keeps scheduled reminders on their wall-clock
  * time when the device changes timezone while the app isn't running.
  *
- * <p>Reminders are scheduled as a wall-clock time in a named zone, which the
- * plugin caches beside each alarm. On a timezone change this renames that zone
- * to the new one and has the plugin set every alarm again, so a 9 AM reminder
- * still fires at 9 AM — what the app itself computes the next time it runs.
+ * <p>Wall-clock reminders (scheduled rules, date-only bells, photo series) are
+ * scheduled as a time in a named zone, which the plugin caches beside each
+ * alarm. On a timezone change this renames that zone to the new one and has
+ * the plugin set every alarm again, so a 9 AM reminder still fires at 9 AM —
+ * what the app itself computes the next time it runs. Instants (timed to-dos
+ * and events, snooze ends) are scheduled in UTC and left alone (BUG-469).
  *
  * <p>In the plugin's package only because {@code rescheduleNotifications} (what
  * its boot receiver calls) is package-private. The cache it edits is the
@@ -40,9 +42,10 @@ public class VoyagerTimeZoneChangedReceiver extends BroadcastReceiver {
       JSONArray notifications = new JSONArray(json);
       for (int i = 0; i < notifications.length(); i++) {
         JSONObject notification = notifications.getJSONObject(i);
-        // Alerts the app could only schedule as a UTC instant stay put.
+        // Instants, scheduled in UTC, stay put: "Etc/UTC" is the name of the
+        // Dart timezone package's tz.UTC.
         String scheduledZone = notification.optString("timeZoneName", "");
-        if (scheduledZone.isEmpty() || scheduledZone.equals("UTC")) continue;
+        if (scheduledZone.isEmpty() || scheduledZone.equals("Etc/UTC")) continue;
         notification.put("timeZoneName", zone);
       }
       preferences.edit().putString(SCHEDULED_NOTIFICATIONS, notifications.toString()).commit();

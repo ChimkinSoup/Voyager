@@ -8,6 +8,7 @@ import 'package:voyager/core/motion/motion.dart';
 import 'package:voyager/core/theme/voyager_menu_theme.dart';
 import 'package:voyager/core/widgets/glass_button.dart';
 import 'package:voyager/core/widgets/glass_surface.dart';
+import 'package:voyager/features/shell/shell_back_interceptor.dart';
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -124,6 +125,10 @@ class ContextMenuRegion extends StatefulWidget {
 class ContextMenuRegionState extends State<ContextMenuRegion> {
   OverlayEntry? _menuEntry;
 
+  /// Lets Android Back close the menu, which is an overlay entry rather than
+  /// a route, before it leaves the page under it (BUG-447).
+  VoidCallback? _removeBackInterceptor;
+
   /// Opens this region's menu anchored to [globalPosition], exactly as a
   /// right-click at that point would.
   void openMenuAt(Offset globalPosition) =>
@@ -151,18 +156,25 @@ class ContextMenuRegionState extends State<ContextMenuRegion> {
     );
     _menuEntry = entry;
     Overlay.of(context, rootOverlay: true).insert(entry);
+    _removeBackInterceptor = ShellBackInterceptors.instance.register(() {
+      _closeMenu();
+      return true;
+    });
   }
 
   void _closeMenu() {
     final entry = _menuEntry;
     if (entry == null) return;
     _menuEntry = null;
+    _removeBackInterceptor?.call();
+    _removeBackInterceptor = null;
     entry.remove();
     widget.onClosed?.call();
   }
 
   @override
   void dispose() {
+    _removeBackInterceptor?.call();
     _menuEntry?.remove();
     _menuEntry = null;
     super.dispose();

@@ -1108,6 +1108,30 @@ GaiaWindowScan? gaiaReadWindow(
 const _maxTreeText = 60000;
 const _maxLeafText = 20000;
 
+/// [lines] without the groups that hold only a text of their own name: the text
+/// stands in for its group, a level up. [groups] has the line of each group that
+/// may be dropped, and how its text's line starts. One since given a label isn't
+/// in it, so stays.
+List<String> gaiaFoldGroups(List<String> lines, Map<String, String> groups) {
+  final folded = <String>[];
+  for (var i = 0; i < lines.length; i++) {
+    final text = groups[lines[i]];
+    if (text != null && i + 1 < lines.length && lines[i + 1].startsWith(text)) {
+      i++;
+      folded.add(lines[i].substring(2));
+      // The text's own children come up a level with it.
+      final deeper = ' ' * (text.length - text.trimLeft().length + 1);
+      while (i + 1 < lines.length && lines[i + 1].startsWith(deeper)) {
+        i++;
+        folded.add(lines[i].substring(2));
+      }
+    } else {
+      folded.add(lines[i]);
+    }
+  }
+  return folded;
+}
+
 /// Containers with nothing to say of their own: their children stand in for
 /// them, a level up.
 const _silentControls = {'Pane', 'Group', 'Control', 'Image', 'Text'};
@@ -1263,6 +1287,10 @@ const _leadWords = 6;
 
 /// How far from a control its inferred label can be, in physical pixels.
 const _labelReach = 200;
+
+/// A box narrower and shorter than this, in physical pixels, hides what's in
+/// it from sight, as a page's text for screen readers only (BUG-596).
+const _hiddenBoxSize = 4;
 
 /// What React-Select announces to a screen reader: "option 3.7 out of 4.0,
 /// selected.", "All selected options have been cleared.", "option Yes
@@ -1701,6 +1729,9 @@ GaiaWindowScan? gaiaScanWindow(
         // A field greyed out, as an end date while "Still Student?" is
         // ticked (BUG-541).
         UIA_IsEnabledPropertyId,
+        // Whether a group can be clicked, so isn't folded into its text.
+        UIA_IsInvokePatternAvailablePropertyId,
+        UIA_IsKeyboardFocusablePropertyId,
       ] else if (onListItem != null)
         UIA_IsSelectionItemPatternAvailablePropertyId,
       if (onListItem != null) UIA_AriaRolePropertyId,
@@ -1855,6 +1886,11 @@ GaiaWindowScan? gaiaScanWindow(
     // The printed controls being walked under, each null once it's written:
     // with a filter, one is written only above a control that's kept.
     final open = <String?>[];
+    // For [gaiaFoldGroups]. A group that will go doesn't count as written.
+    final groups = <String, String>{};
+    // Lines a group that stays prints too, as two "(below)" with one
+    // clickable: none of those folds.
+    final keptGroups = <String>{};
     void emit(String line, {required bool kept}) {
       if (!kept) return;
       for (var i = 0; i < open.length; i++) {
@@ -1864,6 +1900,12 @@ GaiaWindowScan? gaiaScanWindow(
           open[i] = null;
         }
       }
+      if (lines.isNotEmpty) {
+        final text = groups[lines.last];
+        if (text != null && line.startsWith(text)) {
+          written -= lines.last.length + 1;
+        }
+      }
       lines.add(line);
       written += line.length + 1;
     }
@@ -1871,11 +1913,16 @@ GaiaWindowScan? gaiaScanWindow(
     // The window itself: its title isn't a match, as a wait's text would
     // otherwise show at once whenever the title has it.
     var atRoot = true;
+    final window = _boundsOf(
+      _detached(IUIAutomationElement(cached)),
+      cached: true,
+    );
     void walk(
       IUIAutomationElement element,
       int depth,
       String above, {
       bool inPage = false,
+      bool hidden = false,
     }) {
       final isRoot = atRoot;
       atRoot = false;
@@ -1913,6 +1960,17 @@ GaiaWindowScan? gaiaScanWindow(
       final place =
           '[${bounds.left},${bounds.top} '
           '${bounds.right - bounds.left}x${bounds.bottom - bounds.top}]';
+      // One outside the window moves before it can be clicked, so which way to
+      // scroll is all its position would say. One inside it can be in view,
+      // whatever UI Automation says.
+      final offscreenPlace = bounds.bottom <= window.top
+          ? ' (above)'
+          : bounds.top >= window.bottom
+          ? ' (below)'
+          : bounds.right <= window.left || bounds.left >= window.right
+          ? ' (off screen)'
+          : ' (off screen) $place';
+      final matchesBefore = matches.length;
       // Decided before any value is touched, which a sensitive field's never
       // is. Nor its children: a web field's text can be one.
       if (gaiaSensitiveControl(
@@ -1962,7 +2020,15 @@ GaiaWindowScan? gaiaScanWindow(
           _editableOf(element, type, cached: true)) {
         openTextBox = true;
       }
-      if (type == 'Text' && name.isNotEmpty && sized) {
+      // Not one in a box too small to see, as React-Select's live region
+      // "option I don't wish to answer, selected.": its text spills out of a
+      // 2x3 box, so is no label of the next field (BUG-596).
+      hidden =
+          hidden ||
+          (sized &&
+              bounds.right - bounds.left < _hiddenBoxSize &&
+              bounds.bottom - bounds.top < _hiddenBoxSize);
+      if (type == 'Text' && name.isNotEmpty && sized && !hidden) {
         textsIn(inPage).add((text: name, bounds: bounds));
       }
       // A page's option without aria-selected has no SelectionItem pattern in
@@ -2002,7 +2068,7 @@ GaiaWindowScan? gaiaScanWindow(
             inRegion(bounds)) {
           emit(
             '${'  ' * depth}$type (no name, not read)'
-            '${element.cachedIsOffscreen == 0 ? '' : ' (off screen)'} $place',
+            '${element.cachedIsOffscreen == 0 ? ' $place' : offscreenPlace}',
             kept: keeps(type, '', null),
           );
         }
@@ -2013,6 +2079,11 @@ GaiaWindowScan? gaiaScanWindow(
       try {
         element.getCachedChildren(children.cast());
         final leaf = children.ref.isNull;
+        final array = leaf
+            ? null
+            : _detached(IUIAutomationElementArray(children));
+        // A group the read shows as its text alone.
+        var folds = false;
         if (text &&
             (offscreen || element.cachedIsOffscreen == 0) &&
             inRegion(bounds)) {
@@ -2054,12 +2125,23 @@ GaiaWindowScan? gaiaScanWindow(
                 '${value == null ? '' : ' = ${jsonEncode(value)}'}'
                 '${_stateOf(element)}'
                 '${_fieldTypes.contains(type) && element.cachedIsEnabled == 0 ? ' (disabled)' : ''}'
-                '${element.cachedIsOffscreen == 0 ? '' : ' (off screen)'}'
-                ' $place';
+                '${element.cachedIsOffscreen == 0 ? ' $place' : offscreenPlace}';
             final kept =
                 !isRoot &&
                 (!pageOnly || inPage) &&
                 keeps(type, label ?? name, value);
+            folds =
+                type == 'Group' &&
+                shown.isNotEmpty &&
+                array?.length == 1 &&
+                !_cachedFlag(element, UIA_IsInvokePatternAvailablePropertyId) &&
+                !_cachedFlag(element, UIA_IsKeyboardFocusablePropertyId);
+            if (folds && !keptGroups.contains(line)) {
+              groups[line] = '${'  ' * (depth + 1)}Text = ${jsonEncode(name)}';
+            } else if (type == 'Group') {
+              keptGroups.add(line);
+              groups.remove(line);
+            }
             emit(line, kept: kept);
             if (kept && shown.isNotEmpty && type != 'Text') {
               named.add((
@@ -2077,19 +2159,31 @@ GaiaWindowScan? gaiaScanWindow(
             above = name;
           }
         }
-        if (leaf) return;
-        final array = _detached(IUIAutomationElementArray(children));
+        if (array == null) return;
         for (var i = 0; i < array.length; i++) {
           final child = calloc<COMObject>();
           try {
             if (SUCCEEDED(array.getElement(i, child.cast())) &&
                 !child.ref.isNull) {
+              final inner = _detached(IUIAutomationElement(child));
               walk(
-                _detached(IUIAutomationElement(child)),
+                inner,
                 printed ? depth + 1 : depth,
                 above,
                 inPage: inPage || type == 'Document',
+                hidden: hidden,
               );
+              // A text that's all a control of its name holds is that
+              // control, not another one to choose from.
+              if (array.length == 1 &&
+                  matches.length == matchesBefore + 2 &&
+                  _controlTypeName(inner.cachedControlType) == 'Text' &&
+                  matches.last.exact &&
+                  matches[matchesBefore].exact &&
+                  matches.last.name == matches[matchesBefore].name) {
+                // The one the read shows: the text where its group folds.
+                matches.removeAt(folds ? matchesBefore : matches.length - 1);
+              }
             }
           } finally {
             _releaseFound(child);
@@ -2127,7 +2221,7 @@ GaiaWindowScan? gaiaScanWindow(
     }
     return (
       url: url,
-      tree: lines.join('\n').trimRight(),
+      tree: gaiaFoldGroups(lines, groups).join('\n').trimRight(),
       cut: cut,
       sensitive: sensitive,
       unjudged: unjudged,

@@ -194,6 +194,14 @@ class ClaudeControlResponse extends ClaudeEvent {
   final List<GaiaNativeCommand>? commands;
 }
 
+/// `system`/`status`: the session started compacting ([active]), or
+/// finished, with a `compact_result` (observed on 2.1.319).
+class ClaudeCompacting extends ClaudeEvent {
+  const ClaudeCompacting({required this.active});
+
+  final bool active;
+}
+
 /// `system`/`compact_boundary`: the session was compacted, from [preTokens]
 /// to [postTokens] (observed on 2.1.319). Null when it doesn't say.
 class ClaudeCompacted extends ClaudeEvent {
@@ -256,6 +264,15 @@ ClaudeEvent parseClaudeLine(String line) {
               _ => null,
             },
           );
+        }
+        return const ClaudeIgnored();
+      }
+      if (subtype == 'status') {
+        if (decoded['status'] == 'compacting') {
+          return const ClaudeCompacting(active: true);
+        }
+        if (decoded.containsKey('compact_result')) {
+          return const ClaudeCompacting(active: false);
         }
         return const ClaudeIgnored();
       }
@@ -533,6 +550,11 @@ GaiaAgentEvent? gaiaEventOf(ClaudeEvent event) => switch (event) {
       status: status,
       delay: delay,
     ),
+  ClaudeCompacting(:final active) => GaiaCompacting(active: active),
+  ClaudeCompacted(:final preTokens, :final postTokens) => GaiaCompacted(
+    preTokens: preTokens,
+    postTokens: postTokens,
+  ),
   ClaudeTextStart(:final block) => GaiaTextStart(block: block),
   ClaudeTextDelta(:final text) => GaiaTextDelta(text),
   // Gaia's own tools by their own names: `ask_user`, not
@@ -566,7 +588,6 @@ GaiaAgentEvent? gaiaEventOf(ClaudeEvent event) => switch (event) {
   ClaudeResult() ||
   ClaudeControlRequest() ||
   ClaudeControlResponse() ||
-  ClaudeCompacted() ||
   ClaudeIgnored() => null,
 };
 

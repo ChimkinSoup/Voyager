@@ -214,7 +214,7 @@ The main instance scores every active memory against the message. This is a new
   memory's own terms, so a long, detailed memory can't reach 0.5 from a one-line message.
   Each candidate also gets its **rare words**: how many words of the user's own message (not
   the reply matched with it) are among the memory's rare terms, those held by at most 10% of
-  the memories or by at most 2 of them. A word counts once however many terms it has
+  the memories or by at most 5 of them (2 until 2026-12-02, §32). A word counts once however many terms it has
   ("commands.js", "co-op") or however often it's repeated. Neither the memory's length nor
   the message's changes it.
 - **The output** is the top 40 candidates, with their scores and strengths.
@@ -233,6 +233,11 @@ or none.
   chat then don't run it. This covers your case of a vague first prompt followed by specific
   ones. **Since 2026-11-17 (§26) a candidate is also strong with 2 or more rare words (§4.2)**,
   whatever its strength; at 0.5 strength alone almost never fired.
+- **Since 2026-12-02 (§32), also when the message names a topic** (every word of its name) and a
+  candidate not yet recalled is in it or under it. This only runs stage 2: it doesn't make the
+  candidate strong, so stage 1's own picks don't change.
+- **Since 2026-12-03 (§33), both stages also read the text in the message's images.** It doesn't
+  run stage 2 on a later message by its rare words or a topic it names.
 - Never when the utility model is off or unavailable: stage 1's top 5 strong candidates are
   used instead (since 2026-11-17, strong by either test, §26.2). Live, that's rarely any, and that's accepted: the agent has `memory_search`
   (§18.4).
@@ -2679,3 +2684,78 @@ both cards.
 **Cleanup:** the 12 `RN1` memories are in the trash, and the 6 topics are deleted. Dummy mode is on, Tidy
 memories weekly is off, and the profile is stopped. The 11 older suggestions from §31.5 are
 still there.
+
+## 32. A named topic as a third trigger (2026-12-02)
+
+Decided by Juno after a real chat missed a memory.
+
+**The miss:** "Can you read my A5 assignment in my Obsidian vault…" was a later message, sent 90
+seconds after "My Obsidian vault is at C:\Users\Juno\Obsidian Vault\Vault" was saved. Stage 2
+didn't run. The memory's strength was 0.365, and it had 0 rare words: with 27 active unpinned
+memories a rare term was one held by at most 2, and the new memory was the third to hold
+"Obsidian" and "vault". The agent had the path only from an earlier `memory_search`.
+
+**What changed:**
+- **A named topic runs stage 2** (§4.3, `GaiaTopicTree.named`). It doesn't depend on how many
+  memories the topic holds, which any cap on rare terms does. `recall.log` says "(topic)" when
+  it's the only reason.
+- **`_rareFloor` is 5, not 2.** It matters below 50 memories; past that the 10% share is higher.
+
+**Replay** of 854 later messages from the real profile through `GaiaMemories.recall`, against
+today's 28 memories. Recall history is mostly missing for them, so few count as given already and
+the real rates are lower (`recall.log`: 42 of 252, 17%):
+
+| | Stage 2 runs |
+|---|---|
+| Before | 230 (27%) |
+| Topic trigger only | 236 (28%) |
+| Both | 299 (35%) |
+
+With both, the topic trigger is never the only reason yet: no topic has enough memories. Not
+checked live.
+
+**Not built: stage 2 on every later message with a candidate.** From `recall.log`, 2026-11-17 to
+12-02, it would have run on 248 later messages instead of 42. The 42 took a mean of about 2,100
+tokens and 2.0 s (90th percentile 3.4 s).
+
+## 33. Text in the images (2026-12-03)
+
+Decided by Juno after a real chat missed a memory.
+
+**The miss:** "How do I copy everything here into my local downloads folder", a first message with
+a screenshot of an SSH session in `~/cs246/1269/projects/biquadris`. The server's hostname was a
+memory, but it shares no word with what was typed, so it was never a candidate. The agent didn't
+call `memory_search` and answered with `<server-hostname>`. The image's caption names CS246, but
+it's written beside the run, about 4 s after the send.
+
+**What changed:**
+- **Windows' own OCR reads each image** (`windows/runner/gaia_ocr.cpp`, `gaia_ocr.dart`), on this
+  device, begun when it joins the draft. An edited image is read again as sent, and so is one
+  that came back to the draft. Recall waits at most 2 s for one, then goes without.
+- **It's read twice, the second time with inverted colours,** and merged into one text: the normal
+  pass, then what the inverted one read differently on that line (`4cs246 [or: cs246]`). On 294
+  images from real chats the merged text was 1.6% longer than one pass, and 215 had no mismatch.
+  The second pass rescued a course name on one image, the miss's own.
+- **Only recall gets it,** up to 2,000 characters: stage 1's `text` and stage 2's input. The agent
+  sees the image itself, and OCR garbles too much (`j25sungaubuntu24Ø4`) to help it.
+- **It isn't part of stage 1's `message`,** whose rare words and topics run stage 2 on a later
+  message. With it there, stage 2 would have run on 93 of 138 later messages with images, not 31.
+
+**Checked:**
+- The app's recall, merge and picker code on the 6 real first messages asking to copy a file from
+  the server, against the real profile's 27 unpinned memories: the hostname was picked in 29 of 30
+  runs (the other was stage 2's timeout). Without the image text it was picked in 0 of 8 on the 4
+  whose words don't name the server.
+- Live in `gaiaqa`: the image read in 67-154 ms, the memory on the reply's chip and in the first
+  answer, and a later message with an image didn't run stage 2.
+- On 83 other first messages with images (a Python port, one run each), stage 2 picked 93 memories,
+  not 73. Some fit, some didn't.
+
+**What it misses:** an image with no text, and text Windows' OCR skips, such as some long shell
+prompts. In `gaiaqa`, with 332 memories and many about CS246, the one wanted wasn't among stage 1's
+40 candidates.
+
+**Not built: a prompt rule to search first.** A "Before you answer" section telling the agent to
+call `memory_search` before writing a command, message or form got Haiku to search on 14 of 20
+replays of these chats, with recall giving nothing. As a sentence in the existing paragraph it did
+nothing (0 of 6). Left out by Juno to keep the system prompt short; worth adding if misses recur.

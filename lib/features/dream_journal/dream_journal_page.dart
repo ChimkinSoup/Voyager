@@ -18,6 +18,7 @@ import 'package:voyager/core/sync/pending_flush_registry.dart';
 import 'package:voyager/core/sync/pending_text_merge.dart';
 import 'package:voyager/core/sync/remote_sync_service.dart';
 import 'package:voyager/core/sync/text_delta_injector.dart';
+import 'package:voyager/core/layout/touch_target.dart';
 import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/motion/motion.dart';
 import 'package:voyager/core/platform/platform_info.dart';
@@ -1392,25 +1393,43 @@ class _DreamJournalPageState extends ConsumerState<_DreamJournalView> {
     List<DreamEntry> entries,
     Set<String> entriesWithImages,
   ) {
+    // A landscape phone with the keyboard up leaves the list about 120dp,
+    // less than its heading and button alone, which overflowed (BUG-438).
+    // Below this the list keeps the room to itself.
+    return LayoutBuilder(
+      builder: (context, constraints) => _buildEntryListColumn(
+        entries,
+        entriesWithImages,
+        full: constraints.maxHeight >= 240,
+      ),
+    );
+  }
+
+  Widget _buildEntryListColumn(
+    List<DreamEntry> entries,
+    Set<String> entriesWithImages, {
+    required bool full,
+  }) {
     return Column(
       children: [
         // Same 16 + 40 + 8 band as the Journal page's scope header, so the
         // two lists start at the same height when switching sections. The
         // left inset is that header's 12 plus its scope switcher's own 8, so
         // "Dreams" lines up with the journal name.
-        Container(
-          height: 64,
-          padding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'Dreams',
-              style: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+        if (full)
+          Container(
+            height: 64,
+            padding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Dreams',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
             ),
           ),
-        ),
         Expanded(
           child: entries.isEmpty
               ? Center(
@@ -1460,17 +1479,18 @@ class _DreamJournalPageState extends ConsumerState<_DreamJournalView> {
         // Bottom-anchored, matching the Journal page's "New entry" button —
         // the list's own action belongs at the end of the list, not stacked
         // beside its heading.
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: GlassButton(
-            onPressed: () {
-              _revealCompactEditor();
-              unawaited(_createEntry());
-            },
-            label: 'New dream',
-            color: Theme.of(context).colorScheme.primary,
+        if (full)
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: GlassButton(
+              onPressed: () {
+                _revealCompactEditor();
+                unawaited(_createEntry());
+              },
+              label: 'New dream',
+              color: Theme.of(context).colorScheme.primary,
+            ),
           ),
-        ),
       ],
     );
   }
@@ -1564,14 +1584,18 @@ class _DreamJournalPageState extends ConsumerState<_DreamJournalView> {
                     if (isAndroid)
                       IconButton(
                         tooltip: 'Add images',
+                        // 48 rather than the theme's 40 (BUG-439).
+                        constraints: kMinTouchTarget,
                         onPressed: () => unawaited(_addImages(entry.id)),
                         icon: Icon(
                           PhosphorIconsRegular.imageSquare,
-                          color: accent,
+                          // A pale accent on the light theme's cream (BUG-424).
+                          color: themedLabelInk(Theme.of(context), accent),
                         ),
                       ),
                     IconButton(
                       tooltip: 'Delete dream',
+                      constraints: isAndroid ? kMinTouchTarget : null,
                       onPressed: () => unawaited(_deleteEntry(entry)),
                       icon: Icon(
                         PhosphorIconsRegular.trash,

@@ -1008,6 +1008,7 @@ void main() {
   // turn with no reply (shapes recorded on 0.166.0).
   test('compacting resumes the thread, then waits on its own turn', () async {
     final sent = <Map<String, Object?>>[];
+    final events = <GaiaAgentEvent>[];
     final client = CodexAppServerClient(
       (line) => sent.add((jsonDecode(line) as Map).cast()),
     );
@@ -1018,7 +1019,7 @@ void main() {
       model: 'gpt-6.1-sol',
       input: const [],
       tools: null,
-      onEvent: (_) {},
+      onEvent: events.add,
       compact: true,
     );
     await Future<void>.delayed(Duration.zero);
@@ -1039,12 +1040,26 @@ void main() {
         '"turnId":"t1"}}',
       )
       ..onLine(
+        '{"method":"item/completed","params":{"item":{"type":'
+        '"contextCompaction","id":"c1"},"threadId":"$_thread",'
+        '"turnId":"t1"}}',
+      )
+      ..onLine(
         '{"method":"turn/completed","params":{"threadId":"$_thread",'
         '"turn":{"id":"t1","items":[],"status":"completed"}}}',
       );
     final result = await turn;
     expect(result.isError, isFalse);
     expect(result.sessionId, _thread);
+    expect(result.compacted, isTrue);
+    expect(events.whereType<GaiaCompacting>().map((e) => e.active), [
+      true,
+      false,
+    ]);
+    // Codex doesn't say how far it shrank.
+    final compacted = events.whereType<GaiaCompacted>().single;
+    expect(compacted.preTokens, isNull);
+    expect(compacted.postTokens, isNull);
   });
 
   test('skills are listed enabled only, with their files', () async {

@@ -13,7 +13,10 @@ import 'package:voyager/core/constants/todo_constants.dart';
 import 'package:voyager/core/dev/dev_flags.dart';
 import 'package:voyager/core/dev/todo_sort_debug_logger.dart';
 import 'package:voyager/core/effects/confetti.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/motion/motion.dart';
+import 'package:voyager/core/layout/touch_target.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/sound/app_sounds.dart';
 import 'package:voyager/core/sync/firestore_collections.dart';
 import 'package:voyager/core/sync/pending_flush_registry.dart';
@@ -340,6 +343,7 @@ class _TodoPageState extends ConsumerState<TodoPage>
   // lets a plain SliverList do (see the "show all tasks" list above, which
   // doesn't need any of this). Cleared one frame later in _toggleTask.
   final _lingeringActiveIds = <String>{};
+
   /// The toggled task per id, carrying the tap's completedAt so the completed
   /// section holds its order while the write, which reuses that stamp, lands.
   final _completionOverrides = <String, TodoTask>{};
@@ -420,6 +424,33 @@ class _TodoPageState extends ConsumerState<TodoPage>
   // mounted row, not just the one that changed). Keyed by task id; pruned to
   // the ids actually on screen at the end of every build.
   final _rowWidgetCache = <String, _TaskRow>{};
+
+  /// A touch's long press lifts a row into a drag (BUG-446), which took the
+  /// long press the row's menu used to open on. A row let go where it was
+  /// lifted opens its menu instead: [_liftedRow] is the row lifted, and
+  /// [_menuAfterDropTaskId] the row whose menu opens once it is back in the
+  /// list. The lifted row is rebuilt in the drag's overlay and again when it
+  /// lands, so its menu is reached through [_rowMenuOpeners], which each
+  /// mounted row keeps its own entry in.
+  ({int index, String taskId})? _liftedRow;
+  String? _menuAfterDropTaskId;
+  final _rowMenuOpeners = <String, VoidCallback>{};
+
+  void _setRowMenuOpener(
+    String taskId,
+    VoidCallback opener, {
+    required bool mounted,
+  }) {
+    if (!mounted) {
+      if (_rowMenuOpeners[taskId] == opener) _rowMenuOpeners.remove(taskId);
+      return;
+    }
+    _rowMenuOpeners[taskId] = opener;
+    if (_menuAfterDropTaskId != taskId) return;
+    _menuAfterDropTaskId = null;
+    SchedulerBinding.instance.addPostFrameCallback((_) => opener());
+  }
+
   final _rowSignatureCache = <String, _RowSignature>{};
 
   // ---------------------------------------------------------------------
@@ -684,7 +715,10 @@ class _TodoPageState extends ConsumerState<TodoPage>
     // the panel with it, so a single Enter is as immediate as it ever was.
     // The ones that arrive mid-walk only move the ring and the scroll, and
     // [_armPanelFollow] lands the panel on wherever the walk stops.
-    final followNow = !(_panelFollowTimer?.isActive ?? false);
+    // At phone width the panel covers the results, so a walk leaves it to
+    // the user to open the match they want (BUG-453).
+    final panelFollows = !context.isCompactWidth;
+    final followNow = panelFollows && !(_panelFollowTimer?.isActive ?? false);
     setState(() {
       _listSearchActiveMatchIndex = index;
       // Moved in this same build, rather than through
@@ -702,7 +736,7 @@ class _TodoPageState extends ConsumerState<TodoPage>
       _panelController.duration = _panelAnimationDuration;
       _panelController.forward();
     }
-    _armPanelFollow(didFollow: followNow);
+    if (panelFollows) _armPanelFollow(didFollow: followNow);
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (mounted) _scrollToActiveMatch();
     });
@@ -746,6 +780,8 @@ class _TodoPageState extends ConsumerState<TodoPage>
   void _revealActiveMatchInPanel() {
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_listSearchActive) return;
+      // At phone width the panel would cover the results (BUG-453).
+      if (context.isCompactWidth) return;
       final index = _listSearchActiveMatchIndex;
       if (index < 0 || index >= _listSearchMatches.length) return;
       final task = _listSearchMatches[index];
@@ -2318,8 +2354,11 @@ class _TodoPageState extends ConsumerState<TodoPage>
   /// inside the viewport's own layout (see [_StableViewScrollController]),
   /// where reaching into the rows' sizes is off limits.
   double? _completedSectionScrollOffset() {
-    RenderObject? node = _completedSectionKey.currentContext
-        ?.findRenderObject();
+    // Element.renderObject rather than findRenderObject, which asserts on the
+    // inactive element a section being hidden leaves behind until the frame
+    // ends (BUG-454); that one's render object is detached, so it reads null.
+    RenderObject? node =
+        (_completedSectionKey.currentContext as Element?)?.renderObject;
     while (node != null && node is! RenderSliver) {
       node = node.parent;
     }
@@ -2497,6 +2536,7 @@ class _TodoPageState extends ConsumerState<TodoPage>
       onMoveToList: (destId) => _moveTaskToList(task, destId),
       onDelete: () => _deleteTaskFromRow(task),
       onEdit: () => _openEditPanelFromRow(task),
+      onMenuOpener: _setRowMenuOpener,
       onArmScrollStability: () {
         if (!_uncompleteGrowsAboveViewport(task)) return;
         _taskScrollController.armStableView(
@@ -2618,6 +2658,7 @@ class _TodoPageState extends ConsumerState<TodoPage>
       matchCount: matchCount,
       showMatchCount: showMatchCount,
       onChanged: _onListSearchChanged,
+      onSubmitted: () => _stepListSearchMatch(1),
       onClose: _closeListSearch,
     );
     _listSearchBarCache = bar;
@@ -3231,6 +3272,12 @@ class _TodoPageState extends ConsumerState<TodoPage>
                           !active.any((a) => a.id == t.id))
                         t,
                   ];
+            // Switched or filtered away before the dropped row came back:
+            // its menu doesn't open on its own later.
+            if (_menuAfterDropTaskId case final id?
+                when !reorderableActive.any((t) => t.id == id)) {
+              _menuAfterDropTaskId = null;
+            }
             final completed = sorted.where((t) => t.completed).toList()
               ..sort(compareCompletedTasks);
             // A toggled task's row has already fully played its exit
@@ -3352,423 +3399,434 @@ class _TodoPageState extends ConsumerState<TodoPage>
                     // entire sort/filter/group result.
                     list: Padding(
                       padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _TodoScopeHeader(
-                            lists: lists,
-                            stats: stats,
-                            activeCount: active.length,
-                            completedCount: completed.length,
-                            selectedListId: listId,
-                            showAllTasks: _showAllTasks,
-                            accent: taskBarColor,
-                            statsFor: _statsForList,
-                            onSelectList: _selectListFromSwitcher,
-                            onSelectAllTasks: _selectAllTasksFromSwitcher,
-                            onManage: () => unawaited(_openListManageSheet()),
-                          ),
-                          const SizedBox(height: 8),
-                          Expanded(
-                            // The search bar floats over the top of the
-                            // list rather than sitting in the page's
-                            // chrome, so opening it costs the list no
-                            // height (TODO_LIST_SEARCH_HLD.md,
-                            // "Placement").
-                            child: Stack(
-                              children: [
-                                KeepAliveCustomScrollView(
-                                  storageKey: ShellPageStorageKeys.todoTaskList,
-                                  controller: _taskScrollController,
-                                  // Was 10000.0, then 2000.0 — every mounted
-                                  // row is laid out again on any change to the
-                                  // list's constraints, so this number is a
-                                  // direct multiplier on both the full-page
-                                  // rebuild the deferred completion write
-                                  // triggers ~900ms after each toggle (see
-                                  // _flushPendingCompletionSaves) and, now,
-                                  // every frame of the edit panel's reveal,
-                                  // which animates the list's width. 600 is
-                                  // roughly one extra screen of warm rows each
-                                  // way: still enough that a normal scroll
-                                  // doesn't rebuild rows under the user, but
-                                  // ~3x cheaper per relayout than 2000.
-                                  cacheExtent: 600.0,
-                                  slivers: [
-                                    // Reserved only while a filter is
-                                    // actually applied, so the bar merely
-                                    // appearing never shifts the list — but
-                                    // the first match, which the filter
-                                    // scrolls to, is never left under the
-                                    // floating bar either.
-                                    if (searching)
-                                      const SliverToBoxAdapter(
-                                        child: SizedBox(
-                                          height: todoListSearchBarHeight + 8,
-                                        ),
-                                      ),
-                                    if (activeForDisplay.isNotEmpty)
-                                      // Deliberately a plain SliverList: "All
-                                      // tasks" is not reorderable. Its order is
-                                      // derived from the tasks themselves (see
-                                      // resolveGlobalTaskOrder), so there is no
-                                      // manual order for a drag to write to —
-                                      // one would either be discarded on the
-                                      // next rebuild or have to invent a
-                                      // cross-list ordering key that every
-                                      // per-list drag then had to keep in sync.
-                                      // "Send to bottom" is dropped from the
-                                      // row context menu here for the same
-                                      // reason (see _rowFor).
-                                      // Filtering takes this branch too:
-                                      // there is no manual order to drag
-                                      // rows into while most of them are
-                                      // hidden, so reorder is off (HLD
-                                      // decision 9) and a plain list is what
-                                      // is left.
-                                      if (_showAllTasks || searching)
-                                        SliverList(
-                                          // A list delegate here (instead of a
-                                          // builder) would construct a
-                                          // _TaskRow for every active task on
-                                          // every rebuild regardless of what's
-                                          // on screen — the deferred rebuild a
-                                          // completion write triggers (see
-                                          // _flushPendingCompletionSaves) then
-                                          // pays for the entire dataset instead
-                                          // of just the visible rows.
-                                          delegate: SliverChildBuilderDelegate(
-                                            (context, index) {
-                                              final task =
-                                                  activeForDisplay[index];
-                                              return _searchAnchoredRow(
-                                                task,
-                                                isSelected:
-                                                    task.id == _selectedTaskId,
-                                                listColor: _listColorFor(
-                                                  task.listId,
-                                                  lists,
-                                                ),
-                                                lists: lists,
-                                              );
-                                            },
-                                            childCount: activeForDisplay.length,
-                                            // Without this, a completion
-                                            // that removes a task from the
-                                            // middle of this list shifts
-                                            // every task below it down one
-                                            // index — and since this
-                                            // delegate has no way to match a
-                                            // shifted key back to its old
-                                            // Element, the framework treats
-                                            // every shifted slot as a brand
-                                            // new child (destroy + recreate,
-                                            // forcing a real build() on each
-                                            // one) even though `_rowFor`
-                                            // returns the exact same cached
-                                            // widget instance for it. This
-                                            // callback lets the framework
-                                            // find and reuse the existing
-                                            // Element by key instead.
-                                            findChildIndexCallback: (key) =>
-                                                activeIndexById[(key
-                                                        as ValueKey<String>)
-                                                    .value],
-                                          ),
-                                        )
-                                      else
-                                        SliverReorderableList(
-                                          key: _taskListKey,
-                                          proxyDecorator:
-                                              (child, index, animation) {
-                                                return ClampToTargetBounds(
-                                                  targetKey: _taskListKey,
-                                                  child: Material(
-                                                    type: MaterialType
-                                                        .transparency,
-                                                    child: child,
-                                                  ),
-                                                );
-                                              },
-                                          onReorderItem: (oldIndex, newIndex) {
-                                            _reorderActiveTasks(
-                                              active,
-                                              oldIndex,
-                                              newIndex,
-                                            );
-                                          },
-                                          itemCount: reorderableActive.length,
-                                          itemBuilder: (context, i) {
-                                            final task = reorderableActive[i];
-                                            return ReorderableDragStartListener(
-                                              key: ValueKey(task.id),
-                                              index: i,
-                                              child: _rowFor(
-                                                task,
-                                                isSelected:
-                                                    task.id == _selectedTaskId,
-                                                listColor:
-                                                    currentList?.colorValue,
-                                                lists: lists,
-                                                forceCollapsed:
-                                                    _lingeringActiveIds
-                                                        .contains(task.id),
-                                              ),
-                                            );
-                                          },
-                                          // KNOWN LIMITATION — unlike the plain
-                                          // SliverList's findChildIndexCallback
-                                          // above, this one CANNOT stop
-                                          // SliverReorderableList from
-                                          // destroying and recreating a row's
-                                          // Element (and therefore its
-                                          // _TaskRowState — fresh
-                                          // AnimationControllers, fresh
-                                          // FutureBuilder subscriptions, etc.)
-                                          // whenever that row's index shifts —
-                                          // which completing or uncompleting
-                                          // any task but the last one in this
-                                          // list does, for every row below the
-                                          // shift point, all in the same
-                                          // frame.
-                                          //
-                                          // Root cause (see
-                                          // package:flutter's
-                                          // src/widgets/reorderable_list.dart,
-                                          // `_SliverReorderableListState._itemBuilder`):
-                                          // every item is internally rewrapped
-                                          // as
-                                          // `_ReorderableItemGlobalKey(child.key!, index, this)`,
-                                          // whose `==`/`hashCode` include
-                                          // `index`. So the *effective* key
-                                          // Flutter sees for a row changes
-                                          // value the moment its index moves,
-                                          // even though the ValueKey(task.id)
-                                          // we gave ReorderableDragStartListener
-                                          // below didn't change. Element reuse
-                                          // (`Widget.canUpdate`) requires key
-                                          // equality, so a changed index always
-                                          // fails that check — old Element
-                                          // destroyed, brand new one built at
-                                          // the new index. findChildIndexCallback
-                                          // only tells the delegate which old
-                                          // slot a key used to occupy; it has
-                                          // no way to override the key-equality
-                                          // check that actually gates whether
-                                          // the framework can reuse that slot's
-                                          // Element, so it's structurally
-                                          // unable to prevent this — kept here
-                                          // anyway because it's harmless and
-                                          // this callback still unwraps
-                                          // correctly (see below).
-                                          //
-                                          // Debugging hook: `_TaskRowState`
-                                          // logs `[jank] _TaskRow builds this
-                                          // frame: N` and `[jank] _TaskRow
-                                          // initState (fresh State) task=...`
-                                          // under DevFlags.verboseSync — a
-                                          // spike in N matching most of the
-                                          // active list's size, right when a
-                                          // completion/uncompletion commits, is
-                                          // this. If it's ever a measurable
-                                          // bottleneck (vs. today, where it's
-                                          // absorbed within one frame budget on
-                                          // typical list sizes), the real fix
-                                          // is dropping this widget's built-in
-                                          // drag-reorder for a hand-rolled one
-                                          // over a plain SliverList — proven
-                                          // elsewhere in this file (the
-                                          // "show all tasks" list above, and
-                                          // the completed list below) to
-                                          // reconcile shifted ValueKeys
-                                          // correctly via
-                                          // findChildIndexCallback, since
-                                          // neither wraps keys with the index
-                                          // baked in.
-                                          //
-                                          // Separately: SliverReorderableList
-                                          // doesn't hand this callback the
-                                          // ValueKey we gave
-                                          // ReorderableDragStartListener
-                                          // directly — it hands us the
-                                          // GlobalObjectKey wrapper described
-                                          // above, so the key this callback
-                                          // receives has to be unwrapped one
-                                          // layer first.
-                                          findChildIndexCallback: (key) {
-                                            final wrapped =
-                                                key as GlobalObjectKey;
-                                            final id =
-                                                (wrapped.value
-                                                        as ValueKey<String>)
-                                                    .value;
-                                            return reorderableIndexById[id];
-                                          },
-                                        ),
-                                    if (!effectiveHideCompleted)
-                                      SliverToBoxAdapter(
-                                        // Animated so the header + divider
-                                        // collapsing away (last completed
-                                        // task removed) or appearing (first
-                                        // one added) doesn't snap in a single
-                                        // frame.
-                                        child: AnimatedSize(
-                                          key: _completedSectionKey,
-                                          duration: _TaskRowState._exitDuration,
-                                          curve: Curves.easeInCubic,
-                                          alignment: Alignment.topCenter,
-                                          child: completedForDisplay.isEmpty
-                                              ? const SizedBox(
-                                                  width: double.infinity,
-                                                )
-                                              : Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment
-                                                          .stretch,
-                                                  children: [
-                                                    const Divider(height: 32),
-                                                    InkWell(
-                                                      onTap: () {
-                                                        final next =
-                                                            !completedExpanded;
-                                                        setState(
-                                                          () =>
-                                                              _completedExpandedOverride =
-                                                                  next,
-                                                        );
-                                                        unawaited(
-                                                          _persistCompletedExpanded(
-                                                            next,
-                                                          ),
-                                                        );
-                                                      },
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            14,
-                                                          ),
-                                                      child: Padding(
-                                                        padding:
-                                                            const EdgeInsets.fromLTRB(
-                                                              12,
-                                                              8,
-                                                              8,
-                                                              8,
-                                                            ),
-                                                        child: Row(
-                                                          children: [
-                                                            Expanded(
-                                                              child: Text(
-                                                                'Completed (${completedForDisplay.length})',
-                                                                style: Theme.of(
-                                                                  context,
-                                                                ).textTheme.titleSmall,
-                                                              ),
-                                                            ),
-                                                            Icon(
-                                                              completedExpanded
-                                                                  ? PhosphorIconsRegular
-                                                                        .caretUp
-                                                                  : PhosphorIconsRegular
-                                                                        .caretDown,
-                                                            ),
-                                                          ],
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                        ),
-                                      ),
-                                    if (!effectiveHideCompleted &&
-                                        completedForDisplay.isNotEmpty &&
-                                        completedExpanded)
-                                      SliverList(
-                                        // Same lazy-builder rationale as the
-                                        // "all tasks" active section above —
-                                        // this section can hold every
-                                        // completed task ever created, and a
-                                        // list delegate would eagerly build a
-                                        // _TaskRow for all of them on every
-                                        // rebuild.
-                                        delegate: SliverChildBuilderDelegate(
-                                          (context, index) {
-                                            final task =
-                                                completedForDisplay[index];
-                                            return _searchAnchoredRow(
-                                              task,
-                                              isSelected:
-                                                  task.id == _selectedTaskId,
-                                              listColor: _listColorFor(
-                                                task.listId,
-                                                lists,
-                                              ),
-                                              lists: lists,
-                                            );
-                                          },
-                                          childCount:
-                                              completedForDisplay.length,
-                                          // See the matching comment on the
-                                          // active-list delegate above — an
-                                          // uncompletion (or a newly-completed
-                                          // task entering here) shifts every
-                                          // row below it to a new index, and
-                                          // without this callback the
-                                          // framework can't match a shifted
-                                          // key back to its old Element, so it
-                                          // destroys and recreates every one
-                                          // of them instead of reusing
-                                          // `_rowFor`'s cached widget.
-                                          findChildIndexCallback: (key) =>
-                                              completedIndexById[(key
-                                                      as ValueKey<String>)
-                                                  .value],
-                                        ),
-                                      ),
-                                    if (searching &&
-                                        activeForDisplay.isEmpty &&
-                                        completedForDisplay.isEmpty)
-                                      SliverFillRemaining(
-                                        hasScrollBody: false,
-                                        child: Padding(
-                                          padding: const EdgeInsets.only(
-                                            top: 24,
-                                          ),
-                                          child: Align(
-                                            alignment: Alignment.topCenter,
-                                            child: Text(
-                                              'No tasks match',
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .bodyMedium
-                                                  ?.copyWith(
-                                                    color: Theme.of(context)
-                                                        .colorScheme
-                                                        .onSurface
-                                                        .withValues(alpha: 0.6),
-                                                  ),
+                      child: _TodoListColumn(
+                        header: _TodoScopeHeader(
+                          lists: lists,
+                          stats: stats,
+                          activeCount: active.length,
+                          completedCount: completed.length,
+                          selectedListId: listId,
+                          showAllTasks: _showAllTasks,
+                          accent: taskBarColor,
+                          statsFor: _statsForList,
+                          onSelectList: _selectListFromSwitcher,
+                          onSelectAllTasks: _selectAllTasksFromSwitcher,
+                          onManage: () => unawaited(_openListManageSheet()),
+                          onSearch: _openListSearch,
+                        ),
+                        // The search bar floats over the top of the
+                        // list rather than sitting in the page's
+                        // chrome, so opening it costs the list no
+                        // height (TODO_LIST_SEARCH_HLD.md,
+                        // "Placement").
+                        list: Stack(
+                          children: [
+                            KeepAliveCustomScrollView(
+                              storageKey: ShellPageStorageKeys.todoTaskList,
+                              controller: _taskScrollController,
+                              // Was 10000.0, then 2000.0 — every mounted
+                              // row is laid out again on any change to the
+                              // list's constraints, so this number is a
+                              // direct multiplier on both the full-page
+                              // rebuild the deferred completion write
+                              // triggers ~900ms after each toggle (see
+                              // _flushPendingCompletionSaves) and, now,
+                              // every frame of the edit panel's reveal,
+                              // which animates the list's width. 600 is
+                              // roughly one extra screen of warm rows each
+                              // way: still enough that a normal scroll
+                              // doesn't rebuild rows under the user, but
+                              // ~3x cheaper per relayout than 2000.
+                              cacheExtent: 600.0,
+                              slivers: [
+                                // Reserved only while a filter is
+                                // actually applied, so the bar merely
+                                // appearing never shifts the list — but
+                                // the first match, which the filter
+                                // scrolls to, is never left under the
+                                // floating bar either.
+                                if (searching)
+                                  const SliverToBoxAdapter(
+                                    child: SizedBox(
+                                      height: todoListSearchBarHeight + 8,
+                                    ),
+                                  ),
+                                if (activeForDisplay.isNotEmpty)
+                                  // Deliberately a plain SliverList: "All
+                                  // tasks" is not reorderable. Its order is
+                                  // derived from the tasks themselves (see
+                                  // resolveGlobalTaskOrder), so there is no
+                                  // manual order for a drag to write to —
+                                  // one would either be discarded on the
+                                  // next rebuild or have to invent a
+                                  // cross-list ordering key that every
+                                  // per-list drag then had to keep in sync.
+                                  // "Send to bottom" is dropped from the
+                                  // row context menu here for the same
+                                  // reason (see _rowFor).
+                                  // Filtering takes this branch too:
+                                  // there is no manual order to drag
+                                  // rows into while most of them are
+                                  // hidden, so reorder is off (HLD
+                                  // decision 9) and a plain list is what
+                                  // is left.
+                                  if (_showAllTasks || searching)
+                                    SliverList(
+                                      // A list delegate here (instead of a
+                                      // builder) would construct a
+                                      // _TaskRow for every active task on
+                                      // every rebuild regardless of what's
+                                      // on screen — the deferred rebuild a
+                                      // completion write triggers (see
+                                      // _flushPendingCompletionSaves) then
+                                      // pays for the entire dataset instead
+                                      // of just the visible rows.
+                                      delegate: SliverChildBuilderDelegate(
+                                        (context, index) {
+                                          final task = activeForDisplay[index];
+                                          return _searchAnchoredRow(
+                                            task,
+                                            isSelected:
+                                                task.id == _selectedTaskId,
+                                            listColor: _listColorFor(
+                                              task.listId,
+                                              lists,
                                             ),
+                                            lists: lists,
+                                          );
+                                        },
+                                        childCount: activeForDisplay.length,
+                                        // Without this, a completion
+                                        // that removes a task from the
+                                        // middle of this list shifts
+                                        // every task below it down one
+                                        // index — and since this
+                                        // delegate has no way to match a
+                                        // shifted key back to its old
+                                        // Element, the framework treats
+                                        // every shifted slot as a brand
+                                        // new child (destroy + recreate,
+                                        // forcing a real build() on each
+                                        // one) even though `_rowFor`
+                                        // returns the exact same cached
+                                        // widget instance for it. This
+                                        // callback lets the framework
+                                        // find and reuse the existing
+                                        // Element by key instead.
+                                        findChildIndexCallback: (key) =>
+                                            activeIndexById[(key
+                                                    as ValueKey<String>)
+                                                .value],
+                                      ),
+                                    )
+                                  else
+                                    SliverReorderableList(
+                                      key: _taskListKey,
+                                      proxyDecorator:
+                                          (child, index, animation) {
+                                            return ClampToTargetBounds(
+                                              targetKey: _taskListKey,
+                                              child: Material(
+                                                type: MaterialType.transparency,
+                                                child: child,
+                                              ),
+                                            );
+                                          },
+                                      onReorderItem: (oldIndex, newIndex) {
+                                        _reorderActiveTasks(
+                                          active,
+                                          oldIndex,
+                                          newIndex,
+                                        );
+                                      },
+                                      onReorderStart: (index) => _liftedRow = (
+                                        index: index,
+                                        taskId: reorderableActive[index].id,
+                                      ),
+                                      // The insert index is the lifted row's
+                                      // own, or one past it from below, when
+                                      // it lands where it was lifted.
+                                      onReorderEnd: (index) {
+                                        final lifted = _liftedRow;
+                                        _liftedRow = null;
+                                        if (!isAndroid || lifted == null) {
+                                          return;
+                                        }
+                                        if (index != lifted.index &&
+                                            index != lifted.index + 1) {
+                                          return;
+                                        }
+                                        _menuAfterDropTaskId = lifted.taskId;
+                                      },
+                                      itemCount: reorderableActive.length,
+                                      itemBuilder: (context, i) {
+                                        final task = reorderableActive[i];
+                                        // On a touch screen a swipe has
+                                        // to scroll the list, so a
+                                        // reorder starts on a long press
+                                        // there (BUG-446), as in
+                                        // Settings' page order.
+                                        return (isAndroid
+                                            ? ReorderableDelayedDragStartListener
+                                                  .new
+                                            : ReorderableDragStartListener.new)(
+                                          key: ValueKey(task.id),
+                                          index: i,
+                                          child: _rowFor(
+                                            task,
+                                            isSelected:
+                                                task.id == _selectedTaskId,
+                                            listColor: currentList?.colorValue,
+                                            lists: lists,
+                                            forceCollapsed: _lingeringActiveIds
+                                                .contains(task.id),
                                           ),
+                                        );
+                                      },
+                                      // KNOWN LIMITATION — unlike the plain
+                                      // SliverList's findChildIndexCallback
+                                      // above, this one CANNOT stop
+                                      // SliverReorderableList from
+                                      // destroying and recreating a row's
+                                      // Element (and therefore its
+                                      // _TaskRowState — fresh
+                                      // AnimationControllers, fresh
+                                      // FutureBuilder subscriptions, etc.)
+                                      // whenever that row's index shifts —
+                                      // which completing or uncompleting
+                                      // any task but the last one in this
+                                      // list does, for every row below the
+                                      // shift point, all in the same
+                                      // frame.
+                                      //
+                                      // Root cause (see
+                                      // package:flutter's
+                                      // src/widgets/reorderable_list.dart,
+                                      // `_SliverReorderableListState._itemBuilder`):
+                                      // every item is internally rewrapped
+                                      // as
+                                      // `_ReorderableItemGlobalKey(child.key!, index, this)`,
+                                      // whose `==`/`hashCode` include
+                                      // `index`. So the *effective* key
+                                      // Flutter sees for a row changes
+                                      // value the moment its index moves,
+                                      // even though the ValueKey(task.id)
+                                      // we gave ReorderableDragStartListener
+                                      // below didn't change. Element reuse
+                                      // (`Widget.canUpdate`) requires key
+                                      // equality, so a changed index always
+                                      // fails that check — old Element
+                                      // destroyed, brand new one built at
+                                      // the new index. findChildIndexCallback
+                                      // only tells the delegate which old
+                                      // slot a key used to occupy; it has
+                                      // no way to override the key-equality
+                                      // check that actually gates whether
+                                      // the framework can reuse that slot's
+                                      // Element, so it's structurally
+                                      // unable to prevent this — kept here
+                                      // anyway because it's harmless and
+                                      // this callback still unwraps
+                                      // correctly (see below).
+                                      //
+                                      // Debugging hook: `_TaskRowState`
+                                      // logs `[jank] _TaskRow builds this
+                                      // frame: N` and `[jank] _TaskRow
+                                      // initState (fresh State) task=...`
+                                      // under DevFlags.verboseSync — a
+                                      // spike in N matching most of the
+                                      // active list's size, right when a
+                                      // completion/uncompletion commits, is
+                                      // this. If it's ever a measurable
+                                      // bottleneck (vs. today, where it's
+                                      // absorbed within one frame budget on
+                                      // typical list sizes), the real fix
+                                      // is dropping this widget's built-in
+                                      // drag-reorder for a hand-rolled one
+                                      // over a plain SliverList — proven
+                                      // elsewhere in this file (the
+                                      // "show all tasks" list above, and
+                                      // the completed list below) to
+                                      // reconcile shifted ValueKeys
+                                      // correctly via
+                                      // findChildIndexCallback, since
+                                      // neither wraps keys with the index
+                                      // baked in.
+                                      //
+                                      // Separately: SliverReorderableList
+                                      // doesn't hand this callback the
+                                      // ValueKey we gave
+                                      // ReorderableDragStartListener
+                                      // directly — it hands us the
+                                      // GlobalObjectKey wrapper described
+                                      // above, so the key this callback
+                                      // receives has to be unwrapped one
+                                      // layer first.
+                                      findChildIndexCallback: (key) {
+                                        final wrapped = key as GlobalObjectKey;
+                                        final id =
+                                            (wrapped.value as ValueKey<String>)
+                                                .value;
+                                        return reorderableIndexById[id];
+                                      },
+                                    ),
+                                if (!effectiveHideCompleted)
+                                  SliverToBoxAdapter(
+                                    // Animated so the header + divider
+                                    // collapsing away (last completed
+                                    // task removed) or appearing (first
+                                    // one added) doesn't snap in a single
+                                    // frame.
+                                    child: AnimatedSize(
+                                      key: _completedSectionKey,
+                                      duration: _TaskRowState._exitDuration,
+                                      curve: Curves.easeInCubic,
+                                      alignment: Alignment.topCenter,
+                                      child: completedForDisplay.isEmpty
+                                          ? const SizedBox(
+                                              width: double.infinity,
+                                            )
+                                          : Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: [
+                                                const Divider(height: 32),
+                                                InkWell(
+                                                  onTap: () {
+                                                    final next =
+                                                        !completedExpanded;
+                                                    setState(
+                                                      () =>
+                                                          _completedExpandedOverride =
+                                                              next,
+                                                    );
+                                                    unawaited(
+                                                      _persistCompletedExpanded(
+                                                        next,
+                                                      ),
+                                                    );
+                                                  },
+                                                  borderRadius:
+                                                      BorderRadius.circular(14),
+                                                  child: Padding(
+                                                    padding:
+                                                        const EdgeInsets.fromLTRB(
+                                                          12,
+                                                          8,
+                                                          8,
+                                                          8,
+                                                        ),
+                                                    child: Row(
+                                                      children: [
+                                                        Expanded(
+                                                          child: Text(
+                                                            'Completed (${completedForDisplay.length})',
+                                                            style:
+                                                                Theme.of(
+                                                                      context,
+                                                                    )
+                                                                    .textTheme
+                                                                    .titleSmall,
+                                                          ),
+                                                        ),
+                                                        Icon(
+                                                          completedExpanded
+                                                              ? PhosphorIconsRegular
+                                                                    .caretUp
+                                                              : PhosphorIconsRegular
+                                                                    .caretDown,
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                    ),
+                                  ),
+                                if (!effectiveHideCompleted &&
+                                    completedForDisplay.isNotEmpty &&
+                                    completedExpanded)
+                                  SliverList(
+                                    // Same lazy-builder rationale as the
+                                    // "all tasks" active section above —
+                                    // this section can hold every
+                                    // completed task ever created, and a
+                                    // list delegate would eagerly build a
+                                    // _TaskRow for all of them on every
+                                    // rebuild.
+                                    delegate: SliverChildBuilderDelegate(
+                                      (context, index) {
+                                        final task = completedForDisplay[index];
+                                        return _searchAnchoredRow(
+                                          task,
+                                          isSelected:
+                                              task.id == _selectedTaskId,
+                                          listColor: _listColorFor(
+                                            task.listId,
+                                            lists,
+                                          ),
+                                          lists: lists,
+                                        );
+                                      },
+                                      childCount: completedForDisplay.length,
+                                      // See the matching comment on the
+                                      // active-list delegate above — an
+                                      // uncompletion (or a newly-completed
+                                      // task entering here) shifts every
+                                      // row below it to a new index, and
+                                      // without this callback the
+                                      // framework can't match a shifted
+                                      // key back to its old Element, so it
+                                      // destroys and recreates every one
+                                      // of them instead of reusing
+                                      // `_rowFor`'s cached widget.
+                                      findChildIndexCallback: (key) =>
+                                          completedIndexById[(key
+                                                  as ValueKey<String>)
+                                              .value],
+                                    ),
+                                  ),
+                                if (searching &&
+                                    activeForDisplay.isEmpty &&
+                                    completedForDisplay.isEmpty)
+                                  SliverFillRemaining(
+                                    hasScrollBody: false,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(top: 24),
+                                      child: Align(
+                                        alignment: Alignment.topCenter,
+                                        child: Text(
+                                          'No tasks match',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodyMedium
+                                              ?.copyWith(
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .onSurface
+                                                    .withValues(alpha: 0.6),
+                                              ),
                                         ),
                                       ),
-                                  ],
-                                ),
-                                if (_listSearchBarOpen)
-                                  Positioned(
-                                    left: 0,
-                                    right: 0,
-                                    top: 0,
-                                    child: _listSearchBar(
-                                      accent: taskBarColor,
-                                      matchCount: _listSearchMatches.length,
-                                      showMatchCount: searching,
                                     ),
                                   ),
                               ],
                             ),
-                          ),
-                          const SizedBox(height: 12),
-                          _composerBar(composerColor, composerHint),
-                        ],
+                            if (_listSearchBarOpen)
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                top: 0,
+                                child: _listSearchBar(
+                                  accent: taskBarColor,
+                                  matchCount: _listSearchMatches.length,
+                                  showMatchCount: searching,
+                                ),
+                              ),
+                          ],
+                        ),
+                        composer: _composerBar(composerColor, composerHint),
                       ),
                     ),
                     panel: panelTask == null
@@ -3785,6 +3843,45 @@ class _TodoPageState extends ConsumerState<TodoPage>
       },
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('$e')),
+    );
+  }
+}
+
+/// The list column: its header, the task list and the composer under it.
+///
+/// A landscape phone with the keyboard up leaves the column too little height
+/// for all three, which overflowed (BUG-455): below [_fullHeight] the header
+/// gives up its room. The three are built by the page and only placed here,
+/// so the reveal of the edit panel, which narrows the column every frame,
+/// doesn't rebuild them.
+class _TodoListColumn extends StatelessWidget {
+  const _TodoListColumn({
+    required this.header,
+    required this.list,
+    required this.composer,
+  });
+
+  final Widget header;
+  final Widget list;
+  final Widget composer;
+
+  static const _fullHeight = 240.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (constraints.maxHeight >= _fullHeight) ...[
+            header,
+            const SizedBox(height: 8),
+          ],
+          Expanded(child: list),
+          const SizedBox(height: 12),
+          composer,
+        ],
+      ),
     );
   }
 }
@@ -3809,6 +3906,7 @@ class _TodoScopeHeader extends StatelessWidget {
     required this.onSelectList,
     required this.onSelectAllTasks,
     required this.onManage,
+    required this.onSearch,
   });
 
   final List<TodoListModel> lists;
@@ -3828,6 +3926,7 @@ class _TodoScopeHeader extends StatelessWidget {
   final ValueChanged<String> onSelectList;
   final VoidCallback onSelectAllTasks;
   final VoidCallback onManage;
+  final VoidCallback onSearch;
 
   @override
   Widget build(BuildContext context) {
@@ -3889,10 +3988,22 @@ class _TodoScopeHeader extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
+        // Ctrl+F and the composer's /search are no way in on a phone
+        // (BUG-453).
+        if (isAndroid)
+          IconButton(
+            tooltip: 'Search this list',
+            iconSize: 18,
+            constraints: kMinTouchTarget,
+            onPressed: onSearch,
+            icon: const Icon(PhosphorIconsRegular.magnifyingGlass),
+          ),
         IconButton(
           tooltip: 'Manage lists',
           iconSize: 18,
-          visualDensity: VisualDensity.compact,
+          // A fingertip's 48 on a phone (BUG-457).
+          visualDensity: isAndroid ? null : VisualDensity.compact,
+          constraints: isAndroid ? kMinTouchTarget : null,
           onPressed: onManage,
           icon: const Icon(PhosphorIconsRegular.gear),
         ),
@@ -3917,6 +4028,7 @@ class _TaskRow extends StatefulWidget {
     required this.onMoveToList,
     required this.onDelete,
     required this.onArmScrollStability,
+    required this.onMenuOpener,
     required this.lists,
     required this.subtaskStats,
     required this.hasImages,
@@ -3976,6 +4088,15 @@ class _TaskRow extends StatefulWidget {
   /// this: its regrown row lands in the completed section, always after
   /// wherever the user is looking at active tasks, so it never needs this.
   final VoidCallback onArmScrollStability;
+
+  /// Hands the page this row's way to open its menu while it is mounted
+  /// (see _TodoPageState._rowMenuOpeners).
+  final void Function(
+    String taskId,
+    VoidCallback opener, {
+    required bool mounted,
+  })
+  onMenuOpener;
 
   /// Lists available as move-to targets in the right-click submenu.
   final List<TodoListModel> lists;
@@ -4076,9 +4197,21 @@ class _TaskRowState extends State<_TaskRow> with TickerProviderStateMixin {
 
   ({int completed, int total})? _cachedStats;
 
+  final _menuKey = GlobalKey<ContextMenuRegionState>();
+
+  void _openMenu() {
+    if (!mounted) return;
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    _menuKey.currentState?.openMenuAt(
+      box.localToGlobal(box.size.center(Offset.zero)),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
+    widget.onMenuOpener(widget.task.id, _openMenu, mounted: true);
     if (DevFlags.verboseSync) {
       debugPrint(
         '[jank] _TaskRow initState (fresh State) task=${_shortId(widget.task.id)} '
@@ -4194,6 +4327,7 @@ class _TaskRowState extends State<_TaskRow> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    widget.onMenuOpener(widget.task.id, _openMenu, mounted: false);
     _animController.dispose();
     _exitController.dispose();
     super.dispose();
@@ -4527,6 +4661,7 @@ class _TaskRowState extends State<_TaskRow> with TickerProviderStateMixin {
             onEnter: (_) => widget.onHoverChanged(true),
             onExit: (_) => widget.onHoverChanged(false),
             child: ContextMenuRegion(
+              key: _menuKey,
               itemsBuilder: () => _buildContextMenuItems(listColor),
               child: _RowHoverSurface(
                 taskId: widget.task.id,

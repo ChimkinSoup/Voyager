@@ -496,8 +496,9 @@ class MonthDayCellStyle {
   static const compact = MonthDayCellStyle(
     fontSize: 7,
     borderRadius: 4,
-    cellPadding: EdgeInsets.all(1),
-    cellMargin: EdgeInsets.all(0.5),
+    // None to spare: on a phone a year cell is 13px wide.
+    cellPadding: EdgeInsets.zero,
+    cellMargin: EdgeInsets.zero,
     maxEventLines: 3,
     dotSize: 3.5,
     eventFontSize: 5.5,
@@ -703,7 +704,7 @@ class CalendarDayCell extends StatelessWidget {
                         style.isCompactLayout || constraints.maxHeight < 28;
                     return useCompact
                         ? _buildCompactCellContent(inMonth)
-                        : _buildFullCellContent(inMonth, constraints.maxHeight);
+                        : _buildFullCellContent(inMonth, constraints.biggest);
                   },
                 ),
               ),
@@ -722,7 +723,8 @@ class CalendarDayCell extends StatelessWidget {
     );
   }
 
-  Widget _buildFullCellContent(bool inMonth, double cellHeight) {
+  Widget _buildFullCellContent(bool inMonth, Size cellSize) {
+    final cellHeight = cellSize.height;
     final layoutHeight = frozenEntryLayoutHeight ?? cellHeight;
     final dayNumberHeight = style.fontSize + 8;
     var headerUsed = dayNumberHeight;
@@ -809,6 +811,7 @@ class CalendarDayCell extends StatelessWidget {
                   adjacentTextT: adjacentTextT,
                   isSelected: isSelected,
                   accentColor: accentColor,
+                  atStart: calendarMonthCellIsNarrow(cellSize.width),
                   leading: hasWorkout
                       ? Opacity(
                           opacity: adjacentFade,
@@ -975,13 +978,14 @@ class CalendarDayCell extends StatelessWidget {
     final eventOpacity =
         entryOpacity.clamp(0.0, 1.0) *
         (inMonth ? 1.0 : calendarAdjacentMonthEventOpacity);
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Opacity(
+    // Scaled as a whole: a cell too short for the dots below the number has no
+    // room to lay them out at full size (BUG-607).
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Opacity(
             opacity: dayNumberOpacity.clamp(0.0, 1.0),
             child: CalendarDayNumber(
               date: date,
@@ -993,47 +997,47 @@ class CalendarDayCell extends StatelessWidget {
               accentColor: accentColor,
             ),
           ),
-        ),
-        if (events.isNotEmpty) ...[
-          const SizedBox(height: 1),
-          CalendarFadedEventDots(
-            events: events
-                .where((e) => e != null)
-                .cast<CalendarEvent>()
-                .toList(),
-            dotSize: style.eventDotSize,
-            maxDots: style.maxEventLines,
-            baseOpacity: eventOpacity,
-          ),
-        ],
-        if (showTodoIcons && todoMarkers.isNotEmpty) ...[
-          const SizedBox(height: 1),
-          Opacity(
-            opacity: eventOpacity,
-            child: Builder(
-              builder: (todoContext) {
-                return GestureDetector(
-                  onTap: onEntryTap == null
-                      ? null
-                      : () {
-                          _showTodoPopover(
-                            badgeContext: todoContext,
-                            day: date,
-                            todos: todoMarkers,
-                            onEntryTap: onEntryTap!,
-                          );
-                        },
-                  behavior: HitTestBehavior.opaque,
-                  child: Padding(
-                    padding: const EdgeInsets.all(2.0),
-                    child: CalendarDayTodoIcons(markers: todoMarkers),
-                  ),
-                );
-              },
+          if (events.isNotEmpty) ...[
+            const SizedBox(height: 1),
+            CalendarFadedEventDots(
+              events: events
+                  .where((e) => e != null)
+                  .cast<CalendarEvent>()
+                  .toList(),
+              dotSize: style.eventDotSize,
+              maxDots: style.maxEventLines,
+              baseOpacity: eventOpacity,
             ),
-          ),
+          ],
+          if (showTodoIcons && todoMarkers.isNotEmpty) ...[
+            const SizedBox(height: 1),
+            Opacity(
+              opacity: eventOpacity,
+              child: Builder(
+                builder: (todoContext) {
+                  return GestureDetector(
+                    onTap: onEntryTap == null
+                        ? null
+                        : () {
+                            _showTodoPopover(
+                              badgeContext: todoContext,
+                              day: date,
+                              todos: todoMarkers,
+                              onEntryTap: onEntryTap!,
+                            );
+                          },
+                    behavior: HitTestBehavior.opaque,
+                    child: Padding(
+                      padding: const EdgeInsets.all(2.0),
+                      child: CalendarDayTodoIcons(markers: todoMarkers),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
@@ -1049,6 +1053,7 @@ class CalendarDayNumber extends StatelessWidget {
     this.isSelected = false,
     this.accentColor,
     this.leading,
+    this.atStart = false,
   });
 
   final DateTime date;
@@ -1060,6 +1065,10 @@ class CalendarDayNumber extends StatelessWidget {
   /// worked-out icon). Sits inside the same centred row so the pair stays
   /// visually anchored to the date rather than floating in the cell.
   final Widget? leading;
+
+  /// Against the cell's left edge rather than centred, clear of the "+N" badge
+  /// in a [calendarMonthCellIsNarrow] cell.
+  final bool atStart;
 
   /// Lerps adjacent-month text from muted (0) to active (1). Ignored when null.
   final double? adjacentTextT;
@@ -1133,7 +1142,8 @@ class CalendarDayNumber extends StatelessWidget {
         ? Transform.translate(offset: const Offset(0, -0.5), child: dayNumber)
         : dayNumber;
 
-    return Center(
+    return Align(
+      alignment: atStart ? Alignment.centerLeft : Alignment.center,
       child: leading == null
           ? positioned
           : Row(
@@ -1216,6 +1226,17 @@ double calendarMonthCellLayoutHeight(double slotHeight) =>
     MonthDayCellStyle.full.cellMargin.vertical -
     2 * _cellBorderWidth -
     MonthDayCellStyle.full.cellPadding.vertical;
+
+/// As [calendarMonthCellLayoutHeight], across.
+double calendarMonthCellLayoutWidth(double slotWidth) =>
+    slotWidth -
+    MonthDayCellStyle.full.cellMargin.horizontal -
+    2 * _cellBorderWidth -
+    MonthDayCellStyle.full.cellPadding.horizontal;
+
+/// Whether a month cell with [contentWidth] inside its padding is too narrow
+/// for a centred day number beside the "+N" badge, as on a phone (BUG-603).
+bool calendarMonthCellIsNarrow(double contentWidth) => contentWidth < 52;
 
 /// The lanes a full-layout month cell draws as bars; the rest go to "+N".
 Iterable<CalendarEvent?> calendarMonthCellShownEvents(
@@ -2148,11 +2169,13 @@ class _EventFocusRingPainter extends CustomPainter {
       oldDelegate.clipRight != clipRight;
 }
 
-/// The list behind a "+N" — a month cell's badge or the week shelf's
-/// "+N more" row — anchored to [badgeContext].
+/// The list behind a "+N" — a month cell's badge, the week shelf's "+N more"
+/// row or the one on overlapping week blocks, whose [overflowTodos] come too —
+/// anchored to [badgeContext].
 Future<void> showCalendarOverflowEventsPopover({
   required BuildContext badgeContext,
   required List<CalendarEvent> overflowEvents,
+  List<CalendarTodoMarker> overflowTodos = const [],
   required DateTime day,
   required void Function(CalendarDayEntry entry) onEntryTap,
   String? editingEventId,
@@ -2166,6 +2189,11 @@ Future<void> showCalendarOverflowEventsPopover({
       return CalendarDayOverflowEventsPopover(
         day: day,
         events: overflowEvents,
+        todos: overflowTodos,
+        onTodoTap: (todo) {
+          Navigator.of(popoverContext).pop();
+          onEntryTap(CalendarDayEntry.todo(todo, day: day));
+        },
         editingEventId: editingEventId,
         entryMenuBuilder: entryMenuBuilder,
         onEventTap: (event) {
@@ -2255,26 +2283,50 @@ class CalendarDayTodoPopover extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final todo in dayTodos)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              child: calendarEntryContextMenu(
-                builder: entryMenuBuilder,
-                entry: CalendarDayEntry.todo(todo, day: day),
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(6),
-                    onTap: () => onTodoTap(todo),
-                    child: Container(
-                      height: 24,
-                      alignment: Alignment.centerLeft,
-                      child: CalendarDayTodoTile(marker: todo),
-                    ),
-                  ),
-                ),
-              ),
+            _PopoverTodoRow(
+              todo: todo,
+              day: day,
+              onTap: () => onTodoTap(todo),
+              entryMenuBuilder: entryMenuBuilder,
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _PopoverTodoRow extends StatelessWidget {
+  const _PopoverTodoRow({
+    required this.todo,
+    required this.day,
+    required this.onTap,
+    required this.entryMenuBuilder,
+  });
+
+  final CalendarTodoMarker todo;
+  final DateTime day;
+  final VoidCallback onTap;
+  final CalendarEntryMenuBuilder? entryMenuBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      child: calendarEntryContextMenu(
+        builder: entryMenuBuilder,
+        entry: CalendarDayEntry.todo(todo, day: day),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: onTap,
+            child: Container(
+              height: 24,
+              alignment: Alignment.centerLeft,
+              child: CalendarDayTodoTile(marker: todo),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -2286,6 +2338,8 @@ class CalendarDayOverflowEventsPopover extends StatelessWidget {
     required this.events,
     required this.onEventTap,
     required this.day,
+    this.todos = const [],
+    this.onTodoTap,
     this.editingEventId,
     this.entryMenuBuilder,
   });
@@ -2294,6 +2348,8 @@ class CalendarDayOverflowEventsPopover extends StatelessWidget {
   final DateTime day;
   final List<CalendarEvent> events;
   final ValueChanged<CalendarEvent> onEventTap;
+  final List<CalendarTodoMarker> todos;
+  final ValueChanged<CalendarTodoMarker>? onTodoTap;
   final String? editingEventId;
   final CalendarEntryMenuBuilder? entryMenuBuilder;
 
@@ -2349,6 +2405,13 @@ class CalendarDayOverflowEventsPopover extends StatelessWidget {
                   ),
                 ),
               ),
+            ),
+          for (final todo in todos)
+            _PopoverTodoRow(
+              todo: todo,
+              day: day,
+              onTap: () => onTodoTap?.call(todo),
+              entryMenuBuilder: entryMenuBuilder,
             ),
         ],
       ),

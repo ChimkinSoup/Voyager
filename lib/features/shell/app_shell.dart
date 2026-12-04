@@ -842,10 +842,15 @@ class _RailDestinationButtonState extends State<_RailDestinationButton> {
                         fontSize: 10,
                       ) ??
                       const TextStyle(),
-                  child: Text(
-                    widget.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  // Capped as the bottom bar's label is (BUG-397): the box
+                  // keeps its fixed height, which font 2.0 overflowed (BUG-622).
+                  child: MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: 1.3,
+                    child: Text(
+                      widget.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
               ],
@@ -928,13 +933,19 @@ class _ClockTextState extends State<_ClockText> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 300),
-      child: Text(
-        _time,
-        key: ValueKey(_time),
-        style: theme.textTheme.titleMedium?.copyWith(
-          color: theme.colorScheme.onSurface,
+    // Scaled down to the rail's width rather than wrapping to two lines at a
+    // large font (BUG-622).
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 300),
+        child: Text(
+          _time,
+          key: ValueKey(_time),
+          maxLines: 1,
+          style: theme.textTheme.titleMedium?.copyWith(
+            color: theme.colorScheme.onSurface,
+          ),
         ),
       ),
     );

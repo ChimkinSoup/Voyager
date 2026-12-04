@@ -51,44 +51,73 @@ class ShellBottomNav extends StatelessWidget {
       decoration: BoxDecoration(
         border: Border(top: BorderSide(color: theme.dividerColor)),
       ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: shellNavItemHeight + VoyagerSpacing.sm,
-          child: Row(
-            children: [
-              for (final item in pinned)
-                Expanded(
-                  child: ShellNavItem(
-                    icon: item.dest.icon,
-                    label: item.dest.label,
-                    selected: item.originalIndex == selectedIndex,
-                    accent: accent,
-                    onTap: () => onDestinationSelected(item.originalIndex),
-                  ),
+      child: Row(
+        children: [
+          for (final item in pinned)
+            Expanded(
+              child: _NavSlot(
+                onTap: () => onDestinationSelected(item.originalIndex),
+                child: ShellNavItem(
+                  icon: item.dest.icon,
+                  label: item.dest.label,
+                  selected: item.originalIndex == selectedIndex,
+                  accent: accent,
+                  onTap: () => onDestinationSelected(item.originalIndex),
                 ),
-              if (overflow.isNotEmpty)
-                Expanded(
-                  child: ShellNavItem(
-                    icon: PhosphorIconsRegular.dotsThreeOutline,
-                    label: 'More',
-                    selected: overflowHoldsSelection,
+              ),
+            ),
+          if (overflow.isNotEmpty)
+            Expanded(
+              child: Builder(
+                builder: (context) {
+                  void openMore() => _showMoreSheet(
+                    context,
+                    overflow: overflow,
+                    selectedIndex: selectedIndex,
                     accent: accent,
-                    onTap: () => _showMoreSheet(
-                      context,
-                      overflow: overflow,
-                      selectedIndex: selectedIndex,
+                    onDestinationSelected: onDestinationSelected,
+                  );
+                  return _NavSlot(
+                    onTap: openMore,
+                    child: ShellNavItem(
+                      icon: PhosphorIconsRegular.dotsThreeOutline,
+                      label: 'More',
+                      selected: overflowHoldsSelection,
                       accent: accent,
-                      onDestinationSelected: onDestinationSelected,
+                      onTap: openMore,
                     ),
-                  ),
-                ),
-            ],
-          ),
-        ),
+                  );
+                },
+              ),
+            ),
+        ],
       ),
     );
   }
+}
+
+/// A destination's whole slot answers a tap, the bar's margin and the system
+/// inset under the 56 dp item included: a finger aimed at the label often
+/// lands just below the item (BUG-614).
+class _NavSlot extends StatelessWidget {
+  const _NavSlot({required this.onTap, required this.child});
+
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    excludeFromSemantics: true,
+    onTap: onTap,
+    child: SafeArea(
+      top: false,
+      child: SizedBox(
+        height: shellNavItemHeight + VoyagerSpacing.sm,
+        child: child,
+      ),
+    ),
+  );
 }
 
 Future<void> _showMoreSheet(

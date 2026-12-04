@@ -35,6 +35,7 @@ class TodoListSearchBar extends StatelessWidget {
     required this.matchCount,
     required this.showMatchCount,
     required this.onChanged,
+    this.onSubmitted,
     required this.onClose,
     this.hintText = 'Search this list',
   });
@@ -50,6 +51,10 @@ class TodoListSearchBar extends StatelessWidget {
   /// would be counting the whole list.
   final bool showMatchCount;
   final ValueChanged<String> onChanged;
+
+  /// The soft keyboard's action key, which walks to the next match as Enter
+  /// does; a hardware Enter never gets here (see [focusNode]).
+  final VoidCallback? onSubmitted;
   final VoidCallback onClose;
   final String hintText;
 
@@ -88,9 +93,16 @@ class TodoListSearchBar extends StatelessWidget {
                 style: textStyle,
                 cursorColor: accentColor,
                 onChanged: onChanged,
-                // No textInputAction: Enter never submits here, it walks to
-                // the next match — handled on [focusNode] by the page, which
-                // consumes the key before the field ever sees it.
+                // A hardware Enter walks to the next match — handled on
+                // [focusNode] by the page, which consumes the key before the
+                // field ever sees it. A soft keyboard's action key sends no
+                // key, so it walks here instead, keeping the keyboard up
+                // (BUG-453).
+                textInputAction: onSubmitted == null
+                    ? null
+                    : TextInputAction.search,
+                onSubmitted: onSubmitted == null ? null : (_) => onSubmitted!(),
+                onEditingComplete: onSubmitted == null ? null : () {},
                 decoration: InputDecoration(
                   isDense: true,
                   hintText: hintText,

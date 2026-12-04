@@ -10,7 +10,8 @@ import 'package:voyager/features/gaia/companion/gaia_style.dart';
 /// corner (GAIA_HLD.md §9.3): the file at [path], or the one [file]
 /// resolves to, which is null while the image isn't on this device and
 /// shows a placeholder. [onRemove] adds a close button; [onTap] makes it
-/// clickable. While [uploading], it's dimmed under a spinner.
+/// clickable. While [uploading], it's dimmed under a spinner. An image narrower
+/// than its label is centred on a tile that fits the label.
 class GaiaImageThumb extends StatelessWidget {
   const GaiaImageThumb({
     super.key,
@@ -78,6 +79,14 @@ class GaiaImageThumb extends StatelessWidget {
     final theme = Theme.of(context);
     final ratio = MediaQuery.devicePixelRatioOf(context);
     final caption = theme.textTheme.labelSmall?.copyWith(color: Colors.white);
+    // With the label's padding, and its inset on both sides.
+    final labelWidth =
+        TextPainter.computeWidth(
+          text: TextSpan(text: gaiaImageToken(label), style: caption),
+          textDirection: TextDirection.ltr,
+          textScaler: MediaQuery.textScalerOf(context),
+        ) +
+        16;
     return FutureBuilder(
       future: file,
       initialData: path,
@@ -119,7 +128,13 @@ class GaiaImageThumb extends StatelessWidget {
                     child: AnimatedOpacity(
                       opacity: uploading ? 0.45 : 1,
                       duration: const Duration(milliseconds: 200),
-                      child: image,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minWidth: labelWidth),
+                        child: ColoredBox(
+                          color: theme.colorScheme.surfaceContainerHighest,
+                          child: Align(widthFactor: 1, child: image),
+                        ),
+                      ),
                     ),
                   ),
                   Positioned.fill(

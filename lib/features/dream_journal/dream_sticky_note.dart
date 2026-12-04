@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/text/prose_editing_controller.dart';
 import 'package:voyager/core/text/prose_text_span.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
@@ -10,6 +11,7 @@ import 'package:voyager/core/widgets/field_hint_style.dart';
 import 'package:voyager/core/widgets/field_scroll_padding.dart';
 import 'package:voyager/core/widgets/spell_check_field_support.dart';
 import 'package:voyager/core/widgets/spell_check_squiggle_layer.dart';
+import 'package:voyager/features/shell/shell_back_interceptor.dart';
 
 /// Content padding the note field renders with — spelled out explicitly,
 /// rather than left for Flutter's InputDecorator to compute implicitly, so
@@ -72,17 +74,37 @@ class _DreamStickyNoteState extends State<DreamStickyNote>
   /// so a note closed before then leaves no focus request behind.
   var _focusNoteOnOpen = false;
 
+  /// Lets Android Back close the open note before it leaves the editor
+  /// (BUG-437). Registered only while the note is open.
+  VoidCallback? _removeBackInterceptor;
+
   @override
   void dispose() {
+    _removeBackInterceptor?.call();
     _controller.dispose();
     super.dispose();
+  }
+
+  bool _handleSystemBack() {
+    if (!mounted || !_expanded) return false;
+    // The page stays mounted while other sections show.
+    if (!TickerMode.getValuesNotifier(context).value.enabled) return false;
+    _toggleExpanded();
+    return true;
   }
 
   void _toggleExpanded() {
     setState(() {
       _expanded = !_expanded;
-      _focusNoteOnOpen = _expanded && !_textFieldHasFocus();
+      // At phone width the open note covers the body, so typing on into the
+      // hidden body made no sense (BUG-435): the note takes the caret there.
+      _focusNoteOnOpen =
+          _expanded && (context.isCompactWidth || !_textFieldHasFocus());
     });
+    _removeBackInterceptor?.call();
+    _removeBackInterceptor = _expanded
+        ? ShellBackInterceptors.instance.register(_handleSystemBack)
+        : null;
     if (_expanded) {
       _controller.forward();
     } else {
@@ -106,56 +128,76 @@ class _DreamStickyNoteState extends State<DreamStickyNote>
     );
 
     return Positioned(
+      // With the keyboard up on a short screen the editor is shorter than the
+      // open card, which rose under the top bar or off the screen (BUG-436).
+      // Given the editor's whole height, the card gives up its bottom inset
+      // and then its height to stay inside it.
+      top: 0,
       right: DreamStickyNote.edgeInset,
-      bottom: DreamStickyNote.edgeInset,
-      // Counts as part of the text fields for taps, so opening or closing the
-      // note doesn't blur the body (or title) the user is typing in.
-      child: TextFieldTapRegion(
-        child: AnimatedBuilder(
-          animation: curved,
-          builder: (context, _) {
-            final t = curved.value;
-            final width = lerpDouble(_peekSize, _expandedWidth, t);
-            final height = lerpDouble(_peekSize, _expandedHeight, t);
-            final contentOpacity = ((t - 0.5) / 0.5).clamp(0.0, 1.0);
-            return Material(
-              elevation: 3 + 5 * t,
-              color: Color.lerp(
-                theme.colorScheme.surfaceContainerHighest,
-                theme.colorScheme.surface,
-                t,
-              ),
-              shadowColor: VoyagerColors.of(
-                context,
-              ).shadow.withValues(alpha: 0.25),
-              borderRadius: BorderRadius.circular(14),
-              // Material clips nothing by default, so note text scrolling
-              // through the field's viewport painted straight over the card's
-              // rounded top corners instead of disappearing behind them.
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(14),
-                onTap: _expanded ? null : _toggleExpanded,
-                child: SizedBox(
-                  width: width,
-                  height: height,
-                  child: contentOpacity <= 0
-                      ? _StickyNoteCorner(color: accent)
-                      : Opacity(
-                          opacity: contentOpacity,
-                          child: _StickyNoteContents(
-                            controller: widget.controller,
-                            onChanged: widget.onChanged,
-                            focusNode: widget.focusNode,
-                            accentColor: accent,
-                            focusOnOpen: _focusNoteOnOpen,
-                            onClose: _toggleExpanded,
-                          ),
-                        ),
-                ),
-              ),
-            );
-          },
+      bottom: 0,
+      child: LayoutBuilder(
+        builder: (context, constraints) => Align(
+          alignment: Alignment.bottomRight,
+          // Counts as part of the text fields for taps, so opening or closing the
+          // note doesn't blur the body (or title) the user is typing in.
+          child: TextFieldTapRegion(
+            child: AnimatedBuilder(
+              animation: curved,
+              builder: (context, _) {
+                final t = curved.value;
+                final width = lerpDouble(_peekSize, _expandedWidth, t);
+                final room = constraints.maxHeight;
+                final full = lerpDouble(_peekSize, _expandedHeight, t);
+                final height = full < room ? full : room;
+                final bottomGap = (room - height).clamp(
+                  0.0,
+                  DreamStickyNote.edgeInset,
+                );
+                final contentOpacity = ((t - 0.5) / 0.5).clamp(0.0, 1.0);
+                return Padding(
+                  padding: EdgeInsets.only(bottom: bottomGap),
+                  child: Material(
+                    elevation: 3 + 5 * t,
+                    color: Color.lerp(
+                      theme.colorScheme.surfaceContainerHighest,
+                      theme.colorScheme.surface,
+                      t,
+                    ),
+                    shadowColor: VoyagerColors.of(
+                      context,
+                    ).shadow.withValues(alpha: 0.25),
+                    borderRadius: BorderRadius.circular(14),
+                    // Material clips nothing by default, so note text scrolling
+                    // through the field's viewport painted straight over the card's
+                    // rounded top corners instead of disappearing behind them.
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: _expanded ? null : _toggleExpanded,
+                      child: SizedBox(
+                        width: width,
+                        height: height,
+                        child: contentOpacity <= 0
+                            ? _StickyNoteCorner(color: accent)
+                            : Opacity(
+                                opacity: contentOpacity,
+                                child: _StickyNoteContents(
+                                  controller: widget.controller,
+                                  onChanged: widget.onChanged,
+                                  focusNode: widget.focusNode,
+                                  accentColor: accent,
+                                  focusOnOpen: _focusNoteOnOpen,
+                                  focusOverOtherField: context.isCompactWidth,
+                                  onClose: _toggleExpanded,
+                                ),
+                              ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
         ),
       ),
     );
@@ -194,6 +236,7 @@ class _StickyNoteContents extends StatefulWidget {
     required this.accentColor,
     required this.onClose,
     required this.focusOnOpen,
+    required this.focusOverOtherField,
     this.focusNode,
   });
 
@@ -202,6 +245,9 @@ class _StickyNoteContents extends StatefulWidget {
   final Color accentColor;
   final VoidCallback onClose;
   final bool focusOnOpen;
+
+  /// Takes the caret on open even from another field (phone width).
+  final bool focusOverOtherField;
   final FocusNode? focusNode;
 
   @override
@@ -233,7 +279,9 @@ class _StickyNoteContentsState extends State<_StickyNoteContents> {
     // Not in the tree until this build; the node takes the focus as it joins.
     // Checked again here: a click into the body while the card was opening
     // keeps the caret there.
-    if (widget.focusOnOpen && !_DreamStickyNoteState._textFieldHasFocus()) {
+    if (widget.focusOnOpen &&
+        (widget.focusOverOtherField ||
+            !_DreamStickyNoteState._textFieldHasFocus())) {
       _focusNode.requestFocus();
     }
   }

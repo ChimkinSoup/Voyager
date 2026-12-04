@@ -39,6 +39,7 @@ class TagHighlightedTextField extends StatefulWidget {
     this.maxLines = 1,
     this.minLines,
     this.keyboardType,
+    this.textInputAction,
     this.tagColorFor,
     this.decoration = const InputDecoration(),
     this.cursorColor,
@@ -73,6 +74,7 @@ class TagHighlightedTextField extends StatefulWidget {
   final int? maxLines;
   final int? minLines;
   final TextInputType? keyboardType;
+  final TextInputAction? textInputAction;
   final int Function(String tag)? tagColorFor;
   final InputDecoration decoration;
   final Color? cursorColor;
@@ -424,6 +426,7 @@ class _TagHighlightedTextFieldState extends State<TagHighlightedTextField> {
             newlineFormatterFor(widget.expands ? null : widget.maxLines),
           ],
           keyboardType: widget.keyboardType,
+          textInputAction: widget.textInputAction,
           textAlignVertical: TextAlignVertical.top,
           strutStyle: strutStyle,
           style: baseStyle,

@@ -203,6 +203,7 @@ class GaiaWindow {
         _underCursor(_floaterFrames[mode]) ??
         _frameFor(mode);
     final old = _readFrame(hwnd);
+    final oldView = _viewSize();
     // Put back behind the user's app, a window they had minimised stays
     // minimised, and never paints at its size.
     final minimized = behind && (placement?.minimized ?? false);
@@ -221,6 +222,10 @@ class GaiaWindow {
     // Cloaked first, so it's never set on the bare hidden window.
     _cloak(hwnd, true);
     _applyCapturable();
+    // Whether it goes through the size it restores to on the way to its new
+    // one; see [_settleView].
+    var throughRestored =
+        (placement?.maximized ?? false) && !minimized && IsZoomed(hwnd) == 0;
     // SetWindowPos doesn't bring a window out of minimised or maximised; a
     // window minimised from maximised restores to maximised first.
     // SetWindowPlacement does, so a placement skips this. Nor out of snapped:
@@ -237,6 +242,7 @@ class GaiaWindow {
     ) {
       // SW_RESTORE would activate it.
       ShowWindow(hwnd, focusless ? SW_SHOWNOACTIVATE : SW_RESTORE);
+      throughRestored = true;
     }
     // The shell only notices a tool-window style change on a window that is
     // shown again after it. A floater is layered, at full opacity, so that the
@@ -306,6 +312,7 @@ class GaiaWindow {
         );
       }
     }
+    if (throughRestored && _viewSize() == oldView) await _settleView();
     if (!minimized) await _paintedAt();
     if (grows) {
       layout();
@@ -736,22 +743,47 @@ class GaiaWindow {
     }
   }
 
-  /// Waits for a frame at the Flutter view's new size, and one more, by the
-  /// end of which it has been rasterized. As `FloaterWindow._paintedAt`.
-  Future<void> _paintedAt() async {
-    final binding = SchedulerBinding.instance;
-    final view = binding.platformDispatcher.implicitView;
+  /// The Flutter view's size, in physical pixels.
+  Size _viewSize() {
     final rect = calloc<RECT>();
-    final Size size;
     try {
       GetClientRect(GetWindow(_hwnd, GW_CHILD), rect);
-      size = Size(
+      return Size(
         (rect.ref.right - rect.ref.left).toDouble(),
         (rect.ref.bottom - rect.ref.top).toDouble(),
       );
     } finally {
       free(rect);
     }
+  }
+
+  /// Resized and back before it painted the size in between, the view is left
+  /// waiting for a frame at that size, and the engine drops every other one:
+  /// the window stays white. A pixel shorter and back, each painted, ends the
+  /// wait.
+  Future<void> _settleView() async {
+    final view = GetWindow(_hwnd, GW_CHILD);
+    final size = _viewSize();
+    for (final height in [size.height - 1, size.height]) {
+      SetWindowPos(
+        view,
+        0,
+        0,
+        0,
+        size.width.toInt(),
+        height.toInt(),
+        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+      );
+      await _paintedAt();
+    }
+  }
+
+  /// Waits for a frame at the Flutter view's new size, and one more, by the
+  /// end of which it has been rasterized. As `FloaterWindow._paintedAt`.
+  Future<void> _paintedAt() async {
+    final binding = SchedulerBinding.instance;
+    final view = binding.platformDispatcher.implicitView;
+    final size = _viewSize();
     Future<void> frame() {
       binding.scheduleFrame();
       return binding.endOfFrame.timeout(

@@ -175,9 +175,15 @@ class _TrashDialogState extends ConsumerState<_TrashDialog> {
     final features = {for (final item in all ?? const []) item.kind.feature};
 
     return AlertDialog(
-      title: Row(
+      // Wraps the button under the title at phone width, where the Row
+      // squeezed "Trash" to "Tras / h" (BUG-426).
+      title: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 8,
         children: [
-          const Expanded(child: Text('Trash')),
+          const Text('Trash'),
           if (shown != null && shown.isNotEmpty)
             GlassButton(
               dense: true,
@@ -271,7 +277,7 @@ class _TrashDialogState extends ConsumerState<_TrashDialog> {
       leading: Icon(trashFeatureIcon(item.kind.feature)),
       title: Text(
         trashItemLabel(item),
-        maxLines: 1,
+        maxLines: compact ? 2 : 1,
         overflow: TextOverflow.ellipsis,
       ),
       subtitle: Text(trashItemDetail(item, now)),

@@ -78,6 +78,8 @@ export 'calendar_day_grid.dart'
         MorphWeekdayHeader,
         MonthDayCellStyle,
         MonthDayGrid,
+        calendarMonthCellIsNarrow,
+        calendarMonthCellLayoutWidth,
         WeekdayHeaderRow,
         WeekdayMorphMetrics,
         weekViewDayCellStyle,
@@ -96,6 +98,11 @@ export 'calendar_day_grid.dart'
 
 /// Reused across all month-name formatting calls to avoid repeated allocation.
 final _mmmmFormat = DateFormat.MMMM();
+
+/// Shortest the calendar area gets before the page scrolls instead: room for
+/// a month cell's day number and one titled bar, and for a few hours of the
+/// week timeline (BUG-608).
+const calendarMinAreaHeight = 380.0;
 
 /// Shared calendar panel fill — month, week, and year tiles use the same tint.
 const calendarPanelBackgroundOpacity = 0.08;
@@ -143,6 +150,8 @@ class CalendarGrid extends StatelessWidget {
     this.highlightedWeekStart,
     this.weekHighlightOpacity = 1,
     this.weekEntryFadeEnabled = true,
+    this.yearScrollOffset = 0,
+    this.onYearScrolled,
     this.accentColor,
   });
 
@@ -192,6 +201,10 @@ class CalendarGrid extends StatelessWidget {
   final DateTime? highlightedWeekStart;
   final double weekHighlightOpacity;
   final bool weekEntryFadeEnabled;
+
+  /// Where the year view starts scrolled to, and where it scrolls from there.
+  final double yearScrollOffset;
+  final ValueChanged<double>? onYearScrolled;
 
   /// Selected calendar's color, threaded down to the month title and week
   /// weekday header. Null (e.g. "all calendars" view) keeps the theme accent.
@@ -246,6 +259,8 @@ class CalendarGrid extends StatelessWidget {
         monthTileKeyBuilder: monthTileKeyBuilder,
         dayGridKeyBuilder: yearTileDayGridKeyBuilder,
         hiddenMonth: hiddenMonth,
+        initialScrollOffset: yearScrollOffset,
+        onScrolled: onYearScrolled,
         accentColor: accentColor,
       ),
     };
@@ -896,7 +911,59 @@ class _WeekGrid extends StatelessWidget {
   }
 }
 
-class _YearGrid extends StatelessWidget {
+/// Geometry of the year view's 3×4 month tiles, shared by the live grid and
+/// the zoom into and out of a month.
+///
+/// The tiles share the area's height, down to the least their day digits can
+/// be read at; below that the grid scrolls (BUG-607).
+class CalendarYearGridLayout {
+  const CalendarYearGridLayout._(this.tileSize, this.maxScroll);
+
+  final Size tileSize;
+
+  /// 0 where all twelve tiles fit the area.
+  final double maxScroll;
+
+  static const columns = 3;
+  static const _rows = 4;
+  static const columnGap = 8.0;
+  static const rowGap = 6.0;
+  static const tilePadding = 6.0;
+  static const _minDayCellHeight = 14.0;
+
+  static CalendarYearGridLayout compute(
+    Size areaSize, {
+    required TextStyle monthNameStyle,
+    required TextStyle weekdayStyle,
+  }) {
+    const gaps = rowGap * (_rows - 1);
+    final minTileHeight =
+        tilePadding * 2 +
+        MonthTitleHeader.measureTitleText(monthNameStyle, 'June').height +
+        MonthTitleHeader.titleGap +
+        WeekdayHeaderRow.totalHeight(
+          weekdayStyle,
+          useSingleLetterLabels: true,
+        ) +
+        _minDayCellHeight * 6;
+    final fitted = (areaSize.height - gaps) / _rows;
+    final tileHeight = max(fitted, minTileHeight);
+    return CalendarYearGridLayout._(
+      Size((areaSize.width - columnGap * (columns - 1)) / columns, tileHeight),
+      fitted >= minTileHeight ? 0 : tileHeight * _rows + gaps - areaSize.height,
+    );
+  }
+
+  /// The tile of the month at [index], with the grid scrolled to the top.
+  Rect tileRect(int index) =>
+      Offset(
+        index % columns * (tileSize.width + columnGap),
+        index ~/ columns * (tileSize.height + rowGap),
+      ) &
+      tileSize;
+}
+
+class _YearGrid extends StatefulWidget {
   const _YearGrid({
     required this.focused,
     required this.events,
@@ -907,6 +974,8 @@ class _YearGrid extends StatelessWidget {
     this.monthTileKeyBuilder,
     this.dayGridKeyBuilder,
     this.hiddenMonth,
+    this.initialScrollOffset = 0,
+    this.onScrolled,
     this.accentColor,
   });
 
@@ -925,33 +994,61 @@ class _YearGrid extends StatelessWidget {
   /// as the background zooms during the morph animation.
   final DateTime? hiddenMonth;
 
+  final double initialScrollOffset;
+  final ValueChanged<double>? onScrolled;
+
   /// Selected calendar's color, applied to each tile's month name.
   final Color? accentColor;
+
+  @override
+  State<_YearGrid> createState() => _YearGridState();
+}
+
+class _YearGridState extends State<_YearGrid> {
+  late final ScrollController _scrollController = ScrollController(
+    initialScrollOffset: widget.initialScrollOffset,
+  )..addListener(() => widget.onScrolled?.call(_scrollController.offset));
+
+  @override
+  void didUpdateWidget(_YearGrid oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // It follows this grid's own scrolling, so a difference is a resize asking
+    // for another offset.
+    if (widget.initialScrollOffset == _scrollController.offset) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _scrollController.jumpTo(widget.initialScrollOffset);
+    });
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        const crossAxisCount = 3;
-        const rowCount = 4;
-        const crossAxisSpacing = 8.0;
-        const mainAxisSpacing = 6.0;
-
-        final cellWidth =
-            (constraints.maxWidth - crossAxisSpacing * (crossAxisCount - 1)) /
-            crossAxisCount;
-        final cellHeight =
-            (constraints.maxHeight - mainAxisSpacing * (rowCount - 1)) /
-            rowCount;
-        final childAspectRatio = cellWidth / cellHeight;
-
+        final layout = CalendarYearGridLayout.compute(
+          constraints.biggest,
+          monthNameStyle: MonthTitleHeader.yearTileMonthNameStyle(context),
+          weekdayStyle: calendarWeekdayLabelStyle(
+            context,
+            fontSize: MonthDayCellStyle.compact.fontSize,
+          ),
+        );
         return GridView.builder(
-          physics: const NeverScrollableScrollPhysics(),
+          controller: _scrollController,
+          padding: EdgeInsets.zero,
+          physics: layout.maxScroll == 0
+              ? const NeverScrollableScrollPhysics()
+              : null,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: crossAxisCount,
-            childAspectRatio: childAspectRatio,
-            mainAxisSpacing: mainAxisSpacing,
-            crossAxisSpacing: crossAxisSpacing,
+            crossAxisCount: CalendarYearGridLayout.columns,
+            mainAxisExtent: layout.tileSize.height,
+            mainAxisSpacing: CalendarYearGridLayout.rowGap,
+            crossAxisSpacing: CalendarYearGridLayout.columnGap,
           ),
           itemCount: 12,
           itemBuilder: (_, i) => _buildMonthTile(context, i),
@@ -961,20 +1058,20 @@ class _YearGrid extends StatelessWidget {
   }
 
   Widget _buildMonthTile(BuildContext context, int i) {
-    final monthDate = DateTime(focused.year, i + 1);
-    final tileKey = monthTileKeyBuilder?.call(monthDate);
+    final monthDate = DateTime(widget.focused.year, i + 1);
+    final tileKey = widget.monthTileKeyBuilder?.call(monthDate);
 
     // Render an invisible placeholder so the grid slot stays occupied
     // but the morph foreground cells can fill the visual hole at t=0.
     final isHidden =
-        hiddenMonth != null &&
-        monthDate.year == hiddenMonth!.year &&
-        monthDate.month == hiddenMonth!.month;
+        widget.hiddenMonth != null &&
+        monthDate.year == widget.hiddenMonth!.year &&
+        monthDate.month == widget.hiddenMonth!.month;
     if (isHidden) {
       return KeyedSubtree(key: tileKey, child: const SizedBox.expand());
     }
 
-    final dayGridKey = dayGridKeyBuilder?.call(monthDate);
+    final dayGridKey = widget.dayGridKeyBuilder?.call(monthDate);
 
     return KeyedSubtree(
       key: tileKey,
@@ -990,10 +1087,10 @@ class _YearGrid extends StatelessWidget {
             side: BorderSide(color: Theme.of(context).dividerColor),
           ),
           child: InkWell(
-            onTap: () => onMonthTap(monthDate),
+            onTap: () => widget.onMonthTap(monthDate),
             canRequestFocus: false,
             child: Padding(
-              padding: const EdgeInsets.all(6),
+              padding: const EdgeInsets.all(CalendarYearGridLayout.tilePadding),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -1001,7 +1098,7 @@ class _YearGrid extends StatelessWidget {
                     _mmmmFormat.format(monthDate),
                     style: MonthTitleHeader.yearTileMonthNameStyle(
                       context,
-                      titleColor: accentColor,
+                      titleColor: widget.accentColor,
                     ),
                     textAlign: TextAlign.center,
                     maxLines: 1,
@@ -1011,12 +1108,12 @@ class _YearGrid extends StatelessWidget {
                   ),
                   const SizedBox(height: MonthTitleHeader.titleGap),
                   WeekdayHeaderRow(
-                    weekStartsMonday: weekStartsMonday,
+                    weekStartsMonday: widget.weekStartsMonday,
                     useSingleLetterLabels: true,
                     labelStyle: calendarWeekdayLabelStyle(
                       context,
                       fontSize: MonthDayCellStyle.compact.fontSize,
-                      accentColor: accentColor,
+                      accentColor: widget.accentColor,
                     ),
                   ),
                   const SizedBox(height: monthDayGridWeekdayHeaderGap),
@@ -1024,11 +1121,11 @@ class _YearGrid extends StatelessWidget {
                     child: MonthDayGrid(
                       key: dayGridKey,
                       month: monthDate,
-                      events: events,
-                      indicators: indicators,
-                      weekStartsMonday: weekStartsMonday,
+                      events: widget.events,
+                      indicators: widget.indicators,
+                      weekStartsMonday: widget.weekStartsMonday,
                       style: MonthDayCellStyle.compact,
-                      accentColor: accentColor,
+                      accentColor: widget.accentColor,
                     ),
                   ),
                 ],

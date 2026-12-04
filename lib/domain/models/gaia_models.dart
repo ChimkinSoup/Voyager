@@ -1416,6 +1416,10 @@ sealed class GaiaPart {
           ],
           had: json['had'] as int?,
         ),
+        'compact' => GaiaCompactPart(
+          preTokens: (json['pre'] as num?)?.toInt(),
+          postTokens: (json['post'] as num?)?.toInt(),
+        ),
         'recall' => GaiaRecallPart([
           for (final memory in json['memories']! as List)
             if (memory case {'id': final String id, 'text': final String text})
@@ -2299,8 +2303,9 @@ const kGaiaSortBatch = 30;
 /// Stage 1's answer for a message (GAIA_MEMORY_TOPICS_HLD.md §4.2, §4.3):
 /// its [picks] when stage 2 doesn't run, the [candidates] stage 2 picks from
 /// (none the session was given yet, best first), and why the best of them
-/// that is counts as [strong] ("strength", "rare words" or both), which runs
-/// stage 2 on a later message; null for none.
+/// that is counts as [strong] ("strength", "rare words" or both), or "topic"
+/// when none does but the message names the topic of one. Either runs stage 2
+/// on a later message; null for neither.
 typedef GaiaRecall = ({
   List<GaiaRecalledMemory> picks,
   List<GaiaRecalledMemory> candidates,
@@ -2351,6 +2356,22 @@ class GaiaRecallPart extends GaiaPart {
       for (final memory in memories)
         {'id': memory.id, 'text': memory.text, 'topic': ?memory.topic},
     ],
+  };
+}
+
+/// Where the session compacted its context in a reply, from [preTokens] to
+/// [postTokens] when the CLI said.
+class GaiaCompactPart extends GaiaPart {
+  const GaiaCompactPart({this.preTokens, this.postTokens});
+
+  final int? preTokens;
+  final int? postTokens;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'type': 'compact',
+    'pre': ?preTokens,
+    'post': ?postTokens,
   };
 }
 

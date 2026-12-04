@@ -72,6 +72,7 @@ import 'package:voyager/features/gaia/companion/gaia_sidebar.dart';
 import 'package:voyager/features/gaia/companion/gaia_moon.dart';
 import 'package:voyager/features/gaia/companion/gaia_sky.dart';
 import 'package:voyager/features/gaia/companion/gaia_spinner.dart';
+import 'package:voyager/features/gaia/companion/gaia_compacting.dart';
 import 'package:voyager/features/gaia/companion/gaia_starfield.dart';
 import 'package:voyager/features/gaia/companion/gaia_steady_list.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
@@ -2124,6 +2125,13 @@ class _SidebarState extends State<_Sidebar> {
         label: 'Copy title',
         icon: Icons.content_copy,
         onPressed: () => Clipboard.setData(ClipboardData(text: chat.title)),
+      ),
+      GaiaMenuItem(
+        label: 'Copy transcript paths',
+        icon: Icons.bug_report_outlined,
+        onPressed: () async => Clipboard.setData(
+          ClipboardData(text: await controller.transcriptPaths(chat)),
+        ),
       ),
       if (running)
         GaiaMenuItem(
@@ -5081,152 +5089,190 @@ class _MessageView extends StatelessWidget {
         padding: _replyPadding,
         children: [
           for (final (index, part) in message.parts.indexed)
-            _inert(part, switch (part) {
-              GaiaTextPart(:final text, :final checks) => _MessageText(
-                text: text,
-                markdown: true,
-                menu: _menu,
-                checks: checks,
-                onCheck: readOnly
-                    ? null
-                    : (task) => controller.toggleCheck(message, index, task),
-              ),
-              // Its actions are on the activity card already: only the
-              // reads show here, and nothing when there were none.
-              GaiaActivityPart() => switch (cardListsActions
-                  ? gaiaWithoutControls(part)
-                  : part) {
-                null => const SizedBox.shrink(),
-                final part => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  // Rebuilt with the controller too: a result is kept after its
-                  // call shows.
-                  child: ListenableBuilder(
-                    listenable: controller,
-                    builder: (context, _) => GaiaActivityChip(
-                      label: gaiaActivityLabel(part.tools),
-                      part: part,
-                      hasResult: (id) =>
-                          controller.hasToolResult(message.chatId, id),
-                      result: (id) => controller.toolResult(message.chatId, id),
+            _inert(
+              part,
+              _arrival(index, switch (part) {
+                GaiaTextPart(:final text, :final checks) => _MessageText(
+                  text: text,
+                  markdown: true,
+                  menu: _menu,
+                  checks: checks,
+                  onCheck: readOnly
+                      ? null
+                      : (task) => controller.toggleCheck(message, index, task),
+                ),
+                // Its actions are on the activity card already: only the
+                // reads show here, and nothing when there were none.
+                GaiaActivityPart() => switch (cardListsActions
+                    ? gaiaWithoutControls(part)
+                    : part) {
+                  null => const SizedBox.shrink(),
+                  final part => Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    // Rebuilt with the controller too: a result is kept after its
+                    // call shows.
+                    child: ListenableBuilder(
+                      listenable: controller,
+                      builder: (context, _) => GaiaActivityChip(
+                        label: gaiaActivityLabel(part.tools),
+                        part: part,
+                        hasResult: (id) =>
+                            controller.hasToolResult(message.chatId, id),
+                        result: (id) =>
+                            controller.toolResult(message.chatId, id),
+                      ),
                     ),
                   ),
-                ),
-              },
-              GaiaRecallPart() => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: GaiaRecallChip(
-                  part: part,
-                  onOpen: controller.openMemory,
-                ),
-              ),
-              // Rebuilt with the controller, not the message: whether it's
-              // waiting and what's picked aren't on the message.
-              GaiaCardPart() => ListenableBuilder(
-                listenable: controller,
-                builder: (context, _) => GaiaCardView(
-                  card: part,
-                  waiting: controller.cards.isWaiting(part.id),
-                  picks: controller.cardPicks(part.id),
-                  fields: part.kind == GaiaCardKind.proposal
-                      ? controller.proposalFields(part)
-                      : null,
-                  sendKey: '${_sendCombo(controller)}',
-                  onPick: (index) => controller.pickCardOption(part, index),
-                  onAllow: part.kind == GaiaCardKind.proposal
-                      ? () => controller.acceptProposal(part)
-                      : () => controller.allowCard(part),
-                  onReject: () => controller.rejectCard(part),
-                  onEdit: (key, value) =>
-                      controller.editProposal(part, key, value),
-                  onAcceptAll: controller.openProposals.length > 1
-                      ? controller.acceptAllProposals
-                      : null,
-                  onRunAll: () => controller.approveControl(part, once: true),
-                  onRunNext: () => controller.approveControl(part, once: false),
-                ),
-              ),
-              // Rebuilt with the controller too: its edited text and topics,
-              // and where placement filed it, aren't on the message.
-              GaiaMemoryPart() => ListenableBuilder(
-                key: ValueKey(part.memoryId),
-                listenable: controller,
-                builder: (context, _) => GaiaMemoryCard(
-                  memory: part,
-                  text: controller.memoryText(part),
-                  onEdit: (text) => controller.editMemory(part, text),
-                  filing: controller.memoryFiling(part),
-                  onTopics: (topics) =>
-                      controller.editMemoryTopics(part, topics),
-                  onNewTopic: (take) => controller.takeNewTopic(part, take),
-                  topicChoices: controller.memoryTopics,
-                  onRemember: (pin) => controller.decideMemory(
-                    message,
-                    part,
-                    accept: true,
-                    pin: pin,
+                },
+                GaiaRecallPart() => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: GaiaRecallChip(
+                    part: part,
+                    onOpen: controller.openMemory,
                   ),
-                  // "Update this?" (GAIA_MEMORY_TOPICS_HLD.md §27.3), undone
-                  // from its toast.
-                  onUpdate: () async {
-                    final undo = await controller.updateMemoryCard(
+                ),
+                // Padded as the compacting line it replaces is, so it lands
+                // exactly where that was, for Comet's head to run along it:
+                // space below only once something follows it.
+                GaiaCompactPart() => Padding(
+                  padding: EdgeInsets.only(
+                    top: index == 0 ? 0 : 6,
+                    bottom: index == message.parts.length - 1 ? 0 : 6,
+                  ),
+                  child: GaiaCompactChip(part: part),
+                ),
+                // Rebuilt with the controller, not the message: whether it's
+                // waiting and what's picked aren't on the message.
+                GaiaCardPart() => ListenableBuilder(
+                  listenable: controller,
+                  builder: (context, _) => GaiaCardView(
+                    card: part,
+                    waiting: controller.cards.isWaiting(part.id),
+                    picks: controller.cardPicks(part.id),
+                    fields: part.kind == GaiaCardKind.proposal
+                        ? controller.proposalFields(part)
+                        : null,
+                    sendKey: '${_sendCombo(controller)}',
+                    onPick: (index) => controller.pickCardOption(part, index),
+                    onAllow: part.kind == GaiaCardKind.proposal
+                        ? () => controller.acceptProposal(part)
+                        : () => controller.allowCard(part),
+                    onReject: () => controller.rejectCard(part),
+                    onEdit: (key, value) =>
+                        controller.editProposal(part, key, value),
+                    onAcceptAll: controller.openProposals.length > 1
+                        ? controller.acceptAllProposals
+                        : null,
+                    onRunAll: () => controller.approveControl(part, once: true),
+                    onRunNext: () =>
+                        controller.approveControl(part, once: false),
+                  ),
+                ),
+                // Rebuilt with the controller too: its edited text and topics,
+                // and where placement filed it, aren't on the message.
+                GaiaMemoryPart() => ListenableBuilder(
+                  key: ValueKey(part.memoryId),
+                  listenable: controller,
+                  builder: (context, _) => GaiaMemoryCard(
+                    memory: part,
+                    text: controller.memoryText(part),
+                    onEdit: (text) => controller.editMemory(part, text),
+                    filing: controller.memoryFiling(part),
+                    onTopics: (topics) =>
+                        controller.editMemoryTopics(part, topics),
+                    onNewTopic: (take) => controller.takeNewTopic(part, take),
+                    topicChoices: controller.memoryTopics,
+                    onRemember: (pin) => controller.decideMemory(
                       message,
                       part,
-                    );
-                    if (undo == null || !context.mounted) return;
-                    showGaiaToast(
-                      context,
-                      mark: GaiaToastMark.done,
-                      title: 'Updated',
-                      body: part.was ?? '',
-                      onUndo: () => unawaited(undo()),
-                    );
-                  },
-                  onDismiss: () async {
-                    // Undoable, as the memory inbox's Dismiss is.
-                    if (!await controller.decideMemory(
-                          message,
-                          part,
-                          accept: false,
-                        ) ||
-                        !context.mounted) {
-                      return;
-                    }
-                    showGaiaToast(
-                      context,
-                      mark: GaiaToastMark.done,
-                      title: 'Dismissed',
-                      body: 'Click to undo',
-                      onTap: () => controller.restoreMemory(message, part),
-                    );
-                  },
-                ),
-              ),
-              GaiaRevisionPart() => GaiaRevisionCard(
-                key: ValueKey(part.id),
-                revision: part,
-                onApply: (text, topics) => unawaited(
-                  controller.decideRevision(
-                    message,
-                    part,
-                    accept: true,
-                    text: text,
-                    topics: topics,
+                      accept: true,
+                      pin: pin,
+                    ),
+                    // "Update this?" (GAIA_MEMORY_TOPICS_HLD.md §27.3), undone
+                    // from its toast.
+                    onUpdate: () async {
+                      final undo = await controller.updateMemoryCard(
+                        message,
+                        part,
+                      );
+                      if (undo == null || !context.mounted) return;
+                      showGaiaToast(
+                        context,
+                        mark: GaiaToastMark.done,
+                        title: 'Updated',
+                        body: part.was ?? '',
+                        onUndo: () => unawaited(undo()),
+                      );
+                    },
+                    onDismiss: () async {
+                      // Undoable, as the memory inbox's Dismiss is.
+                      if (!await controller.decideMemory(
+                            message,
+                            part,
+                            accept: false,
+                          ) ||
+                          !context.mounted) {
+                        return;
+                      }
+                      showGaiaToast(
+                        context,
+                        mark: GaiaToastMark.done,
+                        title: 'Dismissed',
+                        body: 'Click to undo',
+                        onTap: () => controller.restoreMemory(message, part),
+                      );
+                    },
                   ),
                 ),
-                onDismiss: () => unawaited(
-                  controller.decideRevision(message, part, accept: false),
+                GaiaRevisionPart() => GaiaRevisionCard(
+                  key: ValueKey(part.id),
+                  revision: part,
+                  onApply: (text, topics) => unawaited(
+                    controller.decideRevision(
+                      message,
+                      part,
+                      accept: true,
+                      text: text,
+                      topics: topics,
+                    ),
+                  ),
+                  onDismiss: () => unawaited(
+                    controller.decideRevision(message, part, accept: false),
+                  ),
                 ),
-              ),
-              // Only the user's messages carry attachments and context.
-              GaiaImagePart() ||
-              GaiaFilePart() ||
-              GaiaContextPart() ||
-              GaiaElementPart() ||
-              GaiaQuotePart() ||
-              GaiaMemoryRefPart() ||
-              GaiaUnknownPart() => const SizedBox.shrink(),
-            }),
+                // Only the user's messages carry attachments and context.
+                GaiaImagePart() ||
+                GaiaFilePart() ||
+                GaiaContextPart() ||
+                GaiaElementPart() ||
+                GaiaQuotePart() ||
+                GaiaMemoryRefPart() ||
+                GaiaUnknownPart() => const SizedBox.shrink(),
+              }),
+            ),
+          // Rebuilt with the controller: a compaction isn't on the message.
+          // With the debug menu too, for the look it's shown in.
+          if (streaming)
+            ListenableBuilder(
+              listenable: Listenable.merge([controller, controller.debug]),
+              builder: (context, _) => !controller.compacting(message.id)
+                  ? const SizedBox.shrink()
+                  // In the reply's own text, where what follows it will
+                  // show: on the first line when nothing came before it.
+                  // Padded as the chip that replaces it is, so the reply
+                  // keeps its height and, pinned at the bottom, nothing moves.
+                  : Padding(
+                      padding: EdgeInsets.only(
+                        top: message.parts.isEmpty ? 0 : 6,
+                      ),
+                      child: GaiaCompactingLine(
+                        look: controller.debug.compactLook,
+                        style: DefaultTextStyle.of(context).style.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+            ),
           // Rebuilt with the controller: a retry isn't on the message. The
           // CLI's own retry line, with its countdown, over a cut-off note.
           if (streaming)
@@ -5335,6 +5381,16 @@ class _MessageView extends StatelessWidget {
 
   /// A read-only chat's hover bar: Copy and when, nothing that acts.
   static List<GaiaMenuItem> _noActions() => const [];
+
+  /// The part at [index], arriving out of Stardust alone's core when it's
+  /// what took a compaction's place.
+  Widget _arrival(int index, Widget view) => GaiaCompactArrival(
+    play:
+        controller.compactArrival(message.id) == index &&
+        controller.debug.compactLook == GaiaCompactLook.stardustAlone,
+    ending: controller.debug.compactEnding,
+    child: view,
+  );
 
   /// [part]'s view, taking no clicks in a read-only chat where a click
   /// would write or leave it: a card's answers, the recall chip's link.

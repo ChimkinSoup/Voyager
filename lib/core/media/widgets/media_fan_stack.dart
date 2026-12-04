@@ -101,16 +101,22 @@ class _MediaFanStackState extends ConsumerState<MediaFanStack> {
     if (oldWidget.documentId != widget.documentId ||
         oldWidget.collection != widget.collection ||
         oldWidget.facet != widget.facet) {
+      // The old document's images must not show, or be removable from the
+      // lightbox, while the new one's load (BUG-434).
+      _images = const [];
       _reload();
     }
   }
 
   Future<void> _reload() async {
     final service = ref.read(mediaServiceProvider);
+    final collection = widget.collection;
+    final documentId = widget.documentId;
+    final facet = widget.facet;
     final references = await service.referencesFor(
-      widget.collection,
-      widget.documentId,
-      facet: widget.facet,
+      collection,
+      documentId,
+      facet: facet,
     );
     final images = <_FanImage>[];
     for (final reference in references) {
@@ -118,6 +124,14 @@ class _MediaFanStackState extends ConsumerState<MediaFanStack> {
       if (asset != null) images.add((reference: reference, asset: asset));
     }
     if (!mounted) return;
+    // A load for a document the widget has since moved off can land after
+    // the new one's, and showed (and removed) the other dream's images on a
+    // new dream (BUG-434).
+    if (widget.collection != collection ||
+        widget.documentId != documentId ||
+        widget.facet != facet) {
+      return;
+    }
     setState(() => _images = images);
     widget.onHasImages?.call(images.isNotEmpty);
   }

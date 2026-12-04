@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -26,11 +27,13 @@ import 'package:voyager/core/widgets/selector_pill.dart';
 import 'package:voyager/core/widgets/time_selector_popovers.dart';
 import 'package:voyager/domain/models/calendar_models.dart';
 import 'package:voyager/core/layout/touch_target.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/widgets/voyager_scroll_view.dart';
 import 'package:voyager/core/reminders/reminder_engine.dart';
 import 'package:voyager/core/utils/ids.dart';
 import 'package:voyager/domain/models/reminder_models.dart';
 import 'package:voyager/domain/services/calendar_recurrence.dart';
+import 'package:voyager/features/calendar/calendar_edit_draft.dart';
 import 'package:voyager/features/hotkeys/quick_capture.dart';
 import 'package:voyager/features/notifications/reminder_bell_button.dart';
 
@@ -64,6 +67,7 @@ class CalendarEventPanel extends ConsumerStatefulWidget {
     this.leading,
     this.draft,
     this.onDraft,
+    this.onBackgrounded,
   });
 
   final CalendarEvent? event;
@@ -100,6 +104,11 @@ class CalendarEventPanel extends ConsumerStatefulWidget {
   /// [calendarCaptureDraftProvider]'s draft, and takes up what the hotkey
   /// floater writes there while the popover waits behind it.
   final ValueChanged<CalendarEventDraft?>? onDraft;
+
+  /// Given the same payload as [onSave] when the app leaves the screen with a
+  /// valid title typed, while the panel stays open: Android may kill the app
+  /// before it comes back (BUG-610).
+  final ValueChanged<Map<String, dynamic>>? onBackgrounded;
 
   @override
   ConsumerState<CalendarEventPanel> createState() => CalendarEventPanelState();
@@ -191,11 +200,27 @@ class CalendarEventPanelState extends ConsumerState<CalendarEventPanel> {
   bool _intentionalDiscard = false;
   bool _closingAfterSave = false;
   late final FocusNode _allDayFocusNode;
+  AppLifecycleListener? _lifecycle;
+  bool _savedInBackground = false;
+
+  /// An existing event's fields as opened, encoded, to tell an edit from
+  /// none when the app is hidden; null for a new event or off Android.
+  String? _editBaseline;
+
+  /// Whether [calendarEditDraftProvider] holds this panel's edits.
+  bool _holdsEditDraft = false;
+  late final ProviderContainer _container;
 
   @override
   void initState() {
     super.initState();
+    _container = ProviderScope.containerOf(context, listen: false);
     final e = widget.event;
+    if (widget.onBackgrounded != null) {
+      _lifecycle = AppLifecycleListener(onHide: _saveInBackground);
+    } else if (e != null && isAndroid) {
+      _lifecycle = AppLifecycleListener(onHide: _keepEditDraft);
+    }
     final draft = e == null ? widget.draft : null;
     _eventId = e?.id ?? newId();
     _reminderOffset = draft != null
@@ -283,6 +308,7 @@ class CalendarEventPanelState extends ConsumerState<CalendarEventPanel> {
     };
     _loadFields(e);
     if (draft != null) _loadDraftFields(draft);
+    if (e != null && isAndroid) _restoreEditDraft(e);
     _isDone = _doneState(e);
     _scheduleTitleFocusIfNeeded();
     if (widget.onDraft != null) {
@@ -306,6 +332,56 @@ class CalendarEventPanelState extends ConsumerState<CalendarEventPanel> {
     _calendarId = e?.calendarId ?? widget.initialCalendarId;
     _colorValue = e?.colorValue ?? _defaultEventColor(_calendarId);
     _recurrence = e?.recurrence ?? RecurrenceRule.none;
+  }
+
+  /// Takes up the edits a killed process left unsaved for this occurrence
+  /// (BUG-623), unless the event was saved since.
+  void _restoreEditDraft(CalendarEvent e) {
+    _editBaseline = jsonEncode(_editDraft().toJson());
+    final held = ref.read(calendarEditDraftProvider);
+    if (held == null ||
+        held.eventId != e.id ||
+        !held.occurrenceStart.isAtSameMomentAs(e.start) ||
+        !held.baseUpdatedAt.isAtSameMomentAs(e.updatedAt)) {
+      return;
+    }
+    _holdsEditDraft = true;
+    _titleController.text = held.title;
+    _notesController.text = held.notes;
+    _lastNotesText = held.notes;
+    _isFullDay = held.isFullDay;
+    _start = held.start;
+    _end = held.end;
+    _colorValue = held.colorValue;
+    _recurrence = held.recurrence;
+    _calendarId = held.calendarId;
+    _reminderOffset = held.reminderOffset;
+  }
+
+  CalendarEditDraft _editDraft() => CalendarEditDraft(
+    eventId: _eventId,
+    occurrenceStart: widget.event!.start,
+    baseUpdatedAt: widget.event!.updatedAt,
+    title: _titleController.text,
+    notes: _notesController.text,
+    isFullDay: _isFullDay,
+    start: _start,
+    end: _end,
+    colorValue: _colorValue,
+    recurrence: _recurrence,
+    calendarId: _calendarId,
+    reminderOffset: _reminderOffset,
+  );
+
+  /// Writes the unsaved edits down when the app is hidden: Android may kill
+  /// it before it comes back, and only this panel held them (BUG-623).
+  void _keepEditDraft() {
+    if (_closingAfterSave || _intentionalDiscard) return;
+    final draft = _editDraft();
+    final edited = jsonEncode(draft.toJson()) != _editBaseline;
+    if (!edited && !_holdsEditDraft) return;
+    _holdsEditDraft = edited;
+    storeCalendarEditDraft(_container, edited ? draft : null);
   }
 
   void _loadDraftFields(CalendarEventDraft draft) {
@@ -446,6 +522,13 @@ class CalendarEventPanelState extends ConsumerState<CalendarEventPanel> {
   @override
   void dispose() {
     widget.onDraft?.call(unsavedDraft());
+    // Saved or dropped now, either way. Deferred: no provider may change
+    // while the tree is being torn down.
+    if (_holdsEditDraft) {
+      final container = _container;
+      scheduleMicrotask(() => storeCalendarEditDraft(container, null));
+    }
+    _lifecycle?.dispose();
     _titleController.dispose();
     _notesController.dispose();
     _titleFocusNode.dispose();
@@ -513,7 +596,15 @@ class CalendarEventPanelState extends ConsumerState<CalendarEventPanel> {
     return true;
   }
 
-  Future<void> _saveReminder() async {
+  void _saveInBackground() {
+    final title = _titleController.text.trim();
+    if (title.isEmpty || _closingAfterSave || _intentionalDiscard) return;
+    _savedInBackground = true;
+    unawaited(_saveReminder(askPermission: false));
+    widget.onBackgrounded!(_buildPayload(title));
+  }
+
+  Future<void> _saveReminder({bool askPermission = true}) async {
     // Captured first: saving closes the panel.
     final container = ProviderScope.containerOf(context, listen: false);
     final offset = _reminderOffset;
@@ -523,9 +614,10 @@ class CalendarEventPanelState extends ConsumerState<CalendarEventPanel> {
       entityId: _eventId,
       offsetMinutes: offset,
     );
-    if (!changed) return;
+    // Written in the background already, but not yet asked about.
+    if (!changed && !(askPermission && _savedInBackground)) return;
     container.invalidate(entityRemindersProvider);
-    if (offset != null) {
+    if (offset != null && askPermission) {
       unawaited(container.read(reminderOsNotifierProvider).requestPermission());
     }
   }
@@ -567,6 +659,7 @@ class CalendarEventPanelState extends ConsumerState<CalendarEventPanel> {
       calendar.colorValue ?? Theme.of(context).colorScheme.primary.toARGB32();
 
   Future<void> _openTimePopover(BuildContext buttonContext) async {
+    _dropTouchFocus();
     setState(() => _isTimePopoverOpen = true);
     final result = await showContextualPopover<DateTimeRange>(
       context: context,
@@ -596,6 +689,7 @@ class CalendarEventPanelState extends ConsumerState<CalendarEventPanel> {
   }
 
   Future<void> _openRepeatPopover(BuildContext buttonContext) async {
+    _dropTouchFocus();
     setState(() => _isRepeatPopoverOpen = true);
     final rule = await showContextualPopover<RecurrenceRule>(
       context: context,
@@ -628,13 +722,7 @@ class CalendarEventPanelState extends ConsumerState<CalendarEventPanel> {
   /// Desktop only: on a touch device focusing the Title would raise the soft
   /// keyboard after every pick, and there is no Ctrl+Enter to keep working.
   void _refocusAfterPopover() {
-    final hardwareKeyboard = switch (defaultTargetPlatform) {
-      TargetPlatform.windows ||
-      TargetPlatform.macOS ||
-      TargetPlatform.linux => true,
-      _ => false,
-    };
-    if (!hardwareKeyboard) {
+    if (!_hasHardwareKeyboard) {
       FocusManager.instance.primaryFocus?.unfocus();
       return;
     }
@@ -645,6 +733,19 @@ class CalendarEventPanelState extends ConsumerState<CalendarEventPanel> {
         offset: _titleController.text.length,
       );
     });
+  }
+
+  bool get _hasHardwareKeyboard => switch (defaultTargetPlatform) {
+    TargetPlatform.windows ||
+    TargetPlatform.macOS ||
+    TargetPlatform.linux => true,
+    _ => false,
+  };
+
+  /// Run before a popover opens: closing one hands focus back to the field that
+  /// had it, which on a touch device brings the keyboard up again (BUG-606).
+  void _dropTouchFocus() {
+    if (!_hasHardwareKeyboard) FocusManager.instance.primaryFocus?.unfocus();
   }
 
   @override
@@ -838,6 +939,7 @@ class CalendarEventPanelState extends ConsumerState<CalendarEventPanel> {
                                 label: label,
                                 accentColor: accent,
                                 onTap: () async {
+                                  _dropTouchFocus();
                                   setState(() => _isDatePopoverOpen = true);
                                   final dateRange =
                                       await showContextualPopover<
@@ -974,8 +1076,10 @@ class CalendarEventPanelState extends ConsumerState<CalendarEventPanel> {
                   ReminderBellButton(
                     offsetMinutes: _reminderOffset,
                     accentColor: accent,
-                    onOpenChanged: (open) =>
-                        setState(() => _isReminderPopoverOpen = open),
+                    onOpenChanged: (open) {
+                      if (open) _dropTouchFocus();
+                      setState(() => _isReminderPopoverOpen = open);
+                    },
                     onChanged: (minutes) =>
                         setState(() => _reminderOffset = minutes),
                   ),

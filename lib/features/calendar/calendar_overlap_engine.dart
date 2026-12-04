@@ -16,6 +16,7 @@ class CalendarOverlapSlot {
     required this.top,
     required this.height,
     required this.entry,
+    this.overflow = const [],
   });
 
   final double left;
@@ -23,7 +24,14 @@ class CalendarOverlapSlot {
   final double top;
   final double height;
   final CalendarDayEntry entry;
+
+  /// The entries its overlap had no room for, listed behind a "+N" on this one.
+  final List<CalendarDayEntry> overflow;
 }
+
+/// Narrowest an overlapping block gets: below this there is no title to read
+/// and little to tap (BUG-604).
+const calendarWeekMinOverlapWidth = 24.0;
 
 class _OverlapItem {
   _OverlapItem({
@@ -40,6 +48,9 @@ class _OverlapItem {
 
   int column = 0;
   int clusterColumns = 1;
+  List<CalendarDayEntry> overflow = const [];
+
+  double get minutes => endMinutes - startMinutes;
 }
 
 double _minutesFromMidnight(DateTime time) =>
@@ -154,7 +165,7 @@ List<List<_OverlapItem>> _buildClusters(List<_OverlapItem> items) {
   return clusters;
 }
 
-void _layoutCluster(List<_OverlapItem> cluster) {
+void _layoutCluster(List<_OverlapItem> cluster, int columnLimit) {
   cluster.sort((a, b) {
     final byStart = a.startMinutes.compareTo(b.startMinutes);
     if (byStart != 0) return byStart;
@@ -183,17 +194,29 @@ void _layoutCluster(List<_OverlapItem> cluster) {
   }
 
   for (final item in cluster) {
-    item.clusterColumns = max(1, maxColumns);
+    item.clusterColumns = maxColumns.clamp(1, columnLimit);
   }
+  if (maxColumns <= columnLimit) return;
+  // On the longest block of the last column, where the "+N" at its foot is
+  // furthest from a title.
+  cluster
+      .where((item) => item.column == columnLimit - 1)
+      .reduce((a, b) => b.minutes > a.minutes ? b : a)
+      .overflow = [
+    for (final item in cluster)
+      if (item.column >= columnLimit) item.entry,
+  ];
 }
 
-/// Assigns side-by-side columns for overlapping timed events and tasks.
+/// Assigns side-by-side columns for overlapping timed events and tasks, as
+/// many as [columnWidth] has room for.
 List<CalendarOverlapSlot> layoutDayColumn({
   required DateTime day,
   required List<CalendarEvent> events,
   required List<CalendarTodoMarker> todos,
   required double pxPerHour,
   required double taskBarHeight,
+  double columnWidth = double.maxFinite,
 }) {
   final items = _overlapItemsForDay(
     day: day,
@@ -205,22 +228,24 @@ List<CalendarOverlapSlot> layoutDayColumn({
   if (items.isEmpty) return const [];
 
   for (final cluster in _buildClusters(items)) {
-    _layoutCluster(cluster);
+    _layoutCluster(cluster, max(1, columnWidth ~/ calendarWeekMinOverlapWidth));
   }
 
   return [
     for (final item in items)
-      CalendarOverlapSlot(
-        left: item.column / item.clusterColumns,
-        width: 1 / item.clusterColumns,
-        top: item.startMinutes / 60.0 * pxPerHour,
-        height: item.entry.isTodo
-            ? taskBarHeight
-            : max(
-                taskBarHeight,
-                (item.endMinutes - item.startMinutes) / 60.0 * pxPerHour,
-              ),
-        entry: item.entry,
-      ),
+      if (item.column < item.clusterColumns)
+        CalendarOverlapSlot(
+          left: item.column / item.clusterColumns,
+          width: 1 / item.clusterColumns,
+          top: item.startMinutes / 60.0 * pxPerHour,
+          height: item.entry.isTodo
+              ? taskBarHeight
+              : max(
+                  taskBarHeight,
+                  (item.endMinutes - item.startMinutes) / 60.0 * pxPerHour,
+                ),
+          entry: item.entry,
+          overflow: item.overflow,
+        ),
   ];
 }

@@ -21,7 +21,6 @@ import 'package:voyager/data/remote/in_memory_sync.dart';
 import 'package:voyager/data/repositories/drift_repositories.dart';
 import 'package:voyager/domain/models/dream_models.dart';
 import 'package:voyager/features/dream_journal/dream_journal_page.dart';
-import 'package:voyager/features/dream_journal/dream_sticky_note.dart';
 
 import 'fakes/fake_weather_api_client.dart';
 
@@ -92,7 +91,12 @@ Future<TextEditingController> _enterBody(WidgetTester tester) async {
 
 /// Opens the sticky note, focuses it and puts the caret at the end.
 Future<TextEditingController> _enterNotes(WidgetTester tester) async {
-  await tester.tap(find.byType(DreamStickyNote), warnIfMissed: false);
+  // The collapsed card itself: the note's box now runs up the editor's
+  // height (BUG-436), so its centre is no longer on the card.
+  await tester.tap(
+    find.byIcon(Icons.sticky_note_2_outlined),
+    warnIfMissed: false,
+  );
   for (var i = 0; i < 12; i++) {
     await tester.pump(const Duration(milliseconds: 60));
   }

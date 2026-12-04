@@ -1,0 +1,8 @@
+final now = DateTime.now().toUtc();
+final g = c.read(gaiaRepositoryProvider);
+final chat = GaiaChat(id: 'm9-gaia-chat', createdAt: now, updatedAt: now, version: 1, title: 'M9 gaia chat', lastMessageAt: now);
+await g.upsertChat(chat);
+await g.upsertMessage(GaiaMessage(id: 'm9-gaia-m0', createdAt: now, updatedAt: now, version: 1, chatId: chat.id, seq: 0, role: GaiaMessageRole.user, parts: const [GaiaTextPart('tell me about zebragaia stripes')], status: GaiaMessageStatus.complete));
+await g.upsertMessage(GaiaMessage(id: 'm9-gaia-m1', createdAt: now, updatedAt: now, version: 1, chatId: chat.id, seq: 1, role: GaiaMessageRole.assistant, parts: const [GaiaTextPart('Zebragaia stripes answer with quillmoth detail')], status: GaiaMessageStatus.complete));
+final hits = await g.searchMessages('zebragaia');
+debugPrint('M9GAIA hits=' + hits.length.toString());

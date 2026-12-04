@@ -89,7 +89,7 @@ Every desktop rule still applies (`TEST_PLAN.md` "RULES" and the account safety 
 - **Errors:** check the `flutter run` / attach output and `adb logcat` (filter `flutter`, `AndroidRuntime`, `FATAL`) for `EXCEPTION CAUGHT`, `RenderFlex overflowed`, `Another exception`, ANRs and native crashes after each flow. A FlutterError is a bug even if the UI looks fine. The app's error log lives in the app's documents directory on Android (`app_data_directory.dart`); M0 records its path.
 - **"Survives restart"** on the phone means `am force-stop` → relaunch, then re-check the UI and the DB. **"Survives process death"** is different and matters more on Android: Home → `am kill com.example.voyager` (it kills only a backgrounded app) → reopen from Recents. **"Cold re-login"** = sign out → `pm clear` → sign in again → wait for the startup pull.
 - **HLD docs** are listed per phase. A mismatch between the HLD and the app is worth logging. Many HLDs have an Android paragraph; read it.
-- **Bug severity:** as on desktop (Blocker, Major, Minor, Cosmetic). Tag mobile bugs `[M<phase>]` in the title, e.g. `### BUG-384 [M5] …`. **Next bug ID: BUG-460.** **Next free account: qa-131**.
+- **Bug severity:** as on desktop (Blocker, Major, Minor, Cosmetic). Tag mobile bugs `[M<phase>]` in the title, e.g. `### BUG-384 [M5] …`. **Next bug ID: BUG-622.** **Next free account: qa-131**.
 
 ### The five dimensions (mobile)
 
@@ -224,8 +224,8 @@ Add these to PROGRESS.md §6 in M0. Every desktop MANUAL-ONLY row still applies.
 | M5 | Journal | P7 | Done (gaps on its Status line) |
 | M6 | Dream journal | P8 | Done (gaps on its Status line) |
 | M7 | To-Do | P9 | Done (gaps on its Status line) |
-| M8 | Calendar | P10 | Not Started |
-| M9 | Search | P11 | Not Started |
+| M8 | Calendar | P10 | Done (gaps on its Status line) |
+| M9 | Search | P11 | Done (gaps on its Status line) |
 | M10 | Analytics, trackers & counter statistic | P12 | Not Started |
 | M11 | Finance A–C | P13, P14, P15 | Not Started |
 | M12 | Life tracker | P16 | Not Started |
@@ -540,25 +540,45 @@ Every page phase also checks these, so they're not repeated below:
 - **Leads (not logged):** a `/search task 1` sent as one `input text` burst reached the bar as "ask 1" (first letter after the space lost); typed with a pause it was fine (adb speed?). The list keeps its scroll offset per list and after search (P9 lead), which with BUG-446 leaves no way back to the top. An empty list (Work M7 before its first task) shows a blank page, no empty-state hint. Undo after a task delete also opens the restored task in the panel. Submenus draw over their parent menu's lower items at phone width.
 
 ## Phase M8 — Calendar
-- **Status:** Not Started
+- **Status:** Done, with gaps (2026-12-02 21:47–22:40, OnePlus 12R, debug build of `c2829928` + uncommitted work in `lib/`, qa-130). Not run: workouts on the calendar (qa-130 has no workout data; M17), "Also show" overlays (not driven on the phone), touch-target measurement, Doze. [~] deferred: screen off/on (lock), incoming call (Juno). The phone dropped off USB for ~4 min at 22:13 (Juno reseated it; the app kept running).
 - **Desktop reference:** P10.
 - **HLD docs:** WEEKLY_CALENDAR.md, CALENDAR_OVERLAY_HLD.md, TIME_SELECTOR.md
+- **Part A (P10 flows, by touch):** Import (paste through Gboard's clipboard chip, 14 events from `qa/steps/m8-import1.json`, all dates/times right) → **BUG-601**. Views Week/Month/Year, the ‹ › arrows, the clock button (back to today), Year → tap a month zooms into it. Event create from an empty Week slot, a Month day cell and Add event (Title focused, the keyboard's ✓ / Enter saves, Ctrl+Enter by `input keycombination` saves, Esc closes). Recurring: "This event only" edit and delete, "This and all future" delete, all right in the DB. Calendars: New calendar (name + colour), Set as default, the switcher (All calendars / each calendar). To-do markers and completing from the marker's panel.
 - **Part B:**
-  - [ ] Week / month / year views at 411 and 360 dp: the compact day grid (`calendar_day_grid.dart`), readable event chips, the morph transitions by touch, swipe left/right between periods (if supported) vs the arrow buttons, the current-date capsule (`c26c586f`).
-  - [ ] Create an event by tapping/long-pressing a slot; the event panel as a phone surface; all-day vs timed; multi-day; recurring + delete occurrence vs series. After a date or time pick, the Title is **not** refocused on touch (`calendar_event_panel.dart:628`), so the keyboard doesn't pop up after every pick.
-  - [ ] Overlapping events legible in compact; to-do markers and the to-do panel; workouts on the calendar.
-  - [ ] Calendars manager (create, colour, hide, show all); default calendar switching (`79f5c468`); the import dialog (paste text) with the keyboard up.
-  - [ ] Timezone change with events open (`42b6efda`): times shift as the HLD says.
-- **Skipped/blocked:** —
+  - [x] Week / month / year at 361 and 360 dp: Month at 361 fine apart from **BUG-603**; Week → **BUG-602**, **BUG-604**; Year → **BUG-607**; 360×640 → **BUG-608**. Swiping left/right doesn't change the period in Month or Week (arrows only; a swipe on Week's timeline scrolls it vertically). The current-date capsule "Wed, Dec 2" stays put while paging and is display-only (tapping it does nothing; the clock button goes to today).
+  - [x] Create by tapping a slot / day (no long-press needed; long-press on an event opens Edit/Change colour/Delete). The panel opens with the keyboard up and doesn't fit → **BUG-605**. All-day (from Month) vs timed (from a Week slot); multi-day by long-press a day + tap the end day in the date popover (Dec 16 → 18); weekly repeat from the repeat popover. After a time pick (Done) or a repeat pick the Title is not refocused (keyboard stays down) — but after a **date** pick it is → **BUG-606**.
+  - [x] Overlapping events in compact → **BUG-604** (untitled slivers). To-do markers: shown for the **default** calendar's scope only (by design, they disappear in other calendars' views); tap opens the task panel (title, due, list, notes, completion circle); completion → next occurrence; completed markers stay outlined (BUG-080 holds).
+  - [x] Calendars manager: create, colour, Set as default, switcher, All calendars. Default calendar switching: a force-stop relaunch opens on the default (M8 Work); after a cold sign-in it doesn't → **BUG-611**. Import dialog with the keyboard up → **BUG-601**. (Hide = the switcher, as on desktop.)
+  - [x] Timezone change with an event open (`cmd alarm set-timezone America/Los_Angeles`, 22:22 Toronto): the panel kept "9:00 AM → 10:00 AM", the grid kept every event at its wall-clock time (T Dec10 9–10 still at 9 AM), the app clock moved to 7:23 PM within a minute; DB unchanged (start 14:00Z, version 0). Matches `calendar_models.dart`: an event keeps the wall clock where it was set. Zone restored.
+- **Part C:** P10's Blocker/Major marked fixed: **BUG-074 holds** (end typed "12" then ":30p" after start 11a: start stays 11:00 AM). **BUG-078 holds** (Week tap on Friday's occurrence opens Fri, Dec 11; This event only edits that day). Also seen holding: BUG-080 (completed markers), BUG-447 on Calendar (Back closes the long-press menu). BUG-386 not seen.
+- **Five-dimension sweep:**
+  - D1 functional: Parts A and B.
+  - D2 data: every create/edit/delete read back from the pulled DB; outbox 0 at every check. Force-stop → relaunch: everything there, opens on the default calendar. Airplane mode: an event added offline saved locally, nothing lost after reconnecting. Home + process death with a new event typed → lost (**BUG-610**). **Cold re-login**: 23 event rows and 2 calendars with identical md5 (ids, calendar, title, start/end, all-day, recurrence, exceptions, overrides, deleted flags), `default_calendar_id` restored; the page's initial calendar → BUG-611. No desktop profile holds qa-130.
+  - D3 visual: Dark + Scatter at 361 dp (BUG-602, 603, 604, 605, 607); 360×640 (**BUG-608**); landscape (expanded shell, **BUG-608**); tablet 800 dp (rail; Week and Month fine, Month shows titles; BUG-075's untitled continuation bar still there); font 2.0 (**BUG-609**). Light spot-check (Week, Month, panel): legible. Back to Dark. No FATAL/ANR in logcat; `voyager_errors.log` got only app-start lines.
+  - D4 touch/Back/keyboard: long-press covers the right-click event menu. Back: hides the keyboard, then closes the panel saving the draft (desktop Esc), closes the long-press menu and Manage calendars, then leaves Calendar for Journal (by design since BUG-392). IME ✓ saves. Hardware keys: Esc closes the panel, Ctrl+Enter saves. Touch targets not measured.
+  - D5 failures: whitespace-only title (nothing saved), double Save in one adb shell (one event), 130-char title (truncates "LONGTITLE_0…" / "LON…"), offline, process death (BUG-610), force-stop, timezone change. [~] deferred: screen off/on (lock), incoming call (Juno). Doze not run.
+- **Test data (qa-130):** calendar "M8 Work" (green, **default calendar**); 14 imported events in Dec 2026 on "Calendar" (OV1–OV6 Dec 9, Daily walk series ending Dec 12 with exceptions Dec 11/12 and override "Fri11 walk", Weekly standup, Monthly rent, multi-day, LONGTITLE); "M8 slot tap" (Dec 8), "M8 back draft" (weekly Thu from Dec 17), "M8 ctrl enter" (Dec 2), "M8 work evt" / "M8 offline evt" / "M8 dbl save" on M8 Work. "M2 task 17 ed" completed once (next due Dec 4).
+- **Skipped/blocked:** see Status.
+- **Leads (not logged):** "Synced 2 items" toast appears after every relaunch even with the outbox at 0. Week view never shows a "+N" for hidden overlaps (part of BUG-604). Month at 361 dp shows one event title per day (the rest as "+N").
 
 ## Phase M9 — Search
-- **Status:** Not Started
+- **Status:** Done, with gaps (2026-12-02 22:41–23:44, OnePlus 12R, debug build of `c2829928` + uncommitted work in `lib/`, qa-130). Not run: check-in notes (qa-130 has no photo series; Search reads journals and dreams only, so check again in M18), cold re-login, desktop spot-check, the Light dialog (results only), touch-target measurement, Doze. [~] deferred: screen off/on (lock), incoming call (Juno).
 - **Desktop reference:** P11.
+- **Part A (P11 flows, by touch):** seeded journal "Search QA" (14 keyword entries + 300 bulk) and 4 dreams (`qa/steps/m9-seed.dart.txt`; they show after a relaunch, seed-only). Multi-word order-free (`beach went`), case (XYLOPHONE / xylophone), accents (`cafe`, pasted `café`: BUG-090 holds), markers (`foobar`: BUG-089 holds), tags (`#work`, `#alpha #work`, `#multi-tag`), deep hit with a "…" window (`quokkafish`), CRLF body, `100%`, `snake_case`, `a.b*c`, `(paren) [bracket]`, CJK / Arabic / emoji pasted through Gboard's clipboard chip, counts (`proj` 301, `x` 307, `commonword` 300) and the empty state (BUG-087 holds). Dream scope via `/dream` (chip + × to leave; hint cut → **BUG-620**); a note-only dream match still shows no reason (BUG-092). Long-press a result → Statistics / Change Journal / Delete: Delete + Undo toast, Delete then Restore from Manage journals → Recently deleted (back in Search without a restart), Change Journal to Beta; all read back in the DB.
 - **Part B:**
-  - [ ] The search field with the soft keyboard (IME Search action), results list scrolling with the keyboard up, opening a result and editing it in place, Back to the results with the query kept.
-  - [ ] Gaia messages appear in Search where GAIA_HLD §17 says they're indexed (on Android too).
-  - [ ] Check-in notes and secure notes never appear (PHOTO_SERIES_HLD §16, SECURE_NOTES_HLD).
-- **Skipped/blocked:** —
+  - [x] Search field with the soft keyboard: autofocused with the keyboard up on arrival; the IME key is ✓, not search (**BUG-616**), it hides the keyboard and keeps the query. 300 results scroll smoothly with the keyboard up. A result opens in place without raising the keyboard; with the body focused the dialog fits above the keyboard in portrait (Cancel/Save visible), not in landscape (**BUG-613**). Enter in the body is a newline (BUG-085 holds). Back hides the keyboard, then closes and saves; the query and scroll are kept, but the keyboard comes back up over the results (**BUG-618**). In the dream scope Back leaves Search for Journal (by design since BUG-392); coming back restores scope and query. Dialog row overflow at phone width: **BUG-612**.
+  - [x] Gaia messages: not in Voyager's Search (`zebragaia`: no match), though GAIA_HLD §17 says the chat search hooks into it → **BUG-615**. The Gaia page's own chat search works on the phone (hit and "No chats match"), in a ~70 dp box → **BUG-619**.
+  - [x] Secure notes never appear: "m9securezeta" in the vault (unlocked and locked) → no match; a pinned note's text → no match. Check-in notes: not driven (no photo series on qa-130; Search's corpus is journals + dreams only, `search_page.dart`).
+- **Part C:** P11's Blocker/Major marked fixed: **BUG-084 holds** (autosave on Home, through `am kill`; Back saves; Cancel reverts an autosaved edit; offline edit queued and drained). Also holding: BUG-085, 087, 089, 090. BUG-092 still reproduces (Minor, skipped in P11).
+- **Five-dimension sweep:**
+  - D1 functional: Parts A and B.
+  - D2 data: every edit, delete, restore and move read back from the pulled DB. Home + process death with a dialog edit → kept (BUG-084). Airplane mode: edit saved with outbox 1, 0 after reconnecting. Force-stop/relaunch fine. Not run: cold re-login, desktop.
+  - D3 visual: Dark at 361 dp (BUG-612, 620); 360×640 (results fine, dialog BUG-612); landscape (expanded shell with the rail, results fine; dialog with the keyboard **BUG-613**); tablet 800 dp (results and dialog fine); font 2.0 (**BUG-617**); Light spot-check of the results (legible; highlight visible). Back to Dark. Run log: only the overflows above; no FATAL/ANR in logcat. Bottom bar's label row ignores taps (**BUG-614**).
+  - D4 touch/Back/keyboard: long-press covers the right-click menu. Back: keyboard, then dialog (saves), then page. Hardware keys: Esc and Ctrl+Enter close the dialog. Touch targets not measured.
+  - D5 failures: whitespace-only query (lists entries as for an empty field), 5,000-char pasted query (no lag; empty state prints it all → **BUG-621**), double-tap on a result (one dialog), offline, process death, force-stop. [~] deferred: screen off/on (lock), incoming call (Juno). Doze not run.
+- **Test data (qa-130):** journal "Search QA" (`m9-journal`) with `m9-kw-00…13` and `m9-bulk-000…299` (m9-kw-11 moved to Beta; m9-bulk-292 body has " M9EDIT", and others have " M9PDTEXT" / " M9OFFLINE" appended); dreams `m9-dream-0…3`; Gaia chat "M9 gaia chat" (2 messages); secure note "m9securezeta" (vault password `qavault2028`).
+- **Skipped/blocked:** see Status.
+- **Leads (not logged):** after a Back-close the edited result's snippet updated a few seconds late. The "Syncing with the cloud · N of M items" toast shows on every relaunch.
 
 ## Phase M10 — Analytics, trackers & counter statistic
 - **Status:** Not Started
@@ -678,6 +698,7 @@ Every page phase also checks these, so they're not repeated below:
   - [ ] **Series reminders:** an Android notification at the set time (app closed), tap → Photos; a check-in before the fire time cancels it; auto-acknowledge when the period is done; no inbox row while the page is hidden.
   - [ ] Trash for Photos kinds, the 30-day purge of vault blobs; export/import of Photos tables and ciphertext blobs through the Android pickers.
   - [ ] Sign-out with the vault unlocked: everything locked and cleared (§14 teardown).
+  - [ ] **Check-in notes never appear in Search** (PHOTO_SERIES_HLD §16; owed from M9, which had no series to test with): give a check-in a note with a unique word, then search for it with the vault unlocked and locked, in the journal scope and in `/dream`. Expect no match, and no note text in any result or snippet.
 - **Five-dimension sweep:** D3 the capture screen at every size and rotation (camera preview orientation!), D5 storage near full (`adb shell` fill a file, if practical), airplane mode during a check-in.
 - **Skipped/blocked:** real optics, low light, a real front camera's mirroring on hardware → real-device pass.
 
@@ -759,6 +780,7 @@ Every page phase also checks these, so they're not repeated below:
   - [ ] **Media:** an image added offline uploads on reconnect (re-check BUG-223); download off/on; a 10 MB image on a slow network (`network speed edge`): progress, no ANR.
   - [ ] **Dev page on the phone:** Device ID and Firebase UID match; Force offline (it should behave as on desktop, and now it can be compared with real airplane mode); Verbose sync lines in the log; sync compare and backlog tiles; the conflict banner (force conflict UI) on a phone screen; the error log view and copy; the FPS counter. Destructive tools stay unrun, as on desktop.
   - [ ] The sync activity indicator and connectivity badge in the compact strip during all of the above.
+- **Owed from M9:** a cold re-login (sign out → `pm clear` → sign in) on an account with Search data, then Search finds the same results as before: `commonword` 300 matches, the `/dream` hits, and the edited bodies (" M9EDIT"). Also Doze (`force-idle`) with a Search result dialog's edit queued → unforce → it drains. Then a desktop comparison: sign in to the same account on a desktop QA profile and check that the phone's Search edits show there: m9-kw-11 in Beta, bulk-292's " M9EDIT", the restored m9-kw-11, and the deleted-then-undone m9-kw-12 present.
 - **Skipped/blocked:** —
 
 ---
@@ -786,7 +808,9 @@ Every page phase also checks these, so they're not repeated below:
   - [ ] **TalkBack on** (`settings put secure enabled_accessibility_services com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService` + `accessibility_enabled 1`, if TalkBack is on the image): walk the login page, the bottom bar and More, and the main page of each section. Every control has a spoken label (icon-only buttons with tooltips should read their tooltip); no crash. Gaia's page is done in M19. **Turn TalkBack off afterwards** (it changes how every tap works).
   - [ ] **Font scale 2.0** on every page (D3 did each page's main screen; here the dialogs, sheets and toasts): no clipped labels, no overflow errors.
   - [ ] **Touch targets:** list any control under 48 dp found during M1–M22 (`kMinTouchTarget`).
+    - Owed from M9 (not measured there): Search's result rows, the `/dream` scope chip's ×, the result dialog's bookmark, weather and date controls, and the Gaia page's chat search box (BUG-619).
   - [ ] **Contrast:** the light and dark themes' text on lit triangles and glass panels, at phone brightness (DARK_THEME_AUDIT.md, WHITE_THEME.md expectations).
+    - Owed from M9: Search's result editor (journal and dream) in Light. M9 checked only the results list in Light.
   - [ ] **Reduce motion** (`settings put global animator_duration_scale 0`, `transition_animation_scale 0`, `window_animation_scale 0`): the app still works; any animation that the app drives itself and doesn't honour this is noted (undo to 1).
 - **Skipped/blocked:** —
 

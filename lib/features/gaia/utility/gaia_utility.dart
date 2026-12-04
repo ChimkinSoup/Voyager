@@ -116,13 +116,15 @@ class GaiaUtility {
 
   /// Stage 2 of memory recall (GAIA_MEMORY_TOPICS_HLD.md §4.3): which of
   /// stage 1's [candidates] fit [message], in the chat titled [title] if it
-  /// has one. Null when it failed or timed out, so stage 1's picks go. It
-  /// has the router's timeout: both hold up a message.
+  /// has one, with [imageText] read in its images (§33). Null when it failed
+  /// or timed out, so stage 1's picks go. It has the router's timeout: both
+  /// hold up a message.
   Future<List<GaiaRecalledMemory>?> recall(
     String message,
     String? title,
-    List<GaiaRecalledMemory> candidates,
-  ) async {
+    List<GaiaRecalledMemory> candidates, {
+    String imageText = '',
+  }) async {
     final elapsed = Stopwatch()..start();
     try {
       final answer = await _runner.generate(
@@ -133,6 +135,7 @@ class GaiaUtility {
             'Reply with only a JSON array of the picked ids, [] for none.',
         '${title == null ? '' : 'Chat: ${_clip(title, 200)}\n\n'}'
             'Message:\n${_clip(message, 4000)}\n\n'
+            '${imageText.isEmpty ? '' : '$imageText\n\n'}'
             'Memories (id · topic · text):\n'
             '${[for (final memory in candidates) '${memory.id} · ${memory.topic ?? 'Unsorted'} · ${_clip(memory.text, 1000)}'].join('\n')}',
         usage: 'memory recall',
@@ -880,8 +883,10 @@ Map<String, GaiaPlacement> parseSortAnswer(
 }
 
 /// The [candidates] a recall [answer] picks (GAIA_MEMORY_TOPICS_HLD.md
-/// §4.3): its JSON array of ids, wherever it is in the text, in its order,
-/// unknown and repeated ids dropped, within the caps of §4.4. Throws a
+/// §4.3): its array of ids, wherever it is in the text, in its order,
+/// unknown and repeated ids dropped, within the caps of §4.4. The ids may be
+/// unquoted, as Haiku sometimes writes them. The array ends at its first
+/// `]`, so brackets in words after it aren't read as ids. Throws a
 /// [FormatException] when there's no array.
 @visibleForTesting
 List<GaiaRecalledMemory> parseRecallAnswer(
@@ -889,12 +894,14 @@ List<GaiaRecalledMemory> parseRecallAnswer(
   List<GaiaRecalledMemory> candidates,
 ) {
   final start = answer.indexOf('[');
-  final end = answer.lastIndexOf(']');
+  final end = start < 0 ? -1 : answer.indexOf(']', start);
   if (start < 0 || end < start) {
     throw FormatException('no JSON array', answer);
   }
-  final list = jsonDecode(answer.substring(start, end + 1));
-  if (list is! List) throw FormatException('not a JSON array', answer);
+  final list = answer
+      .substring(start + 1, end)
+      .split(RegExp(r'''[\s,"']+'''))
+      .where((id) => id.isNotEmpty);
   final byId = {for (final memory in candidates) memory.id: memory};
   final picks = <GaiaRecalledMemory>[];
   var length = 0;

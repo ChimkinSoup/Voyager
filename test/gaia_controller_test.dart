@@ -736,6 +736,7 @@ void main() {
     Duration runWorkedFor = const Duration(hours: 1),
     GaiaToolResultStore? toolResults,
     GaiaGreetings? greetings,
+    Future<String> Function(String path)? readImageText,
   }) async {
     await main.pipe.startCompanion();
     controller = GaiaController(
@@ -757,6 +758,7 @@ void main() {
       utility: utility,
       clipboard: clipboard,
       reach: reach,
+      readImageText: readImageText ?? (_) async => '',
     );
     await controller.start();
     await settle();
@@ -7352,6 +7354,7 @@ void main() {
       Future<void> start(
         String Function() pick, {
         bool recallPick = true,
+        Future<String> Function(String path)? readImageText,
       }) async {
         utilityRunner = FakeUtilityRunner((job) {
           final kind = job.startsWith('Route')
@@ -7369,6 +7372,7 @@ void main() {
         await startCompanion(
           debug: GaiaDebug()..recallPick = recallPick,
           utility: GaiaUtility(utilityRunner),
+          readImageText: readImageText,
         );
       }
 
@@ -7438,6 +7442,70 @@ void main() {
           expect(runner.sent.last.prompt, contains('Latex Snippets'));
         },
       );
+
+      group('text in the images (§33)', () {
+        Future<void> askAbout(String prompt) async {
+          runner.turns.addAll(claudeFixtureTurns('single_turn.jsonl'));
+          await controller.send(
+            '$prompt [image 1]',
+            images: controller.takeDraftImages(),
+          );
+          await settle();
+        }
+
+        test('a memory only the image names is picked on a first message, '
+            "and the text doesn't go to the agent", () async {
+          await remember('server', 'The CS246 server is linux.example.ca');
+          var reads = 0;
+          await start(
+            () => '["server"]',
+            readImageText: (_) async {
+              reads++;
+              return 'me:~/cs246/projects';
+            },
+          );
+          await controller.attachImage(Uint8List.fromList([1]));
+          expect(reads, 1);
+          await askAbout('How do I copy this over?');
+          // Read when it was attached, not again.
+          expect(reads, 1);
+          expect(
+            recallInput(),
+            contains('Text read in image 1:\nme:~/cs246/projects'),
+          );
+          final sent = runner.sent.last.prompt;
+          expect(sent, contains('- The CS246 server is linux.example.ca'));
+          expect(sent, isNot(contains('projects')));
+        });
+
+        test('rare words in it run nothing on a later message', () async {
+          await remember(
+            'server',
+            'The CS246 server is linux.example.ca, for scp and ssh from '
+                'PowerShell, with the alias in my config file and my own key',
+          );
+          await start(
+            () => '["server"]',
+            readImageText: (_) async => 'cs246 ssh server',
+          );
+          await turn('Hello');
+          calls.clear();
+          await controller.attachImage(Uint8List.fromList([1]));
+          await askAbout('What is this?');
+          expect(main.recallTexts.last, contains('cs246 ssh server'));
+          expect(calls, isNot(contains('recall')));
+        });
+
+        test('a failed read sends the message without it', () async {
+          await start(
+            () => '[]',
+            readImageText: (_) async => throw StateError('no OCR'),
+          );
+          await controller.attachImage(Uint8List.fromList([1]));
+          await askAbout('What is this?');
+          expect(runner.sent.last.prompt, contains('What is this?'));
+        });
+      });
 
       test("a bad answer falls back to stage 1's picks", () async {
         await remember('biscuit', 'Has a dog called Biscuit');
@@ -7982,6 +8050,27 @@ void main() {
         ),
       );
     });
+
+    test(
+      "a btw runs with its chat's directories, which its system prompt "
+      "lists: its fork reads the chat's prompt cache (GAIA_BTW_HLD.md §6)",
+      () async {
+        final dir = await Directory.systemTemp.createTemp('gaia_project');
+        addTearDown(() => dir.delete(recursive: true));
+        await main.store.createProject(trip);
+        await startCompanion();
+        await controller.setProjectFolder('p1', dir.path);
+        controller.newChatIn('p1');
+        await turn('One');
+        expect(runner.sent.last.directories, {dir.path});
+
+        await turn('/btw what was that?');
+        final sent = runner.sent.last;
+        expect(sent.chatId, startsWith('btw:'));
+        expect(sent.toolless, isTrue);
+        expect(sent.directories, {dir.path});
+      },
+    );
 
     test('a project chat gone quiet is summarized; one in no project never '
         'is (§5.5)', () async {

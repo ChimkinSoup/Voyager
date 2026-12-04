@@ -883,8 +883,29 @@ class _BlockState extends State<_Block> {
                   ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 2),
-                    // A piece still wider than the line scrolls, not cut off.
-                    child: _math(piece, style, scrolls: true),
+                    // At least as tall as the text, so `F` and `f` get
+                    // the same box: an empty line of it beside the math,
+                    // without the line height's leading.
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        SelectionContainer.disabled(
+                          child: Text(
+                            '',
+                            style: style,
+                            textHeightBehavior: const TextHeightBehavior(
+                              applyHeightToFirstAscent: false,
+                              applyHeightToLastDescent: false,
+                            ),
+                          ),
+                        ),
+                        // A piece still wider than the line scrolls, not
+                        // cut off.
+                        Flexible(child: _math(piece, style, scrolls: true)),
+                      ],
+                    ),
                   ),
                 ),
               ),

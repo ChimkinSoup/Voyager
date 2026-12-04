@@ -854,8 +854,9 @@ The main instance re-registers a hotkey as soon as it changes.
   with `$ARGUMENTS`, `$1`, `$CLIPBOARD`, `$SELECTION`, `$DATE`. A command
   marked *standalone* sends immediately when picked from the palette.
 
-Built-ins: `/quick /std /deep`, `/new`, `/compact`, `/account`, `/remember`,
+Built-ins: `/quick /std /deep`, `/new`, `/account`, `/remember`,
 `/queue`, `/queue-pop`, `/stop`, `/this` (§15.5). Typing `/` opens a fuzzy palette.
+`/compact` isn't one: it's the CLI's own (§16, GAIA_NATIVE_COMMANDS.md).
 
 As built in Phase 2: `/quick /std /deep`, `/new` and `/stop`, which still
 works while a reply is running. The other built-ins arrive with their
@@ -1511,14 +1512,18 @@ the user is in another app.
   before the boundary, and the summary replaces them in the replayed context.
 - The full uncompacted history always stays in Firestore. Compaction only
   changes what the model sees.
-- `/compact [focus]` compacts on demand.
+- `/compact` compacts on demand, and it's the CLI's own, not Gaia's
+  (GAIA_NATIVE_COMMANDS.md). Claude Code runs it as typed, `[focus]` and
+  all. On Codex, Gaia maps it to `thread/compact/start`, which takes no
+  focus, so `/compact <text>` is refused there.
 
 ---
 
 ## 17. The Gaia page in Voyager
 
 Desktop and Android:
-- **Chats:** search (hooks into Voyager's search; message text is indexed in
+- **Chats:** search (hooks into Voyager's search: its `/gaia` scope lists
+  matching messages and opens their chat; message text is indexed in
   a local drift FTS table on each device), pinned, recents, open and
   continue. On Android this is the full Gaia client.
 - **Setup:** the CLI checklist (§5.1).
@@ -2642,7 +2647,8 @@ Phase 3 as built:
   `gaia/captures`, swept after an hour, and sends the companion its path
   and the monitor's frame. D attaches it whole. C turns the window into a
   borderless overlay over that monitor showing the frame at 1:1: drag
-  crops, Enter takes the whole screen, Esc or any Gaia hotkey cancels. A
+  crops (under 24 px on a side, it starts over), Enter takes the whole
+  screen, Esc or any Gaia hotkey cancels. A
   BMP or an edited image is rendered to PNG by the companion on send,
   since the media module takes only PNG, JPEG, WebP and HEIC.
 - **Annotation.** Clicking a draft thumbnail opens the editor (on the

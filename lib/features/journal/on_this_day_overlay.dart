@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import 'package:voyager/core/layout/touch_target.dart';
 import 'package:voyager/core/motion/motion.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/widgets/voyager_prose_text.dart';
 import 'package:voyager/core/widgets/weather_icon.dart';
 import 'package:voyager/features/journal/on_this_day.dart';
@@ -318,7 +320,10 @@ class _OnThisDayCard extends StatelessWidget {
     final showMood = journal.showMood && entry.mood != null;
     final showWeather = journal.showWeather && entry.weatherIcon != null;
     final body = entry.body.trim();
-    const smallButton = BoxConstraints(minWidth: 28, minHeight: 28);
+    // 28px on desktop; a fingertip on Android needs the full 48 (BUG-428).
+    final smallButton = isAndroid
+        ? kMinTouchTarget
+        : const BoxConstraints(minWidth: 28, minHeight: 28);
     // The card is too narrow for padded 48px targets on touch platforms.
     final smallStyle = IconButton.styleFrom(
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,

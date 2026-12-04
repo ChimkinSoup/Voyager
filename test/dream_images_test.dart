@@ -54,6 +54,15 @@ Future<void> _settle(WidgetTester tester, [int frames = 12]) async {
   }
 }
 
+/// The note's card. The note itself spans the editor's height, so it can
+/// shrink to fit above a keyboard (BUG-436).
+final _noteCard = find
+    .descendant(
+      of: find.byType(DreamStickyNote),
+      matching: find.byType(Material),
+    )
+    .first;
+
 void main() {
   // Two AppDatabases on purpose — the page's and the media module's.
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
@@ -168,7 +177,7 @@ void main() {
 
       expect(find.byType(MediaImage), findsOneWidget);
       final fan = tester.getRect(find.byType(MediaFanStack));
-      final note = tester.getRect(find.byType(DreamStickyNote));
+      final note = tester.getRect(_noteCard);
       expect(fan.right, lessThanOrEqualTo(note.left));
       expect(
         (fan.bottom - note.bottom).abs(),
@@ -255,7 +264,7 @@ void main() {
     expect(drop.documentId, _dreamId);
     expect(find.byType(MediaImage), findsOneWidget);
     final fan = tester.getRect(find.byType(MediaFanStack));
-    final note = tester.getRect(find.byType(DreamStickyNote));
+    final note = tester.getRect(_noteCard);
     expect(fan.right, lessThanOrEqualTo(note.left));
 
     await disposeSearchPage(tester);

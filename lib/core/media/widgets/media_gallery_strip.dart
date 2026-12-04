@@ -8,6 +8,7 @@ import 'package:voyager/core/media/media_clipboard.dart';
 import 'package:voyager/core/media/widgets/media_attach.dart';
 import 'package:voyager/core/media/widgets/media_image.dart';
 import 'package:voyager/core/media/widgets/media_lightbox.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/soft_delete/soft_delete_toast.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/widgets/confirm_dialog.dart';
@@ -332,6 +333,8 @@ class _EmptyStrip extends StatelessWidget {
       borderRadius: BorderRadius.circular(VoyagerTheme.fieldRadius - 1),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 14),
+        // Each text gets at most half the row, so at a large font scale the
+        // hint can't squeeze the label down to a letter a line (BUG-456).
         child: Row(
           children: [
             Icon(PhosphorIconsRegular.imageSquare, size: 18, color: accent),
@@ -344,10 +347,15 @@ class _EmptyStrip extends StatelessWidget {
                 ),
               ),
             ),
-            Text(
-              'Paste, drop or click',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                // A phone has nothing to drop or click with (BUG-451).
+                isAndroid ? 'Paste or tap' : 'Paste, drop or click',
+                textAlign: TextAlign.end,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
+                ),
               ),
             ),
           ],

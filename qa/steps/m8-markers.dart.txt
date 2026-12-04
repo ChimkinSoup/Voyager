@@ -1,0 +1,1 @@
+final s = await c.read(calendarTodoMarkersProvider.future); debugPrint('M8MARK ' + s.map((m) => '${m.title}@${m.dueDate.toLocal()}${m.completed ? ' done' : ''}').join(' | ')); debugPrint('M8MARK hideCompleted=${c.read(settingsProvider).value?.hideCompletedTasks}');
