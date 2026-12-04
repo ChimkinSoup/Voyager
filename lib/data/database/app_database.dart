@@ -2461,6 +2461,13 @@ class GaiaDraftsTable extends Table {
 
   /// `[GaiaFilePart]` as JSON.
   TextColumn get filesJson => text().withDefault(const Constant('[]'))();
+
+  /// The new chat's draft only (`GaiaDraft.projectId`, `.temporary`).
+  TextColumn get projectId => text().nullable()();
+  BoolColumn get temporary => boolean().withDefault(const Constant(false))();
+
+  /// `GaiaTier.name` picked for the next message; null for none.
+  TextColumn get tier => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
   IntColumn get version => integer().withDefault(const Constant(0))();
@@ -2665,7 +2672,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 208;
+  int get schemaVersion => 209;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -5017,6 +5024,28 @@ class AppDatabase extends _$AppDatabase {
         // Routines and their runs (GAIA_ROUTINES_HLD.md §5).
         await migrator.createTable(gaiaRoutinesTable);
         await migrator.createTable(gaiaRunsTable);
+      }
+      if (from >= 178 && from < 209) {
+        // The new chat's project and /temp, and a tier pick, kept with
+        // the draft.
+        await _addColumnIfNotExists(
+          migrator,
+          'gaia_drafts_table',
+          gaiaDraftsTable,
+          gaiaDraftsTable.projectId,
+        );
+        await _addColumnIfNotExists(
+          migrator,
+          'gaia_drafts_table',
+          gaiaDraftsTable,
+          gaiaDraftsTable.temporary,
+        );
+        await _addColumnIfNotExists(
+          migrator,
+          'gaia_drafts_table',
+          gaiaDraftsTable,
+          gaiaDraftsTable.tier,
+        );
       }
     },
   );

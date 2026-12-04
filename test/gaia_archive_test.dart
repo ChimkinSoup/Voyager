@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:voyager/core/sync/firestore_document_mapper.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/companion/gaia_app.dart';
+import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
 
 import 'fakes/gaia_fakes.dart';
@@ -188,7 +189,8 @@ void main() {
     expect(find.text('Older'), findsNothing);
     expect(find.text('Newer'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.expand_more));
+    // Not the chat switcher's, in the header.
+    await tester.tap(find.widgetWithIcon(GaiaButton, Icons.expand_more));
     await settle();
     expect(find.text('Older'), findsOneWidget);
     expect(

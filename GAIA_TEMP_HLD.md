@@ -67,7 +67,9 @@ memories', aliases: {'temporary'})`, in `gaia_commands.dart`. It takes no argume
 There's no chat row yet. As with Ask Gaia's `_askRefs` (`gaia_controller.dart`), the
 controller remembers that the pending chat id should be temporary. The first send creates
 the chat with `temporaryAt` already set. The header's "Temporary" chip (§4) shows it before
-then. `/new` or switching away forgets it.
+then. It is kept with the new chat's draft (changed 2026-12-04): switching away and back,
+or New chat, keeps it, and it syncs with the draft. The first send clears it. An Ask Gaia
+chat's first send leaves it alone: `/temp` there is that chat's own.
 
 ### 3.3 Turning it off
 

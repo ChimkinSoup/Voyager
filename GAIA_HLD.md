@@ -970,7 +970,11 @@ device without the bytes downloads them, waiting up to two minutes before
 letting that image go: it stays in the kept draft, for the device that has
 it, but isn't shown, and its `[image N]` comes out of the text when the
 draft is sent from here. A chat's draft is deleted with it and restored with
-it, and a draft saved empty is kept deleted. Meanwhile the composer shows it as a placeholder tile
+it, and a draft saved empty is kept deleted. "New chat"'s draft also keeps
+the project and `/temp` picked for it (2026-12-04; GAIA_PROJECTS_HLD.md §3.2,
+GAIA_TEMP_HLD.md §3.2), and every chat's draft keeps its tier pick (§7.2), which
+goes with the draft on Ctrl+Shift+N; a draft holding any of these isn't empty.
+Screen grants and Auto aren't kept. Meanwhile the composer shows it as a placeholder tile
 with a "Syncing" spinner and its `[image N]`, which can be removed, and a send
 is held with a toast naming the images still on their way. Files and folders sync as paths, which only mean
 something on the device that attached them. After a restart the drafts and

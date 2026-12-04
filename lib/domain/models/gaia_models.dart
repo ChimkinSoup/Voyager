@@ -1208,6 +1208,9 @@ class GaiaDraft extends SoftDeletable {
     this.caret = -1,
     this.images = const [],
     this.files = const [],
+    this.projectId,
+    this.temporary = false,
+    this.tier,
   });
 
   static const newChatId = 'new';
@@ -1222,7 +1225,23 @@ class GaiaDraft extends SoftDeletable {
   /// Paths on the device they were attached on.
   final List<GaiaFilePart> files;
 
-  bool get isEmpty => text.isEmpty && images.isEmpty && files.isEmpty;
+  /// The new chat's draft only: the project its first send goes in, and
+  /// whether that send makes it temporary (GAIA_PROJECTS_HLD.md §3.2,
+  /// GAIA_TEMP_HLD.md §3.2).
+  final String? projectId;
+  final bool temporary;
+
+  /// The tier picked for the next message (§7.2); null leaves it to the
+  /// chat's or the router.
+  final GaiaTier? tier;
+
+  bool get isEmpty =>
+      text.isEmpty &&
+      images.isEmpty &&
+      files.isEmpty &&
+      projectId == null &&
+      !temporary &&
+      tier == null;
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -1230,6 +1249,9 @@ class GaiaDraft extends SoftDeletable {
     'caret': caret,
     'images': [for (final image in images) image.toJson()],
     'files': [for (final file in files) file.toJson()],
+    'projectId': projectId,
+    'temporary': temporary,
+    'tier': tier?.name,
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
     'version': version,
@@ -1244,6 +1266,9 @@ class GaiaDraft extends SoftDeletable {
       caret: (json['caret'] as num?)?.toInt() ?? -1,
       images: gaiaDraftImagesFromJson(json['images']),
       files: gaiaDraftFilesFromJson(json['files']),
+      projectId: json['projectId'] as String?,
+      temporary: json['temporary'] as bool? ?? false,
+      tier: gaiaTierFromName(json['tier']),
       createdAt: createdAt,
       updatedAt: _date(json['updatedAt']) ?? createdAt,
       version: (json['version'] as num?)?.toInt() ?? 0,

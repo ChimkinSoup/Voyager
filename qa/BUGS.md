@@ -1355,6 +1355,7 @@ Entry format:
 - Notes (same day, D2): **the Infinity value never synced and nothing says so.** Saving it threw "Converting object to an encodable object failed: Infinity" in `RemoteSyncService._payloadFingerprint` (`jsonEncode`) ← `pushRecords` ← `DriftTrackerRepository.upsertValue` (`voyager_errors.log` 16:54:43; run log line 21, "Unhandled Exception"). No outbox row was left behind (outbox 0 all session), so the device looked synced. After a cold re-login (`reset.ps1 -Force` → `login.ps1`) the Sep 28 row is gone: "Pages read" came back with 3 values (sum 42.34) instead of 4. So this device and the cloud silently disagree until the value is deleted; a value that can't be encoded is dropped from sync rather than rejected at entry.
 - Notes (2026-10-06, confirmed in the app, fixed in the working tree, uncommitted; verified in the running app, FV-26; qa-049): confirmed on `c6fbf2c`: 400 nines saved `Infinity`, the row's other squares went to the empty shade and saving threw the `jsonEncode` error in `voyager_errors.log` (`fx32-05`). As Juno asked, numbers are capped: every tracker number field (value editor, Inbox entry row, default value / lower / upper limit / starting value) takes at most 9 whole-number digits (`kTrackerNumberMaxDigits`, so up to 999,999,999), still 2 decimals. In the app: typing 45 nines leaves `999999999`; saved, tooltip 999999999, detail STATISTICS render ("Highest 1B"), no error logged, outbox 0 (`fx33-07`, `fx33-08`, `fx33-15`). The session's `Infinity` row (made on the unfixed build) was removed by eval first; a value already stored as Infinity elsewhere still needs deleting by hand. Not changed: the minus sign is still filtered in the analytics editor (negatives can't be logged there, as noted).
 - Notes (2026-10-06, code-review follow-up, FV-26 follow-up; verified in the running app 2026-10-07, qa-049): the value fields now use `trackerNumberFormatter` (`tracker_entry_row.dart`): text typed or pasted at the end is still trimmed to what fits ("12.345" → "12.34"), but an edit in the middle that breaks the rule is rejected, so a digit typed into a full field no longer pushes the last digit off. The counter's starting value uses it too (whole numbers). Test: `tracker_number_formatter_test.dart`. In the app: Oct 4 field `123456789`, a `0` typed after the first digit and a `7` typed at the end both left it unchanged (`fx35-12`, `fx35-13`).
+- Notes (2026-12-04, Mobile M10, OnePlus 12R, debug build of `17c5c243`, qa-130): holds. Twenty 9s typed give 999999999; it saves, syncs and shows in the statistics.
 
 ### BUG-098 [Phase 12] New tracker dialog: a Dropdown tracker with no options does nothing on Create (no message), and a rejected "Add option" Enter drops keyboard focus
 - Severity: Minor
@@ -1364,6 +1365,7 @@ Entry format:
 - Actual: Create leaves the dialog as it is with no error anywhere (`qa/shots/p12-33-enum-empty-create.png`). After the duplicate error, `primaryFocus` is the route's `FocusScopeNode`; the next typing ("Opt02", Ctrl+A) goes nowhere (`p12-34-enum-dup.png`, `p12-37-afterdup.png`) until the field is clicked again. An Enter on a whitespace-only option does the same.
 - Notes: `_TrackerDialogState._submit` has `if (enumOptions.isEmpty) return;` with no message. `_addOption` returns on empty/duplicate text without `requestFocus`, and the TextField's default `onSubmitted` unfocuses it (a successful add calls `_newOptionFocusNode.requestFocus()`). Same family as BUG-026 (dictionary dialog) and BUG-050 (this dialog's empty name also reads "Title cannot be empty" for a field labelled "Name").
 - Notes (2026-10-06, confirmed in the app, fixed in the working tree, uncommitted; verified in the running app, FV-26; qa-049): confirmed on `c6fbf2c`: new Dropdown tracker "Book" with no options: Create did nothing (`fx32-09`); after the "already exists" error, "Opt02" went nowhere (`fx32-10`). Create now shows "Add at least one option" under the Add option field and focuses it; `_addOption` hands focus back after an empty or duplicate Enter. In the app: error shown with the caret in the field (`fx33-12`); after the duplicate error, Ctrl+A → "Opt02" → Enter added it (`fx33-14`). Not changed: BUG-050's "Title cannot be empty" wording.
+- Notes (2026-12-04, Mobile M10, OnePlus 12R, debug build of `17c5c243`, qa-130): holds ("Add at least one option", "This option already exists", focus kept).
 
 ### BUG-099 [Phase 12] Sparkline trackers with one recorded value: clicking any other day edits (and overwrites) that one value
 - Severity: Major
@@ -1373,6 +1375,7 @@ Entry format:
 - Actual: every click opened the editor for **Sep 28**, prefilled with its value, and each Save overwrote it: SQLite ends with one Weight row, Sep 28, `version` 5, last value 50 (500 and 10 clamped); 180, 175, 300 were each replaced without any sign that another day was being edited (only the popover's small date shows "Sep 28, 2026", `qa/shots/p12-44-typed180.png`). Hovering at Sep 5 shows the tooltip "Sep 28, 2026 · 180" (`p12-46-hover-sep5.png`); the detail chart's Jun 3 click opens Sep 28 too (`p12-49-detail-click.png`). So once a sparkline tracker has its first value, no second day can be logged from the analytics page; the first habitual use ("log today after logging yesterday") silently replaces yesterday's reading.
 - Notes: `sparklinePeriodAnchorX` (`lib/features/analytics/sparkline_touch.dart`) clamps the resolved day to `[spots.first.x, spots.last.x]`; `interpolateConsecutive` returns a single spot when the window holds one value, so the range collapses to that day. It also applies whenever only one value falls inside the visible window (older ones are outside it). In the grid row the single value isn't drawn at all, only a y-axis that rescaled to 0–200 (`p12-45-after180.png`); the detail chart draws it as a dot. Also cosmetic: the editor's slider doesn't follow typed digits (thumb stays at the minimum while the field reads 180, `p12-44-typed180.png`).
 - Notes (2026-10-06, confirmed in the app, fixed in the working tree, uncommitted; verified in the running app, FV-26; qa-049): confirmed on `c6fbf2c`: Weight (Sparkline, 50–300) with one value on Oct 4 drew no line, and a click at Sep 26 opened Oct 4 prefilled 180 (`fx32-03`). Root cause in `interpolateConsecutive`: one data point came back as a lone spot, so the click resolver's clamp to the series' x range collapsed to that day. A single point now goes through the normal path (0 before it, its value after), so the line is drawn and every day is clickable. Also the editor's slider now follows typed digits. In the app: line drawn (`fx33-01`); Sep 26 click opened Sep 26, slider moved with "175" (`fx33-10`), saved as a second row while Oct 4 stayed 180 (SQLite) (`fx33-11`). Test: `interpolate_consecutive_test.dart` "a single value still spans the window, so other days are clickable" (fails on the old code).
+- Notes (2026-12-04, Mobile M10, OnePlus 12R, debug build of `17c5c243`, qa-130): holds. With one value (Dec 2), a tap elsewhere on the detail chart opened Nov 27 and saved a second row. Hitting a chosen day is hard at phone width (BUG-627).
 
 ### BUG-100 [Phase 12] Changing a tracker's type keeps its old readings and counts them as explicit "no"s: a Number tracker turned Boolean shows four "Not completed" days and a 0% completion rate
 - Severity: Minor
@@ -1394,6 +1397,7 @@ Entry format:
 - Notes (2026-10-07, confirmed in the app, fixed in the working tree, uncommitted; verified in the running app, FV-27; qa-050): confirmed on `8808e6a`: Mood2 (A/B, no default) popover showed the thin "Value" strip (`fx36-02`); the Inbox Log stats row was a sliver (`fx36-12`). Root cause as noted: with no value and no caret the field's only child was a zero-size box. The field now keeps an invisible copy of the first option, so it is one option tall wherever it is used (`voyager_dropdown_button.dart`), and the value popover autofocuses it (new `autofocus` on `VoyagerDropdownButtonFormField`), so Space opens the menu. In the app: full-height field, Space → A/B menu, Down/Enter picked B, Ctrl+Enter saved Oct 6 = B (`fx37-03`, `fx37-05`, `fx37-06`); by mouse, Oct 5 = A (`fx37-09`, `fx37-10`); Inbox row full height, picked A for today (`fx37-21`, `fx37-22`); SQLite `enum_value` B / A / A. Test: `voyager_dropdown_empty_test.dart` (click and Space; both fail on the old code).
 - Notes (2026-10-07, code-review follow-up, FV-27 follow-up; verified in the running app, qa-050): the hidden first-option copy is replaced by an empty line of the field's own text (`const Text('')`), so the empty field's height no longer depends on the first option and no hidden duplicate of its label is in the tree (test +1: `find.text('A')` finds nothing before opening). Trade-off (accepted, Juno's call): in the Inbox, whose options use 10 px text, an empty row is ~7 logical px taller than a filled one (`fx38-10`). Popover field unchanged in size, opens on Space (`fx38-02`, `fx38-03`); Inbox empty row opens its menu (`fx38-11`).
 - Notes (2026-10-07, second follow-up, Juno's request; verified in the running app, qa-050): the Inbox height difference is gone. `VoyagerDropdownButtonFormField` takes a `style` (the field's text style, default `bodyLarge`), and the Inbox row passes its 10 px option style, so the blank line (now `Text(' ')`, which uses the font's real line metrics; an empty string came out 1 logical px taller) is as tall as a filled row. In the app: Mood2 (A), Mood3 (X), Pages read and an empty Mood4 all measure 48 physical px (`fx39-05`). Test +1 in `voyager_dropdown_empty_test.dart` (empty and filled equally tall with a 10 px style; fails without `style`: 22 vs 14).
+- Notes (2026-12-04, Mobile M10, OnePlus 12R, debug build of `17c5c243`, qa-130): holds in the popover and in the inbox: the menu opens on a tap and the value saves. The inbox shows a stale value after a date change (BUG-630).
 
 ### BUG-102 [Phase 12] After a tracker value popover is closed with Esc, the next click anywhere on the page is ignored
 - Severity: Minor
@@ -1446,6 +1450,7 @@ Entry format:
 - Notes (2026-10-01, Phase 15): **contribution-room entries move a day too, and at year end they change tax year.** Contribute / Withdraw / Transfer stamp the chosen day with the current wall-clock time, so anything entered after 8 PM (7 PM in winter) is hit. Entered at 8:00 PM and 8:09 PM on qa-018: a $300.00 contribution dated Sep 1, 2026 and a $100.00 one dated Dec 31, 2026; the asset sheet's history listed them as "Sep 1, 2026" and "Dec 31, 2026 · Upcoming" (`qa/shots/p15-98-history-dec31.png`). After a cold re-login (wipe + sign in) the same list reads "Sep 2, 2026" and "Jan 1, 2027 · Upcoming" (`p15-105-cold-history.png`); SQLite `occurred_at` `2026-09-02T00:00:23.000Z`, `2027-01-01T01:09:40.000Z`. `roomYearSummary` files an entry by `occurredAt.year`: run in the app on the pulled rows (read-only probe `qa/steps/p15-room-probe.dart.txt`), the year 2026 as of Dec 31 has used $13,400.00 where the Contribute sheet had warned for $13,500.00 ("This puts TFSA over by $3,200.00", `p15-97-dec31-sheet.png`), and the $100.00 shows as 2027's first contribution ("cap 390000 used 10000"). The room left over in 2027 comes out the same either way ($3,800.00), so the damage is the wrong date, the wrong year's bar and a 2026 total that is short. Asset valuations (stored at local midnight, `…T04:00:00.000Z`), goal target dates and allocation dates keep their day in this time zone. The Trash restore of a linked ledger row rewrites `occurred_at` the same way.
 - Notes (2026-10-03, Phase 24): every Trash restore rewrites the row's local-offset date fields to UTC form (the same instants): transaction `occurred_at`, task `due_date` / `recurrence_anchor`, dream `entry_date`, event `start` / `end`, subscription `anchor_due_date` / `paid_through_date`, goal `target_date`, allocation `allocated_at`, valuation `as_of`, workout session `date` / `started_at` / `ended_at` (scratch `snap.py` diff before delete vs after restore). All of these are then read as UTC by any code that takes `.day` without `toLocal()`; midnight-based dates land at 04:00Z and keep their day, evening times move.
 - Notes (2026-10-07, checked in the app, mostly fixed already; rest fixed in the working tree, uncommitted; verified in the running app, FV-28; qa-051): on `411e57c` the ledger symptom no longer reproduces. `09de0ef` (Oct 5) already made the transaction, room-event and room mappers in `drift_repositories.dart` call `.toLocal()`. Seeded Oct 6 9:30 PM / 10 PM / noon and Sep 30 9:45 PM expenses (`qa/steps/fx106-seed.dart.txt`), all under the right day (`fx40-01`). After Delete → Trash → Restore, `occurred_at` is still rewritten to `2026-10-07T01:30:00.000Z`, but the row stays under YESTERDAY (`fx40-04`). After a cold re-login every row is in `…Z` form, and the ledger, the October Income vs. Expense bar ($39 out) and the October breakdown ($39) all put the evening rows on Oct 6 and Sep 30 (`fx40-05`, `fx40-06`). What was left was the east-of-UTC half: subscription `anchorDueDate` / `paidThroughDate`, goal `targetDate`, allocation `allocatedAt` and valuation `asOf` were still handed out as UTC. Those mappers now call `.toLocal()` too. The Trash restore and the pull still write the UTC form, which is the same instant, so it's left alone. Test: `finance_repository_test.dart` "dates written in UTC form read back as local" (fails on the old mapper). Not run in a time zone east of UTC (one PC, Eastern). The non-finance fields in the P24 note (tasks, dreams, events, workouts) weren't re-checked; their readers already call `.toLocal()` in many places.
+- Notes (2026-12-04, Mobile M11, OnePlus 12R, `17c5c243`, qa-130): **holds, and the east-of-UTC half that desktop couldn't run passes.** With the phone in Pacific/Kiritimati (UTC+14), rows dated Nov 30 11:30 PM, Dec 1 12:30 AM, Dec 3 7 AM and Dec 4 9:11 PM local sat on those days, bills kept their due day, and the month total was right. The same after a wipe and sign-in in that zone, and after switching back to Toronto. A Trash restore of a Dec 3 9:30 PM row stayed on Dec 3.
 
 ### BUG-107 [Phase 13] Transaction sheet: clicking Expense/Deposit drops keyboard focus, so the amount typed next goes nowhere
 - Severity: Minor
@@ -1478,6 +1483,7 @@ Entry format:
 - Actual: the highlighted suggestion is written into the field: "FutureStore", the store of a post-dated row, because the list is ordered by transaction date (`qa/shots/p13-origin2-sheet.png`, `p13-origin3-sheet.png`). The next Enter/Tab then moves on. Someone pressing Enter four times to log a quick amount saves it against that store. The placeholder in the empty field reads "Walmart" while the highlighted row says "FutureStore".
 - Notes: workaround: Esc closes the list, then Enter skips (`p13-origin4-sheet.png`); but with nothing typed Esc is also the key that closes the whole sheet when the list isn't open. Typing a new name and pressing Enter works. `FinanceOriginField` (the HLD's "Jobs company parity": Tab/Enter accept the highlight).
 - Notes (2026-10-07): skipped for now (Juno's call); listed under "Skipped bugs" in the summary.
+- Notes (2026-12-04, Mobile M11, OnePlus 12R, `17c5c243`, qa-130): a hardware Enter on the empty Store still fills the top recent store, but Gboard's ✓ leaves it empty and moves to Note.
 
 ### BUG-110 [Phase 13] Pasting two lines into Store keeps the line break: only the first line shows, the whole text is saved
 - Severity: Minor
@@ -1662,6 +1668,7 @@ Entry format:
 - Notes: this is what FINANCE_CONTRIBUTION_ROOM_HLD.md specifies (§3 "Contribution → `TransactionType.deposit`. Withdrawal → `TransactionType.expense`"; §11 calls the effect on cash-flow charts "acceptable in v1"), so the app matches its HLD; the HLD doesn't mention that the Net Worth card adds the ledger balance and the asset values, which turns each contribution into a double count. Transfers between two assets in the room write no ledger row and leave Net Worth unchanged, which is the behaviour a contribution would need. SQLite: `transactions_table` rows with `room_event_id` set, type deposit/expense, origin = the asset's name. Scatter on.
 - Notes (2026-10-07, confirmed in code, fixed in the working tree, uncommitted; verified in the running app, FV-30; qa-053): Juno's call ("cash-side rows, off analytics"; the HLD is updated): a contribution now writes a ledger **expense** (cash leaves) and a withdrawal a **deposit** (`roomCashType`), so Net Worth stays flat; room-linked rows (`isOwnTransfer`) are left out of the hero, Income vs. Expense, every breakdown, budgets and the category/budget ledger filters, but still count in the ledger and Net Worth's cash. Rows written the old way round are re-typed once after the startup pull (`retypeRoomLedgerRows`, `main.dart`). In the app: a seeded old-style +$200 row became −$200 after a restart (SQLite `expense`, version 1; `fx46-01`, `fx46-02`); Contribute $300 → Net Worth $11,955.00 before and after (−$95.00 ledger · $12,050.00 assets), hero +$924.75, Out $595.00 and breakdown $75.25 unchanged (`fx46-03`…`fx46-06`). Tests: `finance_goals_assets_test.dart` "BUG-128 …", `contribution_room_repository_test.dart` (re-type, and the two direction tests updated), `contribution_room_ui_test.dart` (direction updated).
 - Notes (2026-10-07, code-review follow-up; verified in the app, FV-30 follow-up; qa-053): the one-time re-type after the startup pull reports a failure instead of throwing, so the refresh after the pull always runs. Not unit-tested.
+- Notes (2026-12-04, Mobile M11, OnePlus 12R, `17c5c243`, qa-130): holds. Contribute $3,000 and Withdraw $1,000 left Net Worth at $53,797.80 and the month's net flow unchanged.
 
 ### BUG-129 [Phase 15] A post-dated contribution's valuation is treated as the asset's current value: the asset row shows it today, and saving the asset sheet for any reason writes it over today's value
 - Severity: Major
@@ -1672,6 +1679,7 @@ Entry format:
 - Notes: `_AssetRow` and the asset sheet's seed call `latestValuation(valuations, asset.id)` with no `asOf`, so the newest valuation wins even when it's in the future; `netWorthSeries` cuts off at today. The sheet always writes a valuation when the value field is non-empty, and the field is pre-filled, so every rename or recolour re-stamps today's value with whatever was seeded. A valuation dated ahead by hand in the asset sheet (the date pill allows it) would do the same. The contribute sheet's own proposal is right ("Was $11,750.00" → 15750.00 on Oct 15).
 - Notes (2026-10-07, confirmed in code, fixed in the working tree, uncommitted; verified in the running app, FV-30; qa-053): the asset row and the sheet's seed read the valuation as of today (`latestValuation(asOf:)`), and the sheet writes no valuation when the seeded figure is untouched and the date is today. In the app: with an Oct 21 valuation of $15,750.00, the row and the sheet both read $12,050.00 (`fx46-09`, `fx46-10`); a Note-only save left every valuation's value and version as they were (SQLite). Test: "BUG-129 …".
 - Notes (2026-10-07, code-review follow-up; verified in the app, FV-30 follow-up; qa-053): the BUG-129 guard is now "a day already at this figure isn't rewritten" instead of "the seed left untouched", so saving an older pre-filled figure records it for today again. In the app: Sep 15's $9,500.00 saved unchanged → a today point (`fx47-06`, SQLite). Test +1.
+- Notes (2026-12-04, Mobile M11, OnePlus 12R, `17c5c243`, qa-130): holds. A contribution dated Dec 20 left the asset's current value at $11,500.00, in the row and in the sheet.
 
 ### BUG-130 [Phase 15] An asset's valuations can't be listed or deleted: a wrong or mis-dated valuation stays in the history for good
 - Severity: Minor
@@ -1700,6 +1708,7 @@ Entry format:
 - Actual: the ledger shows "TFSA B +$2,000.00" again and the hero counts it, but the room bar stays at "$9,400/$10,300" (`qa/shots/p15-s14.png` tile of `p15-94-after-trash-restore.png`); with the entry it would read $11,400, over by $1,100.00. TFSA B's history in the asset sheet doesn't list it. SQLite: `transactions_table` row `deleted_at` NULL, `version` 2; its `asset_room_events_table` row (kind contribution, 200000) still has `deleted_at`. The room now understates what was contributed, with nothing on screen to show the two are out of step; the ledger row still opens as "Linked to a contribution room".
 - Notes: deleting either side removes both (ledger row menu → event gone; history trash → ledger row gone), and the toast's Undo restores both (checked from the history list: a transfer's two legs, `p15-74-tr-deleted.png` → both `deleted_at` NULL). Only the Trash dialog restores one side. Trash lists these rows as "Untitled transaction / Finance" with no amount, asset or kind, so a deleted $1,000.00 withdrawal and a $2,000.00 contribution can't be told apart (`p15-92-trash.png`); the room entries themselves aren't listed, so there is no way to restore the other half. The restore also rewrote `occurred_at` in UTC form (BUG-106).
 - Notes (2026-10-07, confirmed in code, fixed in the working tree, uncommitted; verified in the running app, FV-31; qa-054): a ledger row and its room entry are now tombstoned at one instant, and the Trash treats the entry as part of the row's delete (new `asset_room_events` trash kind, a child of `transactions` by `transactionId`), so Restore brings both back. In the app: Ledger → Delete on "TFSA B −$2,000.00", toast left to expire; SQLite showed the row and `fx131-ev` with the same `deleted_at`; Trash → Restore → both `deleted_at` NULL, version 2, and the room bars read $2,000/$10,000 again (`fx48-16`). Pairs deleted before this change carry two instants and still restore one side only. Test: `trash_service_test.dart` "BUG-132 …".
+- Notes (2026-12-04, Mobile M11, OnePlus 12R, `17c5c243`, qa-130): holds. A withdrawal deleted from the ledger and restored from Trash came back with its room entry.
 
 ### BUG-133 [Phase 15] Right-click menus can't be closed or used from the keyboard: Esc, Down and Enter do nothing, and the click that dismisses one also activates what is under it
 - Severity: Minor
@@ -1721,6 +1730,7 @@ Entry format:
 - Notes: `_ContributionRoomModalState._deleteRoom` calls `softDeleteContributionRoom` directly (compare BUG-120, BUG-127: categories and goals are also one click, but those are restorable from Trash). The ledger rows of the dead room still open as "Linked to a contribution room". "Detach from room" (asset menu) and "Remove … from this room" are also immediate, but reversible through Join existing.
 - Notes (same day): after a new room "TFSA 3" was made for the same assets, their bars read "$0/$5,000" while the history list in each asset's sheet still shows the dead room's entries (Withdrawal -$1,000.00, Contribution +$6,000.00, Transfer +$2,500.00 under "Contribution room · TFSA 3", `qa/shots/p15-s21.png`): the list is filtered by asset and year, the bar by room id, so the two disagree. The Track sheet's "Join existing" correctly offers only the live room.
 - Notes (2026-10-07, confirmed in code, fixed in the working tree, uncommitted; verified in the running app, FV-31; qa-054): room delete goes through new `deleteContributionRoomWithUndo`: `Deleted "TFSA"` + Undo puts the room back and re-attaches the assets it let go, unless one joined another room meanwhile. The room and the assets it detaches are stamped with one instant, and the room is listed in Trash (`Contribution room "TFSA"`); its Restore re-attaches every asset last written at that instant (new `TrashKind.detached`). No confirmation step, as for goals and categories. In the app: delete → toast, both bars gone (`fx48-07`); Undo → both bars back (`fx48-08`); delete again, toast expired → Trash lists the room (`fx48-14`), Restore → room live and both assets back in it (SQLite, `fx48-15`, `fx48-16`). A room deleted before this change is listed too, but its Restore can't re-attach the assets (they were stamped at another instant). Tests: `finance_goals_assets_test.dart` "BUG-134 …", `trash_service_test.dart` "BUG-134 …".
+- Notes (2026-12-04, Mobile M11, OnePlus 12R, `17c5c243`, qa-130): holds. Deleting the room shows Undo, and Trash → Restore brought it back with both assets attached.
 
 ### BUG-135 [Phase 15] Deleting an asset takes one click on the trash icon: no confirmation and no Undo toast, and Net Worth jumps
 - Severity: Minor
@@ -6394,3 +6404,293 @@ Entry format:
 - Actual: overflow stripes under the results; the run log has "A RenderFlex overflowed by 15 pixels on the bottom" from the page's Column (`search_page.dart`, the Column whose comment begins "Always under the Column…") (`qa/shots/fix613-09-query-kbd-land.png`). Present in `c2829928` too, so not from this pass.
 - Expected: the results shrink or scroll in the room left above the keyboard, with no FlutterError.
 - Notes: not fixed.
+
+### BUG-625 [M10] A tracker can't be deleted on the phone: the row's 200 ms drag takes the long press that should open its menu
+- Severity: Major
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M10 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: Analytics → long-press a tracker row (heatmap row title, sparkline card or counter card).
+- Actual: no menu opens, on any of the three row kinds (`qa/shots/m10-51-longpress.png`, `m10-53-long-counter2.png`). Edit / Statistics / Delete exist only in that menu. Edit has a pencil and the detail popup shows the statistics, but Delete has no other route: not in the edit dialog, not in the detail popup.
+- Expected: a long press opens the menu (as BUG-395 did elsewhere), or Delete gets a visible place, e.g. in the edit dialog.
+- Notes: `_StatTile` puts its `ContextMenuRegion` around a `QuickDelayedDragStartListener`, which lifts the row after 200 ms, before the region's 500 ms long press. The region only stands aside for a `ReorderableDelayedDragStartListener` (`context_menu.dart`), so here the long press is registered but always loses. `softDeleteTracker` has one caller, `_deleteTracker`, reached only from `_statTileMenuItems` (`analytics_page.dart`). Not fixed (audit rule).
+
+### BUG-626 [M10] The counter card overflows at phone width: its sparkline shrinks to a line and the edit pencil is pushed out of the card
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M10 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: Analytics → New tracker → Type Counter → Create; look at its card.
+- Actual: "RIGHT OVERFLOWED BY 45 PIXELS" (47 with two digits), the sparkline has no width, its axis labels are printed on top of each other, the − button sits on the chart and the pencil is partly outside the card at the screen edge (`m10-24-counter-card.png`, `m10-25-plus20.png`). − and + still work.
+- Expected: the card fits 361 dp: e.g. the chart under the name and stepper.
+- Notes: `_SparklineRow` gives the name a fixed 140 dp beside the chart, the stepper and the pencil. Not fixed (audit rule).
+
+### BUG-627 [M10] Sparkline trackers at phone width: the chart is about 65 dp wide, its date labels overlap, and a chosen day can't be hit
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M10 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: Analytics with a Number / Sparkline tracker; tap its chart at the right edge to log today. Then open its detail popup and tap the large chart.
+- Actual: the card's chart is ~65 dp for 30 days (about 2 dp a day) with the dates printed over each other ("Nov 4Nov 14Dec 4"); a tap aimed at Dec 4 opened Dec 2 (`m10-13-weight-created.png`, `m10-54-weight-pop.png`). The detail chart holds 180 days in ~205 dp, about 1.1 dp a day. The popover's date can't be changed, so logging a given day from this page is luck. The inbox's Log stats (with its date picker) is the working route, for daily trackers only.
+- Expected: a wider chart on the phone, and a way to change the day in the popover.
+- Notes: same fixed 140 dp name column as BUG-626. Not fixed (audit rule).
+
+### BUG-628 [M10] The detail popup's year calendar is unreadable at phone width
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M10 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: Analytics → tap a daily heatmap tracker's name, or the Entries tile.
+- Actual: three months a row, about 90 px of cells each: weekday names break mid-word ("M/one", "Tu/edu"), every two-digit day shows only its first digit and the bottom half of each number is cut, and months read "Septe…", "Novem…", "Decem…" (`m10-59-pages-detail.png`). A day is ~9 dp, far too small to tap.
+- Expected: fewer months per row (one or two) at phone width.
+- Notes: `_YearHeatmapCalendar` / `_HeatmapMonthTile`. Not fixed (audit rule).
+- Notes (2026-12-04, Mobile M10, OnePlus 12R, debug build of `17c5c243`, qa-130): the monthly and yearly grids break the same way: "Ja/n", "Fe/b", "20/17", "202/6" (`m10-100-rent.png`, `m10-101-year.png`). In landscape the year calendar is fine (`m10-120-land-detail.png`).
+
+### BUG-629 [M10] Inbox → Log stats: the number field being typed into is hidden under the keyboard and can't be scrolled into view
+- Severity: Major
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M10 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: open the inbox, expand Log stats, scroll to the end, tap the second Number tracker's field.
+- Actual: the keyboard covers the lower half of the popover: the field, the rows under it and Save are all behind it. The popover keeps its height and scroll range, so a swipe doesn't bring the field up (`m10-70-inbox-kbd.png`, `m10-72-inbox-scrolltry.png`). The number is typed blind; hiding the keyboard shows it, and Save then works.
+- Expected: the popover shrinks to the space above the keyboard and scrolls the focused field into view.
+- Notes: the popover doesn't use `viewInsets`. Not fixed (audit rule).
+
+### BUG-630 [M10] Inbox → Log stats: after changing the date, a Dropdown tracker still shows the previous date's value
+- Severity: Major
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M10 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: a daily Dropdown tracker (Okay / Good / Bad) with Good logged today only. Inbox → Log stats → date → yesterday; then pick Bad for yesterday and set the date back to today.
+- Actual: yesterday shows "Good" though nothing is logged there (`m10-76-dec3.png`); back on today it shows "Bad" though today's stored value is Good (`m10-79-back-today.png`). The other rows follow the date. The stored rows are right (Dec 4 Good, Dec 3 Bad), so only the display is wrong, but it invites "correcting" a value that was fine.
+- Expected: the field shows the chosen date's value, or is empty.
+- Notes: `TrackerEntryRow` recomputes `_enumValue` for the new date but passes it as `VoyagerDropdownButtonFormField.initialValue`, which a `FormField` reads only when first built. Not phone-specific. Not fixed (audit rule).
+
+### BUG-631 [M10] Inbox → Log stats: a counter's row overflows by 3.5 px with a two-digit total
+- Severity: Cosmetic
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M10 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: a counter with a total of 10 or more; inbox → Log stats.
+- Actual: "RIGHT OVERFLOWED BY 3.5 PIXELS" over the + button (`m10-68-logstats.png`); a one-digit total fits. The button still works.
+- Expected: the row fits, also for 3- and 4-digit totals.
+- Notes: `_buildCounterRow` gives the stepper 2/5 of the row. Not fixed (audit rule).
+
+### BUG-632 [M10] Counter detail popup: swipes on the History list don't scroll the popup, and the list starts with a blank gap
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M10 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: open a counter's detail popup, scroll to HISTORY, swipe up on the list area.
+- Actual: nothing moves: the 352 dp box is its own scroll area, even with two rows in it, and the STATISTICS under it are reached only by starting the swipe above the list (`m10-33-detail-bottom.png`, `m10-35-detail-upper-swipe.png`). There's also a ~45 dp blank gap between HISTORY and the first row.
+- Expected: a short list takes only the room it needs and the popup scrolls from anywhere.
+- Notes: `_CounterDetail`'s `SizedBox(height: 6 * _cellHeight + 40)` around a `ListView.builder` with no `padding`, which picks up the status-bar inset (the gap). Not fixed (audit rule).
+
+### BUG-633 [M10] New tracker dialog: "Heatmap" and "Sparkline" break mid-word at phone width
+- Severity: Cosmetic
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M10 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: Analytics → New tracker.
+- Actual: the Display style buttons read "Heatma/p" and "Sparkli/ne" (`m10-04-dialog-nokbd.png`). The colour grid also leaves its right third empty (as BUG-425).
+- Expected: each label on one line.
+- Notes: the dialog's horizontal insets leave ~70 dp a label beside the icon. Not fixed (audit rule).
+
+### BUG-634 [M10] Detail charts: the last two date labels overlap at phone width
+- Severity: Cosmetic
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M10 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: open the detail popup of any sparkline, counter, Words or Streak chart.
+- Actual: "Nov 4" and "Dec 4" are printed over each other at the right end (`m10-26-counter-detail.png`, `m10-55-weight-detail.png`).
+- Expected: a label that doesn't fit is left out.
+- Notes: the axis always draws the last day as well as the 30-day steps. Not fixed (audit rule).
+
+### BUG-635 [M10] Analytics touch targets are well under 48 dp
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M10 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: measure on the phone (`vm.ps1 find`, screenshots).
+- Actual: heatmap squares are ~15 dp apart and ~11 dp across; the counter's − / + are 34×32 dp on the card and 32×32 dp in the inbox; the year calendar's days are ~9 dp (BUG-628).
+- Expected: 48 dp targets (`kMinTouchTarget`), or a wider hit area for the squares.
+- Notes: a tap aimed at a square's centre does hit it. Not fixed (audit rule).
+
+### BUG-636 [M10] After midnight the user's own heatmap rows stay on yesterday, and tapping the last square edits yesterday's value
+- Severity: Major
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M10 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: keep Analytics loaded with a value logged today, let midnight pass (the phone's clock was set to 23:59:40), wait a minute. Then switch to Journal and back; then Home and reopen the app.
+- Actual: "Journal Entries" and the counter move to Dec 5, but "M10 Pages" and "M10 Feeling" still end at Dec 4, after all three steps (`m10-93-after-midnight.png`, `m10-95-after-switch.png`, `m10-96-after-home.png`). Tapping the last square opens Dec 4 with its 25.67 prefilled and selected, ready to overwrite (`m10-94-last-square.png`; only the small date says so). Reproduced twice. Android keeps the app alive overnight, so the first log of the morning can replace yesterday's.
+- Expected: every row moves to the new day, as the rest of the page does.
+- Notes: (cause corrected 2026-12-04, from the code) `_AnalyticsPageState.build` returns its cached `_page` unless `inputs` changed, and `inputs` doesn't include the day. `_buildPage` watches `todayProvider` and keys the grid on it, but a new day alone never gets that far. "Journal Entries" probably moves because its own derived values change with the day. The Dream Today / Workout Today tiles should be stale the same way (owed to M17). Not phone-specific. Not fixed (audit rule).
+
+### BUG-637 [M10] A tracker name of about 20 characters or more overflows its heatmap row and pushes the star and pencil off screen
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M10 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: at 361 dp, name a heatmap tracker "Minutes of guitar practice" (26 characters).
+- Actual: "RIGHT OVERFLOWED BY 49 PIXELS" (1398 with a 249-character name); the star sits under the stripes and the pencil is outside the row (`m10-108-26char.png`, `m10-105-long-row.png`). The detail popup cuts the name with "…" and its pencil still works.
+- Expected: the name is cut with "…" and the buttons keep their place.
+- Notes: `_HeatmapRow`'s title `Text` isn't flexible. Not fixed (audit rule).
+
+### BUG-638 [M10] Landscape with the keyboard up: the New tracker dialog collapses with no field visible, and the value popover's buttons are covered
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M10 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: rotate to landscape; Analytics → New tracker. Then cancel and tap a Number heatmap square.
+- Actual: the dialog shows only its title and Cancel / Create with "BOTTOM OVERFLOWED BY 14 PIXELS"; the autofocused Name field has no height, so the name is typed blind (`m10-118-land-dialog.png`). The value popover's field shows, but Delete / Save / Cancel are half under the keyboard (`m10-117-land-pop.png`); ✓ saves. Hiding the keyboard fixes both (`m10-119-land-dialog-nokbd.png`).
+- Expected: the focused field stays visible, as after BUG-613's fix in Search.
+- Notes: same pattern as BUG-613. Not fixed (audit rule).
+
+### BUG-639 [M10] Analytics at font scale 2.0: every tracker row overflows and the labels collide
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M10 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: `settings put system font_scale 2.0`, Analytics at 361 dp.
+- Actual: each heatmap row overflows to the right by 47–267 px with the star and pencil under or past the stripes, so a tracker can be edited only from its detail popup; the sparkline card overflows its bottom by 8 px, the counter card its right by 62; the mood chart's top label splits ("1/0") and its dates are cut at the bottom; heatmap dates print over each other (`m10-123-font2.png`, `m10-124-font2b.png`, `m10-125-font2c.png`).
+- Actual (1.3): the stat tiles' titles already break mid-word ("Entri/es", "Task/s"; at 2.0 "Ent/rie/s") and an 11-character Dropdown row overflows by 9 px (`m10-128-font13.png`, `m10-129-font13b.png`, `m10-127-font2-top.png`).
+- Expected: rows wrap or cut the name; chart labels are capped or thinned out.
+- Notes: see BUG-626 and BUG-637 for the same rows at 1.0. Not fixed (audit rule).
+
+### BUG-640 [M10] Tapping a Number square in the lower half of the page opens its value popover behind the keyboard
+- Severity: Major
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M10 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: Analytics, scroll so a Number heatmap row sits near the bottom of the screen (its squares at y ≈ 2350 of 2780 px), tap a square.
+- Actual: the keyboard comes up by itself and covers the whole popover: nothing shows but the page and the keypad (`m10-140-pop.png`, `m10-141-valdel.png`). What's typed goes into the hidden field. Hiding the keyboard shows the popover (`m10-138-rotback.png`). Squares in the upper half are fine (`m10-41-pages-pop.png`).
+- Expected: the popover moves above the keyboard.
+- Notes: the popover keeps the position it got from the square. Related: if the phone is rotated to landscape with the popover open, it's off-screen there and comes back, text intact, on rotating back (`m10-137-rot.png`, `m10-138-rotback.png`). Not fixed (audit rule).
+
+### BUG-641 [M10] COUNTER_STATISTIC_HLD.md still says "Status: design"
+- Severity: Cosmetic
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M10 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: read the header of `COUNTER_STATISTIC_HLD.md`.
+- Actual: "Status: **design**", with open questions in §12, though the counter is built and matches §§3–7 on the phone.
+- Expected: the status says implemented, and §12 says what was decided (past days are changed in the detail calendar; the inbox's date picker changes them too, which §7.4 doesn't mention).
+- Notes: documentation only. Not fixed (audit rule).
+
+### BUG-642 [M10] The tracker dialog's "Show on calendar" switch does nothing
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M10 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: Analytics → New tracker (any type) → turn on Show on calendar → Create; log a value; look at the Calendar page. (Found from the code after M10, not driven.)
+- Actual: nothing outside the dialog reads the setting: `showOnCalendar` appears only in the tracker model, the database and sync code, and `analytics_page.dart`'s dialog and delete-undo. No page can show a tracker on a calendar because of it.
+- Expected: the switch puts the tracker on the Calendar page, or is removed.
+- Notes: COUNTER_STATISTIC_HLD.md §12.2 already notes it as a feature that doesn't exist for any tracker. PLAN.md describes it as choosing what a default heatmap includes. Not phone-specific. Not fixed (audit rule).
+
+### BUG-643 [M11] Long-press on a ledger row deletes the transaction at once, and Convert / Duplicate have no touch route
+- Severity: Major
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M11 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: Finance → Ledger → long-press any row.
+- Actual: the row is deleted straight away, with only the Undo toast (`m11-10-longpress.png`). Bills, budgets, breakdown rows and assets open a menu on long-press (`m11-40-radarmenu.png`, `m11-90-amenu.png`). The ledger row's own menu (Convert to deposit, Duplicate, Delete) never opens by touch, so Convert and Duplicate can't be reached on a phone. Undo and Trash both bring the row back.
+- Expected: long-press opens the row's menu, as on the rest of the page.
+- Notes: `finance_page.dart`'s row has `InkWell(onLongPress: _delete)` inside the `ContextMenuRegion`; the inner recognizer wins over the region's touch long-press (added for BUG-395). Not fixed (audit rule).
+
+### BUG-644 [M11] Spending Breakdown: after tapping a category nothing shows it is filtered, and the way back has no width
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M11 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: Finance → Analytics → Spending Breakdown → tap a category in the legend ("Home").
+- Actual: the chart narrows to that category's tags ("rent $1,850.00"), still headed "December 2026 / Category". The "Filtering: Home" text, which is also the only clear button, isn't visible (`m11-61-focus.png`). Back leaves Finance, and the filter is still on when the page is reopened (`m11-66-fin.png`). Switching to Tag or Store clears it.
+- Expected: the filter label shows and can be tapped.
+- Notes: `_BreakdownFilterText` sits in an `Expanded` between the month and the three-way selector, which leave it no usable room at 361 dp. Not fixed (audit rule).
+
+### BUG-645 [M11] View expenses / View transactions open the ledger above the filtered rows, so nothing seems to have happened
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M11 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: Ledger → long-press a budget → View expenses. Or Analytics → Spending Breakdown → long-press a row → View transactions.
+- Actual: the filter chip appears, but the screen is filled by Bill Radar and Budgets; the filtered rows start below the fold (`m11-42-filter.png`, `m11-63-viewtx.png`).
+- Expected: the list scrolls to the first matching row.
+- Notes: in the narrow layout the two panels come before the ledger (since BUG-121's fix). Not fixed (audit rule).
+
+### BUG-646 [M11] The ledger search has no touch route
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M11 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: Finance → Ledger: look for a search control.
+- Actual: there is none. `_openSearch` is called only from the Ctrl+F handler (`finance_page.dart`), so a phone without a keyboard can't search by store, note, tag or amount.
+- Expected: a search button, as To-Do has.
+- Notes: same family as BUG-453. The search bar itself wasn't tested on the phone: `input keycombination` Ctrl+F didn't open it. Not fixed (audit rule).
+
+### BUG-647 [M11] Income vs. Expense: the totals row overflows at ordinary yearly amounts and the Net figure is unreadable
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M11 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: Analytics tab with a year of salary and rent (In $61,857.95, Out $23,049.04).
+- Actual: "RIGHT OVERFLOWED BY 16 PIXELS" over the Net total, which also touches the Out figure (`m11-51-an-real.png`); 46 px with a seven-figure expense (`m11-48-an1.png`).
+- Expected: the three totals wrap or shrink.
+- Notes: RenderFlex error in the run log. Not fixed (audit rule).
+
+### BUG-648 [M11] The net-flow calendar opens on January, and the current month is eleven screens down
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M11 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: in December, tap the Net flow card.
+- Actual: the calendar under the chart shows January 2026; December needs four hard flings (`m11-13-net.png`, `m11-18-cal-dec.png`). On 360×640 dp only the first week of January is visible (`m11-145-s5.png`).
+- Expected: it opens on the current month.
+- Notes: at phone width the year is one column, and the calendar only gets the space the chart leaves. Not fixed (audit rule).
+
+### BUG-649 [M11] Landscape: the expanded net-flow view overflows and its calendar isn't shown at all
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M11 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: rotate to landscape; tap the Net flow card.
+- Actual: "BOTTOM OVERFLOWED BY 51 PIXELS" across the chart, with no calendar (`m11-156-land-net.png`).
+- Expected: the card scrolls.
+- Notes: the chart has a fixed 180 dp height and the calendar is in an `Expanded`. Not fixed (audit rule).
+
+### BUG-650 [M11] Back with the category menu open closes the whole net-flow view
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M11 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: Net flow card → All categories → Back.
+- Actual: the menu and the view both close (`m11-19-catmenu.png`, `m11-20-back1.png`).
+- Expected: Back closes the menu first, as it does for the menus on the Finance page itself.
+- Notes: P13 saw the same with Esc (a lead there). BUG-447 is the same kind of fault elsewhere. Not fixed (audit rule).
+
+### BUG-651 [M11] The Net flow card and the tabs stay fixed and leave little room for the content
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M11 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: scroll the ledger in portrait, then in landscape.
+- Actual: the fixed part ends at ~37% of the screen in portrait (`m11-109.png`) and ~60% in landscape, where one or two rows show (`m11-154-land.png`). With a sheet's keyboard up in landscape, overflow stripes show on the page behind it (`m11-153-land-kbd.png`).
+- Expected: the card scrolls away, or shrinks.
+- Notes: Not fixed (audit rule).
+
+### BUG-652 [M11] Finance sheets have no grab handle and don't drag closed, and Back discards a typed subscription
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M11 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: Ledger → Add subscription → type a name → drag the sheet down → Back → Add subscription again.
+- Actual: no handle and the drag does nothing (`m11-181-subdrag.png`); Back closes it and the name is gone (`m11-182-subback.png`, `m11-183-subreopen.png`). The budget, category, goal, Add funds, asset and room sheets have no handle either and are opened with `enableDrag: false` (code; only the subscription was dragged).
+- Expected: VOYAGER_SHEET_DISMISS_HLD.md §5: subscription is an `editor` with a handle on Android; the others are `sheet`s that drag.
+- Notes: BUG-400 fixed the transaction sheet only. That sheet keeps its draft on Back. Drafts for the others are a non-goal of that HLD. Not fixed (audit rule).
+
+### BUG-653 [M11] An unsaved transaction is lost on Home + process death
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M11 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: Finance → + → amount 7.77, store, half a note → Home → `am kill com.example.voyager` → reopen → +.
+- Actual: the sheet is empty (`m11-133-draft.png`, `m11-135-draftback.png`). Back and reopen keeps it.
+- Expected: the draft survives, as for a new calendar event since BUG-610.
+- Notes: the draft is held in memory only (`financeCaptureDraftProvider`). Not fixed (audit rule).
+
+### BUG-654 [M11] Edit goal and Edit contribution room open with the keyboard up, over the lower half of the sheet
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M11 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: Goals → pencil on a goal. Or an asset → Edit room.
+- Actual: the name is focused and Gboard covers the colours, the allocations and Save (`m11-80-editgoal.png`; with the keyboard down, `m11-83-editgoal-nokb.png`). The sheet does scroll.
+- Expected: on touch, opening an existing item doesn't raise the keyboard (BUG-605's fix).
+- Notes: `autofocus: true` whether or not the item exists. Update asset also focuses, on Current value, which may be meant. Not fixed (audit rule).
+
+### BUG-655 [M11] Finance at font scale 2.0: the goals header prints one letter per line, budget tags are blank and the rows overflow
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M11 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: `font_scale 2.0`; Ledger, Analytics, Goals, Net flow.
+- Actual: "0 of 1 goal…" runs down the card one letter at a time with an overflow; a budget's tag chip is empty; the totals row overflows by 267 px; the fixed card and tabs take ~55% of the screen; chart axis labels are cut (`m11-161-f2.png` … `m11-167-f2net.png`). At 1.3 the goals header already breaks as "reac/hed" (`m11-170-f13go.png`).
+- Expected: text wraps between words and rows fit.
+- Notes: Not fixed (audit rule).
+
+### BUG-656 [M11] Finance touch targets are under 48 dp
+- Severity: Minor
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M11 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: measured with `vm.ps1 find`.
+- Actual: breakdown legend rows are 23 dp apart, the + buttons and Manage categories 36×28 dp, net-flow calendar days 39 dp.
+- Expected: 48 dp (`kMinTouchTarget`).
+- Notes: the sheets' Close and Delete buttons and the history rows' bins are 48 dp. Not fixed (audit rule).
+
+### BUG-657 [M11] Finance labels break or are cut at phone width: "Analytic/s", "Mont/h", "vs last…"
+- Severity: Cosmetic
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M11 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: Finance; then the Net flow card.
+- Actual: the middle tab reads "Analytic/s", the range picker "Mont/h", and the card's comparison ends "-$779.63 vs last…" (`m11-13-net.png`, `m11-137-afterdouble.png`).
+- Expected: whole words.
+- Notes: as BUG-633. Not fixed (audit rule).
+
+### BUG-658 [M11] Goal cards are 220 dp wide and leave a third of the phone screen empty
+- Severity: Cosmetic
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M11 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: Goals tab with one goal.
+- Actual: the card sits at the left with blank space beside it, one card a row (`m11-74-goalcard.png`).
+- Expected: full width on a phone.
+- Notes: fixed `width: 220` in `finance_goals_view.dart`. Not fixed (audit rule).
+
+### BUG-659 [M11] Track contribution room: the hint under "Room remaining right now" is cut before the part that matters
+- Severity: Cosmetic
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M11 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: long-press an asset → Track contribution room….
+- Actual: "What your tax account shows today, carry-…"; the full text ends "carry-forward included" (`m11-86-room3.png`).
+- Expected: the hint wraps.
+- Notes: Not fixed (audit rule).
+
+### BUG-660 [M11] Update asset: the text cursor's handle stays on screen, over the status bar, after its field scrolls away
+- Severity: Cosmetic
+- Found: 2026-12-04, MOBILE_TEST_PLAN.md M11 (OnePlus 12R, Android 16, 361×794 dp, Gboard; debug build of `17c5c243`, `lib/` clean; qa-130)
+- Steps: tap an asset (Current value is focused) → Back (keyboard down) → scroll the sheet up.
+- Actual: the blue drop handle floats over the status bar (`m11-101-hist.png`).
+- Expected: it hides with its field.
+- Notes: Not fixed (audit rule).

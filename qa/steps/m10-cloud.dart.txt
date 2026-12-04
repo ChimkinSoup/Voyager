@@ -1,0 +1,2 @@
+final d = await c.read(syncRepositoryProvider).getDocument('counter_adjustments', '2d252648-e832-479e-a316-2dd84b0a7c43_2026-12-04_231db93e-5848-4cd4-8638-f55f892533ea');
+debugPrint('M10 CLOUD ' + d.toString());

@@ -259,48 +259,56 @@ void main() {
     tester,
   ) async {
     await openStatus(tester);
+    // Pair's check opens in the list, which can put its buttons and the rows
+    // under it out of view.
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+    }
+
     List<(String, Map<String, Object?>)> sent(String method) => [
       for (final request in requests)
         if (request.$1 == method) request,
     ];
 
-    await tester.tap(find.text('Pair'));
+    await tap(find.text('Pair'));
     await tester.pumpAndSettle();
     expect(find.text('Pair Pixel?'), findsOneWidget);
     expect(find.text(code), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
+    await tap(find.text('Cancel'));
     await settle(tester);
     expect(sent('pairDevice'), isEmpty);
 
-    await tester.tap(find.text('Pair'));
+    await tap(find.text('Pair'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('They match'));
+    await tap(find.text('They match'));
     await settle(tester);
     expect(sent('pairDevice').single.$2, {'deviceId': 'p1', 'publicKey': key});
 
     // Refused by the main instance: a toast says why.
     refusePair = 'That device asked again with a new code. Check it again.';
-    await tester.tap(find.text('Pair'));
+    await tap(find.text('Pair'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('They match'));
+    await tap(find.text('They match'));
     await settle(tester);
     expect(find.text("Couldn't pair"), findsOneWidget);
     expect(find.text(refusePair!), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
 
-    await tester.tap(find.text('Revoke'));
+    await tap(find.text('Revoke'));
     await settle(tester);
     expect(sent('revokeDevice').single.$2, {'deviceId': 'p2'});
-    await tester.tap(find.byTooltip('Decline'));
+    await tap(find.byTooltip('Decline'));
     await settle(tester);
-    await tester.tap(find.byTooltip('Remove'));
+    await tap(find.byTooltip('Remove'));
     await settle(tester);
     expect(
       [for (final r in sent('forgetDevice')) r.$2['deviceId']],
       ['p1', 'p3'],
     );
 
-    await tester.tap(find.text('Beacon mode'));
+    await tap(find.text('Beacon mode'));
     await settle(tester);
     expect(sent('setBeaconMode').single.$2, {'on': true});
   });

@@ -68,6 +68,10 @@ class DevErrorLogSection extends StatelessWidget {
   /// See `DevPerfStallLogSection._logDialogOpen`.
   static bool _logDialogOpen = false;
 
+  /// How much of the log's end the dialog shows: all of a full log, laid out
+  /// at once, would hang the app.
+  static const _shownChars = 512 * 1024;
+
   Future<void> _showLogDialog(BuildContext context) async {
     if (_logDialogOpen) return;
     _logDialogOpen = true;
@@ -78,6 +82,10 @@ class DevErrorLogSection extends StatelessWidget {
       _logDialogOpen = false;
     }
     if (!context.mounted) return;
+    final shown = text.length <= _shownChars
+        ? text
+        : '... earlier errors not shown: copy the log for all of it ...\n'
+              '${text.substring(text.indexOf('\n', text.length - _shownChars) + 1)}';
 
     await showDialog<void>(
       context: context,
@@ -87,7 +95,7 @@ class DevErrorLogSection extends StatelessWidget {
           width: 720,
           child: VoyagerScrollView(
             child: SelectableText(
-              text.isEmpty ? '(empty)' : text,
+              shown.isEmpty ? '(empty)' : shown,
               style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
             ),
           ),

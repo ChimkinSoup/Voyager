@@ -794,6 +794,33 @@ class GaiaController extends ChangeNotifier {
   /// [_keyOf] its chat. For this run of the app only.
   final _draftHistories = <String, SavedUndoHistory>{};
 
+  /// Each chat's [pickedTier] while another chat is in view, by [_keyOf]
+  /// its chat: kept with its draft.
+  final _tierPicks = <String, GaiaTier>{};
+
+  /// [key]'s tier pick, in view or put away.
+  GaiaTier? _pickAt(String key) =>
+      key == _keyOf(currentChatId) ? pickedTier : _tierPicks[key];
+
+  /// [_pickAt]'s other half.
+  void _setPickAt(String key, GaiaTier? tier) {
+    if (key == _keyOf(currentChatId)) {
+      pickedTier = tier;
+    } else if (tier != null) {
+      _tierPicks[key] = tier;
+    } else {
+      _tierPicks.remove(key);
+    }
+  }
+
+  /// The pick of [chatId], gone from view with its text given back to the
+  /// new chat, goes there too, unless that has its own. [sent] is one its
+  /// send had already taken.
+  void _pickToNewChat(String chatId, [GaiaTier? sent]) {
+    final pick = _tierPicks.remove(chatId) ?? sent;
+    _setPickAt(GaiaDraft.newChatId, _pickAt(GaiaDraft.newChatId) ?? pick);
+  }
+
   /// New-chat lines (GAIA_GREETINGS_HLD.md §5), and the one each empty chat
   /// holds by [_keyOf] its chat. For this run of the app only.
   final GaiaGreetings _greetings;
@@ -829,6 +856,8 @@ class GaiaController extends ChangeNotifier {
     _newChatAuto = null;
     seeScreenWarning = false;
     _draftHistories[_keyOf(currentChatId)] = draftUndo.saveHistory();
+    if (pickedTier case final tier?) _tierPicks[_keyOf(currentChatId)] = tier;
+    pickedTier = _tierPicks.remove(_keyOf(chatId));
     if (draft.text.isNotEmpty ||
         draftImages.isNotEmpty ||
         draftFiles.isNotEmpty) {
@@ -990,7 +1019,11 @@ class GaiaController extends ChangeNotifier {
     return GaiaDraft(
       id: key,
       text: held.text.text,
-      caret: selection.isValid ? selection.extentOffset : -1,
+      // An empty composer's caret (a focused field has one at 0) is no
+      // change: it would keep the stored draft from loading at start.
+      caret: selection.isValid && held.text.text.isNotEmpty
+          ? selection.extentOffset
+          : -1,
       images: [
         for (final image in held.images)
           if (image.mediaId case final mediaId?)
@@ -1003,6 +1036,9 @@ class GaiaController extends ChangeNotifier {
         ...?_unfetched[key],
       ]..sort((a, b) => a.label.compareTo(b.label)),
       files: [...held.files],
+      projectId: key == GaiaDraft.newChatId ? newChatProject : null,
+      temporary: key == GaiaDraft.newChatId && newChatTemporary,
+      tier: _pickAt(key),
       createdAt: at,
       updatedAt: at,
     );
@@ -1014,6 +1050,9 @@ class GaiaController extends ChangeNotifier {
     'caret': kept.caret,
     'images': [for (final image in kept.images) image.toJson()],
     'files': [for (final file in kept.files) file.toJson()],
+    'projectId': kept.projectId,
+    'temporary': kept.temporary,
+    'tier': kept.tier?.name,
   });
 
   static final _emptyContent = _contentOf(
@@ -1030,6 +1069,9 @@ class GaiaController extends ChangeNotifier {
     final keys = {
       ..._drafts.keys,
       _keyOf(currentChatId),
+      // Its project and /temp can change while another chat is in view.
+      GaiaDraft.newChatId,
+      ..._tierPicks.keys,
       ..._savedDrafts.keys,
       ..._arriving.keys,
       ..._unfetched.keys,
@@ -1161,6 +1203,11 @@ class GaiaController extends ChangeNotifier {
     } else {
       _arriving[key] = arriving;
     }
+    if (key == GaiaDraft.newChatId) {
+      newChatProject = kept.projectId;
+      newChatTemporary = kept.temporary;
+    }
+    _setPickAt(key, kept.tier);
     final text = kept.text;
     _setDraftAt(key, (
       text: TextEditingValue(
@@ -1382,13 +1429,25 @@ class GaiaController extends ChangeNotifier {
   GaiaProject? project(String? id) =>
       projects.firstWhereOrNull((project) => project.id == id);
 
-  /// The project a new chat goes in, from its composer's chip
-  /// (GAIA_PROJECTS_HLD.md §3.2); null for none.
+  /// The project a new chat goes in, from its header's crumb
+  /// (GAIA_PROJECTS_HLD.md §3.2); null for none. Kept with the new chat's
+  /// draft, so another chat and back keeps it, until the first send.
   String? newChatProject;
 
   /// Whether a new chat is made temporary by its first send, after `/temp`
-  /// in it (GAIA_TEMP_HLD.md §3.2). `/new` or another chat forgets it.
+  /// in it (GAIA_TEMP_HLD.md §3.2). Kept with the new chat's draft, as
+  /// [newChatProject] is.
   var newChatTemporary = false;
+
+  /// The Ask Gaia chats with nothing sent in them that `/temp` was used in,
+  /// by id: the new chat's [newChatTemporary] isn't theirs.
+  final _askTemporary = <String>{};
+
+  /// Whether the chat in view, with nothing sent in it yet, is made
+  /// temporary by its first send.
+  bool get draftTemporary => draftAbout == null
+      ? newChatTemporary
+      : _askTemporary.contains(currentChatId);
 
   /// Voyager's accent, as ARGB: the theme follows it.
   final accent = ValueNotifier(0xFF7C9EFF);
@@ -3591,6 +3650,7 @@ class GaiaController extends ChangeNotifier {
       // What was typed in it goes to a new chat, as a failed new chat's does.
       if (_drafts.remove(current) case final typed?) {
         _giveBack(null, typed.text.text, typed.images, typed.files);
+        _pickToNewChat(current);
       }
       changed = true;
     }
@@ -4507,9 +4567,6 @@ class GaiaController extends ChangeNotifier {
 
   void newChat() {
     _viewChat(null);
-    pickedTier = null;
-    newChatProject = null;
-    newChatTemporary = false;
     if (!debug.dummyMode) _utility?.warm(recall: debug.recallPick);
     notifyListeners();
   }
@@ -4598,11 +4655,14 @@ class GaiaController extends ChangeNotifier {
       images: [...draftImages],
       files: [...draftFiles],
     );
+    final tier = pickedTier;
+    pickedTier = null;
     // Emptied, not deleted: the images are the new chat's now.
     draftImages.clear();
     draftFiles.clear();
     draft.clear();
     newChat();
+    if (tier != null) pickedTier = tier;
     // Its undo steps hold the text that just left, without its images.
     _draftHistories.remove(from);
     final to = _keyOf(currentChatId);
@@ -4694,11 +4754,6 @@ class GaiaController extends ChangeNotifier {
     // Picked from search, a toast or the Actions tab: shown, not left under
     // the settings panel.
     closePanel();
-    if (chatId != currentChatId) {
-      pickedTier = null;
-      newChatProject = null;
-      newChatTemporary = false;
-    }
     _viewChat(chatId);
     notifyListeners();
     if (_messages.containsKey(chatId)) return;
@@ -5651,9 +5706,13 @@ class GaiaController extends ChangeNotifier {
   Future<List<String>?> toggleTemporary() async {
     final chat = currentChat;
     if (chat == null) {
-      newChatTemporary = !newChatTemporary;
+      if (draftAbout == null) {
+        newChatTemporary = !newChatTemporary;
+      } else if (!_askTemporary.remove(currentChatId)) {
+        _askTemporary.add(currentChatId!);
+      }
       notifyListeners();
-      return newChatTemporary ? const [] : null;
+      return draftTemporary ? const [] : null;
     }
     final thrown = await setTemporary(chat.id, !chat.temporary);
     return chat.temporary ? null : thrown;
@@ -8452,7 +8511,11 @@ class GaiaController extends ChangeNotifier {
         // After `/temp` in the new chat (GAIA_TEMP_HLD.md §3.2).
         // An item chat too: off the sidebar, never read for memories
         // (GAIA_ROUTINES_HLD.md §8.1).
-        temporaryAt: (remote == null && newChatTemporary) || routine != null
+        temporaryAt:
+            (about != null
+                    ? _askTemporary.remove(chatId)
+                    : remote == null && newChatTemporary) ||
+                routine != null
             ? sentAt
             : null,
         tier:
@@ -8479,12 +8542,12 @@ class GaiaController extends ChangeNotifier {
               }
             : const {},
       );
-      if (remote == null) newChatTemporary = false;
       // Not an Ask Gaia chat's: the new chat's draft keeps them.
       if (remote == null && about == null) {
         // The next new chat draws a line of its own.
         greeting = _heldGreetings.remove(GaiaDraft.newChatId);
         newChatProject = null;
+        newChatTemporary = false;
         newAutoConsented = _newChatAuto ?? false;
         _newChatSeesScreen = false;
         _newChatCanControl = false;
@@ -8541,6 +8604,8 @@ class GaiaController extends ChangeNotifier {
     // The images [undo] puts back: once sent, copies of the stored ones, as
     // the draft's own files are gone by then.
     var imagesBack = images;
+    // The tier pick this send took, for [undo] to put back.
+    GaiaTier? sentPick;
 
     // The send didn't happen: the question comes off the chat, and a new
     // chat with it, and it all goes back in the draft; a remote one's
@@ -8572,8 +8637,11 @@ class GaiaController extends ChangeNotifier {
         if (about != null) {
           // Still the Ask Gaia chat, unsent, to try again in.
           _messages[chatId] = [];
+          if (chat?.temporary ?? false) _askTemporary.add(chatId);
+          if (_pickAt(chatId) == null) _setPickAt(chatId, sentPick);
         } else {
           if (currentChatId == chatId) _viewChat(null);
+          _pickToNewChat(chatId, sentPick);
           // What was typed in it since goes back to a new chat with the rest.
           if (_drafts.remove(chatId) case final typed?) {
             _giveBack(null, typed.text.text, typed.images, typed.files);
@@ -8586,14 +8654,17 @@ class GaiaController extends ChangeNotifier {
       }
       windowContext = context;
       draftControl = control;
-      // A new chat's choices go back with its draft, if that's in view.
-      if (isNew && currentChatId == null && !aborted) {
-        newChatProject = project(chat?.projectId)?.id;
-        newChatTemporary = chat?.temporary ?? false;
-        if (chat?.grants[_deviceId] case final grant?) {
-          _newChatSeesScreen = grant.seeScreen;
-          _newChatCanControl = grant.canControl;
-          _newChatAuto = grant.auto ? newAutoConsented : null;
+      // A new chat's choices go back with its draft, less any made in it
+      // since; what it may see and control only if that's in view.
+      if (isNew && about == null) {
+        newChatProject ??= project(chat?.projectId)?.id;
+        newChatTemporary = newChatTemporary || (chat?.temporary ?? false);
+        if (currentChatId == null && !aborted) {
+          if (chat?.grants[_deviceId] case final grant?) {
+            _newChatSeesScreen = grant.seeScreen;
+            _newChatCanControl = grant.canControl;
+            _newChatAuto = grant.auto ? newAutoConsented : null;
+          }
         }
       }
       // Less any attached again meanwhile.
@@ -8718,9 +8789,14 @@ class GaiaController extends ChangeNotifier {
               _imageText(imageInputs[i].path),
         ),
     ];
-    var tier = remote == null
-        ? nextTier
-        : remote.tier ?? chat.tier ?? defaultTier ?? lastTier;
+    // By its id: the user may have moved on while its images uploaded, its
+    // pick put away with its draft.
+    var tier =
+        (remote == null
+            ? _pickAt(chatId) ?? _chat(chatId)?.tier
+            : remote.tier ?? chat.tier) ??
+        defaultTier ??
+        lastTier;
     // The router picks only a new chat's first tier, and never over the
     // user's own pick (§7.2).
     // Nor a command's, whose CLI is the one its palette row came from.
@@ -8730,7 +8806,7 @@ class GaiaController extends ChangeNotifier {
     Future<List<GaiaRecalledMemory>>? recalling;
     if (isNew &&
         native == null &&
-        (remote == null ? pickedTier == null : remote.tier == null) &&
+        (remote == null ? _pickAt(chatId) : remote.tier) == null &&
         !debug.dummyMode) {
       if (_utility == null) debugPrint('[gaia] router: no utility model');
       if (_utility != null &&
@@ -8764,7 +8840,7 @@ class GaiaController extends ChangeNotifier {
             ? 'not a new chat'
             : native != null
             ? 'a CLI command'
-            : 'tier picked: ${(remote?.tier ?? pickedTier)!.name}'}',
+            : 'tier picked: ${(remote?.tier ?? _pickAt(chatId))!.name}'}',
       );
     }
     debugPrint('[gaia] router: sending on ${tier.name}');
@@ -8824,14 +8900,15 @@ class GaiaController extends ChangeNotifier {
     }
     // After the router, so the reply's orb doesn't count it as bloom time.
     final now = utcNow();
-    // A pick is the chat in view's: one made in another chat stays there.
-    if (remote == null && currentChatId == chatId) {
+    // This chat's own pick: one made in another chat stays there.
+    if (remote == null) {
+      sentPick = _pickAt(chatId);
       // A pick made while the router or the lease was awaited wins (§7.2).
-      if (pickedTier case final picked? when picked != tier) {
+      if (sentPick case final picked? when picked != tier) {
         debugPrint('[gaia] router: overridden, tier picked: ${picked.name}');
         tier = picked;
       }
-      pickedTier = null;
+      _setPickAt(chatId, null);
     }
     final agent = agentFor(tier);
     // Saved stamped with the reply, as it always was: a message later than

@@ -1355,18 +1355,43 @@ void main() {
     });
 
     test('/temp in a new chat makes the chat its first send creates '
-        'temporary; /new forgets it (GAIA_TEMP_HLD.md §3.2)', () async {
+        'temporary; New chat keeps it (GAIA_TEMP_HLD.md §3.2)', () async {
       await startCompanion();
       await controller.runBuiltin(GaiaBuiltin.temp);
       expect(controller.newChatTemporary, isTrue);
       controller.newChat();
-      expect(controller.newChatTemporary, isFalse);
-      await controller.runBuiltin(GaiaBuiltin.temp);
+      expect(controller.newChatTemporary, isTrue);
       runner.turns.addAll(claudeFixtureTurns('single_turn.jsonl'));
       await controller.send('Hi');
       await settle();
       expect((await main.chat()).temporary, isTrue);
       expect(controller.newChatTemporary, isFalse);
+    });
+
+    test("an Ask Gaia chat's first send leaves the new chat's /temp, and has "
+        'its own', () async {
+      await startCompanion();
+      await controller.runBuiltin(GaiaBuiltin.temp);
+      for (final temporary in [false, true]) {
+        final saved = (await main.memories.save(
+          'Fact $temporary',
+          status: GaiaMemoryStatus.active,
+        ))!;
+        controller.askAbout(saved);
+        final askId = controller.currentChatId!;
+        expect(controller.draftTemporary, isFalse);
+        if (temporary) await controller.runBuiltin(GaiaBuiltin.temp);
+        expect(controller.draftTemporary, temporary);
+        runner.turns.addAll(claudeFixtureTurns('single_turn.jsonl'));
+        await controller.send('Is it so?');
+        await settle();
+        expect(
+          (await main.store.chats()).firstWhere((c) => c.id == askId).temporary,
+          temporary,
+        );
+        controller.closeAsk();
+        expect(controller.newChatTemporary, isTrue);
+      }
     });
 
     test('a new chat /temp made, stopped before its run starts, gives its '
@@ -2598,6 +2623,78 @@ void main() {
         expect(controller.draftImages.map((image) => image.label), [1]);
       },
     );
+
+    test("a new chat's refused first send gives its tier, project and /temp "
+        'back with its text, in view or not', () async {
+      await main.store.createProject(
+        GaiaProject(
+          id: 'p1',
+          name: 'Trip',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+      );
+      main.pipe.notify('changed');
+      runner.turns.addAll(claudeFixtureTurns('single_turn.jsonl'));
+      await controller.send('First');
+      await settle();
+      final first = controller.currentChatId!;
+      main.refuseImagesAfter = 0;
+      for (final away in [false, true]) {
+        controller.newChatIn('p1');
+        controller.newChatTemporary = true;
+        controller.pickTier(GaiaTier.deep);
+        main.holdImages = Completer();
+        await controller.attachImage(Uint8List.fromList([1]));
+        final images = controller.takeDraftImages();
+        controller.draft.clear();
+        final sending = controller.send('Look', images: images);
+        await settle();
+        expect(controller.newChatProject, isNull);
+        expect(controller.newChatTemporary, isFalse);
+        if (away) await controller.selectChat(first);
+        main.holdImages!.complete();
+        await sending;
+        await settle();
+
+        if (away) {
+          expect(controller.pickedTier, isNull);
+          controller.newChat();
+        }
+        expect(controller.currentChatId, isNull);
+        expect(controller.draft.text, 'Look');
+        expect(controller.pickedTier, GaiaTier.deep);
+        expect(controller.newChatProject, 'p1');
+        expect(controller.newChatTemporary, isTrue);
+        controller.takeDraftImages();
+        controller.draft.clear();
+      }
+    });
+
+    test("a message runs on its own chat's pick though another chat is opened "
+        'while its images upload', () async {
+      runner.turns.addAll(claudeFixtureTurns('tool_call_two_turns.jsonl'));
+      await controller.send('First');
+      await settle();
+      final first = controller.currentChatId!;
+      controller.pickTier(GaiaTier.deep);
+      main.holdImages = Completer();
+      await controller.attachImage(Uint8List.fromList([1]));
+      final images = controller.takeDraftImages();
+      controller.draft.clear();
+      final sending = controller.send('Look', images: images);
+      await settle();
+      controller.newChat();
+      controller.pickTier(GaiaTier.quick);
+      main.holdImages!.complete();
+      await sending;
+      await settle();
+
+      expect(runner.sent.last.model, 'claude-opus-5-5');
+      expect(controller.pickedTier, GaiaTier.quick);
+      await controller.selectChat(first);
+      expect(controller.pickedTier, isNull);
+    });
   });
 
   group('kept drafts (§9.3)', () {
@@ -2662,6 +2759,80 @@ void main() {
       await settle();
       await drafts.delete(recursive: true);
       await main.mediaDir.delete(recursive: true);
+    });
+
+    test("a chat deleted elsewhere takes its draft and tier pick with it, and "
+        'a restore brings both back', () async {
+      runner.turns.addAll(claudeFixtureTurns('single_turn.jsonl'));
+      await controller.send('Hi');
+      await settle();
+      final chatId = controller.currentChatId!;
+      controller.draft.text = 'Half typed';
+      controller.pickTier(GaiaTier.deep);
+      controller.newChat();
+      await saved();
+
+      // The chat's deletion syncs before its draft's.
+      final chat = await main.chat();
+      await main.repository.upsertChat(
+        chat.copyWith(deletedAt: DateTime.now().toUtc()),
+      );
+      main.pipe.notify('changed');
+      await saved();
+      expect(controller.chats, isEmpty);
+      expect((await main.repository.getDraft(chatId))!.tier, GaiaTier.deep);
+      await main.store.deleteDraft(chatId);
+      main.pipe.notify('drafts');
+      await saved();
+      expect((await main.repository.getDraft(chatId))!.deletedAt, isNotNull);
+
+      await main.repository.upsertChat(chat);
+      await main.store.restoreDraft(chatId);
+      main.pipe.notify('changed');
+      main.pipe.notify('drafts');
+      await settle();
+      await controller.selectChat(chatId);
+      expect(controller.draft.text, 'Half typed');
+      expect(controller.pickedTier, GaiaTier.deep);
+    });
+
+    test("the new chat's project and /temp are kept with its draft, with no "
+        'text, and synced in from another device', () async {
+      controller.pickNewChatProject('p1');
+      await controller.toggleTemporary();
+      await saved();
+      final kept = (await main.repository.getDraft(GaiaDraft.newChatId))!;
+      expect(kept.deletedAt, isNull);
+      expect(kept.projectId, 'p1');
+      expect(kept.temporary, isTrue);
+      expect(kept.tier, isNull);
+      controller.pickTier(GaiaTier.deep);
+      await saved();
+      expect(
+        (await main.repository.getDraft(GaiaDraft.newChatId))!.tier,
+        GaiaTier.deep,
+      );
+
+      final now = DateTime.now().toUtc().add(const Duration(seconds: 5));
+      await main.repository.upsertDraft(
+        GaiaDraft(
+          id: GaiaDraft.newChatId,
+          projectId: 'p2',
+          createdAt: kept.createdAt,
+          updatedAt: now,
+          version: kept.version + 1,
+        ),
+      );
+      main.pipe.notify('drafts');
+      await settle();
+      expect(controller.newChatProject, 'p2');
+      expect(controller.newChatTemporary, isFalse);
+      expect(controller.pickedTier, isNull);
+
+      controller.pickNewChatProject(null);
+      await saved();
+      final cleared = (await main.repository.getDraft(GaiaDraft.newChatId))!;
+      expect(cleared.deletedAt, isNotNull);
     });
 
     test(
@@ -2735,6 +2906,33 @@ void main() {
         expect(File(image.path).readAsBytesSync(), [1, 2, 3]);
       },
     );
+
+    test("the new chat's kept draft comes back at start though the empty "
+        'composer already has its caret, as a focused field does', () async {
+      controller.draft.text = 'Fresh';
+      controller.pickNewChatProject('p1');
+      controller.pickTier(GaiaTier.deep);
+      await saved();
+
+      main.companion.disconnect();
+      await main.pipe.startCompanion();
+      final restarted = GaiaController(
+        pipe: main.companion,
+        window: window,
+        runners: {kGaiaClaudeCodeAdapter: runner},
+        cliVersions: {kGaiaClaudeCodeAdapter: () async => (2, 1, 310)},
+        exit: exits.add,
+        draftDirectory: drafts.path,
+      );
+      restarted.draft.value = const TextEditingValue(
+        selection: TextSelection.collapsed(offset: 0),
+      );
+      await restarted.start();
+      await settle();
+      expect(restarted.draft.text, 'Fresh');
+      expect(restarted.newChatProject, 'p1');
+      expect(restarted.pickedTier, GaiaTier.deep);
+    });
 
     test("another device's save replaces this one's, unless this one has "
         'changed since', () async {
@@ -3408,6 +3606,30 @@ void main() {
 
       expect(runner.sent.single.model, 'claude-sonnet-5-5');
       expect((await main.chat()).tier, GaiaTier.standard);
+    });
+
+    test("a tier pick is kept with its chat's draft, and goes with it to a new "
+        'chat', () async {
+      runner.turns.addAll(claudeFixtureTurns('single_turn.jsonl'));
+      await controller.send('Hi');
+      await settle();
+      final chatId = controller.currentChatId!;
+
+      controller.newChat();
+      controller.pickTier(GaiaTier.quick);
+      await controller.selectChat(chatId);
+      expect(controller.pickedTier, isNull);
+      controller.pickTier(GaiaTier.deep);
+      controller.newChat();
+      expect(controller.pickedTier, GaiaTier.quick);
+      await controller.selectChat(chatId);
+      expect(controller.pickedTier, GaiaTier.deep);
+
+      controller.draft.text = 'Elsewhere';
+      controller.moveDraftToNewChat();
+      expect(controller.pickedTier, GaiaTier.deep);
+      await controller.selectChat(chatId);
+      expect(controller.pickedTier, isNull);
     });
 
     test("a picked tier runs this message, becomes the chat's, and is the next "
@@ -7749,15 +7971,35 @@ void main() {
       expect(controller.newChatProject, 'p1');
     });
 
-    test("opening a chat lets go of the new chat's project", () async {
+    test("another chat and back keeps the new chat's project, as its draft "
+        'is kept', () async {
       await main.store.createProject(trip);
       await startCompanion();
       await turn('Hi');
       final chatId = controller.currentChatId!;
       controller.newChatIn('p1');
+      controller.draft.text = 'Half typed';
       await controller.selectChat(chatId);
+      controller.newChat();
+      expect(controller.draft.text, 'Half typed');
+      expect(controller.newChatProject, 'p1');
+      await turn('Sent');
+      expect((await stored(controller.currentChatId!)).projectId, 'p1');
+      controller.newChat();
       expect(controller.newChatProject, isNull);
     });
+
+    test(
+      "a project's + starts its new chat in it over the draft's own",
+      () async {
+        await main.store.createProject(trip);
+        await startCompanion();
+        controller.draft.text = 'Half typed';
+        controller.newChatIn('p1');
+        expect(controller.draft.text, 'Half typed');
+        expect(controller.newChatProject, 'p1');
+      },
+    );
 
     test("a fork is in its chat's project", () async {
       await main.store.createProject(trip);

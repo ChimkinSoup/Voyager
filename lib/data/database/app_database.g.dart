@@ -62063,6 +62063,41 @@ class $GaiaDraftsTableTable extends GaiaDraftsTable
     requiredDuringInsert: false,
     defaultValue: const Constant('[]'),
   );
+  static const VerificationMeta _projectIdMeta = const VerificationMeta(
+    'projectId',
+  );
+  @override
+  late final GeneratedColumn<String> projectId = GeneratedColumn<String>(
+    'project_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _temporaryMeta = const VerificationMeta(
+    'temporary',
+  );
+  @override
+  late final GeneratedColumn<bool> temporary = GeneratedColumn<bool>(
+    'temporary',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("temporary" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _tierMeta = const VerificationMeta('tier');
+  @override
+  late final GeneratedColumn<String> tier = GeneratedColumn<String>(
+    'tier',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -62115,6 +62150,9 @@ class $GaiaDraftsTableTable extends GaiaDraftsTable
     caret,
     imagesJson,
     filesJson,
+    projectId,
+    temporary,
+    tier,
     createdAt,
     updatedAt,
     version,
@@ -62159,6 +62197,24 @@ class $GaiaDraftsTableTable extends GaiaDraftsTable
       context.handle(
         _filesJsonMeta,
         filesJson.isAcceptableOrUnknown(data['files_json']!, _filesJsonMeta),
+      );
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(
+        _projectIdMeta,
+        projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta),
+      );
+    }
+    if (data.containsKey('temporary')) {
+      context.handle(
+        _temporaryMeta,
+        temporary.isAcceptableOrUnknown(data['temporary']!, _temporaryMeta),
+      );
+    }
+    if (data.containsKey('tier')) {
+      context.handle(
+        _tierMeta,
+        tier.isAcceptableOrUnknown(data['tier']!, _tierMeta),
       );
     }
     if (data.containsKey('created_at')) {
@@ -62218,6 +62274,18 @@ class $GaiaDraftsTableTable extends GaiaDraftsTable
         DriftSqlType.string,
         data['${effectivePrefix}files_json'],
       )!,
+      projectId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}project_id'],
+      ),
+      temporary: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}temporary'],
+      )!,
+      tier: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tier'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -62254,6 +62322,13 @@ class GaiaDraftsTableData extends DataClass
 
   /// `[GaiaFilePart]` as JSON.
   final String filesJson;
+
+  /// The new chat's draft only (`GaiaDraft.projectId`, `.temporary`).
+  final String? projectId;
+  final bool temporary;
+
+  /// `GaiaTier.name` picked for the next message; null for none.
+  final String? tier;
   final DateTime createdAt;
   final DateTime updatedAt;
   final int version;
@@ -62264,6 +62339,9 @@ class GaiaDraftsTableData extends DataClass
     required this.caret,
     required this.imagesJson,
     required this.filesJson,
+    this.projectId,
+    required this.temporary,
+    this.tier,
     required this.createdAt,
     required this.updatedAt,
     required this.version,
@@ -62277,6 +62355,13 @@ class GaiaDraftsTableData extends DataClass
     map['caret'] = Variable<int>(caret);
     map['images_json'] = Variable<String>(imagesJson);
     map['files_json'] = Variable<String>(filesJson);
+    if (!nullToAbsent || projectId != null) {
+      map['project_id'] = Variable<String>(projectId);
+    }
+    map['temporary'] = Variable<bool>(temporary);
+    if (!nullToAbsent || tier != null) {
+      map['tier'] = Variable<String>(tier);
+    }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     map['version'] = Variable<int>(version);
@@ -62293,6 +62378,11 @@ class GaiaDraftsTableData extends DataClass
       caret: Value(caret),
       imagesJson: Value(imagesJson),
       filesJson: Value(filesJson),
+      projectId: projectId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(projectId),
+      temporary: Value(temporary),
+      tier: tier == null && nullToAbsent ? const Value.absent() : Value(tier),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       version: Value(version),
@@ -62313,6 +62403,9 @@ class GaiaDraftsTableData extends DataClass
       caret: serializer.fromJson<int>(json['caret']),
       imagesJson: serializer.fromJson<String>(json['imagesJson']),
       filesJson: serializer.fromJson<String>(json['filesJson']),
+      projectId: serializer.fromJson<String?>(json['projectId']),
+      temporary: serializer.fromJson<bool>(json['temporary']),
+      tier: serializer.fromJson<String?>(json['tier']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       version: serializer.fromJson<int>(json['version']),
@@ -62328,6 +62421,9 @@ class GaiaDraftsTableData extends DataClass
       'caret': serializer.toJson<int>(caret),
       'imagesJson': serializer.toJson<String>(imagesJson),
       'filesJson': serializer.toJson<String>(filesJson),
+      'projectId': serializer.toJson<String?>(projectId),
+      'temporary': serializer.toJson<bool>(temporary),
+      'tier': serializer.toJson<String?>(tier),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'version': serializer.toJson<int>(version),
@@ -62341,6 +62437,9 @@ class GaiaDraftsTableData extends DataClass
     int? caret,
     String? imagesJson,
     String? filesJson,
+    Value<String?> projectId = const Value.absent(),
+    bool? temporary,
+    Value<String?> tier = const Value.absent(),
     DateTime? createdAt,
     DateTime? updatedAt,
     int? version,
@@ -62351,6 +62450,9 @@ class GaiaDraftsTableData extends DataClass
     caret: caret ?? this.caret,
     imagesJson: imagesJson ?? this.imagesJson,
     filesJson: filesJson ?? this.filesJson,
+    projectId: projectId.present ? projectId.value : this.projectId,
+    temporary: temporary ?? this.temporary,
+    tier: tier.present ? tier.value : this.tier,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     version: version ?? this.version,
@@ -62365,6 +62467,9 @@ class GaiaDraftsTableData extends DataClass
           ? data.imagesJson.value
           : this.imagesJson,
       filesJson: data.filesJson.present ? data.filesJson.value : this.filesJson,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      temporary: data.temporary.present ? data.temporary.value : this.temporary,
+      tier: data.tier.present ? data.tier.value : this.tier,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       version: data.version.present ? data.version.value : this.version,
@@ -62380,6 +62485,9 @@ class GaiaDraftsTableData extends DataClass
           ..write('caret: $caret, ')
           ..write('imagesJson: $imagesJson, ')
           ..write('filesJson: $filesJson, ')
+          ..write('projectId: $projectId, ')
+          ..write('temporary: $temporary, ')
+          ..write('tier: $tier, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('version: $version, ')
@@ -62395,6 +62503,9 @@ class GaiaDraftsTableData extends DataClass
     caret,
     imagesJson,
     filesJson,
+    projectId,
+    temporary,
+    tier,
     createdAt,
     updatedAt,
     version,
@@ -62409,6 +62520,9 @@ class GaiaDraftsTableData extends DataClass
           other.caret == this.caret &&
           other.imagesJson == this.imagesJson &&
           other.filesJson == this.filesJson &&
+          other.projectId == this.projectId &&
+          other.temporary == this.temporary &&
+          other.tier == this.tier &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.version == this.version &&
@@ -62421,6 +62535,9 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
   final Value<int> caret;
   final Value<String> imagesJson;
   final Value<String> filesJson;
+  final Value<String?> projectId;
+  final Value<bool> temporary;
+  final Value<String?> tier;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<int> version;
@@ -62432,6 +62549,9 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
     this.caret = const Value.absent(),
     this.imagesJson = const Value.absent(),
     this.filesJson = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.temporary = const Value.absent(),
+    this.tier = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.version = const Value.absent(),
@@ -62444,6 +62564,9 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
     this.caret = const Value.absent(),
     this.imagesJson = const Value.absent(),
     this.filesJson = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.temporary = const Value.absent(),
+    this.tier = const Value.absent(),
     required DateTime createdAt,
     required DateTime updatedAt,
     this.version = const Value.absent(),
@@ -62458,6 +62581,9 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
     Expression<int>? caret,
     Expression<String>? imagesJson,
     Expression<String>? filesJson,
+    Expression<String>? projectId,
+    Expression<bool>? temporary,
+    Expression<String>? tier,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<int>? version,
@@ -62470,6 +62596,9 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
       if (caret != null) 'caret': caret,
       if (imagesJson != null) 'images_json': imagesJson,
       if (filesJson != null) 'files_json': filesJson,
+      if (projectId != null) 'project_id': projectId,
+      if (temporary != null) 'temporary': temporary,
+      if (tier != null) 'tier': tier,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (version != null) 'version': version,
@@ -62484,6 +62613,9 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
     Value<int>? caret,
     Value<String>? imagesJson,
     Value<String>? filesJson,
+    Value<String?>? projectId,
+    Value<bool>? temporary,
+    Value<String?>? tier,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
     Value<int>? version,
@@ -62496,6 +62628,9 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
       caret: caret ?? this.caret,
       imagesJson: imagesJson ?? this.imagesJson,
       filesJson: filesJson ?? this.filesJson,
+      projectId: projectId ?? this.projectId,
+      temporary: temporary ?? this.temporary,
+      tier: tier ?? this.tier,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       version: version ?? this.version,
@@ -62521,6 +62656,15 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
     }
     if (filesJson.present) {
       map['files_json'] = Variable<String>(filesJson.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<String>(projectId.value);
+    }
+    if (temporary.present) {
+      map['temporary'] = Variable<bool>(temporary.value);
+    }
+    if (tier.present) {
+      map['tier'] = Variable<String>(tier.value);
     }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
@@ -62548,6 +62692,9 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
           ..write('caret: $caret, ')
           ..write('imagesJson: $imagesJson, ')
           ..write('filesJson: $filesJson, ')
+          ..write('projectId: $projectId, ')
+          ..write('temporary: $temporary, ')
+          ..write('tier: $tier, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('version: $version, ')
@@ -97733,6 +97880,9 @@ typedef $$GaiaDraftsTableTableCreateCompanionBuilder =
       Value<int> caret,
       Value<String> imagesJson,
       Value<String> filesJson,
+      Value<String?> projectId,
+      Value<bool> temporary,
+      Value<String?> tier,
       required DateTime createdAt,
       required DateTime updatedAt,
       Value<int> version,
@@ -97746,6 +97896,9 @@ typedef $$GaiaDraftsTableTableUpdateCompanionBuilder =
       Value<int> caret,
       Value<String> imagesJson,
       Value<String> filesJson,
+      Value<String?> projectId,
+      Value<bool> temporary,
+      Value<String?> tier,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
       Value<int> version,
@@ -97784,6 +97937,21 @@ class $$GaiaDraftsTableTableFilterComposer
 
   ColumnFilters<String> get filesJson => $composableBuilder(
     column: $table.filesJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get projectId => $composableBuilder(
+    column: $table.projectId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get temporary => $composableBuilder(
+    column: $table.temporary,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get tier => $composableBuilder(
+    column: $table.tier,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -97842,6 +98010,21 @@ class $$GaiaDraftsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get projectId => $composableBuilder(
+    column: $table.projectId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get temporary => $composableBuilder(
+    column: $table.temporary,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get tier => $composableBuilder(
+    column: $table.tier,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -97888,6 +98071,15 @@ class $$GaiaDraftsTableTableAnnotationComposer
 
   GeneratedColumn<String> get filesJson =>
       $composableBuilder(column: $table.filesJson, builder: (column) => column);
+
+  GeneratedColumn<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<bool> get temporary =>
+      $composableBuilder(column: $table.temporary, builder: (column) => column);
+
+  GeneratedColumn<String> get tier =>
+      $composableBuilder(column: $table.tier, builder: (column) => column);
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -97944,6 +98136,9 @@ class $$GaiaDraftsTableTableTableManager
                 Value<int> caret = const Value.absent(),
                 Value<String> imagesJson = const Value.absent(),
                 Value<String> filesJson = const Value.absent(),
+                Value<String?> projectId = const Value.absent(),
+                Value<bool> temporary = const Value.absent(),
+                Value<String?> tier = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> version = const Value.absent(),
@@ -97955,6 +98150,9 @@ class $$GaiaDraftsTableTableTableManager
                 caret: caret,
                 imagesJson: imagesJson,
                 filesJson: filesJson,
+                projectId: projectId,
+                temporary: temporary,
+                tier: tier,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 version: version,
@@ -97968,6 +98166,9 @@ class $$GaiaDraftsTableTableTableManager
                 Value<int> caret = const Value.absent(),
                 Value<String> imagesJson = const Value.absent(),
                 Value<String> filesJson = const Value.absent(),
+                Value<String?> projectId = const Value.absent(),
+                Value<bool> temporary = const Value.absent(),
+                Value<String?> tier = const Value.absent(),
                 required DateTime createdAt,
                 required DateTime updatedAt,
                 Value<int> version = const Value.absent(),
@@ -97979,6 +98180,9 @@ class $$GaiaDraftsTableTableTableManager
                 caret: caret,
                 imagesJson: imagesJson,
                 filesJson: filesJson,
+                projectId: projectId,
+                temporary: temporary,
+                tier: tier,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 version: version,

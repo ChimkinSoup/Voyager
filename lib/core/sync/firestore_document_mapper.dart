@@ -4915,6 +4915,9 @@ Map<String, dynamic> gaiaDraftToFirestore(GaiaDraft draft) => {
   'caret': draft.caret,
   'images': [for (final image in draft.images) image.toJson()],
   'files': [for (final file in draft.files) file.toJson()],
+  'projectId': draft.projectId,
+  'temporary': draft.temporary,
+  'tier': draft.tier?.name,
   'createdAt': _dateToFirestoreRequired(draft.createdAt),
   'updatedAt': _dateToFirestoreRequired(draft.updatedAt),
   'version': draft.version,
@@ -4943,6 +4946,9 @@ GaiaDraft mergeGaiaDraftFromRemote(
     caret: (data['caret'] as num?)?.toInt() ?? -1,
     images: gaiaDraftImagesFromJson(data['images']),
     files: gaiaDraftFilesFromJson(data['files']),
+    projectId: data['projectId'] as String?,
+    temporary: data['temporary'] as bool? ?? false,
+    tier: gaiaTierFromName(data['tier']),
     createdAt:
         parseFirestoreDate(data['createdAt']) ??
         local?.createdAt ??

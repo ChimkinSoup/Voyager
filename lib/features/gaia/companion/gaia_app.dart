@@ -1011,7 +1011,7 @@ class _Header extends StatelessWidget {
                     // /temp, it stands for what the first send makes
                     // (§3.2).
                     if (controller.currentChat == null
-                        ? controller.newChatTemporary
+                        ? controller.draftTemporary
                         : controller.currentChat!.temporary) ...[
                       const SizedBox(width: 8),
                       GaiaButton(
@@ -6713,6 +6713,7 @@ class _ComposerState extends State<_Composer> {
   Future<void> _temp() async {
     final controller = widget.controller;
     final chatId = controller.currentChat?.id;
+    final viewed = controller.currentChatId;
     final List<String>? thrown;
     try {
       thrown = await controller.toggleTemporary();
@@ -6752,7 +6753,8 @@ class _ComposerState extends State<_Composer> {
                       .ignore();
                 }
               } else if (current == null) {
-                if (controller.newChatTemporary) {
+                if (controller.currentChatId == viewed &&
+                    controller.draftTemporary) {
                   unawaited(controller.toggleTemporary());
                 }
               } else if (current.temporary &&

@@ -41,6 +41,7 @@ class GaiaTextField extends StatefulWidget {
     this.lists = false,
     this.style,
     this.fill,
+    this.edge = true,
   });
 
   final TextEditingController controller;
@@ -78,6 +79,10 @@ class GaiaTextField extends StatefulWidget {
 
   /// In place of [gaiaFieldFill].
   final Color? fill;
+
+  /// Whether it draws its own aurora edge; off inside a box that draws one
+  /// round more than the field.
+  final bool edge;
 
   @override
   State<GaiaTextField> createState() => _GaiaTextFieldState();
@@ -407,6 +412,39 @@ class _GaiaTextFieldState extends State<GaiaTextField>
       _caretIn.forward(from: 0);
     }
     _caretHidden = hideCaret;
+    final row = Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (widget.leading case final leading?)
+          Padding(
+            padding: const EdgeInsets.all(4),
+            child: TextFieldTapRegion(child: leading),
+          ),
+        Expanded(
+          // Long prompts scroll without a bar.
+          child: ScrollConfiguration(
+            behavior: const _NoScrollbars(),
+            // Voyager's Vim, snippets and autocorrect (§9.5), as its
+            // own fields have them.
+            child: VimTextScope(
+              enabled: VimEnabledScope.of(context),
+              controller: widget.controller,
+              undoController: widget.undoController,
+              multiline: true,
+              builder: _field,
+            ),
+          ),
+        ),
+        if (widget.trailing case final trailing?)
+          Padding(
+            // None on its left: the text already keeps a strip
+            // there for the caret.
+            padding: const EdgeInsets.fromLTRB(0, 4, 4, 4),
+            // Part of the field, so clicking it keeps the focus.
+            child: TextFieldTapRegion(child: trailing),
+          ),
+      ],
+    );
     // Room its glow spreads into.
     return Padding(
       padding: const EdgeInsets.all(2),
@@ -416,42 +454,9 @@ class _GaiaTextFieldState extends State<GaiaTextField>
           color: widget.fill ?? gaiaFieldFill,
           borderRadius: BorderRadius.circular(GaiaRadius.row),
         ),
-        child: GaiaAuroraEdge(
-          focusNode: widget.focusNode,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              if (widget.leading case final leading?)
-                Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: TextFieldTapRegion(child: leading),
-                ),
-              Expanded(
-                // Long prompts scroll without a bar.
-                child: ScrollConfiguration(
-                  behavior: const _NoScrollbars(),
-                  // Voyager's Vim, snippets and autocorrect (§9.5), as its
-                  // own fields have them.
-                  child: VimTextScope(
-                    enabled: VimEnabledScope.of(context),
-                    controller: widget.controller,
-                    undoController: widget.undoController,
-                    multiline: true,
-                    builder: _field,
-                  ),
-                ),
-              ),
-              if (widget.trailing case final trailing?)
-                Padding(
-                  // None on its left: the text already keeps a strip
-                  // there for the caret.
-                  padding: const EdgeInsets.fromLTRB(0, 4, 4, 4),
-                  // Part of the field, so clicking it keeps the focus.
-                  child: TextFieldTapRegion(child: trailing),
-                ),
-            ],
-          ),
-        ),
+        child: widget.edge
+            ? GaiaAuroraEdge(focusNode: widget.focusNode, child: row)
+            : row,
       ),
     );
   }

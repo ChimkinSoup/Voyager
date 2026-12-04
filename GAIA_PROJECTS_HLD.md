@@ -65,7 +65,11 @@ until it's moved.
   move a chat from the chat itself.
 - **New chat in a project:** the **+** on a project's sidebar row, or its right-click menu.
   The new chat's header shows the project, and its crumb changes it before the first send
-  as after. Ctrl+N still starts a chat with no project.
+  as after. Ctrl+N goes back to the new chat with whatever project its draft holds.
+- **The new chat's project is kept with its draft** (changed 2026-12-04): picked before the
+  first send, it stays through switching to another chat and back, with or without text,
+  and syncs with the draft (GAIA_HLD.md §9.3). The first send clears it; a project's **+**
+  sets it over the draft's own; a project deleted meanwhile leaves the new chat in none.
 - **Forks inherit the project** of the chat they're forked from. Moving a fork later moves
   only that fork.
 - A chat can be moved while it's replying. The next turn picks the change up (§5.2).

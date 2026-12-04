@@ -1,0 +1,7 @@
+final now = DateTime.now().toUtc();
+final fr = c.read(financeRepositoryProvider);
+FinancialTransaction mk(String id, int cents, DateTime at, String origin) => FinancialTransaction(id: id, createdAt: now, updatedAt: now, version: 0, type: TransactionType.expense, amountCents: cents, occurredAt: at, utcOffsetMinutes: at.timeZoneOffset.inMinutes, origin: origin, note: 'local ' + at.toString(), tags: const ['tz']);
+await fr.upsertTransaction(mk('m11-tz-morn', 301, DateTime(2026, 12, 3, 7, 0), 'KiriMorn3'));
+await fr.upsertTransaction(mk('m11-tz-dec1', 101, DateTime(2026, 12, 1, 0, 30), 'KiriDec1'));
+await fr.upsertTransaction(mk('m11-tz-nov30', 3011, DateTime(2026, 11, 30, 23, 30), 'KiriNov30'));
+c.invalidate(transactionsProvider);

@@ -89,7 +89,7 @@ Every desktop rule still applies (`TEST_PLAN.md` "RULES" and the account safety 
 - **Errors:** check the `flutter run` / attach output and `adb logcat` (filter `flutter`, `AndroidRuntime`, `FATAL`) for `EXCEPTION CAUGHT`, `RenderFlex overflowed`, `Another exception`, ANRs and native crashes after each flow. A FlutterError is a bug even if the UI looks fine. The app's error log lives in the app's documents directory on Android (`app_data_directory.dart`); M0 records its path.
 - **"Survives restart"** on the phone means `am force-stop` → relaunch, then re-check the UI and the DB. **"Survives process death"** is different and matters more on Android: Home → `am kill com.example.voyager` (it kills only a backgrounded app) → reopen from Recents. **"Cold re-login"** = sign out → `pm clear` → sign in again → wait for the startup pull.
 - **HLD docs** are listed per phase. A mismatch between the HLD and the app is worth logging. Many HLDs have an Android paragraph; read it.
-- **Bug severity:** as on desktop (Blocker, Major, Minor, Cosmetic). Tag mobile bugs `[M<phase>]` in the title, e.g. `### BUG-384 [M5] …`. **Next bug ID: BUG-622.** **Next free account: qa-131**.
+- **Bug severity:** as on desktop (Blocker, Major, Minor, Cosmetic). Tag mobile bugs `[M<phase>]` in the title, e.g. `### BUG-384 [M5] …`. **Next bug ID: BUG-661.** **Next free account: qa-131**.
 
 ### The five dimensions (mobile)
 
@@ -226,8 +226,8 @@ Add these to PROGRESS.md §6 in M0. Every desktop MANUAL-ONLY row still applies.
 | M7 | To-Do | P9 | Done (gaps on its Status line) |
 | M8 | Calendar | P10 | Done (gaps on its Status line) |
 | M9 | Search | P11 | Done (gaps on its Status line) |
-| M10 | Analytics, trackers & counter statistic | P12 | Not Started |
-| M11 | Finance A–C | P13, P14, P15 | Not Started |
+| M10 | Analytics, trackers & counter statistic | P12 | Done (gaps on its Status line) |
+| M11 | Finance A–C | P13, P14, P15 | Done (gaps on its Status line) |
 | M12 | Life tracker | P16 | Not Started |
 | M13 | LeetCode | P17, P18 | Not Started |
 | M14 | Rankings, map & repeat counter | P19A, P19B | Not Started |
@@ -581,28 +581,48 @@ Every page phase also checks these, so they're not repeated below:
 - **Leads (not logged):** after a Back-close the edited result's snippet updated a few seconds late. The "Syncing with the cloud · N of M items" toast shows on every relaunch.
 
 ## Phase M10 — Analytics, trackers & counter statistic
-- **Status:** Not Started
+- **Status:** Done, with gaps (2026-12-04 00:20–01:18, OnePlus 12R, debug build of `17c5c243`, `lib/` clean, qa-130, one cold re-login at 01:14). Not run: Doze, desktop spot-check, Vim on the tracker fields, "Fit axis to data", the Dream Today / Workout Today tiles, restoring a deleted tracker from Trash (M20). Moved on: Doze and the desktop spot-check → M22, Vim and "Fit axis to data" → M21, the two tiles → M17. "Show on calendar" has nothing to test (**BUG-642**). Deleting a tracker has no touch route (BUG-625), so delete + Undo was run from the row's menu opened by eval. [~] deferred: screen off/on (lock), incoming call (Juno).
 - **Desktop reference:** P12. The counter statistic has **no desktop phase** (§0.3).
-- **HLD docs:** ANALYTICS_PAGE.md, ANALYTICS_EXPLANATION.md, LIFE_TRACKER.md, **COUNTER_STATISTIC_HLD.md** (its header still says "design"; it's implemented, `counter_controls.dart`: log the doc's stale status)
+- **HLD docs:** ANALYTICS_PAGE.md, ANALYTICS_EXPLANATION.md, LIFE_TRACKER.md, **COUNTER_STATISTIC_HLD.md** (its header still says "design" → **BUG-641**)
+- **Part A (P12 flows, by touch):** tiles against a hand count of the DB (372 entries, 38,553 words, longest streak 163, 215 days journaled; 22 open / 7 done / 24 %). Created Number heatmap, Number sparkline with limits, Boolean weekly, Dropdown daily, Boolean monthly, Number yearly and a Counter; validation (inverted limits, no option, duplicate option), option drag-reorder, a typed but not added option kept on Create. Popovers: Number, slider, Boolean, Dropdown; Back and a tap outside cancel; value delete + Undo. Star, drag-reorder of rows, rename. Every write read back from the DB.
 - **Part B:**
-  - [ ] Stat tiles, heatmap (modes and the day popover by tap), mood trend card, sparklines at 360 dp and in landscape; the grid vs list view.
-  - [ ] Trackers: create integer/boolean/enum, each cadence and style, colour; tracker entry rows by touch.
-  - [ ] **Counter statistic, full pass (on the phone first, desktop optional):** create one; − and + only (no typing a number); the value carries over to the next day; the day-by-day log; a change on a past day and how later days follow (HLD rules); the sparkline; rapid + taps (20 in 2 s) all counted once each; offline + taps then reconnect; delete + Undo. Check the stored rows against the HLD's model. Two-device behaviour is in the sync plan.
-  - [ ] The inbox's route to Analytics (`c8607d8c`) lands here correctly on the phone.
-- **Skipped/blocked:** —
+  - [x] Stat tiles, heatmap, mood card, sparklines at 360 dp and in landscape: tiles and mood card fine. Sparkline and counter cards don't fit (**BUG-626, 627**), nor do the detail popup's calendars and chart labels (**BUG-628, 634**). Landscape is fine without the keyboard. There are no heatmap modes and no grid/list toggle any more (P12). Own rows don't move to the new day after midnight (**BUG-636**).
+  - [x] Trackers: all types and cadences (**BUG-633** dialog labels, **BUG-637** names over ~20 characters); values by touch (**BUG-640**: popover behind the keyboard for rows low on the page); no touch route to Delete (**BUG-625**).
+  - [x] **Counter statistic:** starting value −5; 20 taps in ~2 s all counted (−5 → 15, one row, version 21); no way to type a value; carry-over across midnight (clock set to 23:59:40: the total stayed, + wrote a Dec 5 row); past day by the detail calendar (Dec 2 −3) and before the creation day (Nov 10 +2), later days shifted; History hides net-0 days; erase and erase + Undo; average / highest / lowest right; offline taps reached the cloud after reconnecting, and after a force-stop while offline (the outbox table stayed at 0: Firestore's own queue held them); delete + Undo brought tracker and rows back. After the re-login (new device id) a tap made a second row for Dec 4, the day showed the sum (+23), and the erase wrote −22 to this device's row only. Rows match HLD §§4–5. Layout: **BUG-626, 631, 632**.
+  - [x] Inbox → Analytics: from Journal, tapping a tracker's name in Log stats opens Analytics, scrolls the row to mid-screen and lights it up. Log stats itself: **BUG-629** (field under the keyboard), **BUG-630** (Dropdown shows the previous date's value), BUG-631.
+- **Part C:** P12's Major bugs marked fixed: **BUG-097, 099, 101 hold**. Also BUG-098.
+- **Five-dimension sweep:**
+  - D1 functional: Parts A and B.
+  - D2 data: every tracker, value and counter row identical after the cold re-login; force-stop fine; outbox 0.
+  - D3 visual: 360×640 fine beyond the bugs above; landscape (keyboard: **BUG-638**); tablet 800 dp fine; font 1.3 and 2.0 (**BUG-639**); Light legible. Run logs: only the overflows logged; no FATAL/ANR.
+  - D4 touch/Back/keyboard: Back closes the popover, dialog, detail popup and inbox first. Esc cancels and Ctrl+Enter creates in the dialog. Targets: **BUG-635**.
+  - D5 failures: long numbers, inverted limits, 249-character name, double-tap on Create (one tracker), airplane mode, force-stop, Home + process death, rotation mid-edit (text kept, BUG-640's note). [~] deferred: screen off/on (lock), incoming call (Juno). Doze not run.
+- **Test data (qa-130):** trackers "M10 Pages" (starred), "M10 Weight", "M10 Gym", "M10 Feeling", "M10 Count", "M10 Rent", "Minutes of guitar practice", "M10 ctrl"; see PROGRESS.md §4.
+- **Skipped/blocked:** see Status.
+- **Leads (not logged):** an unsaved New tracker dialog is lost on Home + process death. The number keypad offers "−" but the popover drops it ("-5" → 5), while the inbox field accepts it. The second tap of a double-tap on Create lands on the button behind it and opens a new dialog. The slider sets two-decimal values (176.98).
 
 ## Phase M11 — Finance A–C
-- **Status:** Not Started
+- **Status:** Done, with gaps (2026-12-04 01:33–02:43, OnePlus 12R, debug build of `17c5c243`, `lib/` clean, qa-130, cold re-logins at 02:13 and 02:40). Not run: editing a transaction, bill, budget or category; deleting a bill, budget, category or asset; detaching an asset from its room; the weekly and yearly charts; Income by Source with data; very long text; the ledger search (no touch route, BUG-646); Vim; Doze; desktop spot-check. Moved on: edits and deletes → M20, Vim → M21, Doze and the desktop spot-check → M22, the weekly and yearly charts, Income by Source and very long text → FV-M. [~] deferred: screen off/on (lock), incoming call (Juno).
 - **Desktop reference:** P13, P14, P15 (and FV's finance items, e.g. BUG-106's time-zone half that desktop couldn't test).
-- **HLD docs:** FINANCIAL_TRACKER.md, FINANCE_BREAKDOWN_AND_LEDGER_UX_HLD.md, FINANCE_HERO_NET_FLOW_CHART_HLD.md, FINANCE_TRANSACTION_ORIGIN_HLD.md, FINANCE_CONTRIBUTION_ROOM_HLD.md
+- **HLD docs:** FINANCIAL_TRACKER.md, FINANCE_BREAKDOWN_AND_LEDGER_UX_HLD.md, FINANCE_HERO_NET_FLOW_CHART_HLD.md, FINANCE_TRANSACTION_ORIGIN_HLD.md, FINANCE_CONTRIBUTION_ROOM_HLD.md, VOYAGER_SHEET_DISMISS_HLD.md
+- **Part A (P13–P15 flows, by touch):** one expense through the sheet, 2 bills, 2 budgets, 2 categories, a goal with funds, 2 assets and a shared room made in the UI; ~160 dated rows seeded (`m11-seed`, `m11-real`). Month / 7D / 30D / 90D / YTD legends and December's breakdown equal SQL. Log payment moved the bill to its next cycle.
 - **Part B:**
-  - [ ] The transaction sheet with the **numeric keyboard** on Amount (decimal key, minus?), Next through Store → Note → Tags, Done saves. The desktop quick-transaction floater has no phone equivalent: record the fastest phone route to a new transaction.
-  - [ ] Ledger by day, the net-flow hero range picker, the net-flow chart and calendar by touch (tap a bar or day for detail), ledger search and filters.
-  - [ ] Categories, budgets, subscriptions, bill radar and the Analytics tab's breakdowns at 360 dp: charts legible, legends not clipped.
-  - [ ] Goals (allocate), assets (valuations, the value chart), contribution rooms (create/join, events, history) as phone sheets.
-  - [ ] A time zone **east of UTC** (M0's timezone route): evening transactions land on the right day (desktop BUG-106's untested half).
-  - [ ] Finance UI prefs (device-local tab memory) after force-stop and process death.
-- **Skipped/blocked:** —
+  - [x] Transaction sheet: numeric keypad with "." and "−"; Gboard's ✓ walks Amount → Store → Note → Tags and saves. "1,5", "-5" and too-large amounts are refused with a message (BUG-108 holds). Fastest route to a new transaction: More → Finance → + (three taps; + is on all three tabs).
+  - [x] Ledger by day, range picker, chart (press and drag shows a day's values; a tap jumps to that day) and calendar (a tap on Jan 15 jumped there): **BUG-643, 646, 648, 649, 650, 651, 657**. Filters: **BUG-645**.
+  - [x] Categories, budgets, bills, radar, Analytics tab: donuts and legends fit; **BUG-644, 647**. Long-press menus work on bills, budgets, breakdown rows and assets.
+  - [x] Goals, assets, rooms: create, add funds, over-withdrawal refused, contribute, withdraw, transfer, post-dated contribution, history, delete + Undo; bars right. **BUG-652, 654, 658, 659, 660**.
+  - [x] Time zone east of UTC (Pacific/Kiritimati, UTC+14): everything on the right day, also after a wipe and sign-in there and back in Toronto. BUG-106's untested half passes.
+  - [x] Tab memory: Analytics + Store after a force-stop, Goals after process death; cleared by `pm clear`, as designed (device-local).
+- **Part C:** Major bugs marked fixed: **BUG-106, 128, 129, 132, 134 hold**. Also BUG-108, 121, 125, 126, 127. BUG-113 (skipped) still shows "SATURDAY, OCT 1" for 2016.
+- **Five-dimension sweep:**
+  - D1 functional: Parts A and B.
+  - D2 data: every write read back from the DB; all ten finance tables identical after both cold re-logins; outbox 0.
+  - D3 visual: 360×640 (**BUG-648**), landscape (**BUG-649, 651**), tablet 800 dp fine, font 1.3 and 2.0 (**BUG-655**), Light legible (unselected tab labels are pale). Run logs: only RenderFlex overflows; no FATAL/ANR.
+  - D4 touch/Back/keyboard: Back closes the menu, date picker and sheet first, except BUG-650. Targets: **BUG-656**. Hardware Enter works; Ctrl+F by `input keycombination` did nothing.
+  - D5 failures: triple tap on Add (one row), a row added in airplane mode then force-stop (in the cloud after), Home + process death mid-entry (**BUG-653**), rotation mid-edit (text kept).
+- **Test data (qa-130):** see PROGRESS.md §4.
+- **Skipped/blocked:** see Status.
+- **Leads (not logged):** the ledger's day total counts room contributions and withdrawals, while the Net flow card leaves them out (TODAY −$2,015.99 with a −$2,074.66 month). Selecting a tag chip in the category sheet widens it, so the chips after it move under the finger. Closing the sheet with an invalid amount ("2.228") and nothing else typed keeps no draft. The app clock showed the previous minute in several screenshots (e.g. 1:46 for most of 1:47); it kept time when sampled for two idle minutes. Tapping a bar in Income vs. Expense showed nothing in the screenshot 0.6 s later; holding shows its value. Tapping empty space in the budget sheet drops the keyboard and the sheet with it, so a second tap in the same place hits the backdrop and closes it.
 
 ## Phase M12 — Life tracker
 - **Status:** Not Started
@@ -671,6 +691,10 @@ Every page phase also checks these, so they're not repeated below:
   - [ ] **Active workout:** set entry by numeric keyboard, the rest timer. Then the phone's real case, **the rest timer with the screen off or the app backgrounded**: does it finish on time, does anything alert the user, and is the elapsed time right after resume (Dart timers stop while suspended)? Process death mid-workout: is the workout recoverable?
   - [ ] The workout island stays above the page across bottom-bar switches and doesn't cover the bar (M2).
   - [ ] History list/log/session views; lb/kg; workouts on the calendar.
+- **Owed from M10:** the **Dream Today** and **Workout Today** tiles on Analytics (here because they need workout data). Turn on Settings → "Show dream statistics in analytics" and "Show workout statistics in analytics":
+  - [ ] With one on, then both (5 and 6 tiles): the tiles fit at 361 dp and at font 1.3 (BUG-639).
+  - [ ] Each reads No, then Yes after a dream / a finished workout today; a blank dream stays No (BUG-103). Their detail popups agree with the tile.
+  - [ ] Left open across midnight, both go back to No (BUG-636's cause should make them stale). Turn both switches back off.
 - **Skipped/blocked:** —
 
 ---
@@ -740,6 +764,7 @@ Every page phase also checks these, so they're not repeated below:
   - [ ] Settings → Trash on the phone: list by kind, item detail, restore, permanent delete (confirm), empty trash; long lists scroll.
   - [ ] Restore contracts (a child whose parent is deleted) and erasure, as P24, from the phone.
   - [ ] Delete → Home → process death before the toast ends: the delete stands, and Trash has it.
+- **Owed from M11:** on Finance, edit a transaction, a bill, a budget and a category; delete a bill, a budget, a category and an asset, each with Undo and then from Trash; detach an asset from its room.
 - **Skipped/blocked:** the 30-day purge needs a clock change (M0's route) or seeded old rows.
 
 ---
@@ -760,6 +785,10 @@ Every page phase also checks these, so they're not repeated below:
   - [ ] **Android Auto Backup excludes `backups/`** (AUTO_BACKUP_HLD §8.2, `backup_rules`): read the built manifest's rules; `adb shell bmgr backupnow com.example.voyager` if the image allows, then check what was included. Otherwise mark it for the real-device pass.
   - [ ] About: build info copy (to the Android clipboard).
   - [ ] Image upload off → a new image is `localOnly`; on → `uploaded` (native Storage); download off → placeholders.
+- **Owed from M11:** Vim in the finance sheets: Esc in Amount, Store, Note and Tags (BUG-112).
+- **Owed from M10:**
+  - [ ] **Vim in the tracker fields** (with the Vim tile): the New tracker dialog's Name, limits and Add option, and the value popover. Hardware Esc enters Normal, or closes the dialog (record which, against VIM.md); typing on Gboard in Normal drops to Insert (BUG-410). Normal-mode letters need a real keyboard: PROGRESS.md §6b's M3 row.
+  - [ ] **Fit axis to data** on "M10 Weight" and "M10 Count": the card and the detail chart start near the lowest value instead of 0, the days before the first value are right, and turning it off restores the 0 axis. It survives a force-stop and a cold re-login. The switch is hidden for heatmap, Boolean and Dropdown trackers.
 - **Skipped/blocked:** —
 
 ---
@@ -781,6 +810,8 @@ Every page phase also checks these, so they're not repeated below:
   - [ ] **Dev page on the phone:** Device ID and Firebase UID match; Force offline (it should behave as on desktop, and now it can be compared with real airplane mode); Verbose sync lines in the log; sync compare and backlog tiles; the conflict banner (force conflict UI) on a phone screen; the error log view and copy; the FPS counter. Destructive tools stay unrun, as on desktop.
   - [ ] The sync activity indicator and connectivity badge in the compact strip during all of the above.
 - **Owed from M9:** a cold re-login (sign out → `pm clear` → sign in) on an account with Search data, then Search finds the same results as before: `commonword` 300 matches, the `/dream` hits, and the edited bodies (" M9EDIT"). Also Doze (`force-idle`) with a Search result dialog's edit queued → unforce → it drains. Then a desktop comparison: sign in to the same account on a desktop QA profile and check that the phone's Search edits show there: m9-kw-11 in Beta, bulk-292's " M9EDIT", the restored m9-kw-11, and the deleted-then-undone m9-kw-12 present.
+- **Owed from M11:** Doze with a finance row queued → unforce → it reaches the cloud. Then the same account on a desktop QA profile shows M11's finance data (PROGRESS.md §4) on the same days.
+- **Owed from M10:** Doze (`force-idle`) with a tracker value and several counter taps queued → unforce → they reach the cloud, each tap counted once. M10 saw `pending_uploads_table` stay at 0 for offline counter taps, so check the cloud row (`qa/steps/m10-cloud.dart.txt`), not only the outbox. Then a desktop comparison: the same account on a desktop QA profile shows M10's trackers (names, colours, order, star), values and "M10 Count" = 3 with the same History.
 - **Skipped/blocked:** —
 
 ---
@@ -819,6 +850,10 @@ Every page phase also checks these, so they're not repeated below:
 ## Fix verification (FV-M) — app changes made during this audit
 - **Status:** Not Started
 - **Why:** as desktop FV: phase sessions never change app code, but Juno may fix bugs while this audit runs. Each fix gets its own FV-M-n entry (change, commit, what to check on the phone, result), run after the phase that found it is Done.
+- **Owed from M11** (finance checks M11 didn't run, not fixes; moved here at Juno's request, 2026-12-04). Use qa-130's finance data (PROGRESS.md §4):
+  - [ ] **Weekly and yearly charts:** Finance → Analytics → Income vs. Expense → W, then Y. The In / Out / Net totals and a few bars (press and hold for the value) equal SQL; labels and the totals row fit at 361 dp (BUG-647).
+  - [ ] **Income by Source with data:** add a deposit or two dated this month (M11's December had none), then switch Spending Breakdown to Income by Source. Amounts equal SQL, the centre doesn't say "spent" (BUG-123), and a long source name fits.
+  - [ ] **Very long text:** a 5,000-character note, a 300-character store and name, and emoji/CJK/RTL in the transaction, bill, goal and asset sheets. Saved intact in the DB; rows, cards and delete toasts cut it without an overflow.
 
 ---
 

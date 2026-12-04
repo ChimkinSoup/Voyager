@@ -1,0 +1,13 @@
+final now = DateTime.now().toUtc();
+final fr = c.read(financeRepositoryProvider);
+await fr.softDeleteTransaction('m11-long');
+FinancialTransaction mk(String id, TransactionType type, int cents, DateTime at, String? origin, String? note, List<String> tags) => FinancialTransaction(id: id, createdAt: now, updatedAt: now, version: 0, type: type, amountCents: cents, occurredAt: at, utcOffsetMinutes: at.timeZoneOffset.inMinutes, origin: origin, note: note, tags: tags);
+for (var m = 1; m <= 11; m++) {
+  await fr.upsertTransaction(mk('m11-rent-' + m.toString(), TransactionType.expense, 185000, DateTime(2026, m, 1, 9, 0), 'Landlord', 'rent', const ['rent']));
+  await fr.upsertTransaction(mk('m11-pay-' + m.toString(), TransactionType.deposit, 512345, DateTime(2026, m, 15, 9, 0), 'Acme Payroll', 'salary', const ['pay']));
+}
+await fr.upsertTransaction(mk('m11-rent-12', TransactionType.expense, 185000, DateTime(2026, 12, 1, 9, 0), 'Landlord', 'rent', const ['rent']));
+await fr.upsertTransaction(mk('m11-dec-a', TransactionType.expense, 8450, DateTime(2026, 12, 2, 19, 0), 'A very long store name that keeps going and going on Main Street', 'and a long note as well so the row has to cut it somewhere', const ['averyveryverylongtagnamethatgoeson', 'second', 'third', 'fourth']));
+await fr.upsertTransaction(mk('m11-dec-b', TransactionType.expense, 12075, DateTime(2026, 12, 3, 18, 0), 'Costco', 'big shop', const ['groceries']));
+c.invalidate(transactionsProvider);
+c.invalidate(tagColorsProvider);

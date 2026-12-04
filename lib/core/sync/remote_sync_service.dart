@@ -8343,6 +8343,8 @@ class RemoteSyncService {
       pullGaiaBtw(),
       pullGaiaProjects(),
       pullGaiaMemoryTopics(),
+      pullGaiaRoutines(),
+      pullGaiaRuns(),
     ]);
   }
 

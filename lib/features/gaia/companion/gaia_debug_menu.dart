@@ -9,7 +9,9 @@ import 'package:path/path.dart' as p;
 import 'package:voyager/core/theme/app_fonts.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/companion/gaia_activity_chip.dart';
+import 'package:voyager/features/gaia/companion/gaia_action_icon.dart';
 import 'package:voyager/features/gaia/companion/gaia_appear.dart';
+import 'package:voyager/features/gaia/companion/gaia_aurora_edge.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_button_studies.dart';
 import 'package:voyager/features/gaia/companion/gaia_calendar_draft.dart';
@@ -35,6 +37,7 @@ import 'package:voyager/features/gaia/companion/gaia_red_orb_studies.dart';
 import 'package:voyager/features/gaia/companion/gaia_settings_panel.dart';
 import 'package:voyager/features/gaia/companion/gaia_shell_studies.dart';
 import 'package:voyager/features/gaia/companion/gaia_stats.dart';
+import 'package:voyager/features/gaia/companion/gaia_style.dart';
 import 'package:voyager/features/gaia/companion/gaia_text_field.dart';
 import 'package:voyager/features/gaia/companion/gaia_text_field_studies.dart';
 import 'package:voyager/features/gaia/companion/gaia_tier_picker.dart';
@@ -254,6 +257,15 @@ class _DebugMenuState extends State<_DebugMenu> {
         style: muted,
       ),
       const _ImageVanishPreview(),
+      heading('Attachments in the field'),
+      Text(
+        "A study: the draft's images, files, folders, window, control and "
+        'quotes inside the field above the text, under one edge, with the '
+        "chat's queued and btw chips still over it. Pick a draft and a text, "
+        'then Send to watch them vanish together.',
+        style: muted,
+      ),
+      const _InFieldPreview(),
       heading('Messages appearing'),
       Text(
         'Sent, a message gathers into the chat out of particles, swept from '
@@ -1329,6 +1341,397 @@ class _ImageVanishPreviewState extends State<_ImageVanishPreview> {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// What [_InFieldPreview]'s draft carries.
+typedef _InFieldScenario = ({
+  int images,
+  bool syncing,
+  List<GaiaFilePart> files,
+  bool window,
+  bool control,
+  bool about,
+  int quotes,
+});
+
+const _inFieldScenarios = <String, _InFieldScenario>{
+  'One image': (
+    images: 1,
+    syncing: false,
+    files: [],
+    window: false,
+    control: false,
+    about: false,
+    quotes: 0,
+  ),
+  'Many images': (
+    images: 10,
+    syncing: false,
+    files: [],
+    window: false,
+    control: false,
+    about: false,
+    quotes: 0,
+  ),
+  'Still syncing': (
+    images: 1,
+    syncing: true,
+    files: [],
+    window: false,
+    control: false,
+    about: false,
+    quotes: 0,
+  ),
+  'Files and a folder': (
+    images: 0,
+    syncing: false,
+    files: _files,
+    window: false,
+    control: false,
+    about: false,
+    quotes: 0,
+  ),
+  'Quotes': (
+    images: 0,
+    syncing: false,
+    files: [],
+    window: false,
+    control: false,
+    about: false,
+    quotes: 2,
+  ),
+  'Window and control': (
+    images: 0,
+    syncing: false,
+    files: [],
+    window: true,
+    control: true,
+    about: false,
+    quotes: 0,
+  ),
+  'Ask Gaia memory': (
+    images: 0,
+    syncing: false,
+    files: [],
+    window: false,
+    control: false,
+    about: true,
+    quotes: 0,
+  ),
+  'Everything': (
+    images: 3,
+    syncing: true,
+    files: _files,
+    window: true,
+    control: true,
+    about: true,
+    quotes: 2,
+  ),
+  'Nothing': (
+    images: 0,
+    syncing: false,
+    files: [],
+    window: false,
+    control: false,
+    about: false,
+    quotes: 0,
+  ),
+};
+
+const _inFieldTexts = {
+  'No text': '',
+  'Short text': 'Which of these reads best?',
+  'Long text': _longPrompt,
+};
+
+/// A study of the composer with its draft's attachments and context inside
+/// the field, above the text, rather than over it. The queued and btw chips
+/// stay over the field: they're the chat's, not the draft's. Send plays the
+/// composer's vanish; picking a draft or a text fills it again.
+class _InFieldPreview extends StatefulWidget {
+  const _InFieldPreview();
+
+  @override
+  State<_InFieldPreview> createState() => _InFieldPreviewState();
+}
+
+class _InFieldPreviewState extends State<_InFieldPreview> {
+  late final Future<String?> _image = _UploadPreviewState._paintImage();
+  final _draftVanish = GlobalKey<GaiaVanishState>();
+  final _textVanish = GlobalKey<GaiaVanishState>();
+  final _text = TextEditingController(text: _inFieldTexts['Short text']);
+  final _focus = FocusNode();
+  var _scenario = 'Everything';
+  var _textKey = 'Short text';
+  var _drafted = true;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _focus.dispose();
+    unawaited(
+      _image.then((path) => File(path!).delete()).then((_) {}, onError: (_) {}),
+    );
+    super.dispose();
+  }
+
+  bool get _hasDraft {
+    final s = _inFieldScenarios[_scenario]!;
+    return _drafted &&
+        (s.images > 0 ||
+            s.syncing ||
+            s.files.isNotEmpty ||
+            s.window ||
+            s.control ||
+            s.about ||
+            s.quotes > 0);
+  }
+
+  /// As the composer sends: the draft and the text vanish under one sweep.
+  void _send() {
+    GaiaVanishState.vanishTogether([
+      if (_hasDraft) _draftVanish.currentState!,
+      if (_text.text.isNotEmpty) _textVanish.currentState!,
+    ]);
+    _text.clear();
+    // Focused, as the composer is after a send, to show the caret.
+    _focus.requestFocus();
+    setState(() => _drafted = false);
+  }
+
+  void _fill({String? scenario, String? text}) {
+    setState(() {
+      _scenario = scenario ?? _scenario;
+      _textKey = text ?? _textKey;
+      _drafted = true;
+    });
+    _text.text = _inFieldTexts[_textKey]!;
+  }
+
+  Widget _draft() {
+    final s = _inFieldScenarios[_scenario]!;
+    final media = <Widget>[
+      for (var label = 1; label <= s.images; label++)
+        GaiaImageThumb(file: _image, label: label, height: 56, onRemove: () {}),
+      if (s.syncing)
+        GaiaImageThumb(
+          label: s.images + 1,
+          height: 56,
+          uploading: true,
+          busyLabel: 'Syncing',
+          onRemove: () {},
+        ),
+      for (final file in s.files)
+        GaiaFileCard(file: file, height: 56, onRemove: () {}),
+    ];
+    final context = <Widget>[
+      if (s.window)
+        const _StudyChip(
+          label: 'Google Chrome · Pull requests · github.com/…',
+          icon: Icons.web_asset,
+        ),
+      if (s.control)
+        const _StudyChip(
+          label: 'Button · Submit assignment · in Google Chrome',
+          icon: Icons.ads_click,
+        ),
+      if (s.about)
+        const _StudyChip(
+          label: 'About: I prefer metric units',
+          icon: Icons.bookmark_outline,
+        ),
+      for (final quote in const [
+        "Gaia: Here's the plan for the onboarding split…",
+        'You: Can we keep the second screen?',
+      ].take(s.quotes))
+        _StudyChip(label: quote, icon: Icons.format_quote),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          if (media.isNotEmpty)
+            Wrap(spacing: 8, runSpacing: 8, children: media),
+          if (context.isNotEmpty)
+            Wrap(spacing: 6, runSpacing: 6, children: context),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 8),
+        // The composer's bottom at the bottom, growing for the biggest
+        // drafts.
+        Container(
+          constraints: const BoxConstraints(minHeight: 400),
+          padding: const EdgeInsets.all(16),
+          alignment: Alignment.bottomCenter,
+          decoration: BoxDecoration(
+            color: theme.scaffoldBackgroundColor,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // The chat's own chips, still over the field.
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      _StudyChip(label: '1 queued', icon: Icons.queue),
+                      _StudyChip(label: '2 btws', icon: Icons.forum_outlined),
+                    ],
+                  ),
+                ),
+              ),
+              // One fill and one edge round the draft and the text.
+              Padding(
+                padding: const EdgeInsets.all(2),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: gaiaFieldFill,
+                    borderRadius: BorderRadius.circular(GaiaRadius.row),
+                  ),
+                  child: GaiaAuroraEdge(
+                    focusNode: _focus,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        GaiaVanish(
+                          key: _draftVanish,
+                          refilled: _drafted,
+                          builder: (context, _) =>
+                              _hasDraft ? _draft() : const SizedBox.shrink(),
+                        ),
+                        GaiaVanish(
+                          key: _textVanish,
+                          controller: _text,
+                          builder: (context, vanishing) => GaiaTextField(
+                            controller: _text,
+                            focusNode: _focus,
+                            edge: false,
+                            fill: Colors.transparent,
+                            minLines: vanishing ? null : 1,
+                            maxLines: vanishing ? null : 8,
+                            expands: vanishing,
+                            textAlignVertical: vanishing
+                                ? TextAlignVertical.top
+                                : null,
+                            hintText: vanishing ? null : 'Message Gaia',
+                            leading: GaiaActionIcon(
+                              label: 'Add',
+                              icon: Icons.add,
+                              tooltip: false,
+                              fill: false,
+                              onPressed: () {},
+                            ),
+                            trailing: GaiaActionIcon(
+                              label: 'Send',
+                              icon: Icons.arrow_upward,
+                              tooltip: false,
+                              fill: false,
+                              onPressed: _send,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final scenario in _inFieldScenarios.keys)
+              ChoiceChip(
+                label: Text(scenario),
+                selected: _drafted && scenario == _scenario,
+                onSelected: (_) => _fill(scenario: scenario),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (final text in _inFieldTexts.keys)
+              ChoiceChip(
+                label: Text(text),
+                selected: text == _textKey,
+                onSelected: (_) => _fill(text: text),
+              ),
+            GaiaButton(icon: Icons.send, label: 'Send', onPressed: _send),
+            GaiaButton(
+              icon: Icons.replay,
+              label: 'Fill again',
+              onPressed: () => _fill(),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// The composer's context chip, as it looks there.
+class _StudyChip extends StatelessWidget {
+  const _StudyChip({required this.label, required this.icon});
+
+  final String label;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final accent = theme.colorScheme.primary;
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 420),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(
+          accent.withValues(alpha: 0.15),
+          theme.scaffoldBackgroundColor,
+        ),
+        borderRadius: BorderRadius.circular(GaiaRadius.chip),
+        boxShadow: const [kGaiaChipShadow],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: accent),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              label,
+              style: theme.textTheme.labelSmall?.copyWith(color: accent),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
