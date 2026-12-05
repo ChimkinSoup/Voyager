@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -45,8 +46,14 @@ class GaiaMarkdown extends StatefulWidget {
   /// Null where the checkboxes can't be ticked.
   final ValueChanged<int>? onCheck;
 
-  /// The selection's right-click menu; the platform's when null.
-  final SelectableRegionContextMenuBuilder? contextMenuBuilder;
+  /// The selection's right-click menu, given what was right-clicked; the
+  /// platform's, with its [GaiaMarkdownTarget.actions], when null.
+  final Widget Function(
+    BuildContext,
+    SelectableRegionState,
+    GaiaMarkdownTarget,
+  )?
+  contextMenuBuilder;
 
   @override
   State<GaiaMarkdown> createState() => _GaiaMarkdownState();
@@ -61,10 +68,81 @@ class _GaiaMarkdownState extends State<GaiaMarkdown> {
   var _tasks = <String, int>{};
   final _selection = _LineSelection();
 
+  /// What the last press right-clicked.
+  var _target = const GaiaMarkdownTarget();
+
   @override
   void dispose() {
     _selection.dispose();
     super.dispose();
+  }
+
+  void _findTarget(PointerDownEvent event) {
+    _target = const GaiaMarkdownTarget();
+    if (event.buttons != kSecondaryButton) return;
+    final hit = BoxHitTestResult();
+    (context.findRenderObject()! as RenderBox).hitTest(
+      hit,
+      position: event.localPosition,
+    );
+    Uri? link;
+    String? table;
+    String? code;
+    int? headingLine;
+    String? section;
+    // From the innermost out.
+    for (final entry in hit.path) {
+      switch (entry.target) {
+        case TextSpan(recognizer: _LinkTap(:final target)):
+          link = target;
+        case RenderMetaData(metaData: final md.Element node):
+          switch (node.tag) {
+            case 'table':
+              table = _tableText(node);
+            case 'pre':
+              code = _codeText(node);
+            default:
+              headingLine = _headingLine(node);
+          }
+        case RenderMetaData(metaData: final int block) when headingLine != null:
+          section = _section(
+            gaiaMarkdownBlocks(widget.text),
+            block,
+            headingLine,
+          );
+      }
+    }
+    _target = GaiaMarkdownTarget(
+      link: link,
+      section: section,
+      table: table,
+      code: code,
+    );
+  }
+
+  /// The same function every build, so a streaming reply doesn't rebuild its
+  /// open menu.
+  Widget _contextMenu(BuildContext context, SelectableRegionState state) {
+    final target = _target._withSelected(
+      _selection.getSelectedContent()?.plainText,
+    );
+    if (widget.contextMenuBuilder case final builder?) {
+      return builder(context, state, target);
+    }
+    return AdaptiveTextSelectionToolbar.buttonItems(
+      anchors: state.contextMenuAnchors,
+      buttonItems: [
+        for (final action in target.actions)
+          ContextMenuButtonItem(
+            label: action.label,
+            onPressed: () {
+              action.onPressed();
+              state.hideToolbar();
+            },
+          ),
+        ...state.contextMenuButtonItems,
+      ],
+    );
   }
 
   @override
@@ -95,26 +173,109 @@ class _GaiaMarkdownState extends State<GaiaMarkdown> {
               onCheck: widget.onCheck,
             );
       built[source] ??= block;
-      blocks.add(block);
+      // Its place, for a right-click: the same block can be in two.
+      blocks.add(MetaData(metaData: i, child: block));
       if (count != null) firstTask += count;
     }
     _built = built;
     _tasks = tasks;
-    return SelectionArea(
-      contextMenuBuilder:
-          widget.contextMenuBuilder ??
-          (context, state) => AdaptiveTextSelectionToolbar.selectableRegion(
-            selectableRegionState: state,
+    return Listener(
+      // The menu opens from the blank space beside a text too.
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: _findTarget,
+      child: SelectionArea(
+        contextMenuBuilder: _contextMenu,
+        child: SelectionContainer(
+          delegate: _selection,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: _spaced(blocks, _blockGap),
           ),
-      child: SelectionContainer(
-        delegate: _selection,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: _spaced(blocks, _blockGap),
         ),
       ),
     );
   }
+}
+
+/// What in a [GaiaMarkdown] was right-clicked; null for each it wasn't.
+class GaiaMarkdownTarget {
+  const GaiaMarkdownTarget({
+    this.link,
+    this.section,
+    this.table,
+    this.code,
+    this.selected,
+  });
+
+  final Uri? link;
+
+  /// From the heading to the next of its level or above, as written.
+  final String? section;
+
+  /// Tab-separated, as a spreadsheet pastes into cells.
+  final String? table;
+
+  /// The code block's.
+  final String? code;
+
+  /// The text selected when the menu opened.
+  final String? selected;
+
+  GaiaMarkdownTarget _withSelected(String? selected) => GaiaMarkdownTarget(
+    link: link,
+    section: section,
+    table: table,
+    code: code,
+    selected: selected == null || selected.trim().isEmpty ? null : selected,
+  );
+
+  /// This in a message of [text]: without a section that's all of it, which
+  /// the message's own actions are for.
+  GaiaMarkdownTarget inMessage(String text) =>
+      section != null && section == gaiaMarkdownBlocks(text.trim()).join('\n\n')
+      ? GaiaMarkdownTarget(
+          link: link,
+          table: table,
+          code: code,
+          selected: selected,
+        )
+      : this;
+
+  /// What its menu offers for it.
+  List<({String label, IconData icon, VoidCallback onPressed})> get actions => [
+    if (link case final link? when link.scheme == 'file') ...[
+      (
+        label: 'Copy path',
+        icon: Icons.link,
+        onPressed: () => _copy(link.toFilePath(windows: true)),
+      ),
+      // Clicking a folder opens it.
+      if (!FileSystemEntity.isDirectorySync(link.toFilePath(windows: true)))
+        (
+          label: 'Show in folder',
+          icon: Icons.folder_open,
+          onPressed: () => unawaited(_showInFolder(link)),
+        ),
+    ] else if (link case final link?)
+      (label: 'Copy link', icon: Icons.link, onPressed: () => _copy('$link')),
+    if (section case final section?)
+      (
+        label: 'Copy section',
+        icon: Icons.segment,
+        onPressed: () => _copy(section),
+      ),
+    if (table case final table?)
+      (
+        label: 'Copy table',
+        icon: Icons.table_chart_outlined,
+        onPressed: () => _copy(table),
+      ),
+    if (code case final code?)
+      (label: 'Copy code', icon: Icons.code, onPressed: () => _copy(code)),
+  ];
+
+  static void _copy(String text) =>
+      unawaited(Clipboard.setData(ClipboardData(text: text)));
 }
 
 /// [child]'s texts selectable as one, a drag running from row to row, copied
@@ -233,6 +394,109 @@ bool _fenceClose(String line, String fence) {
       trimmed.replaceAll(fence[0], '').trim().isEmpty;
 }
 
+/// The section of the heading at [line] of [blocks]' [block]: to the next of
+/// its level or above.
+String _section(List<String> blocks, int block, int line) {
+  int? level;
+  final parts = <String>[];
+  for (var i = block; i < blocks.length; i++) {
+    final from = i == block ? line : 0;
+    int? end;
+    for (final node in _BlockState._parse(blocks[i])) {
+      if (node is! md.Element) continue;
+      final at = _headingLine(node);
+      if (at == null || at < from) continue;
+      final its = int.parse(node.tag.substring(1));
+      if (level == null) {
+        level = its;
+      } else if (its <= level) {
+        end = at;
+        break;
+      }
+    }
+    final lines = const LineSplitter().convert(blocks[i]);
+    final part = lines.sublist(from, end).join('\n').trimRight();
+    if (part.isNotEmpty) parts.add(part);
+    if (end != null) break;
+  }
+  return parts.join('\n\n');
+}
+
+/// The line of its block [node] starts on; null if it isn't a heading.
+int? _headingLine(md.Element node) =>
+    int.tryParse(node.attributes[_lineAttribute] ?? '');
+
+const _lineAttribute = 'data-line';
+
+/// Headings with the line they start on, which the parser doesn't keep.
+class _HeadingSyntax extends md.HeaderSyntax {
+  const _HeadingSyntax();
+
+  @override
+  md.Node parse(md.BlockParser parser) {
+    final line = parser.lines.indexOf(parser.current);
+    return (super.parse(parser) as md.Element)
+      ..attributes[_lineAttribute] = '$line';
+  }
+}
+
+class _UnderlinedHeadingSyntax extends md.SetextHeaderSyntax {
+  const _UnderlinedHeadingSyntax();
+
+  @override
+  md.Node? parse(md.BlockParser parser) {
+    final line = parser.lines.indexOf(parser.linesToConsume.first);
+    final node = super.parse(parser);
+    if (node is md.Element) node.attributes[_lineAttribute] = '$line';
+    return node;
+  }
+}
+
+/// GitHub's, with our headings where the parser's own would come: after its
+/// tables and lists.
+final _extensions = md.ExtensionSet([
+  ...md.ExtensionSet.gitHubFlavored.blockSyntaxes,
+  const _UnderlinedHeadingSyntax(),
+  const _HeadingSyntax(),
+], md.ExtensionSet.gitHubFlavored.inlineSyntaxes);
+
+/// [table]'s rows a line each, its cells tab-separated; one a spreadsheet
+/// would split or unquote is quoted.
+String _tableText(md.Element table) => [
+  for (final section in table.children ?? const <md.Node>[])
+    if (section is md.Element)
+      for (final row in section.children ?? const <md.Node>[])
+        if (row is md.Element)
+          [
+            for (final cell in row.children ?? const <md.Node>[])
+              _cellText(cell),
+          ].join('\t'),
+].join('\n');
+
+String _cellText(md.Node cell) {
+  final text = _shownText(cell).trim();
+  return text.startsWith('"') || text.contains(RegExp('[\t\n]'))
+      ? '"${text.replaceAll('"', '""')}"'
+      : text;
+}
+
+/// [node]'s text as a selection copies it: an equation as written, an image
+/// its alt text.
+String _shownText(md.Node node) => switch (node) {
+  md.Element(tag: 'math') => node.attributes['source']!,
+  md.Element(tag: 'img') => node.attributes['alt'] ?? '',
+  md.Element(tag: 'br') => '\n',
+  md.Element(:final children) => (children ?? const []).map(_shownText).join(),
+  _ => node.textContent,
+};
+
+/// A code block's code, without the newline the parser keeps before the
+/// closing fence.
+String _codeText(md.Element pre) {
+  final text = pre.textContent;
+  return text.endsWith('\n') ? text.substring(0, text.length - 1) : text;
+}
+
 /// Joins what's selected in each of its texts with a line break, where
 /// [SelectionArea] runs paragraphs together.
 ///
@@ -240,6 +504,19 @@ bool _fenceClose(String line, String fence) {
 /// out: the screen order it would otherwise sort by needs every text laid
 /// out, which a reply streaming while kept alive out of view isn't.
 class _LineSelection extends StaticSelectionContainerDelegate {
+  _LineSelection() {
+    addListener(SchedulerBinding.instance.scheduleFrame);
+  }
+
+  /// Containers in each other register one after a frame each, which none of
+  /// them asks for: a still chat's table couldn't be selected or right-clicked
+  /// until something else drew one.
+  @override
+  void add(Selectable selectable) {
+    super.add(selectable);
+    SchedulerBinding.instance.scheduleFrame();
+  }
+
   @override
   Comparator<Selectable> get compareOrder => (a, b) {
     // Each text registers through a SelectionContainer of its own, whose
@@ -326,6 +603,81 @@ class _LineSelection extends StaticSelectionContainerDelegate {
 
 final _trailingBreaks = RegExp(r'[\r\n]+$');
 
+/// A table's cell, for [_CellSelection] to find where a text is.
+class _Cell extends StatelessWidget {
+  const _Cell({required this.row, required this.column, required this.child});
+
+  final int row;
+  final int column;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+/// A table whose selection copies by [_CellSelection]. Inside its scrollable,
+/// which would run the cells together.
+class _SelectableCells extends StatefulWidget {
+  const _SelectableCells({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_SelectableCells> createState() => _SelectableCellsState();
+}
+
+class _SelectableCellsState extends State<_SelectableCells> {
+  final _selection = _CellSelection();
+
+  @override
+  void dispose() {
+    _selection.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      SelectionContainer(delegate: _selection, child: widget.child);
+}
+
+/// Joins what's selected in each row's cells with tabs, and the rows with
+/// line breaks. Not quoted as [_tableText] is: it's as likely pasted as text.
+class _CellSelection extends _LineSelection {
+  @override
+  SelectedContent? getSelectedContent() {
+    final cells = <(int, int), String>{};
+    for (final selectable in selectables) {
+      final text = selectable.getSelectedContent()?.plainText ?? '';
+      if (text.isEmpty) continue;
+      final cell = (selectable as State).context
+          .findAncestorWidgetOfExactType<_Cell>()!;
+      cells[(cell.row, cell.column)] = text;
+    }
+    if (cells.isEmpty) return null;
+    if (cells.length == 1) {
+      return SelectedContent(plainText: cells.values.single);
+    }
+    final rows = cells.keys.map((at) => at.$1);
+    final columns = cells.keys.map((at) => at.$2);
+    return SelectedContent(
+      plainText: [
+        for (var row = rows.reduce(min); row <= rows.reduce(max); row++)
+          [
+            // From the same column in each row, so they stay lined up.
+            for (
+              var column = columns.reduce(min);
+              column <= columns.reduce(max);
+              column++
+            )
+              (cells[(row, column)] ?? '').trim().replaceAll(_breaks, ' '),
+          ].join('\t'),
+      ].join('\n'),
+    );
+  }
+}
+
+final _breaks = RegExp(r'[\r\n]+');
+
 /// One top-level block, parsed once for its [source].
 class _Block extends StatefulWidget {
   const _Block({
@@ -359,14 +711,14 @@ class _BlockState extends State<_Block> {
   }
 
   static List<md.Node> _parse(String source) => md.Document(
-    extensionSet: md.ExtensionSet.gitHubFlavored,
+    extensionSet: _extensions,
     blockSyntaxes: const [_DisplayMathSyntax()],
     inlineSyntaxes: [_MathSyntax()],
     encodeHtml: false,
   ).parse(source);
 
   /// A link's, by its target, kept for the block's life.
-  final _taps = <String, TapGestureRecognizer>{};
+  final _taps = <String, _LinkTap>{};
 
   @override
   void dispose() {
@@ -425,12 +777,11 @@ class _BlockState extends State<_Block> {
       }
       widgets.add(switch (node.tag) {
         'p' => _paragraph(context, node.children ?? const [], style),
-        'h1' ||
-        'h2' ||
-        'h3' ||
-        'h4' ||
-        'h5' ||
-        'h6' => _heading(context, node, style),
+        'h1' || 'h2' || 'h3' || 'h4' || 'h5' || 'h6' => MetaData(
+          // One in a list or quote has no section of its own.
+          metaData: _nodes.contains(node) ? node : null,
+          child: _heading(context, node, style),
+        ),
         'ul' || 'ol' => _list(context, node, style, depth),
         'blockquote' => Container(
           padding: const EdgeInsets.only(left: 10),
@@ -455,9 +806,14 @@ class _BlockState extends State<_Block> {
             ),
           ),
         ),
-        'pre' => _codeBlock(node),
+        'pre' => MetaData(metaData: node, child: _codeBlock(node)),
         'hr' => Divider(height: 1, color: theme.colorScheme.outlineVariant),
-        'table' => _table(context, node, style),
+        'table' => MetaData(
+          metaData: node,
+          // Between its cells' texts too.
+          behavior: HitTestBehavior.opaque,
+          child: _table(context, node, style),
+        ),
         _ => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: _spaced(
@@ -651,10 +1007,7 @@ class _BlockState extends State<_Block> {
     final language = code is md.Element
         ? code.attributes['class']?.replaceFirst('language-', '')
         : null;
-    // The parser keeps the newline before the closing fence.
-    var text = pre.textContent;
-    if (text.endsWith('\n')) text = text.substring(0, text.length - 1);
-    return GaiaCodeBlock(code: text, language: language);
+    return GaiaCodeBlock(code: _codeText(pre), language: language);
   }
 
   Widget _list(
@@ -740,27 +1093,31 @@ class _BlockState extends State<_Block> {
         rows.add(
           TableRow(
             children: [
-              for (final cell in cells)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  child: Text.rich(
-                    TextSpan(
-                      children: _spans(
-                        context,
-                        cell.children ?? const [],
-                        cell.tag == 'th'
-                            ? style.copyWith(fontWeight: FontWeight.w600)
-                            : style,
-                      ),
+              for (final (column, cell) in cells.indexed)
+                _Cell(
+                  row: rows.length,
+                  column: column,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
                     ),
-                    textAlign: switch (cell.attributes['align']) {
-                      'center' => TextAlign.center,
-                      'right' => TextAlign.right,
-                      _ => TextAlign.left,
-                    },
+                    child: Text.rich(
+                      TextSpan(
+                        children: _spans(
+                          context,
+                          cell.children ?? const [],
+                          cell.tag == 'th'
+                              ? style.copyWith(fontWeight: FontWeight.w600)
+                              : style,
+                        ),
+                      ),
+                      textAlign: switch (cell.attributes['align']) {
+                        'center' => TextAlign.center,
+                        'right' => TextAlign.right,
+                        _ => TextAlign.left,
+                      },
+                    ),
                   ),
                 ),
             ],
@@ -770,24 +1127,28 @@ class _BlockState extends State<_Block> {
     }
     // A row the parser left short would fail the table.
     final columns = rows.fold(0, (most, row) => max(most, row.children.length));
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Table(
-        defaultColumnWidth: const MinColumnWidth(
-          IntrinsicColumnWidth(),
-          FixedColumnWidth(320),
-        ),
-        border: TableBorder.all(color: outline),
-        children: [
-          for (final row in rows)
-            TableRow(
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: _TableFit(
+          room: constraints.maxWidth,
+          child: _SelectableCells(
+            child: Table(
+              defaultColumnWidth: const _TableColumnWidth(),
+              border: TableBorder.all(color: outline),
               children: [
-                ...row.children,
-                for (var i = row.children.length; i < columns; i++)
-                  const SizedBox.shrink(),
+                for (final row in rows)
+                  TableRow(
+                    children: [
+                      ...row.children,
+                      for (var i = row.children.length; i < columns; i++)
+                        const SizedBox.shrink(),
+                    ],
+                  ),
               ],
             ),
-        ],
+          ),
+        ),
       ),
     );
   }
@@ -991,10 +1352,8 @@ class _BlockState extends State<_Block> {
     return style.copyWith(color: color, fontWeight: FontWeight.w500);
   }
 
-  TapGestureRecognizer _tap(Uri target) => _taps.putIfAbsent(
-    '$target',
-    () => TapGestureRecognizer()..onTap = () => unawaited(_follow(target)),
-  );
+  _LinkTap _tap(Uri target) =>
+      _taps.putIfAbsent('$target', () => _LinkTap(target));
 
   static const _blockTags = {
     'p',
@@ -1227,6 +1586,55 @@ class _RenderMeasuredMath extends RenderProxyBox {
   }
 }
 
+/// A table's column: as wide as its content, which a table short of room
+/// narrows to no less than 320.
+class _TableColumnWidth extends IntrinsicColumnWidth {
+  const _TableColumnWidth();
+
+  @override
+  double minIntrinsicWidth(Iterable<RenderBox> cells, double containerWidth) =>
+      min(maxIntrinsicWidth(cells, containerWidth), 320);
+}
+
+/// Keeps a table in a sideways scrollable within the [room] there, unless
+/// its columns at their narrowest need more, which then scrolls.
+class _TableFit extends SingleChildRenderObjectWidget {
+  const _TableFit({required this.room, required super.child});
+
+  final double room;
+
+  @override
+  _RenderTableFit createRenderObject(BuildContext context) =>
+      _RenderTableFit(room);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderTableFit renderObject) =>
+      renderObject.room = room;
+}
+
+class _RenderTableFit extends RenderProxyBox {
+  _RenderTableFit(this._room);
+
+  double _room;
+  set room(double value) {
+    if (value == _room) return;
+    _room = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final table = child!;
+    table.layout(
+      BoxConstraints(
+        maxWidth: max(_room, table.getMinIntrinsicWidth(double.infinity)),
+      ),
+      parentUsesSize: true,
+    );
+    size = table.size;
+  }
+}
+
 /// The baseline of the [_MeasuredMath] inside its scrollable, which keeps
 /// its child's to itself; scrolling sideways doesn't move it. Also what a
 /// dry layout gets, as the math can't answer one.
@@ -1376,6 +1784,21 @@ class _RenderMathSelectable extends RenderProxyBox
 
   void _updateGeometry() {
     final bounds = Offset.zero & size;
+    // As a right-click leaves it: without a point, its menu wouldn't open.
+    if (_start != null && _start == _end) {
+      final point = SelectionPoint(
+        localPosition: bounds.bottomLeft,
+        lineHeight: bounds.height,
+        handleType: TextSelectionHandleType.collapsed,
+      );
+      _geometry.value = SelectionGeometry(
+        status: SelectionStatus.collapsed,
+        hasContent: true,
+        startSelectionPoint: point,
+        endSelectionPoint: point,
+      );
+      return;
+    }
     if (_start == null ||
         _end == null ||
         bounds.intersect(Rect.fromPoints(_start!, _end!)).isEmpty) {
@@ -1477,12 +1900,14 @@ class _RenderMathSelectable extends RenderProxyBox
     return forward ? SelectionResult.next : SelectionResult.previous;
   }
 
-  @override
-  SelectedContent? getSelectedContent() =>
-      value.hasSelection ? SelectedContent(plainText: source) : null;
+  bool get _selected => value.status == SelectionStatus.uncollapsed;
 
   @override
-  SelectedContentRange? getSelection() => value.hasSelection
+  SelectedContent? getSelectedContent() =>
+      _selected ? SelectedContent(plainText: source) : null;
+
+  @override
+  SelectedContentRange? getSelection() => _selected
       ? const SelectedContentRange(startOffset: 0, endOffset: 1)
       : null;
 
@@ -1502,7 +1927,7 @@ class _RenderMathSelectable extends RenderProxyBox
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    if (value.hasSelection) {
+    if (_selected) {
       context.canvas.drawRect(offset & size, Paint()..color = _selectionColor);
     }
     super.paint(context, offset);
@@ -1536,12 +1961,25 @@ final _trailingPunctuation = RegExp(r'''[.,;:!?)\]}'"]+$''');
 /// A `:12` or `:12:5` after a path, as tools cite a line.
 final _lineSuffix = RegExp(r':\d+(?::\d+)?$');
 
+/// A link's click, which a right-click reads its [target] from.
+class _LinkTap extends TapGestureRecognizer {
+  _LinkTap(this.target) {
+    onTap = () => unawaited(_follow(target));
+  }
+
+  final Uri target;
+}
+
 /// Opens [target], or shows it in Explorer if [gaiaOpensDirectly] says no.
 Future<void> _follow(Uri target) async {
   if (gaiaOpensDirectly(target)) {
     await launchUrl(target, mode: LaunchMode.externalApplication);
     return;
   }
+  await _showInFolder(target);
+}
+
+Future<void> _showInFolder(Uri target) async {
   // Separate arguments: Dart quotes one with a space whole, which Explorer
   // can't parse.
   await Process.run('explorer', ['/select,', target.toFilePath(windows: true)]);

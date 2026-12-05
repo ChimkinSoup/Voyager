@@ -295,6 +295,70 @@ void main() {
   );
 
   testWidgets(
+    "particles drift past the text's edge, over a button beside it",
+    (tester) async {
+      await loadRealFonts(tester);
+      text = TextEditingController();
+      final focus = FocusNode();
+      addTearDown(text.dispose);
+      addTearDown(focus.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: VoyagerTheme.dark(),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 360,
+                child: RepaintBoundary(
+                  key: boundary,
+                  child: GaiaVanish(
+                    key: vanish,
+                    controller: text,
+                    builder: (context, vanishing) => GaiaTextField(
+                      controller: text,
+                      focusNode: focus,
+                      minLines: vanishing ? null : 1,
+                      maxLines: vanishing ? null : 8,
+                      expands: vanishing,
+                      leading: const SizedBox.square(dimension: 40),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final blank = await snapshot(tester);
+      final left = tester.getRect(find.byType(EditableText)).left.floor();
+      text.text = 'HHHHHHHH';
+      await tester.pump();
+
+      send();
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      // One line, so the field keeps its size throughout.
+      var drifted = 0;
+      for (var frame = 0; frame < 60; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        final now = await snapshot(tester);
+        expect(now.length, blank.length);
+        for (var y = 8; y < now.length ~/ (360 * 4) - 8; y++) {
+          for (var x = 8; x < left - 5; x++) {
+            final i = (y * 360 + x) * 4;
+            if ((now[i] - blank[i]).abs() > 8) drifted++;
+          }
+        }
+      }
+      expect(drifted, greaterThan(0));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
     'without a controller, what was built dissolves and closes away',
     (tester) async {
       final images = GlobalKey<GaiaVanishState>();
@@ -345,23 +409,34 @@ void main() {
       expect(tester.getSize(find.byType(GaiaVanish)).height, 56);
       expect(differing(before, await snapshot(tester)), 0);
 
-      // It holds its height until the last particle has gone sideways.
+      // It holds its height until most of its last particles have faded, but
+      // not for the slowest of them to go.
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 200)),
       );
-      var closed = false;
+      var sinceSwept = 0;
+      int? closingAt;
       while (overlay().evaluate().isNotEmpty) {
         await tester.pump(const Duration(milliseconds: 16));
+        if (images.currentState!.sweep == null) sinceSwept += 16;
         final height = tester.getSize(find.byType(GaiaVanish)).height;
-        if (height < 56 && !closed) {
-          closed = true;
+        if (height < 56 && closingAt == null) {
+          closingAt = sinceSwept;
           final pixels = await snapshot(tester);
-          for (var i = 0; i < pixels.length; i += 4) {
-            expect(pixels[i + 3], 0, reason: 'a particle as it closes');
+          var strong = 0;
+          for (var i = 3; i < pixels.length; i += 4) {
+            if (pixels[i] > 160) strong++;
           }
+          // A tenth of the 9408 pixels the three squares had.
+          expect(
+            strong,
+            lessThan(941),
+            reason: 'bright particles as it closes',
+          );
         }
       }
-      expect(closed, isTrue);
+      expect(closingAt, inInclusiveRange(150, 300));
+      expect(sinceSwept, lessThan(650));
       expect(tester.getSize(find.byType(GaiaVanish)).height, 0);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
@@ -466,6 +541,99 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
+
+  for (final typing in [false, true]) {
+    testWidgets(
+      typing
+          ? 'typing as they vanish together, the images still close'
+          : 'vanishing together, they close as one',
+      (tester) async {
+        await loadRealFonts(tester);
+        final images = GlobalKey<GaiaVanishState>();
+        text = TextEditingController(text: 'one\ntwo\nthree\nfour');
+        addTearDown(text.dispose);
+        var drafted = true;
+        late StateSetter setOuter;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: VoyagerTheme.dark(),
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomLeft,
+                child: SizedBox(
+                  width: 360,
+                  child: StatefulBuilder(
+                    builder: (context, setState) {
+                      setOuter = setState;
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          GaiaVanish(
+                            key: images,
+                            refilled: drafted,
+                            builder: (context, _) => drafted
+                                ? Container(
+                                    height: 80,
+                                    color: const Color(0xFFE39A5B),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                          GaiaVanish(
+                            key: vanish,
+                            controller: text,
+                            builder: (context, vanishing) => TextField(
+                              controller: text,
+                              minLines: vanishing ? null : 1,
+                              maxLines: vanishing ? null : 8,
+                              expands: vanishing,
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        double height(int at) =>
+            tester.getSize(find.byType(GaiaVanish).at(at)).height;
+        final tall = height(1);
+
+        GaiaVanishState.vanishTogether([
+          images.currentState!,
+          vanish.currentState!,
+        ]);
+        text.clear();
+        setOuter(() => drafted = false);
+        await tester.pump();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 200)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+        if (typing) text.text = 'n';
+        var moved = 0;
+        for (var frame = 0; frame < 150; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          if (typing || height(0) == 80 || height(0) == 0) continue;
+          // As far through closing as each other.
+          moved++;
+          final oneLine = tall - 3 * _lineHeight(tester);
+          expect(
+            (tall - height(1)) / (tall - oneLine),
+            closeTo((80 - height(0)) / 80, 0.01),
+          );
+        }
+        if (!typing) expect(moved, greaterThan(10));
+        expect(height(0), 0);
+        expect(height(1), lessThan(tall));
+        expect(overlay(), findsNothing);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+  }
 
   testWidgets(
     'behind the sweep, no column of a solid snapshot thins into a seam',
@@ -605,3 +773,8 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 }
+
+double _lineHeight(WidgetTester tester) => tester
+    .state<EditableTextState>(find.byType(EditableText))
+    .renderEditable
+    .preferredLineHeight;

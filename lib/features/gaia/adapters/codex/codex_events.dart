@@ -194,5 +194,6 @@ List<GaiaAgentEvent> gaiaEventsOf(CodexEvent event) => switch (event) {
   CodexTool(:final name, :final detail, :final failure) => [
     GaiaToolUse(name, detail: detail, failure: failure),
   ],
-  CodexThreadStarted() || CodexTurnEnded() || CodexIgnored() => const [],
+  CodexThreadStarted(:final threadId) => [GaiaSessionStarted(threadId)],
+  CodexTurnEnded() || CodexIgnored() => const [],
 };

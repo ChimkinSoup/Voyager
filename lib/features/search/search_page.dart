@@ -713,19 +713,23 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     }
     // Always under the Column, the count or not: moving the list in and out
     // of it as a query is typed or cleared would remount it.
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        if (query.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(right: 16, bottom: 4),
-            child: Text(
-              count == 1 ? '1 match' : '$count matches',
-              style: theme.textTheme.labelSmall?.copyWith(color: muted),
+    return LayoutBuilder(
+      builder: (context, constraints) => Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          // Not when the keyboard leaves the results only a strip, as in
+          // landscape, where the line overflowed it (BUG-624).
+          if (query.isNotEmpty && constraints.maxHeight >= 64)
+            Padding(
+              padding: const EdgeInsets.only(right: 16, bottom: 4),
+              child: Text(
+                count == 1 ? '1 match' : '$count matches',
+                style: theme.textTheme.labelSmall?.copyWith(color: muted),
+              ),
             ),
-          ),
-        Expanded(child: list()),
-      ],
+          Expanded(child: list()),
+        ],
+      ),
     );
   }
 

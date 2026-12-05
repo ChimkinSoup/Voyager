@@ -360,25 +360,34 @@ class _ContextualPopoverRoute<T> extends PopupRoute<T>
       curve: reduced ? Curves.easeOut : VoyagerSpring.drawerCurve,
     );
     return capturedThemes.wrap(
-      CustomSingleChildLayout(
-        delegate: _PopoverLayoutDelegate(
-          targetRect: targetRect,
-          width: width,
-          height: height,
+      // Laid out in the room above the keyboard, so a popover with a field
+      // being typed in shrinks there and its scroll view can bring the field
+      // into view, rather than keeping its height behind the keyboard
+      // (BUG-629).
+      Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
-        child: FadeTransition(
-          opacity: animation,
-          child: reduced
-              ? popover
-              : ScaleTransition(
-                  // Anchored toward the trigger's corner (the layout delegate
-                  // places the popover left-aligned with targetRect) rather
-                  // than scaling from center, so it visually grows out of
-                  // what opened it.
-                  scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
-                  alignment: Alignment.topLeft,
-                  child: popover,
-                ),
+        child: CustomSingleChildLayout(
+          delegate: _PopoverLayoutDelegate(
+            targetRect: targetRect,
+            width: width,
+            height: height,
+          ),
+          child: FadeTransition(
+            opacity: animation,
+            child: reduced
+                ? popover
+                : ScaleTransition(
+                    // Anchored toward the trigger's corner (the layout
+                    // delegate places the popover left-aligned with
+                    // targetRect) rather than scaling from center, so it
+                    // visually grows out of what opened it.
+                    scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
+                    alignment: Alignment.topLeft,
+                    child: popover,
+                  ),
+          ),
         ),
       ),
     );

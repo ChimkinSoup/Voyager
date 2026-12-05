@@ -80,8 +80,8 @@ class GaiaTextField extends StatefulWidget {
   /// In place of [gaiaFieldFill].
   final Color? fill;
 
-  /// Whether it draws its own aurora edge; off inside a box that draws one
-  /// round more than the field.
+  /// Whether it draws its own fill and aurora edge; off inside a box that
+  /// draws them round more than the field.
   final bool edge;
 
   @override
@@ -445,6 +445,7 @@ class _GaiaTextFieldState extends State<GaiaTextField>
           ),
       ],
     );
+    if (!widget.edge) return row;
     // Room its glow spreads into.
     return Padding(
       padding: const EdgeInsets.all(2),
@@ -454,9 +455,7 @@ class _GaiaTextFieldState extends State<GaiaTextField>
           color: widget.fill ?? gaiaFieldFill,
           borderRadius: BorderRadius.circular(GaiaRadius.row),
         ),
-        child: widget.edge
-            ? GaiaAuroraEdge(focusNode: widget.focusNode, child: row)
-            : row,
+        child: GaiaAuroraEdge(focusNode: widget.focusNode, child: row),
       ),
     );
   }

@@ -9,11 +9,14 @@ import 'package:flutter/material.dart';
 import 'package:voyager/features/gaia/companion/gaia_app.dart';
 import 'package:voyager/features/gaia/companion/gaia_btw.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
+import 'package:voyager/features/gaia/companion/gaia_composer_box.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
+import 'package:voyager/features/gaia/companion/gaia_file_card.dart';
 import 'package:voyager/features/gaia/companion/gaia_markdown.dart';
 import 'package:voyager/features/gaia/companion/gaia_notch.dart';
 import 'package:voyager/features/gaia/companion/gaia_steady_list.dart';
 import 'package:voyager/features/gaia/companion/gaia_text_field.dart';
+import 'package:voyager/features/gaia/companion/gaia_window.dart';
 import 'package:voyager/features/gaia/gaia_text_settings.dart';
 
 import 'fakes/gaia_fakes.dart';
@@ -131,12 +134,67 @@ void main() {
   String answerShown(WidgetTester tester) =>
       tester.widget<GaiaMarkdown>(find.byType(GaiaMarkdown).last).text;
 
+  testWidgets('the settings panel covers what floats over the chat', (
+    tester,
+  ) async {
+    final controller = await pump(tester);
+    Future<void> openPanel() async {
+      await tester.runAsync(() => controller.openPanel());
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    await tester.tap(find.text('2 btws'));
+    await tester.pumpAndSettle();
+    final dock = find.text('Newer question?');
+    expect(dock.hitTestable(), findsWidgets);
+    await openPanel();
+    expect(dock.hitTestable(), findsNothing);
+    controller.closePanel();
+    await tester.pump(const Duration(seconds: 1));
+
+    // Open in a floater, the palette is still open in the Gaia window the
+    // panel brings up.
+    await tester.runAsync(() => controller.onHotkey('large'));
+    controller.draft.text = '/';
+    controller.draft.selection = const TextSelection.collapsed(offset: 1);
+    await tester.pump(const Duration(seconds: 1));
+    final row = find.descendant(
+      of: find.byType(GaiaPalette),
+      matching: find.textContaining('/', findRichText: true),
+    );
+    expect(row.hitTestable(), findsWidgets);
+    await openPanel();
+    expect(controller.layout, GaiaMode.window);
+    expect(row.hitTestable(), findsNothing);
+
+    // Kept underneath, for when it closes.
+    controller.closePanel();
+    await tester.pump(const Duration(seconds: 1));
+    expect(row.hitTestable(), findsWidgets);
+  });
+
+  testWidgets('a right-click menu closes as the settings panel opens', (
+    tester,
+  ) async {
+    final controller = await pump(tester);
+    await tester.tap(
+      find.text('Parser').first,
+      buttons: kSecondaryButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(GaiaMenu), findsOneWidget);
+    await tester.runAsync(() => controller.openPanel());
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(GaiaMenu), findsNothing);
+  });
+
   testWidgets('the chip opens them at the newest; the keys move and clear', (
     tester,
   ) async {
     await pump(tester);
     expect(find.text('2 btws'), findsOneWidget);
-    final field = tester.getRect(find.byType(GaiaTextField));
+    final field = tester.getRect(find.byType(GaiaComposerBox));
 
     await tester.tap(find.text('2 btws'));
     await tester.pumpAndSettle();
@@ -146,7 +204,7 @@ void main() {
     // Floating on the field's top edge, as wide as it, with nothing pushed
     // up and no dialog over the chat; its clear is Gaia's.
     expect(find.byType(ModalBarrier), findsOneWidget);
-    expect(tester.getRect(find.byType(GaiaTextField)), field);
+    expect(tester.getRect(find.byType(GaiaComposerBox)), field);
     final dock = tester.getRect(find.byType(GaiaBtwDock));
     expect(dock.bottom, field.top);
     expect(dock.left, field.left);
@@ -396,12 +454,12 @@ void main() {
       'as it clears the field without them', (tester) async {
     await pump(tester, btws: [], messages: chat);
     await tester.pumpAndSettle();
-    final field = tester.getRect(find.byType(GaiaTextField));
+    final field = tester.getRect(find.byType(GaiaComposerBox));
     final bare = field.top - lastLine(tester).bottom;
 
     await pump(tester, messages: chat);
     await tester.pumpAndSettle();
-    expect(tester.getRect(find.byType(GaiaTextField)), field);
+    expect(tester.getRect(find.byType(GaiaComposerBox)), field);
     // As far under the top chip as under the field without it.
     final chip = tester.getRect(find.byType(GaiaBtwChip));
     expect(chip.top - lastLine(tester).bottom, closeTo(bare, 0.5));
@@ -413,7 +471,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.drag(find.byType(GaiaSteadyList), const Offset(0, 300));
     await tester.pumpAndSettle();
-    final field = tester.getRect(find.byType(GaiaTextField));
+    final field = tester.getRect(find.byType(GaiaComposerBox));
     final chip = tester.getRect(find.text('2 btws'));
     // The list runs on down to the field, under the chips.
     expect(
@@ -433,6 +491,103 @@ void main() {
     expect(answerShown(tester), 'Newer answer.');
   });
 
+  testWidgets("the draft's attachments and context are in the composer's box, "
+      'under the btw chip', (tester) async {
+    final controller = await pump(tester, messages: chat);
+    await tester.pumpAndSettle();
+    final bare = tester.getRect(find.byType(GaiaComposerBox));
+    await controller.attachPaths(['C:/notes.txt']);
+    controller.attachMessage(chat.first);
+    await tester.pumpAndSettle();
+
+    final box = tester.getRect(find.byType(GaiaComposerBox));
+    final file = tester.getRect(find.byType(GaiaFileCard));
+    final quote = tester.getRect(
+      find.descendant(
+        of: find.byType(GaiaComposerBox),
+        matching: find.byIcon(Icons.format_quote),
+      ),
+    );
+    final text = tester.getRect(find.byType(GaiaTextField));
+    expect(box.bottom, bare.bottom);
+    expect(tester.getRect(find.byType(GaiaBtwChip)).bottom, box.top - 8);
+    expect(file.top, greaterThan(box.top));
+    expect(quote.top, greaterThan(file.bottom));
+    expect(text.top, greaterThan(quote.bottom));
+    // The file's name stops short of its close button.
+    expect(
+      tester.getRect(find.text('notes.txt')).right,
+      lessThan(
+        tester
+            .getRect(
+              find.descendant(
+                of: find.byType(GaiaFileCard),
+                matching: find.byType(GaiaButton),
+              ),
+            )
+            .left,
+      ),
+    );
+
+    // Part of the field: a click between them goes to the text, and taking
+    // one off leaves it there.
+    bool focused() => tester
+        .state<EditableTextState>(
+          find.descendant(
+            of: find.byType(GaiaComposerBox),
+            matching: find.byType(EditableText),
+          ),
+        )
+        .widget
+        .focusNode
+        .hasFocus;
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    expect(focused(), isFalse);
+    await tester.tapAt(Offset(box.right - 20, file.center.dy));
+    await tester.pump();
+    expect(focused(), isTrue);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(GaiaFileCard),
+        matching: find.byType(GaiaButton),
+      ),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(controller.draftFiles, isEmpty);
+    expect(focused(), isTrue);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('many attachments scroll in a small window', (tester) async {
+    final controller = await pump(
+      tester,
+      messages: chat,
+      size: const Size(420, 480),
+    );
+    await controller.attachPaths([for (var i = 0; i < 12; i++) 'C:/f$i.txt']);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final box = tester.getRect(find.byType(GaiaComposerBox));
+    expect(box.height, lessThan(300));
+    expect(
+      tester.getRect(find.byType(GaiaFileCard).last).top,
+      greaterThan(box.bottom),
+    );
+
+    // At the window's smallest, with the text at its tallest.
+    tester.view.physicalSize = const Size(420, 360);
+    controller.draft.text = List.filled(9, 'line').join('\n');
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getRect(find.byType(GaiaTextField)).bottom,
+      lessThanOrEqualTo(tester.getRect(find.byType(GaiaComposerBox)).bottom),
+    );
+    // The undo history's timer.
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('scrolled up, the to-bottom button rises only over what floats '
       'under it', (tester) async {
     final controller = await pump(tester, messages: chat);
@@ -447,25 +602,26 @@ void main() {
           )
           .first,
     );
-    final field = tester.getRect(find.byType(GaiaTextField));
+    final field = tester.getRect(find.byType(GaiaComposerBox));
     // The btws chip is off to the left: nothing's under it.
     expect(button().bottom, closeTo(field.top - 20, 0.5));
 
-    // A quote long enough to run under it.
+    // A quote goes in the composer's box, which it stays over.
     controller.attachMessage(
       chat.first.copyWith(parts: [GaiaTextPart('a long quote ' * 20)]),
     );
     await tester.pumpAndSettle();
-    final quote = tester.getRect(
-      find
-          .ancestor(
-            of: find.byIcon(Icons.format_quote),
-            matching: find.byType(Container),
-          )
-          .first,
-    );
-    expect(quote.right, greaterThan(button().left));
-    expect(button().bottom, closeTo(quote.top - 20, 0.5));
+    final box = tester.getRect(find.byType(GaiaComposerBox));
+    expect(box.top, lessThan(field.top));
+    expect(button().bottom, closeTo(box.top - 20, 0.5));
+
+    // In a narrow window the chips run under it.
+    tester.view.physicalSize = const Size(380, 800);
+    await controller.toggleDrain();
+    await tester.pumpAndSettle();
+    final chip = tester.getRect(find.byType(GaiaBtwChip));
+    expect(chip.right, greaterThan(button().left));
+    expect(button().bottom, closeTo(chip.top - 20, 0.5));
   });
 
   testWidgets('the arrows move along them', (tester) async {
@@ -500,9 +656,7 @@ void main() {
     expect(controller.draft.text, '');
   });
 
-  testWidgets('/btw typed again, while they show, closes them', (
-    tester,
-  ) async {
+  testWidgets('/btw typed again, while they show, closes them', (tester) async {
     final controller = await pump(tester);
     Future<void> typeBtw() async {
       await tester.enterText(find.byType(GaiaTextField), '/btw');

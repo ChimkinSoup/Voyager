@@ -13,6 +13,8 @@ import 'package:flutter/scheduler.dart';
 ///
 /// Without a [controller], it dissolves everything [builder] painted
 /// instead, such as a draft's images, and closes away entirely.
+///
+/// Particles drift out past it: the box it's in clips them at its edge.
 class GaiaVanish extends StatefulWidget {
   const GaiaVanish({
     super.key,
@@ -39,7 +41,7 @@ class GaiaVanish extends StatefulWidget {
 
 class GaiaVanishState extends State<GaiaVanish>
     with SingleTickerProviderStateMixin {
-  static const _closing = Duration(milliseconds: 350);
+  static const _closeTime = Duration(milliseconds: 350);
 
   late final Ticker _ticker;
   _Vanishing? _vanishing;
@@ -47,7 +49,7 @@ class GaiaVanishState extends State<GaiaVanish>
 
   /// The field's height while vanishing; null lets it size itself.
   final _height = ValueNotifier<double?>(null);
-  Duration? _closingFrom;
+  _Closing? _closing;
 
   /// Around what's built, without a [GaiaVanish.controller].
   final _snapshot = GlobalKey();
@@ -74,6 +76,7 @@ class GaiaVanishState extends State<GaiaVanish>
     widget.controller?.removeListener(_onEdit);
     _ticker.dispose();
     _vanishing?.dispose();
+    _closing = null;
     _height.dispose();
     super.dispose();
   }
@@ -85,7 +88,8 @@ class GaiaVanishState extends State<GaiaVanish>
   /// Vanishes each of [states] as [vanish] does, under one sweep, like a
   /// single line drawn across the screen: it starts at the rightmost ink of
   /// any of them and crosses them all at one speed, so each starts to
-  /// dissolve only once the line reaches it.
+  /// dissolve only once the line reaches it. Then they close as one. [states]
+  /// are stacked in one box, the top one first.
   static void vanishTogether(List<GaiaVanishState> states) {
     // Reading the text's pixels back takes a few frames, more while the
     // send rebuilds the window; the sweep makes them up once they're in,
@@ -117,8 +121,10 @@ class GaiaVanishState extends State<GaiaVanish>
           : inked.map((v) => v.left).reduce(math.min);
       // 8px a step like the original, but never longer than ~0.75s a sweep.
       final speed = math.max(8.0, (right - left) / 45);
+      final closing = _Closing([for (final (state, _) in live) state]);
       // Started together, the tickers step in lockstep from the same frame.
       for (final (state, vanishing) in live) {
+        state._closing = closing;
         vanishing.begin(right - vanishing.left, speed, sent);
         state._ticker.start();
       }
@@ -168,28 +174,38 @@ class GaiaVanishState extends State<GaiaVanish>
   void _tick(Duration elapsed) {
     final vanishing = _vanishing!;
     final particles = vanishing.advance(elapsed);
-    // What was built only closes once its particles are gone: they leave
-    // sideways, rather than being swallowed by its top edge coming down.
-    if (!vanishing.swept || (particles && widget.controller == null)) return;
+    final closing = _closing!;
+    if (!closing.ready) return;
     // Close the field to one line while the last particles settle.
-    _closingFrom ??= elapsed;
+    final from = closing.from ??= elapsed;
     final t = math.min(
       1.0,
-      (elapsed - _closingFrom!).inMicroseconds / _closing.inMicroseconds,
+      (elapsed - from).inMicroseconds / _closeTime.inMicroseconds,
     );
+    final closed = Curves.easeInOut.transform(t);
     _height.value = ui.lerpDouble(
       vanishing.fieldHeight,
       vanishing.closedHeight,
-      Curves.easeInOut.transform(t),
+      closed,
     );
-    if (!particles && t == 1) setState(_clear);
+    vanishing.lift = closing.roomUnder(this) * closed;
+    // Closed, there's nothing left for a snapshot's particles to show in.
+    if (t == 1 && (!particles || widget.controller == null)) setState(_clear);
+  }
+
+  /// Whether it's done holding the others in its [_Closing] open. Text closes
+  /// as soon as it's swept. What was built waits for its last particles to be
+  /// faint, but not for the slowest to go, long after.
+  bool get _canClose {
+    final vanishing = _vanishing!;
+    return vanishing.swept && (widget.controller != null || vanishing.faint);
   }
 
   void _clear() {
     _ticker.stop();
     _vanishing?.dispose();
     _vanishing = null;
-    _closingFrom = null;
+    _closing = null;
     _height.value = null;
   }
 
@@ -240,6 +256,35 @@ class GaiaVanishState extends State<GaiaVanish>
       ],
     );
   }
+}
+
+/// Closes what [GaiaVanishState.vanishTogether] sent as one motion: none
+/// starts before all of them can.
+class _Closing {
+  _Closing(this._states);
+
+  final List<GaiaVanishState> _states;
+
+  /// When they started to close, on their tickers' shared clock.
+  Duration? from;
+
+  /// Not one cleared, sent again or fading out for something new since.
+  Iterable<GaiaVanishState> _live(Iterable<GaiaVanishState> states) =>
+      states.where((state) => state._closing == this && !state._fading);
+
+  bool get ready =>
+      from != null || _live(_states).every((state) => state._canClose);
+
+  /// How far what's under [state] comes down in all as it closes, taking
+  /// [state] with it.
+  double roomUnder(GaiaVanishState state) =>
+      _live(_states.skip(_states.indexOf(state) + 1)).fold(
+        0,
+        (sum, under) =>
+            sum +
+            under._vanishing!.fieldHeight -
+            under._vanishing!.closedHeight,
+      );
 }
 
 /// One prompt's text turning to particles. Particles are kept in flat typed
@@ -352,6 +397,14 @@ class _Vanishing extends ChangeNotifier {
   /// Whether the sweep has released every particle.
   bool get swept => _next == _count;
 
+  /// Whether the last particles released are faint enough to close over:
+  /// 0.2s on, when the slowest can take more than three times that.
+  bool get faint => _live == 0 || _sinceSwept >= 12;
+
+  /// How far what's under the field has brought it down by closing: painted
+  /// that much higher, so the particles stay where they are on screen.
+  double lift = 0;
+
   /// Once sampled: whether there's any ink, and just right of the
   /// rightmost.
   bool get inked => _count > 0;
@@ -392,6 +445,9 @@ class _Vanishing extends ChangeNotifier {
   double _sweep = double.infinity;
   double _speed = 0;
   int _steps = 0;
+
+  /// Steps since the sweep released the last particle.
+  int _sinceSwept = 0;
   late final Stopwatch _sent;
   Duration? _late;
 
@@ -471,6 +527,7 @@ class _Vanishing extends ChangeNotifier {
   }
 
   void _step() {
+    if (swept) _sinceSwept++;
     _sweep -= _speed;
     // Released before the walk, so they take this step too: an unmoved
     // block beside one that had moved left a thin seam between them.
@@ -507,33 +564,21 @@ class _Vanishing extends ChangeNotifier {
   }
 
   /// Paints into the field at its current [height]: anchored to its bottom
-  /// edge, so a closing field's top edge swallows the upper lines.
+  /// edge, so a closing box's top edge swallows the upper lines.
   void paint(Canvas canvas, double height) {
-    final top = origin.dy + height - fieldHeight;
     canvas
       ..save()
-      ..clipRect(
-        Rect.fromLTRB(
-          origin.dx - 4,
-          origin.dy - 4,
-          origin.dx + size.width + 4,
-          top + size.height + 4,
-        ),
-      )
-      ..translate(origin.dx, top)
-      ..save()
-      // Whole columns, through the first released: its particles thin as
-      // some wander left over the picture.
-      ..clipRect(
-        Rect.fromLTRB(
-          0,
-          0,
-          math.min(_sweep.ceilToDouble() + 1, size.width),
-          size.height,
-        ),
-      )
-      ..drawPicture(picture)
-      ..restore();
+      ..translate(origin.dx, origin.dy + height - fieldHeight - lift);
+    // Whole columns, through the first released: its particles thin as some
+    // wander left over the picture.
+    final unswept = math.min(_sweep.ceilToDouble() + 1, size.width);
+    if (unswept > 0) {
+      canvas
+        ..save()
+        ..clipRect(Rect.fromLTRB(0, 0, unswept, size.height))
+        ..drawPicture(picture)
+        ..restore();
+    }
     if (_live > 0) {
       canvas.drawRawAtlas(
         _dot,

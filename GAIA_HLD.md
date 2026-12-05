@@ -646,7 +646,8 @@ through the confirmation in §7.5. The command works at any point in the chat.
   `--model`. Full fidelity.
 - **Cross vendor** (Gemini → Claude): the new agent gets a **handoff
   preamble**. That's a Gaia-rendered transcript of recent turns plus a
-  utility-model summary of older ones. Tool-call internals of the other vendor
+  utility-model summary of older ones. Answers the user gave on question
+  cards go in with the text. Other tool-call internals of the other vendor
   don't carry over, which is lossy but honest, and Gaia shows a divider before
   the prompt whose reply moved.
   Images don't go in as images. Each goes as a utility-model caption plus
@@ -665,7 +666,11 @@ through the confirmation in §7.5. The command works at any point in the chat.
   - another device.
 
   They are injected as a **delta preamble**, rendered the same way as the
-  handoff. A device with no session for that adapter and account starts a new
+  handoff. A new session is recorded even when its first turn is cut short
+  partway (Stop, an abort, an error), since only it has the tool results,
+  `ask_user` answers included. Its `lastSeq` is then the user's message, so
+  the next turn is also told the reply's text. Routine items are left out: one
+  parked at its context ceiling starts afresh on a retry. A device with no session for that adapter and account starts a new
   native session from a full handoff preamble.
 
 ### 7.5 Switch confirmation
@@ -937,6 +942,14 @@ A part from a newer build is kept unshown and written back as it came
 (`GaiaUnknownPart`), so an older build that captions the message doesn't
 strip it.
 
+**Changed (2026-12-04): the attachments and context are in the composer's
+box**, over the text and inside its edge (`GaiaComposerBox`): images and files
+first, then the window, `/this`, memory and quote chips. Only the chat's own
+chips (its queue and side questions) float above it. Past half the window's
+height, or what the text leaves them in a short chat, they scroll. Sent, all of
+it dissolves under one sweep and the box closes as one motion, its edge cutting
+off the last faint particles.
+
 As built (2026-10-28): right-clicking a message offers **Attach as
 context**, which puts it on the draft as a quote chip beside the window's
 (§15.4). Several can be attached, from any chat; they stay on the draft
@@ -949,6 +962,17 @@ between them; it appears only when there are some. Messages are shown as
 plain text, so there is no per-block copy button yet, and inline code isn't
 counted. Phase 6 added the per-block copy button and inline code with
 Markdown rendering (§9.5); Copy code stays in the menu.
+
+**Added (2026-12-04): right-clicking part of a reply offers that part first.**
+A link: **Copy link**, or **Copy path** and **Show in folder** for a file. A
+heading: **Copy section**, its Markdown down to the next heading of its level
+or above, and **Attach section**; neither when that's the whole message, nor on
+a heading in a list or quote. A table: **Copy table**, tab-separated for a
+spreadsheet. A code block: **Copy code**, that block alone; elsewhere it's
+**Copy all code** when there are several. With text selected, in the user's
+messages too, **Attach selection** takes Attach as context's place. A part is
+attached as a `quote` like a whole message. A selection across a table's cells
+copies (and attaches) with tabs between them and a line per row, unquoted.
 
 As built (2026-10-28): **each chat has its own draft**: its text (caret
 included), images and files are put away when another chat comes into view

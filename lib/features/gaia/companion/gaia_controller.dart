@@ -769,14 +769,15 @@ class GaiaController extends ChangeNotifier {
   /// [windowContext]'s. They stay on it from one chat to another.
   final draftQuotes = <GaiaQuotePart>[];
 
-  void attachMessage(GaiaMessage message) {
+  void attachMessage(GaiaMessage message, {String? part}) {
+    final text = part ?? message.text;
     // Attached twice, it's still one.
     if (draftQuotes.any(
-      (quote) => quote.role == message.role && quote.text == message.text,
+      (quote) => quote.role == message.role && quote.text == text,
     )) {
       return;
     }
-    draftQuotes.add(GaiaQuotePart(role: message.role, text: message.text));
+    draftQuotes.add(GaiaQuotePart(role: message.role, text: text));
     notifyListeners();
   }
 
@@ -1294,10 +1295,13 @@ class GaiaController extends ChangeNotifier {
       draftFiles.isEmpty &&
       draftQuotes.isEmpty;
 
-  /// Whether the draft carries a window, control or quotes, the chips over
-  /// the field.
+  /// Whether the draft carries a window, control, memory or quotes, the chips
+  /// over its text.
   bool get hasDraftContext =>
-      windowContext != null || draftControl != null || draftQuotes.isNotEmpty;
+      windowContext != null ||
+      draftControl != null ||
+      draftAbout != null ||
+      draftQuotes.isNotEmpty;
 
   /// Edit & resend: [message]'s text, files, quotes and window in place of
   /// the draft's. Its images don't come back, so their tokens come out; an
@@ -3624,6 +3628,9 @@ class GaiaController extends ChangeNotifier {
     projects = [
       for (final json in projectList)
         GaiaProject.fromJson((json as Map).cast<String, Object?>()),
+      // One being named isn't saved yet, so the main instance hasn't it.
+      for (final p in projects)
+        if (_unnamedProjects.contains(p.id)) p,
     ];
     if (jsonEncode(projects) != wereProjects) changed = true;
     final saved = [
@@ -5812,8 +5819,16 @@ class GaiaController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// A project named [name], made at once; gives it back.
-  Future<GaiaProject> createProject(String name) async {
+  /// Projects made by [createProject] with `unnamed`, not saved yet.
+  final _unnamedProjects = <String>{};
+
+  /// Whether [projectId] was made unnamed and isn't saved yet.
+  bool isUnnamed(String projectId) => _unnamedProjects.contains(projectId);
+
+  /// A project named [name], made at once; gives it back. With [unnamed],
+  /// only on the list until [renameProject] names it, which saves it, or
+  /// [dropProject] takes it off.
+  Future<GaiaProject> createProject(String name, {bool unnamed = false}) async {
     final now = utcNow();
     final made = GaiaProject(
       id: _uuid.v4(),
@@ -5823,8 +5838,22 @@ class GaiaController extends ChangeNotifier {
     );
     projects = [...projects, made];
     notifyListeners();
-    await _request('putProject', {'project': made.toJson()});
+    if (unnamed) {
+      _unnamedProjects.add(made.id);
+    } else {
+      await _request('putProject', {'project': made.toJson()});
+    }
     return made;
+  }
+
+  /// Takes unnamed [projectId] off the list, never having saved it.
+  void dropProject(String projectId) {
+    _unnamedProjects.remove(projectId);
+    projects = [
+      for (final p in projects)
+        if (p.id != projectId) p,
+    ];
+    notifyListeners();
   }
 
   Future<void> renameProject(String projectId, String name) async {
@@ -5834,6 +5863,10 @@ class GaiaController extends ChangeNotifier {
       for (final p in projects) p.id == projectId ? p.copyWith(name: name) : p,
     ];
     notifyListeners();
+    if (_unnamedProjects.remove(projectId)) {
+      await _request('putProject', {'project': project(projectId)!.toJson()});
+      return;
+    }
     await _request('renameProject', {'projectId': projectId, 'name': name});
   }
 
@@ -9050,7 +9083,8 @@ class GaiaController extends ChangeNotifier {
     List<GaiaPart> withRecall(List<GaiaPart> parts) => [?recallPart, ...parts];
     // Here at once, so a next message straight away resumes it; the main
     // instance's copy follows. A null [sessionId] drops the chat's.
-    void recordSession(String adapter, String? sessionId) {
+    // [lastSeq] is the last message it has, the reply when not given.
+    void recordSession(String adapter, String? sessionId, {int? lastSeq}) {
       final key = gaiaSessionKey(
         _deviceId,
         adapter: adapter,
@@ -9064,7 +9098,7 @@ class GaiaController extends ChangeNotifier {
                   ...current.agentSessions,
                   key: GaiaAgentSession(
                     sessionId: sessionId,
-                    lastSeq: reply.seq,
+                    lastSeq: lastSeq ?? reply.seq,
                     project: toldProject,
                     folder: toldFolder,
                     recalled: toldRecalled,
@@ -9080,7 +9114,7 @@ class GaiaController extends ChangeNotifier {
           'adapter': adapter,
           'account': account.id,
           'sessionId': sessionId,
-          'lastSeq': reply.seq,
+          'lastSeq': lastSeq ?? reply.seq,
           'project': toldProject,
           'folder': toldFolder,
           'recalled': toldRecalled,
@@ -9255,6 +9289,8 @@ class GaiaController extends ChangeNotifier {
     Timer? persistSoon;
     // The runner was handed the turn, so a stop may need it taken back.
     var runnerHeard = false;
+    // The session the turn runs on, for one cut short before its result.
+    String? startedSession;
     // A stop gave the message back (§9.6), or why its session kept it.
     var takenBack = false;
     String? keptBecause;
@@ -9273,6 +9309,7 @@ class GaiaController extends ChangeNotifier {
         _usageCheckedAt[account.key] = DateTime.now();
         _usageChanged();
       }
+      if (event is GaiaSessionStarted) startedSession = event.sessionId;
       if (event is GaiaContextUpdate) {
         _liveContext[chatId] = event;
         // An item's context ceiling (GAIA_ROUTINES_HLD.md §8.5).
@@ -9806,6 +9843,24 @@ class GaiaController extends ChangeNotifier {
           !gaiaRunLimited('$error') &&
           !gaiaRunAuthFailed('$error')) {
         _dropFork(chatId);
+      }
+      // A new session cut short partway is the chat's from here: only it has
+      // what the tools gave the agent, the user's answers included (§7.4).
+      // Known up to the message, so the next turn is told the reply's text
+      // too, the end of which the session may not have. Not a routine item's:
+      // one parked at its context ceiling starts afresh on a retry.
+      if (startedSession case final started?
+          when session == null &&
+              agent != null &&
+              routine == null &&
+              builder.finished.isNotEmpty) {
+        // As a finished turn's: a compaction may have dropped them.
+        if (builder.finished.any((part) => part is GaiaCompactPart)) {
+          toldProject = toldFolder = null;
+          toldRecalled = const [];
+        }
+        recordSession(agent.adapter, started, lastSeq: question.seq);
+        if (fork != null) _dropFork(chatId);
       }
       // Its open cards go with it: nothing is left to answer them. Before
       // anything's awaited, so a late event can't change what's decided.

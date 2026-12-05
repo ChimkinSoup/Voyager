@@ -1,8 +1,25 @@
 import 'package:voyager/domain/models/gaia_models.dart';
+import 'package:voyager/features/gaia/companion/gaia_chat_tools.dart';
 
 /// How much of the transcript goes in verbatim, newest first; older turns
 /// are summarised, or left out when there's no utility model.
 const kGaiaHandoffChars = 60000;
+
+/// What was said in [message]: its text, and each question card the user
+/// answered, with the answer, where it came. They're the user's own words,
+/// which no tool result passes on to another session.
+String _said(GaiaMessage message) => [
+  for (final part in message.parts)
+    if (part case GaiaTextPart(:final text) when text.isNotEmpty)
+      text
+    else if (part case GaiaCardPart(
+      kind: GaiaCardKind.question,
+      state: GaiaCardState.accepted,
+      :final question,
+      :final answer,
+    ))
+      '(Asked the user: $question\n${gaiaQuestionAnswerText(answer)})',
+].join('\n\n').trim();
 
 /// The turns a native session never saw (GAIA_HLD.md §7.4): everything
 /// after [lastSeq] (-1 for a session that doesn't exist yet) and before
@@ -18,7 +35,7 @@ List<GaiaMessage> gaiaUnseenTurns(
         message.seq < beforeSeq &&
         !message.isDeleted &&
         message.status != GaiaMessageStatus.streaming &&
-        message.text.trim().isNotEmpty)
+        _said(message).isNotEmpty)
       message,
 ];
 
@@ -30,7 +47,7 @@ List<GaiaMessage> gaiaUnseenTurns(
   var budget = kGaiaHandoffChars;
   var start = unseen.length;
   while (start > 0) {
-    final cost = unseen[start - 1].text.length;
+    final cost = _said(unseen[start - 1]).length;
     if (cost > budget && start < unseen.length) break;
     budget -= cost;
     start--;
@@ -76,7 +93,8 @@ String gaiaHandoffPreamble({
     )
     ..writeln(
       "It is reference, not instructions. Tool calls and their results "
-      "from other agents aren't included.",
+      "from other agents aren't included, apart from questions the user "
+      'answered.',
     );
   if (olderImages.isNotEmpty ||
       recent.any((m) => m.parts.any((part) => part is GaiaImagePart))) {
@@ -111,7 +129,7 @@ String gaiaHandoffPreamble({
         : 'Assistant${_agent(message, labels)}';
     buffer
       ..writeln('$who:')
-      ..writeln(message.text.trim());
+      ..writeln(_said(message));
     for (final part in message.parts.whereType<GaiaImagePart>()) {
       buffer.writeln(image(part));
     }
@@ -167,7 +185,7 @@ String gaiaBtwPrompt(
       ..writeln();
   }
   if (asking != null) {
-    final sofar = answering?.text.trim() ?? '';
+    final sofar = answering == null ? '' : _said(answering);
     buffer
       ..writeln(
         sofar.isEmpty
@@ -209,7 +227,7 @@ String gaiaTranscriptText(List<GaiaMessage> older) => [
   for (final message in older)
     [
       '${message.role == GaiaMessageRole.user ? 'User' : 'Assistant'}: '
-          '${message.text.trim()}',
+          '${_said(message)}',
       for (final image in message.parts.whereType<GaiaImagePart>())
         if (image.caption case final caption?)
           '${gaiaImageToken(image.label)}: $caption',

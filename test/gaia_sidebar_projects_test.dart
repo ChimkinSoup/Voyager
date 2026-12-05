@@ -1,11 +1,13 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/companion/gaia_app.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
 
 import 'fakes/gaia_fakes.dart';
+import 'narrow_window_harness.dart';
 
 /// Gaia's sidebar groups chats by project (GAIA_PROJECTS_HLD.md §7.1): a
 /// project folds open to its chats, a chat moves into one from its menu, and
@@ -141,6 +143,7 @@ void main() {
 
   testWidgets("the header's project crumb picks a new chat's project and "
       'moves a chat in and out', (tester) async {
+    await loadRealFonts(tester);
     tester.view.physicalSize = const Size(1000, 700);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -214,8 +217,25 @@ void main() {
     await tester.tap(find.text('Move to Trip'));
     await settle();
     expect(controller.newChatProject, 'p1');
-    expect(find.byTooltip('Trip'), findsOneWidget);
+    expect(find.byTooltip('Trip · no folder'), findsOneWidget);
     expect(writes, isEmpty);
+
+    // Its crumb says so only while it has no folder here.
+    expect(find.byIcon(Icons.folder_off_outlined), findsOneWidget);
+    await controller.setProjectFolder('p1', 'D:/Trip');
+    await settle();
+    expect(find.byTooltip('Trip'), findsOneWidget);
+    expect(find.byIcon(Icons.folder_off_outlined), findsNothing);
+    controller.projects = [
+      controller.projects.single.copyWith(folders: {'desk': 'D:/Trip'}),
+    ];
+    await controller.setProjectFolder('p1', 'D:/Trip');
+    await controller.setProjectFolder('p1', null);
+    await settle();
+    expect(find.byTooltip('Trip · no folder here'), findsOneWidget);
+    controller.projects = [
+      controller.projects.single.copyWith(folders: const {}),
+    ];
 
     // A sent chat moves in from its header, and back out.
     await tester.tap(find.text('Loose'));
@@ -225,12 +245,126 @@ void main() {
     await tester.tap(find.text('Move to Trip'));
     await settle();
     expect(writes.last, {'chatId': 'Loose', 'projectId': 'p1'});
-    await openCrumb('Trip');
+    await openCrumb('Trip · no folder');
     expect(find.text('New chat in project'), findsOneWidget);
     await tester.tap(find.text('Remove from project'));
     await settle();
     expect(writes.last, {'chatId': 'Loose', 'projectId': null});
     expect(find.byTooltip('Add to project'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+  testWidgets("a new project left unnamed isn't kept; named, it's saved", (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final writes = <(String, Map<String, Object?>)>[];
+    late FakeGaiaPipe companion;
+    final main = FakeGaiaPipe.main();
+    main
+      ..onLaunch = (end, _) {
+        companion = end;
+      }
+      ..onRequest = (method, params) async {
+        if (method case 'putProject' || 'renameProject') {
+          writes.add((method, params));
+        }
+        return switch (method) {
+          'hello' => {
+            'aborted': false,
+            'accent': 0xFF7C9EFF,
+            'deviceId': 'laptop',
+            'settings': GaiaSettings.initial().toJson(),
+          },
+          'chats' || 'projects' || 'drafts' || 'messages' => <Object?>[],
+          _ => null,
+        };
+      };
+    await main.startCompanion();
+    final controller = GaiaController(
+      pipe: companion,
+      window: FakeGaiaWindow(),
+      runners: {kGaiaClaudeCodeAdapter: FakeClaudeRunner()},
+      cliVersions: {kGaiaClaudeCodeAdapter: () async => (2, 1, 310)},
+      exit: (_) {},
+    );
+    await controller.start();
+    await controller.openWindow();
+    await tester.pumpWidget(GaiaApp(controller: controller));
+    await tester.pump(const Duration(seconds: 1));
+
+    Future<void> settle() async {
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    Future<void> newProject() async {
+      await tester.tap(find.bySemanticsLabel('New project'));
+      await settle();
+      expect(controller.projects, hasLength(1));
+      expect(find.widgetWithText(TextField, 'New project'), findsOneWidget);
+    }
+
+    // Esc.
+    await newProject();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle();
+    expect(controller.projects, isEmpty);
+
+    // A click away, its name as it was.
+    await newProject();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settle();
+    expect(controller.projects, isEmpty);
+
+    // Enter on its name as it was.
+    await newProject();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle();
+    expect(controller.projects, isEmpty);
+    expect(writes, isEmpty);
+
+    // A refresh while it's being named leaves it, and its field.
+    await newProject();
+    main.notify('changed');
+    await settle();
+    expect(controller.projects, hasLength(1));
+    expect(find.widgetWithText(TextField, 'New project'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle();
+    expect(controller.projects, isEmpty);
+
+    // Named: saved once, with its name.
+    await newProject();
+    await tester.enterText(find.byType(TextField).first, 'Garden');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle();
+    expect(controller.projects.single.name, 'Garden');
+    expect(writes.single.$1, 'putProject');
+    expect(
+      (writes.single.$2['project']! as Map<String, Object?>)['name'],
+      'Garden',
+    );
+
+    // The sidebar gone mid-name: named, it's saved; unnamed, dropped.
+    await tester.tap(find.bySemanticsLabel('New project'));
+    await settle();
+    await tester.enterText(find.byType(TextField).first, 'Shed');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(controller.projects.map((p) => p.name), ['Garden', 'Shed']);
+    expect(writes.last.$1, 'putProject');
+    await tester.pumpWidget(GaiaApp(controller: controller));
+    await settle();
+    await tester.tap(find.bySemanticsLabel('New project'));
+    await settle();
+    expect(controller.projects, hasLength(3));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(controller.projects.map((p) => p.name), ['Garden', 'Shed']);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));

@@ -504,8 +504,9 @@ class _RenderFloatGap extends RenderSliver {
     markNeedsLayout();
   }
 
-  /// The extent last laid out.
+  /// The extent last laid out, and the list's height then.
   double? _shown;
+  double? _listHeight;
 
   @override
   void attach(PipelineOwner owner) {
@@ -523,12 +524,15 @@ class _RenderFloatGap extends RenderSliver {
   @override
   void performLayout() {
     // Scrolled up, the text stays put as it changes: only the floating
-    // things come and go over it.
+    // things come and go over it. So too as the composer's field grows or
+    // shrinks, the list's height changing with it.
+    final height = constraints.viewportMainAxisExtent;
     final change = max(
-      _extent - (_shown ?? _extent),
+      _extent - (_shown ?? _extent) + (_listHeight ?? height) - height,
       -constraints.scrollOffset,
     );
     _shown = _extent;
+    _listHeight = height;
     if (constraints.scrollOffset > 0 && change != 0) {
       geometry = SliverGeometry(scrollOffsetCorrection: change);
       return;

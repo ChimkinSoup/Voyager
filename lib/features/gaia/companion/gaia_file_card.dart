@@ -49,7 +49,8 @@ class GaiaFileCard extends StatelessWidget {
           children: [
             Container(
               constraints: const BoxConstraints(maxWidth: 220),
-              padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
+              // Clear of the close button.
+              padding: EdgeInsets.fromLTRB(8, 8, onRemove == null ? 16 : 28, 8),
               decoration: BoxDecoration(
                 color: theme.colorScheme.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(GaiaRadius.row),

@@ -1,0 +1,1 @@
+final t = c.read(trashServiceProvider); final it = (await t.list()).firstWhere((i) => i.id == 'm13-s-03'); await t.restore(it); invalidateAllDataProvidersIn(c);

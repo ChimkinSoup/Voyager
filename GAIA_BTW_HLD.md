@@ -293,8 +293,8 @@ own.
 ### 8.1 The panel
 
 Floating over the bottom of the chat, its foot on the composer's field and as wide as the
-composer, so nothing moves as it opens or closes; the chip (§8.2) and any other context
-over the field sit under it meanwhile. Its top edge is an accent line, curving down at
+composer, so nothing moves as it opens or closes; the chip (§8.2) and the queue's beside it
+sit under it meanwhile. Its top edge is an accent line, curving down at
 the rounded corners, which parts it from the chat. No barrier: the chat stays in view
 above it. The answer shows whole up to 420px tall, however many btws the list above it
 holds, and scrolls past that, with no scrollbar. In a window too short for that, the
@@ -334,10 +334,10 @@ and Ctrl+X copy and cut the draft and Ctrl+F searches. Showing another chat clos
 - A search hit on a btw (§9): opens the chat, then the panel at that btw.
 - **A btw chip** on the chat (in the header or above the composer, by the activity chip)
   shows while the chat has btws, with a count. A click opens the panel. It spins while a
-  btw streams with the panel closed. Like everything above the composer's field (the
-  queue, window, `/this`, quote and attachment chips), it floats over the chat's foot
-  rather than pushing the chat up: the chat's list keeps that much room at its end, so
-  scrolled to the bottom the last message clears the top chip by the same 12px it clears
+  btw streams with the panel closed. Like the queue's chip beside it, above the
+  composer's box, it floats over the chat's foot rather than pushing the chat up (the
+  window, `/this` and quote chips and the attachments are in the box, GAIA_HLD.md
+  §9.3): the chat's list keeps that much room at its end, so scrolled to the bottom the last message clears the top chip by the same 12px it clears
   the composer with none, and scrolled up the text runs on under them. Scrolled up, a chip
   coming or going doesn't move the text.
 

@@ -293,7 +293,10 @@ void main() {
     test('told once, after a change, and of a removal', () {
       expect(
         block(project: trip),
-        startsWith('<gaia_project name="Trip &quot;Japan&quot;" chats="7">'),
+        startsWith(
+          '<gaia_project name="Trip &quot;Japan&quot;" chats="7" '
+          'folder="none linked">',
+        ),
       );
       expect(block(told: 'p1', project: trip), isNull);
       expect(block(told: 'p0', project: trip), isNotNull);
@@ -333,7 +336,9 @@ void main() {
       final away = block(project: foldered, folder: 'not on this device')!;
       expect(away, contains('folder="not on this device">'));
       expect(away, contains('but not on this one'));
-      expect(block(project: trip), isNot(contains('folder')));
+      final none = block(project: trip)!;
+      expect(none, contains('folder="none linked">'));
+      expect(none, contains('The project has no folder linked.'));
     });
 
     test('told again when its folder here changes', () {

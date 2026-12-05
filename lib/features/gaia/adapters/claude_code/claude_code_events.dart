@@ -541,6 +541,7 @@ const _detailKeys = {
 
 /// What Gaia reads of [event]; null for the session's own bookkeeping.
 GaiaAgentEvent? gaiaEventOf(ClaudeEvent event) => switch (event) {
+  ClaudeInit(:final sessionId) => GaiaSessionStarted(sessionId),
   ClaudeMessageStart() => const GaiaMessageStart(),
   ClaudeAbandoned(:final from) => GaiaBlocksAbandoned(from),
   ClaudeRetry(:final attempt, :final maxRetries, :final status, :final delay) =>
@@ -584,7 +585,6 @@ GaiaAgentEvent? gaiaEventOf(ClaudeEvent event) => switch (event) {
   ),
   ClaudeToolErrors(:final errors) => GaiaToolFailures(errors),
   ClaudeRateLimit(:final usage) => GaiaUsageUpdate(usage),
-  ClaudeInit() ||
   ClaudeResult() ||
   ClaudeControlRequest() ||
   ClaudeControlResponse() ||

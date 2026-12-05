@@ -56,6 +56,7 @@ import 'package:flutter/services.dart';
 import 'dart:ui' show lerpDouble;
 import 'package:voyager/core/layout/hover_inset.dart';
 import 'package:voyager/core/layout/touch_target.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/widgets/voyager_scroll_view.dart';
 
 // ---------------------------------------------------------------------------
@@ -1120,397 +1121,363 @@ class _SparklineRow extends ConsumerWidget {
             color: hovered ? color.withValues(alpha: 0.35) : Colors.transparent,
           ),
         ),
-        builder: (context, hovered) => Container(
-          height: 120,
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Left side: labels. Opening the detail popup is handled by the
-              // whole-tile hitbox in [_StatTile], so nothing here needs its own
-              // tap target — and [IgnorePointer] is what lets that hitbox see
-              // the press at all, since a [Text] hit-tests as opaque
-              // ([RenderParagraph.hitTestSelf] is unconditionally true) and
-              // would otherwise make the entire label column a dead zone.
-              IgnorePointer(
-                child: SizedBox(
-                  width: 140,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        tracker.name,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontWeight: FontWeight.w500,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 4),
-                      // Deliberately quieter than the name above it: the
-                      // cadence is context, not the row's identity, and at
-                      // full strength it competed with the tracker's name.
-                      Text(
-                        tracker.cadence.name,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontSize: 10,
-                          color: theme.colorScheme.onSurfaceVariant.withValues(
-                            alpha: 0.6,
-                          ),
-                        ),
-                      ),
-                    ],
+        builder: (context, hovered) {
+          // Opening the detail popup is handled by the whole-tile hitbox in
+          // [_StatTile], so nothing here needs its own tap target — and
+          // [IgnorePointer] is what lets that hitbox see the press at all,
+          // since a [Text] hit-tests as opaque ([RenderParagraph.hitTestSelf]
+          // is unconditionally true) and would otherwise make the entire label
+          // column a dead zone.
+          Widget labels({required int nameLines}) => IgnorePointer(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  tracker.name,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w500,
                   ),
+                  maxLines: nameLines,
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-              const SizedBox(width: 12),
-              // Middle: Chart
-              Expanded(
-                child: valuesAsync.when(
-                  data: (values) {
-                    final now = DateTime.now();
-                    final todayPeriod = promptService.trackerPeriodStartFor(
-                      now,
-                      tracker.cadence,
-                    );
-                    // Start of the period [i] periods before the current one.
-                    // Calendar days throughout, so every start is local
-                    // midnight of a real date rather than 23:00 the evening
-                    // before. See [addCalendarDays].
-                    DateTime periodsBack(int i) => switch (tracker.cadence) {
-                      TrackerCadence.daily => addCalendarDays(todayPeriod, -i),
-                      TrackerCadence.weekly => addCalendarDays(
-                        todayPeriod,
-                        -i * 7,
-                      ),
-                      TrackerCadence.monthly => DateTime(
-                        todayPeriod.year,
-                        todayPeriod.month - i,
-                        1,
-                      ),
-                      TrackerCadence.yearly => DateTime(
-                        todayPeriod.year - i,
-                        1,
-                        1,
-                      ),
-                    };
-                    // The window runs from the start of the period
-                    // [_sparklinePeriods] back to the start of the current one
-                    // — the day a reading for it is plotted on — so both edges
-                    // are period starts and carry a label. Everything below
-                    // measures x as a day offset from [from].
-                    final from = periodsBack(_sparklinePeriods);
-                    final totalDays = calendarDaysBetween(from, todayPeriod);
-                    final spots = analytics.interpolateConsecutive(
-                      values: values,
-                      from: from,
-                      to: todayPeriod,
-                      // Cover the whole window, not just the default first 365
-                      // days — otherwise the longer monthly/yearly spans draw only
-                      // their first year of data, squished onto the left edge.
-                      maxDays: totalDays,
-                      upperBound: tracker.integerCap,
-                      holdBeforeFirst: tracker.fitAxisToData,
-                    );
-                    // Period-start anchors across the window, drawn as an
-                    // invisible zero-height line. fl_chart only hit-tests near a
-                    // bar's spots, so these let the user tap the sparkline to enter
-                    // data even when it has no values yet — the chart renders (axes
-                    // + gridlines) instead of a dead "No data" label.
-                    final anchors = <FlSpot>[];
-                    // Every period boundary the window touches, including the
-                    // one period that opens before it: the window's leading
-                    // days belong to that period, and [sparklinePeriodAnchorX]
-                    // splits hover zones on these boundaries.
-                    final periodStarts = <double>[];
-                    // Labels every [_sparklineLabelStep] periods, gridlines
-                    // halfway between them, both on period starts: months and
-                    // years aren't a fixed number of days, so a fixed-interval
-                    // axis drifted off the periods it named — a "Nov 29" tick
-                    // whose hover read December.
-                    final axisLabels = <({double x, String text})>[];
-                    final gridXs = <double>[];
-                    for (var i = 0; ; i++) {
-                      final periodStart = periodsBack(i);
-                      final x = calendarDaysBetween(from, periodStart);
-                      periodStarts.add(x.toDouble());
-                      if (x < 0) break;
-                      anchors.add(FlSpot(x.toDouble(), 0));
-                      if (i % _sparklineLabelStep == 0) {
-                        axisLabels.add((
-                          x: x.toDouble(),
-                          text: _sparklineAxisDate(
-                            periodStart,
-                            tracker.cadence,
-                          ),
-                        ));
-                      }
-                      // The edges have the axis border, or nothing, already.
-                      if (i % (_sparklineLabelStep ~/ 2) == 0 &&
-                          i != 0 &&
-                          i != _sparklinePeriods) {
-                        gridXs.add(x.toDouble());
-                      }
-                    }
-                    final anchorSpots = anchors.reversed.toList();
-                    final ascendingPeriodStarts = periodStarts.reversed
-                        .toList();
-                    DateTime periodStartOf(DateTime date) => promptService
-                        .trackerPeriodStartFor(date, tracker.cadence);
-                    // Round the axis out to whole steps so the compact tile shows
-                    // three evenly spaced, round gridlines instead of an arbitrary
-                    // 15% headroom above the peak.
-                    final (minY: minY, maxY: maxY, step: yStep) =
-                        sparklineYAxis(
-                          spots.map((s) => s.y),
-                          _sparklineGridLines,
-                          fitToData: tracker.fitAxisToData,
-                        );
-                    // fl_chart lays the axis titles out *around* the plot
-                    // (`FlTitlesData.allSidesPadding`), so the plot area is this
-                    // widget's box inset by whatever each axis reserves — top and
-                    // right show no titles and so reserve nothing. Hoisted here
-                    // because the hover bubble maps the touched spot back to a
-                    // pixel position and has to do it with the very numbers the
-                    // chart drew with.
-                    final leftReserved = axisReservedSize(
-                      -minY > maxY ? minY : maxY,
-                      9,
-                      8,
-                    );
-                    const bottomReserved = 26.0;
-                    // Pinned to the window rather than left to fl_chart to infer
-                    // from the data, for the same reason: an inferred domain the
-                    // bubble (or the axis labels) had to guess at is one they
-                    // could guess wrong.
-                    const minX = 0.0;
-                    final maxX = totalDays.toDouble();
-                    // One reading per period, not one per day — see
-                    // [sparklinePeriodAnchorX].
-                    double snapX(double rawX) => sparklinePeriodAnchorX(
-                      rawX: rawX,
-                      from: from,
-                      values: values,
-                      periodStartOf: periodStartOf,
-                      spots: spots,
-                      periodStarts: ascendingPeriodStarts,
-                    );
-                    return _SparklineTouchScope(
-                      builder: (context, touch, onTouchChanged, bubbleKeys) {
-                        final touchedIndex = touchedSpotIndex(spots, touch?.x);
-                        // Hoisted so the touched-spot indicator below can
-                        // reference the very same bar instance it's drawn
-                        // against.
-                        final dataBar = LineChartBarData(
-                          spots: spots,
-                          isCurved: true,
-                          // Keeps the rendered cubic from overshooting past
-                          // its own (already range-clamped) spots — see the
-                          // detail chart's copy of this for the full why.
-                          preventCurveOverShooting: true,
-                          color: color.withValues(alpha: 0.9),
-                          barWidth: 1.5,
-                          dotData: const FlDotData(show: false),
-                          belowBarData: _sparklineFill(color),
-                          showingIndicators: touchedIndex < 0
-                              ? const []
-                              : [touchedIndex],
-                        );
-                        final chart = LineChart(
-                          LineChartData(
-                            // fl_chart's own tooltip stays off: the bubble is
-                            // drawn by [_sparklineHoverBubble] instead, so it
-                            // is literally the heatmap's. The indicator line
-                            // on the touched spot is a separate setting
-                            // ([LineChartBarData.showingIndicators]) and is
-                            // still on.
-                            showingTooltipIndicators: const [],
-                            lineTouchData: LineTouchData(
-                              handleBuiltInTouches: false,
-                              // Large threshold so hovering anywhere between two
-                              // interpolated points still resolves to the nearest
-                              // spot instead of leaving "dead" gaps with no tooltip.
-                              touchSpotThreshold: 10000,
-                              touchCallback:
-                                  (
-                                    FlTouchEvent event,
-                                    LineTouchResponse? response,
-                                  ) {
-                                    _recordSparklineTouch(
-                                      event,
-                                      response,
-                                      onTouchChanged,
-                                      snapX: snapX,
-                                    );
-                                    _openSparklinePeriodEditor(
-                                      event: event,
-                                      response: response,
-                                      context: context,
-                                      tracker: tracker,
-                                      from: from,
-                                      values: values,
-                                      periodStartOf: periodStartOf,
-                                      bubbleKeys: bubbleKeys,
-                                      color: color,
-                                      onTouchChanged: onTouchChanged,
-                                      series: spots,
-                                      snapX: snapX,
-                                      onSaved: () =>
-                                          invalidateTrackerCache(tracker.id),
-                                    );
-                                  },
-                            ),
-                            minX: minX,
-                            maxX: maxX,
-                            minY: minY,
-                            maxY: maxY,
-                            // Vertical gridlines sit on period starts, which
-                            // fl_chart's fixed-interval grid can't place.
-                            extraLinesData: ExtraLinesData(
-                              extraLinesOnTop: false,
-                              verticalLines: [
-                                for (final x in gridXs)
-                                  VerticalLine(
-                                    x: x,
-                                    color: theme.colorScheme.outline.withValues(
-                                      alpha: 0.1,
-                                    ),
-                                    strokeWidth: 1,
-                                  ),
-                              ],
-                            ),
-                            gridData: FlGridData(
-                              show: true,
-                              drawVerticalLine: false,
-                              horizontalInterval: yStep,
-                              getDrawingHorizontalLine: (_) => FlLine(
-                                color: theme.colorScheme.outline.withValues(
-                                  alpha: 0.1,
-                                ),
-                                strokeWidth: 1,
-                              ),
-                            ),
-                            titlesData: FlTitlesData(
-                              rightTitles: const AxisTitles(
-                                sideTitles: SideTitles(showTitles: false),
-                              ),
-                              topTitles: const AxisTitles(
-                                sideTitles: SideTitles(showTitles: false),
-                              ),
-                              // Both axes hold their labels off the plot with
-                              // [SideTitleWidget.space]. Without it the "0" on the Y
-                              // axis and the first date on the X axis butt up against
-                              // the corner and read as one run-together number.
-                              leftTitles: AxisTitles(
-                                sideTitles: SideTitles(
-                                  showTitles: true,
-                                  reservedSize: leftReserved,
-                                  interval: yStep,
-                                  getTitlesWidget: (v, meta) => SideTitleWidget(
-                                    meta: meta,
-                                    space: 8,
-                                    child: Text(
-                                      compactNumberLabel(v),
-                                      maxLines: 1,
-                                      softWrap: false,
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(fontSize: 9),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              // Only reserves the strip: the dates in it are
-                              // drawn by [_sparklineAxisLabels], on period
-                              // starts. The interval just keeps fl_chart from
-                              // asking for a title per day.
-                              bottomTitles: AxisTitles(
-                                sideTitles: SideTitles(
-                                  showTitles: true,
-                                  reservedSize: bottomReserved,
-                                  interval: maxX,
-                                  getTitlesWidget: (_, _) =>
-                                      const SizedBox.shrink(),
-                                ),
-                              ),
-                            ),
-                            borderData: FlBorderData(
-                              show: true,
-                              border: Border(
-                                bottom: BorderSide(
-                                  color: VoyagerColors.of(
-                                    context,
-                                  ).strongHairline,
-                                  width: 1,
-                                ),
-                                left: BorderSide(
-                                  color: VoyagerColors.of(
-                                    context,
-                                  ).strongHairline,
-                                  width: 1,
-                                ),
-                              ),
-                            ),
-                            lineBarsData: [
-                              // barIndex 0 — invisible hit-test anchors.
-                              LineChartBarData(
-                                spots: anchorSpots,
-                                color: Colors.transparent,
-                                barWidth: 0,
-                                dotData: const FlDotData(show: false),
-                              ),
-                              // barIndex 1 — the real data curve.
-                              dataBar,
-                            ],
-                          ),
-                        );
-                        return _sparklineHoverBubble(
-                          chart: _sparklineAxisLabels(
-                            chart: chart,
-                            labels: axisLabels,
-                            minX: minX,
-                            maxX: maxX,
-                            leftReserved: leftReserved,
-                            bottomReserved: bottomReserved,
-                            space: 8,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontSize: 8,
-                            ),
-                          ),
-                          touch: touch,
-                          spots: spots,
-                          minX: minX,
-                          maxX: maxX,
-                          minY: minY,
-                          maxY: maxY,
-                          leftReserved: leftReserved,
-                          bottomReserved: bottomReserved,
-                          from: from,
-                          values: values,
-                          tracker: tracker,
-                          periodStartOf: periodStartOf,
-                          color: color,
-                          keys: bubbleKeys,
-                        );
-                      },
-                    );
-                  },
-                  loading: () => const Center(
-                    child: SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                const SizedBox(height: 4),
+                // Deliberately quieter than the name above it: the cadence is
+                // context, not the row's identity, and at full strength it
+                // competed with the tracker's name.
+                Text(
+                  tracker.cadence.name,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontSize: 10,
+                    color: theme.colorScheme.onSurfaceVariant.withValues(
+                      alpha: 0.6,
                     ),
                   ),
-                  error: (_, __) => const SizedBox.expand(),
                 ),
+              ],
+            ),
+          );
+          final chart = valuesAsync.when(
+            data: (values) {
+              final now = DateTime.now();
+              final todayPeriod = promptService.trackerPeriodStartFor(
+                now,
+                tracker.cadence,
+              );
+              // Start of the period [i] periods before the current one.
+              // Calendar days throughout, so every start is local
+              // midnight of a real date rather than 23:00 the evening
+              // before. See [addCalendarDays].
+              DateTime periodsBack(int i) => switch (tracker.cadence) {
+                TrackerCadence.daily => addCalendarDays(todayPeriod, -i),
+                TrackerCadence.weekly => addCalendarDays(todayPeriod, -i * 7),
+                TrackerCadence.monthly => DateTime(
+                  todayPeriod.year,
+                  todayPeriod.month - i,
+                  1,
+                ),
+                TrackerCadence.yearly => DateTime(todayPeriod.year - i, 1, 1),
+              };
+              // The window runs from the start of the period
+              // [_sparklinePeriods] back to the start of the current one
+              // — the day a reading for it is plotted on — so both edges
+              // are period starts and carry a label. Everything below
+              // measures x as a day offset from [from].
+              final from = periodsBack(_sparklinePeriods);
+              final totalDays = calendarDaysBetween(from, todayPeriod);
+              final spots = analytics.interpolateConsecutive(
+                values: values,
+                from: from,
+                to: todayPeriod,
+                // Cover the whole window, not just the default first 365
+                // days — otherwise the longer monthly/yearly spans draw only
+                // their first year of data, squished onto the left edge.
+                maxDays: totalDays,
+                upperBound: tracker.integerCap,
+                holdBeforeFirst: tracker.fitAxisToData,
+              );
+              // Period-start anchors across the window, drawn as an
+              // invisible zero-height line. fl_chart only hit-tests near a
+              // bar's spots, so these let the user tap the sparkline to enter
+              // data even when it has no values yet — the chart renders (axes
+              // + gridlines) instead of a dead "No data" label.
+              final anchors = <FlSpot>[];
+              // Every period boundary the window touches, including the
+              // one period that opens before it: the window's leading
+              // days belong to that period, and [sparklinePeriodAnchorX]
+              // splits hover zones on these boundaries.
+              final periodStarts = <double>[];
+              // Labels every [_sparklineLabelStep] periods, gridlines
+              // halfway between them, both on period starts: months and
+              // years aren't a fixed number of days, so a fixed-interval
+              // axis drifted off the periods it named — a "Nov 29" tick
+              // whose hover read December.
+              final axisLabels = <({double x, String text})>[];
+              final gridXs = <double>[];
+              for (var i = 0; ; i++) {
+                final periodStart = periodsBack(i);
+                final x = calendarDaysBetween(from, periodStart);
+                periodStarts.add(x.toDouble());
+                if (x < 0) break;
+                anchors.add(FlSpot(x.toDouble(), 0));
+                if (i % _sparklineLabelStep == 0) {
+                  axisLabels.add((
+                    x: x.toDouble(),
+                    text: _sparklineAxisDate(periodStart, tracker.cadence),
+                  ));
+                }
+                // The edges have the axis border, or nothing, already.
+                if (i % (_sparklineLabelStep ~/ 2) == 0 &&
+                    i != 0 &&
+                    i != _sparklinePeriods) {
+                  gridXs.add(x.toDouble());
+                }
+              }
+              final anchorSpots = anchors.reversed.toList();
+              final ascendingPeriodStarts = periodStarts.reversed.toList();
+              DateTime periodStartOf(DateTime date) =>
+                  promptService.trackerPeriodStartFor(date, tracker.cadence);
+              // Round the axis out to whole steps so the compact tile shows
+              // three evenly spaced, round gridlines instead of an arbitrary
+              // 15% headroom above the peak.
+              final (minY: minY, maxY: maxY, step: yStep) = sparklineYAxis(
+                spots.map((s) => s.y),
+                _sparklineGridLines,
+                fitToData: tracker.fitAxisToData,
+              );
+              // fl_chart lays the axis titles out *around* the plot
+              // (`FlTitlesData.allSidesPadding`), so the plot area is this
+              // widget's box inset by whatever each axis reserves — top and
+              // right show no titles and so reserve nothing. Hoisted here
+              // because the hover bubble maps the touched spot back to a
+              // pixel position and has to do it with the very numbers the
+              // chart drew with.
+              final leftReserved = axisReservedSize(
+                -minY > maxY ? minY : maxY,
+                9,
+                8,
+              );
+              const bottomReserved = 26.0;
+              // Pinned to the window rather than left to fl_chart to infer
+              // from the data, for the same reason: an inferred domain the
+              // bubble (or the axis labels) had to guess at is one they
+              // could guess wrong.
+              const minX = 0.0;
+              final maxX = totalDays.toDouble();
+              // One reading per period, not one per day — see
+              // [sparklinePeriodAnchorX].
+              double snapX(double rawX) => sparklinePeriodAnchorX(
+                rawX: rawX,
+                from: from,
+                values: values,
+                periodStartOf: periodStartOf,
+                spots: spots,
+                periodStarts: ascendingPeriodStarts,
+              );
+              return _SparklineTouchScope(
+                builder: (context, touch, onTouchChanged, bubbleKeys) {
+                  final touchedIndex = touchedSpotIndex(spots, touch?.x);
+                  // Hoisted so the touched-spot indicator below can
+                  // reference the very same bar instance it's drawn
+                  // against.
+                  final dataBar = LineChartBarData(
+                    spots: spots,
+                    isCurved: true,
+                    // Keeps the rendered cubic from overshooting past
+                    // its own (already range-clamped) spots — see the
+                    // detail chart's copy of this for the full why.
+                    preventCurveOverShooting: true,
+                    color: color.withValues(alpha: 0.9),
+                    barWidth: 1.5,
+                    dotData: const FlDotData(show: false),
+                    belowBarData: _sparklineFill(color),
+                    showingIndicators: touchedIndex < 0
+                        ? const []
+                        : [touchedIndex],
+                  );
+                  final chart = LineChart(
+                    LineChartData(
+                      // fl_chart's own tooltip stays off: the bubble is
+                      // drawn by [_sparklineHoverBubble] instead, so it
+                      // is literally the heatmap's. The indicator line
+                      // on the touched spot is a separate setting
+                      // ([LineChartBarData.showingIndicators]) and is
+                      // still on.
+                      showingTooltipIndicators: const [],
+                      lineTouchData: LineTouchData(
+                        handleBuiltInTouches: false,
+                        // Large threshold so hovering anywhere between two
+                        // interpolated points still resolves to the nearest
+                        // spot instead of leaving "dead" gaps with no tooltip.
+                        touchSpotThreshold: 10000,
+                        touchCallback:
+                            (FlTouchEvent event, LineTouchResponse? response) {
+                              _recordSparklineTouch(
+                                event,
+                                response,
+                                onTouchChanged,
+                                snapX: snapX,
+                              );
+                              _openSparklinePeriodEditor(
+                                event: event,
+                                response: response,
+                                context: context,
+                                tracker: tracker,
+                                from: from,
+                                values: values,
+                                periodStartOf: periodStartOf,
+                                bubbleKeys: bubbleKeys,
+                                color: color,
+                                onTouchChanged: onTouchChanged,
+                                series: spots,
+                                snapX: snapX,
+                                onSaved: () =>
+                                    invalidateTrackerCache(tracker.id),
+                              );
+                            },
+                      ),
+                      minX: minX,
+                      maxX: maxX,
+                      minY: minY,
+                      maxY: maxY,
+                      // Vertical gridlines sit on period starts, which
+                      // fl_chart's fixed-interval grid can't place.
+                      extraLinesData: ExtraLinesData(
+                        extraLinesOnTop: false,
+                        verticalLines: [
+                          for (final x in gridXs)
+                            VerticalLine(
+                              x: x,
+                              color: theme.colorScheme.outline.withValues(
+                                alpha: 0.1,
+                              ),
+                              strokeWidth: 1,
+                            ),
+                        ],
+                      ),
+                      gridData: FlGridData(
+                        show: true,
+                        drawVerticalLine: false,
+                        horizontalInterval: yStep,
+                        getDrawingHorizontalLine: (_) => FlLine(
+                          color: theme.colorScheme.outline.withValues(
+                            alpha: 0.1,
+                          ),
+                          strokeWidth: 1,
+                        ),
+                      ),
+                      titlesData: FlTitlesData(
+                        rightTitles: const AxisTitles(
+                          sideTitles: SideTitles(showTitles: false),
+                        ),
+                        topTitles: const AxisTitles(
+                          sideTitles: SideTitles(showTitles: false),
+                        ),
+                        // Both axes hold their labels off the plot with
+                        // [SideTitleWidget.space]. Without it the "0" on the Y
+                        // axis and the first date on the X axis butt up against
+                        // the corner and read as one run-together number.
+                        leftTitles: AxisTitles(
+                          sideTitles: SideTitles(
+                            showTitles: true,
+                            reservedSize: leftReserved,
+                            interval: yStep,
+                            getTitlesWidget: (v, meta) => SideTitleWidget(
+                              meta: meta,
+                              space: 8,
+                              child: Text(
+                                compactNumberLabel(v),
+                                maxLines: 1,
+                                softWrap: false,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontSize: 9,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        // Only reserves the strip: the dates in it are
+                        // drawn by [_sparklineAxisLabels], on period
+                        // starts. The interval just keeps fl_chart from
+                        // asking for a title per day.
+                        bottomTitles: AxisTitles(
+                          sideTitles: SideTitles(
+                            showTitles: true,
+                            reservedSize: bottomReserved,
+                            interval: maxX,
+                            getTitlesWidget: (_, _) => const SizedBox.shrink(),
+                          ),
+                        ),
+                      ),
+                      borderData: FlBorderData(
+                        show: true,
+                        border: Border(
+                          bottom: BorderSide(
+                            color: VoyagerColors.of(context).strongHairline,
+                            width: 1,
+                          ),
+                          left: BorderSide(
+                            color: VoyagerColors.of(context).strongHairline,
+                            width: 1,
+                          ),
+                        ),
+                      ),
+                      lineBarsData: [
+                        // barIndex 0 — invisible hit-test anchors.
+                        LineChartBarData(
+                          spots: anchorSpots,
+                          color: Colors.transparent,
+                          barWidth: 0,
+                          dotData: const FlDotData(show: false),
+                        ),
+                        // barIndex 1 — the real data curve.
+                        dataBar,
+                      ],
+                    ),
+                  );
+                  return _sparklineHoverBubble(
+                    chart: _sparklineAxisLabels(
+                      chart: chart,
+                      labels: axisLabels,
+                      minX: minX,
+                      maxX: maxX,
+                      leftReserved: leftReserved,
+                      bottomReserved: bottomReserved,
+                      space: 8,
+                      style: theme.textTheme.labelSmall?.copyWith(fontSize: 8),
+                    ),
+                    touch: touch,
+                    spots: spots,
+                    minX: minX,
+                    maxX: maxX,
+                    minY: minY,
+                    maxY: maxY,
+                    leftReserved: leftReserved,
+                    bottomReserved: bottomReserved,
+                    from: from,
+                    values: values,
+                    tracker: tracker,
+                    periodStartOf: periodStartOf,
+                    color: color,
+                    keys: bubbleKeys,
+                  );
+                },
+              );
+            },
+            loading: () => const Center(
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
               ),
-              // A counter's running total, changed for today. The buttons
-              // claim their own presses, so neither reaches [_StatTile]'s
-              // popup-and-drag layer behind them.
-              if (tracker.type == TrackerType.counter) ...[
-                const SizedBox(width: 8),
-                Center(
+            ),
+            error: (_, __) => const SizedBox.expand(),
+          );
+          // A counter's running total, changed for today. The buttons claim
+          // their own presses, so neither reaches [_StatTile]'s
+          // popup-and-drag layer behind them.
+          final stepper = tracker.type == TrackerType.counter
+              ? Center(
                   child: CounterStepper(
                     value:
                         valuesAsync.valueOrNull?.lastOrNull?.intValue
@@ -1528,37 +1495,84 @@ class _SparklineRow extends ConsumerWidget {
                       null => null,
                     },
                   ),
-                ),
-              ],
-              const SizedBox(width: 12),
-              // Right: Edit Button
-              Align(
-                alignment: Alignment.centerRight,
-                child: IconButton(
-                  icon: Icon(
-                    PhosphorIconsRegular.pencilSimple,
-                    size: 16,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                  padding: EdgeInsets.zero,
-                  constraints: kMinTouchTarget,
-                  onPressed: () async {
-                    final updated =
-                        await showVoyagerDialog<_TrackerDialogResult>(
-                          context: context,
-                          builder: (_) => _TrackerDialog(tracker: tracker),
-                        );
-                    if (updated == null) return;
-                    await ref
-                        .read(trackerRepositoryProvider)
-                        .upsertTracker(updated.tracker);
-                    ref.invalidate(trackersProvider);
-                  },
-                ),
+                )
+              : null;
+          final edit = Align(
+            alignment: Alignment.centerRight,
+            child: IconButton(
+              icon: Icon(
+                PhosphorIconsRegular.pencilSimple,
+                size: 16,
+                color: theme.colorScheme.onSurfaceVariant,
               ),
-            ],
-          ),
-        ),
+              padding: EdgeInsets.zero,
+              constraints: kMinTouchTarget,
+              onPressed: () async {
+                final updated = await showVoyagerDialog<_TrackerDialogResult>(
+                  context: context,
+                  builder: (_) => _TrackerDialog(tracker: tracker),
+                );
+                if (updated == null) return;
+                await ref
+                    .read(trackerRepositoryProvider)
+                    .upsertTracker(updated.tracker);
+                ref.invalidate(trackersProvider);
+              },
+            ),
+          );
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              // On a phone the chart gets a line of its own under the name:
+              // beside a 140 dp name column it was ~65 dp for 30 days, and a
+              // counter's stepper pushed the pencil out of the card
+              // (BUG-626, BUG-627).
+              if (constraints.maxWidth < _sparklineStackedBelow) {
+                return Container(
+                  height: 184,
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Taller with large text, rather than overflowing.
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minHeight: kMinInteractiveDimension,
+                        ),
+                        child: IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(child: labels(nameLines: 1)),
+                              ?stepper,
+                              edit,
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Expanded(child: chart),
+                    ],
+                  ),
+                );
+              }
+              return Container(
+                height: 120,
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(width: 140, child: labels(nameLines: 2)),
+                    const SizedBox(width: 12),
+                    Expanded(child: chart),
+                    if (stepper != null) ...[const SizedBox(width: 8), stepper],
+                    const SizedBox(width: 12),
+                    edit,
+                  ],
+                ),
+              );
+            },
+          );
+        },
       ),
     );
   }
@@ -2078,29 +2092,40 @@ class _HeatmapRow extends ConsumerWidget {
                   children: [
                     CircleAvatar(radius: 5, backgroundColor: color),
                     const SizedBox(width: 6),
-                    // Inert, and so held clear of the pointer so the tile's
-                    // own hitbox ([_StatTile]) gets the press — a [Text]
-                    // hit-tests as opaque and would be a dead zone otherwise.
-                    IgnorePointer(
-                      child: Text(
-                        tracker.name,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    IgnorePointer(
-                      child: Text(
-                        '(${_typeLabel(tracker.type)})',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant.withValues(
-                            alpha: 0.5,
+                    // The name gives way, cut short, when there's no room
+                    // for it, as with large text on a phone.
+                    Expanded(
+                      child: Row(
+                        children: [
+                          // Inert, and so held clear of the pointer so the
+                          // tile's own hitbox ([_StatTile]) gets the press — a
+                          // [Text] hit-tests as opaque and would be a dead
+                          // zone otherwise.
+                          Flexible(
+                            child: IgnorePointer(
+                              child: Text(
+                                tracker.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 6),
+                          IgnorePointer(
+                            child: Text(
+                              '(${_typeLabel(tracker.type)})',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant
+                                    .withValues(alpha: 0.5),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const Spacer(),
                     // Default trackers (e.g. Journal Entries) are virtual and
                     // read-only: no star, edit or reorder affordances.
                     if (!tracker.isDefault) ...[
@@ -2814,6 +2839,10 @@ const _sparklineDetailGridLines = 6;
 const _sparklinePeriods = 30;
 const _sparklineLabelStep = 10;
 
+/// Below this tile width a sparkline row puts its chart on a line of its own,
+/// under the name, stepper and pencil (BUG-626, BUG-627).
+const _sparklineStackedBelow = 480.0;
+
 /// A sparkline axis label for the period starting on [date]: the day for the
 /// cadences whose periods are days or weeks, otherwise just the month or year
 /// the label stands for.
@@ -2850,29 +2879,60 @@ Widget _sparklineAxisLabels({
       final plotWidth = math.max(0.0, constraints.maxWidth - leftReserved);
       final plotHeight = math.max(0.0, constraints.maxHeight - bottomReserved);
       final spanX = maxX - minX;
+      final measureStyle = DefaultTextStyle.of(context).style.merge(style);
+      final textScaler = MediaQuery.textScalerOf(context);
+      // Newest first, each with where it would sit.
+      final all = <({double left, double width, String text})>[
+        for (final label in [...labels]..sort((a, b) => b.x.compareTo(a.x)))
+          () {
+            final painter = TextPainter(
+              text: TextSpan(text: label.text, style: measureStyle),
+              textDirection: Directionality.of(context),
+              textScaler: textScaler,
+              maxLines: 1,
+            )..layout();
+            final width = painter.width;
+            painter.dispose();
+            final at =
+                leftReserved +
+                (spanX == 0 ? 0.0 : (label.x - minX) / spanX * plotWidth);
+            // The label at the right edge ends there rather than centring
+            // on it, which would hang half of it past the chart. The left
+            // edge has the Y axis's strip to spill into.
+            final left = label.x == maxX ? at - width : at - width / 2;
+            return (left: left, width: width, text: label.text);
+          }(),
+      ];
+      // Every [step]th label from the newest, the smallest step whose labels
+      // keep clear of each other. On a phone the end-aligned last date and
+      // the centred one before it printed over each other (BUG-634).
+      var placed = all;
+      for (var step = 1; step <= all.length; step++) {
+        placed = [for (var i = 0; i < all.length; i += step) all[i]];
+        var clear = true;
+        for (var i = 1; i < placed.length; i++) {
+          if (placed[i].left + placed[i].width + 4 > placed[i - 1].left) {
+            clear = false;
+            break;
+          }
+        }
+        if (clear) break;
+      }
       return Stack(
         fit: StackFit.expand,
         clipBehavior: Clip.none,
         children: [
           chart,
-          for (final label in labels)
+          for (final label in placed)
             Positioned(
-              left:
-                  leftReserved +
-                  (spanX == 0 ? 0.0 : (label.x - minX) / spanX * plotWidth),
+              left: label.left,
               top: plotHeight + space,
               child: IgnorePointer(
-                child: FractionalTranslation(
-                  // The label at the right edge ends there rather than
-                  // centring on it, which would hang half of it past the
-                  // chart. The left edge has the Y axis's strip to spill into.
-                  translation: Offset(label.x == maxX ? -1 : -0.5, 0),
-                  child: Text(
-                    label.text,
-                    maxLines: 1,
-                    softWrap: false,
-                    style: style,
-                  ),
+                child: Text(
+                  label.text,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: style,
                 ),
               ),
             ),
@@ -4506,8 +4566,9 @@ Future<void> _editTracker(
 Future<void> _deleteTracker(
   BuildContext context,
   WidgetRef ref,
-  StatisticTracker tracker,
-) async {
+  StatisticTracker tracker, {
+  VoidCallback? onConfirmed,
+}) async {
   // Captured before the confirm: the delete unmounts the tile that asked for
   // it, and the toast offering the undo has to outlive it.
   final container = ProviderScope.containerOf(context, listen: false);
@@ -4519,6 +4580,7 @@ Future<void> _deleteTracker(
     message: '"${tracker.name}" and its logged values will be moved to trash.',
   );
   if (!confirmed) return;
+  onConfirmed?.call();
   final repository = container.read(trackerRepositoryProvider);
 
   await softDeleteWithUndo(
@@ -5155,8 +5217,11 @@ class _StatisticDetailPopup extends ConsumerWidget {
                           final updated =
                               await showVoyagerDialog<_TrackerDialogResult>(
                                 context: context,
-                                builder: (_) =>
-                                    _TrackerDialog(tracker: tracker),
+                                builder: (_) => _TrackerDialog(
+                                  tracker: tracker,
+                                  // Nothing left to show here.
+                                  onDeleted: () => Navigator.of(context).pop(),
+                                ),
                               );
                           if (updated == null) return;
                           await ref
@@ -5256,6 +5321,12 @@ class _CounterDetail extends ConsumerStatefulWidget {
 class _CounterDetailState extends ConsumerState<_CounterDetail> {
   static const _cellHeight = 52.0;
   static const _logWidth = 260.0;
+
+  /// Rows the phone's history shows at first, and more each Show more:
+  /// there it isn't lazy, and a counter used daily for years has a row for
+  /// every one of those days.
+  static const _logPage = 60;
+  var _logShown = _logPage;
 
   late DateTime _month;
   late DateTime _selected;
@@ -5413,7 +5484,11 @@ class _CounterDetailState extends ConsumerState<_CounterDetail> {
       for (final entry in changes.entries)
         if (entry.value != 0) entry.key,
     ]..sort((a, b) => b.compareTo(a));
-    final log = Column(
+    // [bounded]: beside the calendar, a box of its own that scrolls. Under
+    // it, as on a phone, every row in the popup's own scroll, so a swipe on
+    // the list moves the popup and a short list takes only its rows
+    // (BUG-632).
+    Widget log({required bool bounded}) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
@@ -5432,12 +5507,19 @@ class _CounterDetailState extends ConsumerState<_CounterDetail> {
             ),
           )
         else
-          // Lazily built and bounded: a counter used daily for years has a
-          // row for every one of those days.
+          // Beside the calendar, lazily built and bounded: a counter used
+          // daily for years has a row for every one of those days.
           SizedBox(
-            height: 6 * _cellHeight + 40,
+            height: bounded ? 6 * _cellHeight + 40 : null,
             child: ListView.builder(
-              itemCount: logDays.length,
+              // Not the status bar's inset, which left a blank gap above
+              // the first row.
+              padding: EdgeInsets.zero,
+              shrinkWrap: !bounded,
+              physics: bounded ? null : const NeverScrollableScrollPhysics(),
+              itemCount: bounded
+                  ? logDays.length
+                  : math.min(logDays.length, _logShown),
               itemBuilder: (context, i) {
                 final day = logDays[i];
                 return Row(
@@ -5471,6 +5553,11 @@ class _CounterDetailState extends ConsumerState<_CounterDetail> {
               },
             ),
           ),
+        if (!bounded && logDays.length > _logShown)
+          TextButton(
+            onPressed: () => setState(() => _logShown += _logPage),
+            child: const Text('Show more'),
+          ),
       ],
     );
 
@@ -5479,7 +5566,11 @@ class _CounterDetailState extends ConsumerState<_CounterDetail> {
         if (constraints.maxWidth < 2 * _logWidth + 24) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [calendar, const SizedBox(height: 20), log],
+            children: [
+              calendar,
+              const SizedBox(height: 20),
+              log(bounded: false),
+            ],
           );
         }
         return Row(
@@ -5487,7 +5578,7 @@ class _CounterDetailState extends ConsumerState<_CounterDetail> {
           children: [
             Expanded(child: calendar),
             const SizedBox(width: 24),
-            SizedBox(width: _logWidth, child: log),
+            SizedBox(width: _logWidth, child: log(bounded: true)),
           ],
         );
       },
@@ -5906,27 +5997,38 @@ class _YearHeatmapCalendar extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 8),
-            for (var row = 0; row < 4; row++) ...[
-              if (row > 0) const SizedBox(height: 8),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (var col = 0; col < 3; col++) ...[
-                    if (col > 0) const SizedBox(width: 8),
-                    Expanded(
-                      child: _HeatmapMonthTile(
-                        month: DateTime(year, row * 3 + col + 1),
-                        tracker: tracker,
-                        index: index,
-                        maxInPeriod: max,
-                        analytics: analytics,
-                        weekStartsMonday: weekStartsMonday,
+            // Two months a row on a phone: three left ~13 dp a day, too
+            // little for a two-digit date or a weekday name (BUG-628).
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final perRow = constraints.maxWidth < 420 ? 2 : 3;
+                return Column(
+                  children: [
+                    for (var row = 0; row < 12 ~/ perRow; row++) ...[
+                      if (row > 0) const SizedBox(height: 8),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (var col = 0; col < perRow; col++) ...[
+                            if (col > 0) const SizedBox(width: 8),
+                            Expanded(
+                              child: _HeatmapMonthTile(
+                                month: DateTime(year, row * perRow + col + 1),
+                                tracker: tracker,
+                                index: index,
+                                maxInPeriod: max,
+                                analytics: analytics,
+                                weekStartsMonday: weekStartsMonday,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                    ),
+                    ],
                   ],
-                ],
-              ),
-            ],
+                );
+              },
+            ),
           ],
         );
       },
@@ -6005,7 +6107,8 @@ class _HeatmapMonthTile extends StatelessWidget {
                 const SizedBox(height: MonthTitleHeader.titleGap),
                 WeekdayHeaderRow(
                   weekStartsMonday: weekStartsMonday,
-                  useSingleLetterLabels: false,
+                  // "Mon" broke into "M/on" in a phone's ~15 dp days.
+                  useSingleLetterLabels: daySize < 20,
                   labelStyle: calendarWeekdayLabelStyle(
                     context,
                     fontSize: MonthDayCellStyle.compact.fontSize,
@@ -6361,22 +6464,40 @@ class _MonthGridCalendar extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  for (var m = 0; m < 12; m++)
-                    Expanded(
-                      child: Padding(
-                        padding: EdgeInsets.only(right: m < 11 ? 6 : 0),
-                        child: _MonthGridBox(
-                          tracker: tracker,
-                          periodDate: DateTime(baseYear + row, m + 1, 1),
-                          index: index,
-                          maxInPeriod: max,
-                          analytics: analytics,
+              // Six months a row on a phone, where twelve cut "Jan" to
+              // "Ja/n" (BUG-628).
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final perRow = constraints.maxWidth < 480 ? 6 : 12;
+                  return Column(
+                    children: [
+                      for (var r = 0; r < 12 ~/ perRow; r++) ...[
+                        if (r > 0) const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            for (var c = 0; c < perRow; c++) ...[
+                              // Between the boxes, so every box is as wide.
+                              if (c > 0) const SizedBox(width: 6),
+                              Expanded(
+                                child: _MonthGridBox(
+                                  tracker: tracker,
+                                  periodDate: DateTime(
+                                    baseYear + row,
+                                    r * perRow + c + 1,
+                                    1,
+                                  ),
+                                  index: index,
+                                  maxInPeriod: max,
+                                  analytics: analytics,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
-                      ),
-                    ),
-                ],
+                      ],
+                    ],
+                  );
+                },
               ),
             ],
           ],
@@ -6549,24 +6670,42 @@ class _YearGridCalendar extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 16),
-            Row(
-              children: [
-                for (var i = 0; i < _yearGridWindowYears; i++)
-                  Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.only(
-                        right: i < _yearGridWindowYears - 1 ? 6 : 0,
+            // Five years a row on a phone, where ten cut "2017" to "20/17"
+            // (BUG-628).
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final perRow = constraints.maxWidth < 400
+                    ? _yearGridWindowYears ~/ 2
+                    : _yearGridWindowYears;
+                return Column(
+                  children: [
+                    for (
+                      var r = 0;
+                      r < _yearGridWindowYears ~/ perRow;
+                      r++
+                    ) ...[
+                      if (r > 0) const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          for (var c = 0; c < perRow; c++) ...[
+                            // Between the boxes, so every box is as wide.
+                            if (c > 0) const SizedBox(width: 6),
+                            Expanded(
+                              child: _YearGridBox(
+                                tracker: tracker,
+                                periodDate: DateTime(baseYear + r * perRow + c),
+                                index: index,
+                                maxInPeriod: max,
+                                analytics: analytics,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                      child: _YearGridBox(
-                        tracker: tracker,
-                        periodDate: DateTime(baseYear + i),
-                        index: index,
-                        maxInPeriod: max,
-                        analytics: analytics,
-                      ),
-                    ),
-                  ),
-              ],
+                    ],
+                  ],
+                );
+              },
             ),
           ],
         );
@@ -6696,9 +6835,13 @@ const _kTrackerOptionGap = 8.0;
 typedef _TrackerDialogResult = ({StatisticTracker tracker, int startingValue});
 
 class _TrackerDialog extends ConsumerStatefulWidget {
-  const _TrackerDialog({this.tracker});
+  const _TrackerDialog({this.tracker, this.onDeleted});
 
   final StatisticTracker? tracker;
+
+  /// Called once the dialog's Delete is confirmed and the dialog has closed,
+  /// for a surface showing only this tracker to close as well.
+  final VoidCallback? onDeleted;
 
   @override
   ConsumerState<_TrackerDialog> createState() => _TrackerDialogState();
@@ -6935,22 +7078,29 @@ class _TrackerDialogState extends ConsumerState<_TrackerDialog> {
                           selectedForegroundColor: onColorLabel(accent),
                           selectedBackgroundColor: accent,
                         ),
-                        segments: const [
+                        // No icons on a phone: beside one the dialog left
+                        // each label ~70 dp, and they broke mid-word
+                        // ("Heatma/p", BUG-633).
+                        segments: [
                           ButtonSegment(
                             value: TrackerStyle.independent,
-                            icon: Icon(
-                              PhosphorIconsRegular.squaresFour,
-                              size: 16,
-                            ),
-                            label: Text('Heatmap'),
+                            icon: context.isCompactWidth
+                                ? null
+                                : const Icon(
+                                    PhosphorIconsRegular.squaresFour,
+                                    size: 16,
+                                  ),
+                            label: const Text('Heatmap'),
                           ),
                           ButtonSegment(
                             value: TrackerStyle.consecutive,
-                            icon: Icon(
-                              PhosphorIconsRegular.chartLineUp,
-                              size: 16,
-                            ),
-                            label: Text('Sparkline'),
+                            icon: context.isCompactWidth
+                                ? null
+                                : const Icon(
+                                    PhosphorIconsRegular.chartLineUp,
+                                    size: 16,
+                                  ),
+                            label: const Text('Sparkline'),
                           ),
                         ],
                         selected: {_trackingStyle},
@@ -7303,21 +7453,63 @@ class _TrackerDialogState extends ConsumerState<_TrackerDialog> {
         ),
       ),
       actions: [
-        GlassButton(
-          onPressed: () => Navigator.pop(context),
-          label: 'Cancel',
-          dense: true,
-        ),
-        GlassButton(
-          onPressed: canSubmit ? _submit : null,
-          label: widget.tracker != null ? 'Save' : 'Create',
-          color: accent,
-          dense: true,
-        ),
+        // Delete's touch route: on a phone the row's hold-to-reorder takes
+        // the long press that opens its menu (BUG-625).
+        if (widget.tracker case final tracker? when !tracker.isDefault)
+          Row(
+            children: [
+              GlassButton(
+                onPressed: () => _delete(tracker),
+                label: 'Delete',
+                color: Theme.of(context).colorScheme.error,
+                dense: true,
+              ),
+              const Spacer(),
+              GlassButton(
+                onPressed: () => Navigator.pop(context),
+                label: 'Cancel',
+                dense: true,
+              ),
+              const SizedBox(width: 8),
+              GlassButton(
+                onPressed: canSubmit ? _submit : null,
+                label: 'Save',
+                color: accent,
+                dense: true,
+              ),
+            ],
+          )
+        else ...[
+          GlassButton(
+            onPressed: () => Navigator.pop(context),
+            label: 'Cancel',
+            dense: true,
+          ),
+          GlassButton(
+            onPressed: canSubmit ? _submit : null,
+            label: widget.tracker != null ? 'Save' : 'Create',
+            color: accent,
+            dense: true,
+          ),
+        ],
       ],
     );
     return CtrlEnterToSubmitScope(onSubmit: _submit, child: dialog);
   }
+
+  /// Asks as the row's menu does; once confirmed, this dialog closes and the
+  /// delete goes on with its undo toast.
+  void _delete(StatisticTracker tracker) => unawaited(
+    _deleteTracker(
+      context,
+      ref,
+      tracker,
+      onConfirmed: () {
+        Navigator.pop(context);
+        widget.onDeleted?.call();
+      },
+    ),
+  );
 
   /// A new counter's starting value is a row keyed by this device's id, so
   /// creating one before the id resolves would write it under the placeholder

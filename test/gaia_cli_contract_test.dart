@@ -77,6 +77,32 @@ class _ContractTools implements GaiaTurnTools {
   }
 }
 
+/// Answers the first question and leaves any other waiting, as a stop finds
+/// them.
+class _HalfAnsweredTools implements GaiaTurnTools {
+  final answered = Completer<void>();
+
+  @override
+  Future<GaiaToolResult> call(
+    String name,
+    Map<String, Object?> arguments,
+  ) async {
+    if (answered.isCompleted) return Completer<GaiaToolResult>().future;
+    answered.complete();
+    return const GaiaToolResult(
+      text: 'The user wrote: vermilion-42',
+      isError: false,
+    );
+  }
+
+  @override
+  Future<GaiaPermission> permit({
+    required String tool,
+    required Map<String, Object?> input,
+    required String description,
+  }) async => (allow: false, message: 'The user declined.');
+}
+
 /// Allows every permission, recording each, as a chat in Auto does
 /// (GAIA_AUTONOMY_HLD.md §5.7).
 class _AllowTools implements GaiaTurnTools {
@@ -850,6 +876,54 @@ void main() {
       } finally {
         await cli.killAll();
         rules.parent.deleteSync(recursive: true);
+      }
+    },
+  );
+
+  test(
+    "a new session's first turn stopped with one of two questions answered: "
+    'a resume knows the answer (§7.4)',
+    skip: !_enabled,
+    timeout: _timeout,
+    () async {
+      final cli = runner('stop_after_answer');
+      final tools = _HalfAnsweredTools();
+      String? sessionId;
+      final turn = cli
+          .send(
+            chatId: 'contract',
+            sessionId: null,
+            model: _model,
+            prompt:
+                'Call the gaia ask_user tool twice in parallel, in one '
+                'message: "What is your favourite code word?" and "What is '
+                'your favourite animal?". Then tell me both answers.',
+            tools: tools,
+            onEvent: (event) {
+              if (event is GaiaSessionStarted) sessionId = event.sessionId;
+            },
+          )
+          .then<Object?>((result) => result, onError: (Object e) => e);
+      try {
+        await tools.answered.future.timeout(const Duration(minutes: 2));
+        await Future<void>.delayed(const Duration(seconds: 3));
+        await cli.stop('contract');
+        expect(await turn, isA<GaiaRunException>());
+        expect(sessionId, isNotNull);
+        final result = await cli.send(
+          chatId: 'contract',
+          sessionId: sessionId,
+          model: _model,
+          prompt:
+              'Without calling any tool: which code word did I answer, and '
+              'which animal? Say "none" for one I did not answer.',
+          onEvent: (_) {},
+        );
+        debugPrint('GAIA-CLI stop after answer: ${result.text}');
+        expect(result.sessionFound, isTrue);
+        expect(result.text, contains('vermilion-42'));
+      } finally {
+        await cli.killAll();
       }
     },
   );

@@ -89,7 +89,7 @@ Every desktop rule still applies (`TEST_PLAN.md` "RULES" and the account safety 
 - **Errors:** check the `flutter run` / attach output and `adb logcat` (filter `flutter`, `AndroidRuntime`, `FATAL`) for `EXCEPTION CAUGHT`, `RenderFlex overflowed`, `Another exception`, ANRs and native crashes after each flow. A FlutterError is a bug even if the UI looks fine. The app's error log lives in the app's documents directory on Android (`app_data_directory.dart`); M0 records its path.
 - **"Survives restart"** on the phone means `am force-stop` → relaunch, then re-check the UI and the DB. **"Survives process death"** is different and matters more on Android: Home → `am kill com.example.voyager` (it kills only a backgrounded app) → reopen from Recents. **"Cold re-login"** = sign out → `pm clear` → sign in again → wait for the startup pull.
 - **HLD docs** are listed per phase. A mismatch between the HLD and the app is worth logging. Many HLDs have an Android paragraph; read it.
-- **Bug severity:** as on desktop (Blocker, Major, Minor, Cosmetic). Tag mobile bugs `[M<phase>]` in the title, e.g. `### BUG-384 [M5] …`. **Next bug ID: BUG-661.** **Next free account: qa-131**.
+- **Bug severity:** as on desktop (Blocker, Major, Minor, Cosmetic). Tag mobile bugs `[M<phase>]` in the title, e.g. `### BUG-384 [M5] …`. **Next bug ID: BUG-687.** **Next free account: qa-131**.
 
 ### The five dimensions (mobile)
 
@@ -228,8 +228,8 @@ Add these to PROGRESS.md §6 in M0. Every desktop MANUAL-ONLY row still applies.
 | M9 | Search | P11 | Done (gaps on its Status line) |
 | M10 | Analytics, trackers & counter statistic | P12 | Done (gaps on its Status line) |
 | M11 | Finance A–C | P13, P14, P15 | Done (gaps on its Status line) |
-| M12 | Life tracker | P16 | Not Started |
-| M13 | LeetCode | P17, P18 | Not Started |
+| M12 | Life tracker | P16 | Done (gaps on its Status line) |
+| M13 | LeetCode | P17, P18 | Done (gaps on its Status line) |
 | M14 | Rankings, map & repeat counter | P19A, P19B | Not Started |
 | M15 | Jobs | P20 | Not Started |
 | M16 | Study | P21, P22 | Not Started |
@@ -625,25 +625,46 @@ Every page phase also checks these, so they're not repeated below:
 - **Leads (not logged):** the ledger's day total counts room contributions and withdrawals, while the Net flow card leaves them out (TODAY −$2,015.99 with a −$2,074.66 month). Selecting a tag chip in the category sheet widens it, so the chips after it move under the finger. Closing the sheet with an invalid amount ("2.228") and nothing else typed keeps no draft. The app clock showed the previous minute in several screenshots (e.g. 1:46 for most of 1:47); it kept time when sampled for two idle minutes. Tapping a bar in Income vs. Expense showed nothing in the screenshot 0.6 s later; holding shows its value. Tapping empty space in the budget sheet drops the keyboard and the sheet with it, so a second tap in the same place hits the backdrop and closes it.
 
 ## Phase M12 — Life tracker
-- **Status:** Not Started
+- **Status:** Done, with gaps (2026-12-04 17:27–18:08, OnePlus 12R, debug build of `e731a121`, `lib/` clean at the first build; qa-130, one cold re-login at 18:01, whose build also had Juno's uncommitted Gaia edits). Not run: the page left open across midnight, Vim, Doze, desktop spot-check, the note dialog under process death, the delete toast of a very long title, Save on a blank note field (BUG-665). Moved on: Vim → M21, Doze, midnight and the desktop spot-check → M22, the long-title toast → M20, the two note-dialog checks → FV-M. [~] deferred: screen off/on (lock), incoming call (Juno).
 - **Desktop reference:** P16.
 - **HLD docs:** LIFE_TRACKER.md
+- **Part A (P16 flows, by touch):** without a birth date the page asks for it once above the tree. June 15, 1990 typed in Settings → Pages (Enter saves). Weeks 2,257 / 43.40 years, sleep 12 yrs 57 days, 451 moons and heartbeats equal a hand calculation; Tasks 7 equals SQL. Mood 4.9 agrees with SQL's plain average (4.93). The figures move by the minute (BUG-141).
 - **Part B:**
-  - [ ] The life tree canvas at 360 dp portrait and in landscape (full-bleed sky); stat leader labels not overlapping; the blossom stat popup and tree popover by tap; the bucket list popup (CRUD, complete, delete + Undo) with the keyboard up.
-- **Skipped/blocked:** —
+  - [x] Tree canvas at 360 dp and in landscape: the sky is full-bleed and the fallen petals don't pile into a column at the edges (BUG-139). Landscape and the 800 dp tablet labels are fine; portrait labels: **BUG-662**.
+  - [x] Stat popups: all seven open by tap, fit the screen and close with Back.
+  - [x] Bucket list: add by ✓, + and Enter; blanks refused with focus kept; rename (✓, Back and a tap outside save); complete with a note, Skip and un-complete; delete + Undo. **BUG-661, 663, 664, 665, 669, 670, 671**.
+- **Part C:** P16 had no Blocker or Major. BUG-136, 139, 140, 141 and 143 hold on the phone; BUG-142's fix makes BUG-662. BUG-137 (Tab) wasn't run. BUG-138 (skipped) is worse by touch (BUG-661).
+- **Five-dimension sweep:**
+  - D1 functional: Parts A and B.
+  - D2 data: every write read back from the DB. All 71 bucket rows and the birth date were identical after the cold re-login; outbox 0. An item added and one completed in airplane mode survived a force-stop and were in the cloud after.
+  - D3 visual: 360×640 (**BUG-663**), landscape with the keyboard (**BUG-666**), tablet 800 dp fine, font 1.3 and 2.0 (**BUG-668**), Light legible. Run logs: only RenderFlex overflows; no FATAL/ANR.
+  - D4 touch/Back/keyboard: Back closes the keyboard, then the dialog, then the list. Targets: **BUG-661, 669**. Hardware Enter and Esc work; Ctrl+Enter in the note dialog did nothing by `input keycombination` (chords don't reliably arrive that way; §6b's real-keyboard row).
+  - D5 failures: blank titles, a 6,603-character title and CJK/Arabic/emoji (wrap, seeded), 70 items, double tap on a circle (BUG-664), airplane mode, force-stop, Home + process death (**BUG-667**), rotation with the note dialog open (text kept). Zone switched to UTC+14 for under a minute with the page open: no wrong figure.
+- **Test data (qa-130):** see PROGRESS.md §4.
+- **Skipped/blocked:** see Status.
+- **Leads (not logged):** during a cold sign-in's restore (still so about a minute in) the page says "Set your birth date in Settings" and Tasks 0 although the birth date is already in the local database. "Set your birth date in Settings" isn't a link. After a rotation the open bucket list stays where the old orientation put it instead of centring. "rot" typed in the note became "not" (the app's autocorrect or Gboard's, not checked). In portrait the tree fills the lower half only and the sky above it is empty.
 
 ## Phase M13 — LeetCode
-- **Status:** Not Started
+- **Status:** Done, with gaps (2026-12-04 18:15–19:05, OnePlus 12R, debug build of `e731a121` + Juno's uncommitted Gaia edits, LeetCode code unchanged; qa-130, one cold re-login at 19:00). Not run: cheat-sheet tabs, sections and entries CRUD, search with data, export and collapsed state (blocked by **BUG-682**: there is no Edit button on the phone); the Min Stack (Java) and Two Sum (Python) starter helpers (neither came up in the Study queue); offline and airplane-mode checks (a phone call was live on Juno's phone the whole session; the M4 precedent); Light spot-check; BUG-155 (resume under a deck filter). Moved on: Light → M21; cheat-sheet CRUD, the starter helpers, offline and BUG-155 → FV-M ("Owed from M13"). [~] deferred: screen off/on (lock), incoming call (Juno).
 - **Desktop reference:** P17, P18. LeetCode username sync stays MANUAL-ONLY.
 - **HLD docs:** LEETCODE_TRACKER.md, NEETCODE150.md, LEETCODE_TYPE_HIGHLIGHT_HLD.md, LEETCODE_CHEAT_SHEET_HLD.md, LEETCODE_SCRATCH_PAD.md, LEETCODE_SCRATCH_STARTER_HELPERS.md, SESSION_RESUME_HLD.md
 - **Part B:**
-  - [ ] Dashboard rings, activity calendar/chart and tag matrix at 360 dp.
-  - [ ] Track modal with its device-local draft: Back/drag closes it and the draft survives; process death mid-draft. An edited problem can't be dragged shut by accident (the 2026-10-07 follow-up made this Android-specific).
-  - [ ] **Session and cram by touch:** flip by tap (desktop: Space), grading by buttons (desktop: keys), undo/redo history buttons (desktop: U/R), the scratch pad focus (desktop: C). Every keyboard-only action needs a touch route.
-  - [ ] **Scratch pad:** the code editor with the soft keyboard: brackets, indentation, symbols; starter helpers; the diff view; draft persistence across process death.
-  - [ ] **Cheat sheet:** desktop opens it with Ctrl+Shift+C. Find the phone's route (`leetcode_cheat_entry.dart`). If there's none, log it. Then tabs, sections and entries CRUD, search, export (the Android save picker), collapsed state.
-  - [ ] Session resume toast after process death mid-session (checkpoints are device-local).
-- **Skipped/blocked:** —
+  - [x] Dashboard rings, activity calendar/chart and tag matrix at 360 dp. Rings 40/4129 with Easy 14 / Medium 13 / Hard 13 and NeetCode 11/150, the 30-day chart and the tag matrix all equal hand counts of the seed. The rings row scrolls sideways; the legend filters; Back closes the expanded view. 360×640, landscape and an 800 dp tablet fit. **BUG-672, 673, 674**.
+  - [x] Track modal with its device-local draft: opens focused (BUG-145 holds). The draft is written to `files/leetcode_track_draft.json` and survives Back and process death; "Picked up your draft" + Clear draft work (BUG-152's message holds; Clear deletes the file). An edited problem has no handle and Back asks "Discard changes?" (BUG-144 holds). The create sheet shows a handle but doesn't drag: **BUG-676**. **BUG-675, 685, 686**.
+  - [x] **Session and cram by touch:** tap flips; the Fail/Hard/Good/Easy buttons grade (Good 1d, Fail re-queued, Hard 1d, Easy 3d, one log row each). Hardware U and R undo and redo (log tombstoned, SRS reverted). The touch Undo/Redo and cheat-sheet buttons are off-screen in portrait: **BUG-677**. Cram's ←/→ change no SRS field and write no log. The scratch pad takes focus by tap.
+  - [x] **Scratch pad:** soft-keyboard brackets, parentheses, `:` and auto-indent after `if x:` work; language pills switch the highlighting; Compare, Strip and Clear work; the text survives process death (in the session checkpoint). **BUG-678, 679, 680, 681**. Starter helpers not run (see Status).
+  - [x] **Cheat sheet:** the phone's route is the icon in the page header, in the Track form and in the expanded scratch editor (all open the same sheet). Its header overflows and hides Edit and Close: **BUG-682**. CRUD, search, export and collapsed state blocked.
+  - [x] Session resume toast after process death mid-session: "Resuming your previous session · 19 left" + Start over, also after a cold relaunch.
+- **Part C:** P17/P18's Majors: BUG-144 holds (edit sheet: no handle, Back asks). BUG-157 holds by touch: after a tap in the pad, typed letters go into the pad and don't grade the card. BUG-145 and BUG-152 (Minor/Cosmetic) also hold.
+- **Five-dimension sweep:**
+  - D1 functional: Part B.
+  - D2 data: every write read back from the pulled DB (edit, delete + Undo, grades, undo/redo, the long-name create). After the cold re-login: 41 problems, 14 review logs, the 296-character title and the edited "Valid Anagram ed" identical; outbox 0.
+  - D3 visual: 360×640, landscape (**BUG-684**), tablet 800 dp fine, font 1.3 and 2.0 (**BUG-683**). Light not run. Run logs: only RenderFlex overflows (168, 183, 65, 14, 102, 321, 12 px); no FATAL/ANR.
+  - D4 touch/Back/keyboard: Back closes the keyboard, then the toast/sheet, then the session. Targets: **BUG-679**. Hardware U/R/Esc work. Calendar day hover has no touch route: **BUG-672**.
+  - D5 failures: empty name (**BUG-685**), a 296-character name with CJK and emoji pasted (saved intact, ellipsised on the card), double-tap Save (one row), process death mid-draft, mid-session and with the scratch pad open, force-stop. Offline not run (live call).
+- **Test data (qa-130):** see PROGRESS.md §4.
+- **Skipped/blocked:** see Status.
+- **Leads (not logged):** after process death the app reopens on To-Do, not on LeetCode with the sheet; Enter in the Tags field hides the keyboard; a tap on the 30-day chart shows no tooltip; switching the scratch language keeps the other language's starter text (shown unhighlighted); the "Clear draft" toast action missed once when tapped about 2 s after the sheet opened (worked on retry); OxygenOS shows a black `screencap` while the code editor has focus (use `vm.ps1 shot`).
 
 ## Phase M14 — Rankings, map & repeat counter
 - **Status:** Not Started
@@ -764,6 +785,7 @@ Every page phase also checks these, so they're not repeated below:
   - [ ] Settings → Trash on the phone: list by kind, item detail, restore, permanent delete (confirm), empty trash; long lists scroll.
   - [ ] Restore contracts (a child whose parent is deleted) and erasure, as P24, from the phone.
   - [ ] Delete → Home → process death before the toast ends: the delete stands, and Trash has it.
+- **Owed from M12:** the bucket list's delete toast with a very long title (m12-b-long, 6,603 characters, already in Trash: restore it, delete it from the list, Undo).
 - **Owed from M11:** on Finance, edit a transaction, a bill, a budget and a category; delete a bill, a budget, a category and an asset, each with Undo and then from Trash; detach an asset from its room.
 - **Skipped/blocked:** the 30-day purge needs a clock change (M0's route) or seeded old rows.
 
@@ -785,6 +807,8 @@ Every page phase also checks these, so they're not repeated below:
   - [ ] **Android Auto Backup excludes `backups/`** (AUTO_BACKUP_HLD §8.2, `backup_rules`): read the built manifest's rules; `adb shell bmgr backupnow com.example.voyager` if the image allows, then check what was included. Otherwise mark it for the real-device pass.
   - [ ] About: build info copy (to the Android clipboard).
   - [ ] Image upload off → a new image is `localOnly`; on → `uploaded` (native Storage); download off → placeholders.
+- **Owed from M12:** Vim in the bucket list's add, rename and note fields (BUG-016).
+- **Owed from M13:** Light spot-check of the LeetCode dashboard, Review Deck, Study card and scratch pad.
 - **Owed from M11:** Vim in the finance sheets: Esc in Amount, Store, Note and Tags (BUG-112).
 - **Owed from M10:**
   - [ ] **Vim in the tracker fields** (with the Vim tile): the New tracker dialog's Name, limits and Add option, and the value popover. Hardware Esc enters Normal, or closes the dialog (record which, against VIM.md); typing on Gboard in Normal drops to Insert (BUG-410). Normal-mode letters need a real keyboard: PROGRESS.md §6b's M3 row.
@@ -810,6 +834,7 @@ Every page phase also checks these, so they're not repeated below:
   - [ ] **Dev page on the phone:** Device ID and Firebase UID match; Force offline (it should behave as on desktop, and now it can be compared with real airplane mode); Verbose sync lines in the log; sync compare and backlog tiles; the conflict banner (force conflict UI) on a phone screen; the error log view and copy; the FPS counter. Destructive tools stay unrun, as on desktop.
   - [ ] The sync activity indicator and connectivity badge in the compact strip during all of the above.
 - **Owed from M9:** a cold re-login (sign out → `pm clear` → sign in) on an account with Search data, then Search finds the same results as before: `commonword` 300 matches, the `/dream` hits, and the edited bodies (" M9EDIT"). Also Doze (`force-idle`) with a Search result dialog's edit queued → unforce → it drains. Then a desktop comparison: sign in to the same account on a desktop QA profile and check that the phone's Search edits show there: m9-kw-11 in Beta, bulk-292's " M9EDIT", the restored m9-kw-11, and the deleted-then-undone m9-kw-12 present.
+- **Owed from M12:** Doze with a bucket-list edit queued → unforce → it reaches the cloud. The Life page left open across midnight: Weeks Left, Sleep and Full Moons move to the new day (BUG-141). The same account on a desktop QA profile shows the bucket list and the birth date June 15, 1990.
 - **Owed from M11:** Doze with a finance row queued → unforce → it reaches the cloud. Then the same account on a desktop QA profile shows M11's finance data (PROGRESS.md §4) on the same days.
 - **Owed from M10:** Doze (`force-idle`) with a tracker value and several counter taps queued → unforce → they reach the cloud, each tap counted once. M10 saw `pending_uploads_table` stay at 0 for offline counter taps, so check the cloud row (`qa/steps/m10-cloud.dart.txt`), not only the outbox. Then a desktop comparison: the same account on a desktop QA profile shows M10's trackers (names, colours, order, star), values and "M10 Count" = 3 with the same History.
 - **Skipped/blocked:** —
@@ -850,6 +875,8 @@ Every page phase also checks these, so they're not repeated below:
 ## Fix verification (FV-M) — app changes made during this audit
 - **Status:** Not Started
 - **Why:** as desktop FV: phase sessions never change app code, but Juno may fix bugs while this audit runs. Each fix gets its own FV-M-n entry (change, commit, what to check on the phone, result), run after the phase that found it is Done.
+- **Owed from M12** (checks M12 didn't run): Save on the blank "Add a note?" field of an item that has a note (BUG-665: the code removes the note), and Home + `am kill` with a typed note in that dialog (BUG-667).
+- **Owed from M13** (checks M13 didn't run): once BUG-682 is fixed, the cheat sheet by touch: tabs, sections and entries CRUD, search, export (Android save picker), collapsed state across a restart. The scratch starter helpers on Min Stack (Java, `m13-s-03`) and Two Sum (Python, `m13-s-10`). Airplane mode: a grade and a Track save offline survive a force-stop and reach the cloud. BUG-155 (resume under a deck filter) on the phone.
 - **Owed from M11** (finance checks M11 didn't run, not fixes; moved here at Juno's request, 2026-12-04). Use qa-130's finance data (PROGRESS.md §4):
   - [ ] **Weekly and yearly charts:** Finance → Analytics → Income vs. Expense → W, then Y. The In / Out / Net totals and a few bars (press and hold for the value) equal SQL; labels and the totals row fit at 361 dp (BUG-647).
   - [ ] **Income by Source with data:** add a deposit or two dated this month (M11's December had none), then switch Spending Breakdown to Income by Source. Amounts equal SQL, the centre doesn't say "spent" (BUG-123), and a long source name fits.

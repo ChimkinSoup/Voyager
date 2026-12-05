@@ -116,6 +116,36 @@ class _ScreenshotTools implements GaiaTurnTools {
   }) async => (allow: false, message: 'The user declined.');
 }
 
+/// Answers the first question and leaves the next waiting, as a stop finds
+/// them.
+class _HalfAnsweredTools implements GaiaTurnTools {
+  final _answered = Completer<void>();
+  final waiting = Completer<void>();
+
+  @override
+  Future<GaiaToolResult> call(
+    String name,
+    Map<String, Object?> arguments,
+  ) async {
+    if (_answered.isCompleted) {
+      if (!waiting.isCompleted) waiting.complete();
+      return Completer<GaiaToolResult>().future;
+    }
+    _answered.complete();
+    return const GaiaToolResult(
+      text: 'The user wrote: vermilion-42',
+      isError: false,
+    );
+  }
+
+  @override
+  Future<GaiaPermission> permit({
+    required String tool,
+    required Map<String, Object?> input,
+    required String description,
+  }) async => (allow: false, message: 'The user declined.');
+}
+
 /// [tools], saying when the first permission is asked for.
 class _StartedTools implements GaiaTurnTools {
   _StartedTools(this.tools, this.asked);
@@ -508,6 +538,67 @@ void main() {
       } finally {
         await exec.killAll();
         await server.killAll();
+      }
+    },
+  );
+
+  test(
+    "app-server: a new thread's first turn stopped with one of two questions "
+    'answered: a resume in a new process knows the answer (§7.4)',
+    skip: !_enabled,
+    timeout: _timeout,
+    () async {
+      final first = appServer('app_server_stop_after_answer');
+      final tools = _HalfAnsweredTools();
+      String? threadId;
+      final turn = first
+          .send(
+            chatId: 'contract',
+            sessionId: null,
+            model: _model,
+            prompt:
+                'Call the ask_user tool with "What is your code word?". Once '
+                'that is answered, call it again with "What is your favourite '
+                'animal?". Then tell me both answers.',
+            tools: tools,
+            onEvent: (event) {
+              if (event is GaiaSessionStarted) threadId = event.sessionId;
+            },
+          )
+          .then<Object?>((result) => result, onError: (Object e) => e);
+      try {
+        // The turn itself ending first says why, such as a login that's gone.
+        final ended = await Future.any<Object?>([
+          tools.waiting.future,
+          turn,
+        ]).timeout(const Duration(minutes: 2));
+        expect(
+          tools.waiting.isCompleted,
+          isTrue,
+          reason: ended is GaiaTurnResult ? ended.text : '$ended',
+        );
+        await first.stop('contract');
+        expect(await turn, isA<GaiaRunException>());
+        expect(threadId, isNotNull);
+      } finally {
+        await first.killAll();
+      }
+      final second = appServer('app_server_stop_after_answer_resume');
+      try {
+        final result = await second.send(
+          chatId: 'contract',
+          sessionId: threadId,
+          model: _model,
+          prompt:
+              'Without calling any tool: which code word did I answer, and '
+              'which animal? Say "none" for one I did not answer.',
+          onEvent: (_) {},
+        );
+        debugPrint('GAIA-CLI codex stop after answer: ${result.text}');
+        expect(result.sessionFound, isTrue);
+        expect(result.text, contains('vermilion-42'));
+      } finally {
+        await second.killAll();
       }
     },
   );

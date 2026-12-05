@@ -143,7 +143,8 @@ alias) stays Gaia's, as in the palette. Then:
   are whole messages, so Gaia already ignores them.
 - **Picking one from the palette.** Enter or a click sends a command whose argument hint is
   empty, as a standalone user command does. One with a hint gets `/name ` to type them
-  after, and Tab always does that. Codex skills carry the hint `[request]`, so they wait for
+  after, and Tab always does that. `/compact` sends despite its hint (2026-12-04), since its
+  instructions are rarely wanted; Tab leaves room for them. Codex skills carry the hint `[request]`, so they wait for
   one.
 - **Output keeps its terminal layout.** The result text goes in a code block, in a fence
   longer than any backtick run inside it, since Markdown would merge its lines and columns.

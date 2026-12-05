@@ -1,0 +1,9 @@
+final repo = c.read(leetCodeRepositoryProvider);
+final sync = c.read(remoteSyncServiceProvider);
+final now = DateTime.now().toUtc();
+for (var i = 0; i < 10; i++) {
+  final log = LeetCodeReviewLog(id: 'm13-log-' + i.toString().padLeft(2, '0'), problemId: 'm13-s-02', grade: StudyGrade.values[i % StudyGrade.values.length], reviewedAt: now.subtract(Duration(days: i * 3, hours: 1)));
+  await repo.logReview(log);
+  sync.pushLeetCodeReviewLog(log);
+}
+c.invalidate(leetcodeReviewLogProvider);

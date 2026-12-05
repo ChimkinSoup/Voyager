@@ -1177,6 +1177,7 @@ class CodexAppServerRunner implements GaiaAgentRunner {
           // servers, is never taken for a command.
           _treeBefore[chatId] = _tree(process.pid, gaiaProcessParents());
           _threads[chatId] = threadId;
+          onEvent(GaiaSessionStarted(threadId));
           if (_stopped.remove(chatId)) {
             _stoppedThreads[chatId] = threadId;
             process.client.stop(threadId);

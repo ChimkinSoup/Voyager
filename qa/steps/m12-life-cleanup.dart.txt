@@ -1,0 +1,5 @@
+final repo = c.read(bucketListRepositoryProvider);
+for (var i = 0; i < 60; i++) { await repo.deleteItem('m12-b-' + i.toString().padLeft(2, '0')); }
+await repo.deleteItem('m12-b-long');
+c.invalidate(bucketListItemsProvider);
+debugPrint('M12CLEAN done');

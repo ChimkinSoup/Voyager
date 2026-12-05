@@ -1,0 +1,9 @@
+final repo = c.read(bucketListRepositoryProvider);
+final now = DateTime.now().toUtc();
+for (var i = 0; i < 60; i++) {
+  await repo.upsertItem(BucketListItem(id: 'm12-b-' + i.toString().padLeft(2, '0'), title: 'M12 bulk ' + i.toString().padLeft(2, '0'), sortOrder: DateTime.now().millisecondsSinceEpoch, createdAt: now, updatedAt: now));
+}
+await repo.upsertItem(BucketListItem(id: 'm12-b-long', title: 'M12 long ' + List.filled(300, 'x').join() + ' ' + List.generate(800, (i) => 'word' + i.toString()).join(' ') + ' END', sortOrder: DateTime.now().millisecondsSinceEpoch, createdAt: now, updatedAt: now));
+await repo.upsertItem(BucketListItem(id: 'm12-b-intl', title: String.fromCharCodes([0x6771, 0x4EAC, 0x20, 0x645, 0x631, 0x62D, 0x628, 0x627, 0x20, 0x1F600]) + ' M12 intl', sortOrder: DateTime.now().millisecondsSinceEpoch, createdAt: now, updatedAt: now));
+c.invalidate(bucketListItemsProvider);
+debugPrint('M12SEED done');

@@ -10,6 +10,13 @@ sealed class GaiaAgentEvent {
   const GaiaAgentEvent();
 }
 
+/// The turn's session is [sessionId], so a turn cut short can be resumed.
+class GaiaSessionStarted extends GaiaAgentEvent {
+  const GaiaSessionStarted(this.sessionId);
+
+  final String sessionId;
+}
+
 /// A text block of the agent's own reply has started. [block] is its place
 /// in the model message, for a backend that can abandon blocks
 /// ([GaiaBlocksAbandoned]).
@@ -528,7 +535,8 @@ class GaiaTurnBuilder {
         _parts.add(
           GaiaCompactPart(preTokens: preTokens, postTokens: postTokens),
         );
-      case GaiaUsageUpdate() ||
+      case GaiaSessionStarted() ||
+          GaiaUsageUpdate() ||
           GaiaRetrying() ||
           GaiaCompacting() ||
           GaiaContextUpdate():

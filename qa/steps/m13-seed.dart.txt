@@ -1,0 +1,28 @@
+final repo = c.read(leetCodeRepositoryProvider);
+final sync = c.read(remoteSyncServiceProvider);
+final now = DateTime.now().toUtc();
+final today = DateTime.now();
+final titles = ['Valid Anagram', 'Group Anagrams', '3Sum', 'Min Stack', 'Car Fleet', 'Binary Search', 'Valid Palindrome', 'Contains Duplicate', 'Valid Sudoku', 'Koko Eating Bananas', 'Two Sum'];
+final tagSets = [['array', 'hash-table'], ['dp'], ['graph', 'bfs'], ['two-pointers', 'array'], <String>[], ['dp', 'binary-search']];
+for (var i = 0; i < 40; i++) {
+  final solvedLocal = i == 39 ? DateTime(2025, 12, 31, 23, 30) : DateTime(today.year, today.month, today.day, 12, 0).subtract(Duration(days: (i ~/ 2) * 2));
+  final s = i % 6;
+  final interval = s == 0 ? 0.0 : s == 1 ? 0.0069 : s == 2 ? 3.0 : s == 3 ? 1.0 : s == 4 ? 10.0 : 60.0;
+  final reviewCount = s == 0 ? 0 : s == 1 ? 1 : s == 2 ? 3 : s == 3 ? 2 : s == 4 ? 4 : 7;
+  final DateTime? dueAt = s == 0 ? null : s == 1 ? now.subtract(const Duration(hours: 1)) : s == 2 ? now.subtract(const Duration(days: 2)) : s == 3 ? now.add(const Duration(days: 1)) : s == 4 ? now.add(const Duration(days: 6)) : now.add(const Duration(days: 40));
+  final p = LeetCodeProblem(id: 'm13-s-' + i.toString().padLeft(2, '0'), createdAt: now, updatedAt: now, title: i < titles.length ? titles[i] : 'M13 seed ' + i.toString(), questionFrontendId: (100 + i).toString(), difficulty: LeetCodeDifficulty.values[i % 3], tags: tagSets[(i ~/ 2) % 6], description: 'Seed description ' + i.toString() + ' zebra' + i.toString(), solutions: [LeetCodeSolution(algorithm: 'algo quokka' + i.toString(), timeComplexity: 'O(n)', spaceComplexity: 'O(1)', explanation: 'explain ' + i.toString(), code: 'print(' + i.toString() + ')', notes: 'note ' + i.toString())], solvedAt: solvedLocal.toUtc(), interval: interval, ease: 2.5, dueAt: dueAt, reviewCount: reviewCount);
+  await repo.upsertProblem(p);
+  sync.pushLeetCodeProblem(p);
+}
+final all = await repo.listProblems();
+final minStack = all.firstWhere((p) => p.id == 'm13-s-03');
+final javaCode = 'class MinStack {\n    private Deque<Integer> st = new ArrayDeque<>();\n    int count;\n    private int helper(int x) {\n        return x * 2;\n    }\n    public MinStack() {\n        count = 0;\n    }\n    public void push(int val) {\n        st.push(helper(val));\n    }\n    public int getMin() {\n        return st.peek();\n    }\n}';
+final ms = minStack.copyWith(solutions: [LeetCodeSolution(algorithm: 'two stacks', codeLanguage: 'java', code: javaCode)]);
+await repo.upsertProblem(ms);
+sync.pushLeetCodeProblem(ms);
+final twoSum = all.firstWhere((p) => p.id == 'm13-s-10');
+final pyCode = 'class Solution:\n    def __init__(self):\n        self.cache = {}\n    def _helper(self, n):\n        return n\n    def twoSum(self, nums, target):\n        seen = {}\n        return [0, 1]\n\ndef top_level(x):\n    return x';
+final ts = twoSum.copyWith(solutions: [LeetCodeSolution(algorithm: 'hash map', codeLanguage: 'python', code: pyCode)], dueAt: now.subtract(const Duration(minutes: 5)));
+await repo.upsertProblem(ts);
+sync.pushLeetCodeProblem(ts);
+c.invalidate(leetcodeProblemsProvider);

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -312,6 +313,50 @@ void main() {
     await settle(tester);
 
     expect(tester.getTopLeft(marker(seq)).dy, moreOrLessEquals(before));
+  });
+
+  for (final offset in [200.0, 1500.0, double.infinity]) {
+    testWidgets('the composer growing and shrinking leaves offset $offset in '
+        'place', (tester) async {
+      await start(tester);
+      final position = scroll(tester).position;
+      // Over again at the top, as the list finds how long it is.
+      for (var i = 0; i < 5; i++) {
+        await scrollTo(tester, min(offset, position.maxScrollExtent));
+      }
+      final seq = await scrollTo(tester, position.pixels);
+      await settle(tester);
+      final before = tester.getTopLeft(marker(seq)).dy;
+      final height = position.viewportDimension;
+      final pinned = find.byType(GaiaPinnedPrompt).evaluate().length;
+      if (offset.isInfinite) expect(pinned, 0);
+
+      final field = find.byType(EditableText).last;
+      for (final text in ['a\nb\nc', 'a']) {
+        await tester.enterText(field, text);
+        // As first painted, then settled.
+        await tester.pump();
+        expect(tester.getTopLeft(marker(seq)).dy, moreOrLessEquals(before));
+        await settle(tester);
+        expect(tester.getTopLeft(marker(seq)).dy, moreOrLessEquals(before));
+        expect(find.byType(GaiaPinnedPrompt).evaluate().length, pinned);
+        expect(
+          position.viewportDimension,
+          text == 'a' ? height : lessThan(height),
+        );
+      }
+    });
+  }
+
+  testWidgets('at the bottom, the composer growing keeps the newest in view', (
+    tester,
+  ) async {
+    await start(tester);
+
+    await tester.enterText(find.byType(EditableText).last, 'a\nb\nc');
+    await settle(tester);
+
+    expect(scroll(tester).offset, 0);
   });
 
   testWidgets('at the bottom it follows the newest', (tester) async {

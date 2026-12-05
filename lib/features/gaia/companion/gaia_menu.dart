@@ -90,14 +90,17 @@ Widget gaiaTextMenu(
 }
 
 /// A [SelectionArea.contextMenuBuilder] for Gaia: [gaiaTextMenu]'s, for
-/// selectable text that isn't a field, such as a rendered message.
+/// selectable text that isn't a field, such as a rendered message; [first]
+/// and [extra] as there.
 Widget gaiaSelectionMenu(
   BuildContext context,
   SelectableRegionState state, {
+  List<GaiaMenuItem> first = const [],
   List<GaiaMenuItem> extra = const [],
 }) => GaiaMenu(
   anchor: state.contextMenuAnchors.primaryAnchor,
   items: [
+    ...first,
     for (final button in state.contextMenuButtonItems)
       _fromButton(context, button),
     ...extra,

@@ -134,6 +134,9 @@ class TrackerEntryRowState extends ConsumerState<TrackerEntryRow> {
   final _intController = TextEditingController();
   final _intFocusNode = FocusNode();
   String? _enumValue;
+
+  /// Bumped when a stored value, not a pick here, changes [_enumValue].
+  int _enumSyncs = 0;
   bool _saved = false;
   bool _dirty = false;
   TrackerValue? _existing;
@@ -298,7 +301,13 @@ class TrackerEntryRowState extends ConsumerState<TrackerEntryRow> {
             }
           } else if (widget.tracker.type == TrackerType.enumType) {
             final val = existing?.enumValue ?? widget.tracker.defaultEnumOption;
-            _enumValue = widget.tracker.enumOptions.contains(val) ? val : null;
+            final synced = widget.tracker.enumOptions.contains(val)
+                ? val
+                : null;
+            if (synced != _enumValue) {
+              _enumValue = synced;
+              _enumSyncs++;
+            }
           }
         }
 
@@ -358,30 +367,43 @@ class TrackerEntryRowState extends ConsumerState<TrackerEntryRow> {
     final step = ref.watch(counterStepProvider);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-      child: Row(
-        children: [
-          Expanded(flex: 3, child: _buildName(theme)),
-          const SizedBox(width: 10),
-          Expanded(
-            flex: 2,
-            child: SizedBox(
-              height: _editorHeight,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: CounterStepper(
-                  value: counterTotalThrough(adjustments, widget.date),
-                  color: paletteColor(widget.tracker.colorValue, context),
-                  textStyle: theme.textTheme.bodySmall?.copyWith(fontSize: 13),
-                  iconSize: 12,
-                  onStep: step == null
-                      ? null
-                      : (delta) => step(widget.tracker.id, widget.date, delta),
+      // The stepper starts where the other rows' editors do (their flex 2
+      // of 5), but takes the room a longer total needs from the name rather
+      // than overflowing the row (BUG-631).
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final editorColumn =
+              (constraints.maxWidth - 10 - 6 - _trailingSlotWidth) * 2 / 5;
+          return Row(
+            children: [
+              Expanded(child: _buildName(theme)),
+              const SizedBox(width: 10),
+              ConstrainedBox(
+                constraints: BoxConstraints(minWidth: editorColumn),
+                child: SizedBox(
+                  height: _editorHeight,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: 1,
+                    child: CounterStepper(
+                      value: counterTotalThrough(adjustments, widget.date),
+                      color: paletteColor(widget.tracker.colorValue, context),
+                      textStyle: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 13,
+                      ),
+                      iconSize: 12,
+                      onStep: step == null
+                          ? null
+                          : (delta) =>
+                                step(widget.tracker.id, widget.date, delta),
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(width: 6 + _trailingSlotWidth),
-        ],
+              const SizedBox(width: 6 + _trailingSlotWidth),
+            ],
+          );
+        },
       ),
     );
   }
@@ -506,6 +528,10 @@ class TrackerEntryRowState extends ConsumerState<TrackerEntryRow> {
         final selected = _enumValue;
         final optionStyle = theme.textTheme.bodySmall?.copyWith(fontSize: 10);
         return VoyagerDropdownButtonFormField<String>(
+          // A [FormField] reads [initialValue] only when first built: keyed
+          // so another date's value, or a synced one, shows rather than the
+          // last one picked (BUG-630).
+          key: ValueKey((_periodOf(widget.date), _enumSyncs)),
           initialValue: selected,
           showCaret: false,
           // An empty row is then as tall as a filled one.

@@ -1,0 +1,175 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:voyager/domain/models/gaia_models.dart';
+import 'package:voyager/features/gaia/companion/gaia_app.dart';
+import 'package:voyager/features/gaia/companion/gaia_controller.dart';
+
+import 'fakes/gaia_fakes.dart';
+
+/// A message's right-click menu offers the part under the pointer, and takes
+/// what's selected (GAIA_HLD.md §9.3).
+void main() {
+  final at = DateTime.utc(2026, 11, 7);
+
+  Future<GaiaController> pump(
+    WidgetTester tester,
+    String asked,
+    String reply,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late FakeGaiaPipe companion;
+    final main = FakeGaiaPipe.main();
+    main
+      ..onLaunch = (end, _) {
+        companion = end;
+      }
+      ..onRequest = (method, params) async => switch (method) {
+        'hello' => {
+          'aborted': false,
+          'accent': 0xFF7C9EFF,
+          'deviceId': 'laptop',
+          'settings': GaiaSettings.initial().toJson(),
+        },
+        'chats' => [
+          GaiaChat(
+            id: 'c1',
+            title: 'The chat',
+            createdAt: at,
+            updatedAt: at,
+            lastMessageAt: at,
+            tier: GaiaTier.standard,
+          ).toJson(),
+        ],
+        'messages' => [
+          for (var seq = 0; seq < 2; seq++)
+            GaiaMessage(
+              id: 'm$seq',
+              chatId: 'c1',
+              seq: seq,
+              role: seq.isEven
+                  ? GaiaMessageRole.user
+                  : GaiaMessageRole.assistant,
+              parts: [GaiaTextPart(seq == 0 ? asked : reply)],
+              status: GaiaMessageStatus.complete,
+              createdAt: at,
+              updatedAt: at,
+            ).toJson(),
+        ],
+        'drafts' => <Object?>[],
+        _ => null,
+      };
+    await main.startCompanion();
+    final controller = GaiaController(
+      pipe: companion,
+      window: FakeGaiaWindow(),
+      runners: {kGaiaClaudeCodeAdapter: FakeClaudeRunner()},
+      cliVersions: {kGaiaClaudeCodeAdapter: () async => (2, 1, 310)},
+      exit: (_) {},
+    );
+    await tester.runAsync(() async {
+      await controller.start();
+      await controller.openWindow();
+      await controller.selectChat('c1');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpWidget(GaiaApp(controller: controller));
+    await tester.pump(const Duration(seconds: 1));
+    return controller;
+  }
+
+  Finder text(String text) => find.byWidgetPredicate(
+    (widget) => widget is RichText && widget.text.toPlainText() == text,
+  );
+
+  Future<void> settle(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+  }
+
+  Future<void> rightClick(WidgetTester tester, Offset at) async {
+    await tester.tapAt(
+      at,
+      buttons: kSecondaryButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await settle(tester);
+  }
+
+  /// Selects the word at [at].
+  Future<void> doubleClick(WidgetTester tester, Offset at) async {
+    await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+    await settle(tester);
+  }
+
+  final windows = TargetPlatformVariant.only(TargetPlatform.windows);
+
+  testWidgets('a heading attaches its section', (tester) async {
+    final controller = await pump(
+      tester,
+      'Question',
+      'Intro\n\n## Setup\n\nSteps\n\n## Usage\n\nMore',
+    );
+    await rightClick(tester, tester.getCenter(text('Setup')));
+    expect(find.text('Copy section'), findsOneWidget);
+    expect(find.text('Attach as context'), findsOneWidget);
+    await tester.tap(find.text('Attach section'));
+    await settle(tester);
+    expect(controller.draftQuotes.single.text, '## Setup\n\nSteps');
+    expect(controller.draftQuotes.single.role, GaiaMessageRole.assistant);
+    expect(find.text('Gaia: Setup'), findsOneWidget);
+  }, variant: windows);
+
+  testWidgets('a heading over the whole message offers no section', (
+    tester,
+  ) async {
+    await pump(tester, 'Question', '# Title\n\nBody\n\n## Sub\n\nMore');
+    await rightClick(tester, tester.getCenter(text('Title')));
+    expect(find.text('Copy message'), findsOneWidget);
+    expect(find.text('Copy section'), findsNothing);
+    expect(find.text('Attach section'), findsNothing);
+  }, variant: windows);
+
+  testWidgets("what's selected is attached alone, from either side", (
+    tester,
+  ) async {
+    final controller = await pump(tester, 'Asking', 'Answer');
+    for (final word in ['Answer', 'Asking']) {
+      final at = word == 'Answer'
+          ? tester.getCenter(text(word))
+          : tester.getCenter(
+              find.byWidgetPredicate(
+                (widget) =>
+                    widget is EditableText && widget.controller.text == word,
+              ),
+            );
+      await doubleClick(tester, at);
+      await rightClick(tester, at);
+      expect(find.text('Attach as context'), findsNothing);
+      await tester.tap(find.text('Attach selection'));
+      await settle(tester);
+      expect(controller.draftQuotes.last.text, word);
+    }
+    expect(controller.draftQuotes, hasLength(2));
+  }, variant: windows);
+
+  testWidgets('a code block copies alone, elsewhere all of them', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      'Question',
+      'Intro\n\n```\nfirst\n```\n\n```\nsecond\n```',
+    );
+    await rightClick(tester, tester.getCenter(text('first')));
+    expect(find.text('Copy code'), findsOneWidget);
+    expect(find.text('Copy all code'), findsNothing);
+    await rightClick(tester, tester.getCenter(text('Intro')));
+    expect(find.text('Copy code'), findsNothing);
+    expect(find.text('Copy all code'), findsOneWidget);
+  }, variant: windows);
+}

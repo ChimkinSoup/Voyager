@@ -195,6 +195,50 @@ void main() {
       );
     });
 
+    test('questions the user answered go with their answers, in place, even '
+        'in a reply with no text', () {
+      GaiaCardPart asked(String question, GaiaCardState state) =>
+          GaiaCardPart(
+            id: question,
+            kind: GaiaCardKind.question,
+            question: question,
+          ).decided(state, {
+            'selected': ['Red'],
+            'text': 'but dark',
+          });
+      final reply = _message(1, 'First.').copyWith(
+        parts: [
+          const GaiaTextPart('First.'),
+          asked('Which colour?', GaiaCardState.accepted),
+          asked('Which size?', GaiaCardState.voided),
+          const GaiaTextPart('Then.'),
+        ],
+      );
+      const said =
+          'First.\n\n'
+          '(Asked the user: Which colour?\n'
+          'The user chose: "Red".\n'
+          'The user wrote: but dark)\n\n'
+          'Then.';
+      expect(
+        gaiaHandoffPreamble(recent: [reply], joining: true),
+        contains('Assistant:\n$said\n'),
+      );
+      expect(gaiaTranscriptText([reply]), 'Assistant: $said');
+      expect(
+        gaiaBtwPrompt('Why?', asking: _message(0, 'Hi'), answering: reply),
+        contains('Assistant (in progress):\n$said\n'),
+      );
+
+      final cardOnly = reply.copyWith(parts: [reply.parts[1]]);
+      expect(
+        gaiaUnseenTurns([cardOnly], lastSeq: -1, beforeSeq: 2),
+        hasLength(1),
+      );
+      final unanswered = reply.copyWith(parts: [reply.parts[2]]);
+      expect(gaiaUnseenTurns([unanswered], lastSeq: -1, beforeSeq: 2), isEmpty);
+    });
+
     test('images go as their files and captions', () {
       GaiaMessage withImages(int seq, String text, List<GaiaImagePart> images) {
         final message = _message(seq, text);

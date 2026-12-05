@@ -40,6 +40,7 @@ import 'package:voyager/features/gaia/companion/gaia_chat_body.dart';
 import 'package:voyager/features/gaia/companion/gaia_commands.dart';
 import 'package:voyager/features/gaia/companion/gaia_composer_text.dart';
 import 'package:voyager/features/dev/dev_fps_counter_tile.dart';
+import 'package:voyager/features/gaia/companion/gaia_composer_box.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
 import 'package:voyager/features/gaia/usage/gaia_usage.dart';
 import 'package:voyager/features/gaia/usage/gaia_usage_bar.dart';
@@ -116,6 +117,9 @@ class _GaiaAppState extends State<GaiaApp> {
     // The crop overlay is the chat's route turned into the overlay, so any
     // dialog or menu open over the chat would stay on top of it.
     _captures = controller.captures.listen((_) => _popups.dismiss());
+    // A right-click menu is always in the app's overlay, so it would stay on
+    // top of the settings panel as it opens, or of the chat as it closes.
+    controller.panel.addListener(ContextMenuController.removeAny);
     unawaited(loadDictionaryFromAssets().then(_spelling.updateDictionary));
     controller.textSettings.addListener(_onTextSettings);
     _onTextSettings();
@@ -138,6 +142,7 @@ class _GaiaAppState extends State<GaiaApp> {
   @override
   void dispose() {
     unawaited(_captures.cancel());
+    controller.panel.removeListener(ContextMenuController.removeAny);
     controller.textSettings.removeListener(_onTextSettings);
     super.dispose();
   }
@@ -559,30 +564,36 @@ class _GaiaShell extends StatelessWidget {
                       onSighting: controller.debug.dummyMode
                           ? null
                           : controller.noteSighting,
-                      child: floater
-                          ? chat()
-                          // Left as it is under the panel, for when it closes.
-                          : ExcludeFocus(
-                              excluding: panelShown,
-                              child: GaiaSidebarLayout(
-                                sidebar: controller.sidebar,
-                                // A Material, which the sidebar's
-                                // buttons paint their ink on.
-                                side: Material(
-                                  color: Theme.of(
-                                    context,
-                                  ).scaffoldBackgroundColor,
-                                  child: _Sidebar(controller: controller),
+                      // An overlay of its own, so what floats over the chat
+                      // from the nearest one (the palette, the side
+                      // questions, open notches, tooltips) stays under the
+                      // panel.
+                      child: Overlay.wrap(
+                        child: floater
+                            ? chat()
+                            // Left as it is under the panel, for when it closes.
+                            : ExcludeFocus(
+                                excluding: panelShown,
+                                child: GaiaSidebarLayout(
+                                  sidebar: controller.sidebar,
+                                  // A Material, which the sidebar's
+                                  // buttons paint their ink on.
+                                  side: Material(
+                                    color: Theme.of(
+                                      context,
+                                    ).scaffoldBackgroundColor,
+                                    child: _Sidebar(controller: controller),
+                                  ),
+                                  chat: (shown, toggle) {
+                                    toggleSidebar = toggle;
+                                    return chat(
+                                      sidebarShown: shown,
+                                      toggleSidebar: toggle,
+                                    );
+                                  },
                                 ),
-                                chat: (shown, toggle) {
-                                  toggleSidebar = toggle;
-                                  return chat(
-                                    sidebarShown: shown,
-                                    toggleSidebar: toggle,
-                                  );
-                                },
                               ),
-                            ),
+                      ),
                     ),
                   ),
                 ),
@@ -964,6 +975,9 @@ class _Header extends StatelessWidget {
               !controller.unreadableClis.contains(adapter)
         ? null
         : 'Untested ${cli.name} ${version.$1}.${version.$2}.${version.$3}';
+    final inbox = controller.inboxCount >= controller.memoryAlertAt;
+    final temporary =
+        controller.currentChat?.temporary ?? controller.draftTemporary;
     final floater = controller.layout != GaiaMode.window;
     final project = controller.project(
       controller.currentChatId == null
@@ -978,171 +992,190 @@ class _Header extends StatelessWidget {
       child: Container(
         color: theme.scaffoldBackgroundColor,
         height: kGaiaHeaderHeight,
-        child: Row(
-          children: [
-            if (toggleSidebar case final toggle?) ...[
-              const SizedBox(width: 12),
-              Tooltip(
-                message: 'Toggle sidebar (Ctrl+B)',
-                child: GaiaButton(
-                  icon: Icons.view_sidebar_outlined,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // Narrow, as zoomed in or beside the sidebar: the chips' icons
+            // alone. Two need more room than one.
+            final iconChips =
+                constraints.maxWidth < (inbox && chip != null ? 760 : 560);
+            return Row(
+              children: [
+                if (toggleSidebar case final toggle?) ...[
+                  const SizedBox(width: 12),
+                  Tooltip(
+                    message: 'Toggle sidebar (Ctrl+B)',
+                    child: GaiaButton(
+                      icon: Icons.view_sidebar_outlined,
+                      size: 34,
+                      onPressed: toggle,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                ] else
+                  const SizedBox(width: 16),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => Row(
+                      children: [
+                        if (project != null || controller.projects.isNotEmpty)
+                          _ProjectCrumb(
+                            controller: controller,
+                            project: project,
+                            // Narrow, as in the floaters: the icon alone.
+                            // Temporary's icon needs room too.
+                            compact:
+                                constraints.maxWidth < (temporary ? 320 : 240),
+                          ),
+                        Flexible(child: _ChatSwitcher(controller: controller)),
+                        // A click makes it an ordinary chat, as /temp
+                        // does (GAIA_TEMP_HLD.md §4). Narrow, as in the
+                        // floaters: the icon alone. In a new chat, after
+                        // /temp, it stands for what the first send makes
+                        // (§3.2).
+                        if (temporary) ...[
+                          const SizedBox(width: 8),
+                          GaiaButton(
+                            icon: Icons.hourglass_empty,
+                            label: constraints.maxWidth < 420
+                                ? null
+                                : 'Temporary',
+                            size: 28,
+                            padding: 10,
+                            iconSize: 14,
+                            tooltip: controller.currentChat == null
+                                ? constraints.maxWidth < 420
+                                      ? 'Temporary: turn off'
+                                      : 'Turn off temporary'
+                                : constraints.maxWidth < 420
+                                ? 'Temporary: keep this chat'
+                                : 'Keep this chat',
+                            onPressed: () async {
+                              // A new chat's turns off silently: there's no chat
+                              // yet for the note to speak of.
+                              final fresh = controller.currentChat == null;
+                              final List<String>? thrown;
+                              try {
+                                thrown = await controller.toggleTemporary();
+                              } on GaiaPipeException catch (error) {
+                                if (!context.mounted) return;
+                                showGaiaToast(
+                                  context,
+                                  mark: GaiaToastMark.error,
+                                  title: 'Temporary chat not changed',
+                                  body: '$error',
+                                );
+                                return;
+                              }
+                              if (fresh) return;
+                              final note = controller.temporaryNote(thrown);
+                              if (!context.mounted) return;
+                              showGaiaToast(
+                                context,
+                                mark: GaiaToastMark.done,
+                                title: note.title,
+                                body: note.body,
+                              );
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                if (controller.connectivity case final connectivity?)
+                  ListenableBuilder(
+                    listenable: connectivity,
+                    builder: (context, _) => connectivity.isOnline
+                        ? const SizedBox.shrink()
+                        : GaiaOfflineIcon(
+                            cli: cli?.name,
+                            retrying: connectivity.isRetrying,
+                            onRetry: () => unawaited(connectivity.retryNow()),
+                          ),
+                  ),
+                if (inbox) ...[
+                  _InboxChip(
+                    count: controller.inboxCount,
+                    compact: iconChips,
+                    onTap: () => unawaited(controller.openInbox()),
+                  ),
+                  SizedBox(width: iconChips ? 4 : 10),
+                ],
+                if (chip != null) ...[
+                  // A warning, in the status lines' rose, in a context chip's
+                  // shape.
+                  Tooltip(
+                    message: iconChips ? chip : '',
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: iconChips ? 4 : 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: kGaiaStatusRose.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(GaiaRadius.chip),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.warning_amber,
+                            size: 12,
+                            color: kGaiaStatusRose,
+                          ),
+                          if (!iconChips) ...[
+                            const SizedBox(width: 4),
+                            Text(
+                              chip,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: kGaiaStatusRose,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: iconChips ? 4 : 10),
+                ],
+                // The sidebar's New chat, when there's no sidebar.
+                if (!sidebarShown) ...[
+                  GaiaButton(
+                    icon: Icons.add,
+                    size: 32,
+                    onPressed: () => _newChat(controller),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                if (floater) ...[
+                  Tooltip(
+                    message:
+                        'Settings in the Gaia window '
+                        '(${gaiaComboFor(GaiaKeybind.settings, controller.keybinds)})',
+                    child: GaiaButton(
+                      icon: Icons.settings_outlined,
+                      size: 32,
+                      onPressed: () => unawaited(controller.openPanel()),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  GaiaButton(
+                    icon: Icons.open_in_full,
+                    size: 32,
+                    onPressed: controller.openWindow,
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                if (!floater) _WindowButtons(controller: controller),
+                GaiaButton(
+                  icon: Icons.close,
                   size: 34,
-                  onPressed: toggle,
+                  onPressed: controller.dismiss,
                 ),
-              ),
-              const SizedBox(width: 10),
-            ] else
-              const SizedBox(width: 16),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) => Row(
-                  children: [
-                    if (project != null || controller.projects.isNotEmpty)
-                      _ProjectCrumb(
-                        controller: controller,
-                        project: project,
-                        // Narrow, as in the floaters: the icon alone.
-                        compact: constraints.maxWidth < 240,
-                      ),
-                    Flexible(child: _ChatSwitcher(controller: controller)),
-                    // A click makes it an ordinary chat, as /temp
-                    // does (GAIA_TEMP_HLD.md §4). Narrow, as in the
-                    // floaters: the icon alone. In a new chat, after
-                    // /temp, it stands for what the first send makes
-                    // (§3.2).
-                    if (controller.currentChat == null
-                        ? controller.draftTemporary
-                        : controller.currentChat!.temporary) ...[
-                      const SizedBox(width: 8),
-                      GaiaButton(
-                        icon: Icons.hourglass_empty,
-                        label: constraints.maxWidth < 320 ? null : 'Temporary',
-                        size: 28,
-                        padding: 10,
-                        iconSize: 14,
-                        tooltip: controller.currentChat == null
-                            ? constraints.maxWidth < 320
-                                  ? 'Temporary: turn off'
-                                  : 'Turn off temporary'
-                            : constraints.maxWidth < 320
-                            ? 'Temporary: keep this chat'
-                            : 'Keep this chat',
-                        onPressed: () async {
-                          // A new chat's turns off silently: there's no chat
-                          // yet for the note to speak of.
-                          final fresh = controller.currentChat == null;
-                          final List<String>? thrown;
-                          try {
-                            thrown = await controller.toggleTemporary();
-                          } on GaiaPipeException catch (error) {
-                            if (!context.mounted) return;
-                            showGaiaToast(
-                              context,
-                              mark: GaiaToastMark.error,
-                              title: 'Temporary chat not changed',
-                              body: '$error',
-                            );
-                            return;
-                          }
-                          if (fresh) return;
-                          final note = controller.temporaryNote(thrown);
-                          if (!context.mounted) return;
-                          showGaiaToast(
-                            context,
-                            mark: GaiaToastMark.done,
-                            title: note.title,
-                            body: note.body,
-                          );
-                        },
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            if (controller.connectivity case final connectivity?)
-              ListenableBuilder(
-                listenable: connectivity,
-                builder: (context, _) => connectivity.isOnline
-                    ? const SizedBox.shrink()
-                    : GaiaOfflineIcon(
-                        cli: cli?.name,
-                        retrying: connectivity.isRetrying,
-                        onRetry: () => unawaited(connectivity.retryNow()),
-                      ),
-              ),
-            if (controller.inboxCount >= controller.memoryAlertAt) ...[
-              _InboxChip(
-                count: controller.inboxCount,
-                onTap: () => unawaited(controller.openInbox()),
-              ),
-              const SizedBox(width: 10),
-            ],
-            if (chip != null) ...[
-              // A warning, in the status lines' rose, in a context chip's
-              // shape.
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: kGaiaStatusRose.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(GaiaRadius.chip),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.warning_amber,
-                      size: 12,
-                      color: kGaiaStatusRose,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      chip,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: kGaiaStatusRose,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-            ],
-            // The sidebar's New chat, when there's no sidebar.
-            if (!sidebarShown) ...[
-              GaiaButton(
-                icon: Icons.add,
-                size: 32,
-                onPressed: () => _newChat(controller),
-              ),
-              const SizedBox(width: 10),
-            ],
-            if (floater) ...[
-              Tooltip(
-                message:
-                    'Settings in the Gaia window '
-                    '(${gaiaComboFor(GaiaKeybind.settings, controller.keybinds)})',
-                child: GaiaButton(
-                  icon: Icons.settings_outlined,
-                  size: 32,
-                  onPressed: () => unawaited(controller.openPanel()),
-                ),
-              ),
-              const SizedBox(width: 10),
-              GaiaButton(
-                icon: Icons.open_in_full,
-                size: 32,
-                onPressed: controller.openWindow,
-              ),
-              const SizedBox(width: 10),
-            ],
-            if (!floater) _WindowButtons(controller: controller),
-            GaiaButton(
-              icon: Icons.close,
-              size: 34,
-              onPressed: controller.dismiss,
-            ),
-            const SizedBox(width: 12),
-          ],
+                const SizedBox(width: 12),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -1153,10 +1186,16 @@ class _Header extends StatelessWidget {
 /// wait for a decision, once there are at least the number set. The
 /// untested-CLI chip's shape, in gold rather than rose, as it isn't urgent.
 /// A click opens the settings panel's Memories tab, in the Gaia window.
+/// [compact] shows the icon alone.
 class _InboxChip extends StatelessWidget {
-  const _InboxChip({required this.count, required this.onTap});
+  const _InboxChip({
+    required this.count,
+    required this.compact,
+    required this.onTap,
+  });
 
   final int count;
+  final bool compact;
   final VoidCallback onTap;
 
   @override
@@ -1165,8 +1204,11 @@ class _InboxChip extends StatelessWidget {
     final gold = theme.brightness == Brightness.light
         ? kGaiaAstralGoldOnLight
         : kGaiaAstralGold;
+    final label = count == 1
+        ? '1 memory to review'
+        : '$count memories to review';
     final chip = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 8, vertical: 3),
       decoration: BoxDecoration(
         color: gold.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(GaiaRadius.chip),
@@ -1175,17 +1217,22 @@ class _InboxChip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(Icons.inbox_outlined, size: 12, color: gold),
-          const SizedBox(width: 4),
-          Text(
-            count == 1 ? '1 memory to review' : '$count memories to review',
-            style: theme.textTheme.labelSmall?.copyWith(color: gold),
-          ),
+          if (!compact) ...[
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: theme.textTheme.labelSmall?.copyWith(color: gold),
+            ),
+          ],
         ],
       ),
     );
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(onTap: onTap, child: chip),
+      child: Tooltip(
+        message: compact ? label : '',
+        child: GestureDetector(onTap: onTap, child: chip),
+      ),
     );
   }
 }
@@ -1194,9 +1241,10 @@ class _InboxChip extends StatelessWidget {
 const _titleMenuGap = 6.0;
 
 /// The chat's project before its title in the header (GAIA_PROJECTS_HLD.md
-/// §7.2), "Trip › title" with the folder and name in the accent, saying "no
-/// folder here" when the project's folder is on other devices only; with no
-/// project, a dimmed folder. A click opens
+/// §7.2), "Trip › title" with the folder and name in the accent, the folder
+/// crossed out and saying "no folder" when the project has none, or "no
+/// folder here" when it's on other devices only; with no project, a dimmed
+/// folder. A click opens
 /// the move, then the project's New chat and Set folder…; the sidebar's menu
 /// has the rest. A new chat's moves change the project its first send goes
 /// in. [compact] shows the folder alone. A click while the menu is open just
@@ -1231,20 +1279,17 @@ class _ProjectCrumbState extends State<_ProjectCrumb> {
     final muted = theme.colorScheme.onSurfaceVariant;
     final accent = theme.colorScheme.primary;
     final noFolder =
-        project != null &&
-        project.folderPaths.isNotEmpty &&
-        controller.projectFolder(project.id) == null;
-    final name = project == null
-        ? null
-        : noFolder
-        ? '${project.name} · no folder here'
-        : project.name;
+        project == null || controller.projectFolder(project.id) != null
+        ? ''
+        : project.folderPaths.isEmpty
+        ? ' · no folder'
+        : ' · no folder here';
     final chatId = controller.currentChatId;
     void move(String? projectId) => chatId == null
         ? controller.pickNewChatProject(projectId)
         : unawaited(controller.moveChat(chatId, projectId));
     return Tooltip(
-      message: name ?? 'Add to project',
+      message: project == null ? 'Add to project' : '${project.name}$noFolder',
       child: Listener(
         onPointerDown: (_) => _wasOpen = _menu?.isShown ?? false,
         child: GestureDetector(
@@ -1296,7 +1341,9 @@ class _ProjectCrumbState extends State<_ProjectCrumb> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    Icons.folder_outlined,
+                    noFolder.isEmpty
+                        ? Icons.folder_outlined
+                        : Icons.folder_off_outlined,
                     size: 16,
                     color: project == null ? muted.withAlpha(110) : accent,
                   ),
@@ -1304,26 +1351,30 @@ class _ProjectCrumbState extends State<_ProjectCrumb> {
                     const SizedBox(width: 4),
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 180),
-                      child: Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: project.name,
-                              style: const TextStyle(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              project.name,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                color: accent,
                                 fontWeight: FontWeight.bold,
                               ),
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            if (noFolder)
-                              TextSpan(
-                                text: ' · no folder here',
-                                style: TextStyle(color: muted),
+                          ),
+                          // Its own text: on the name's baseline, being
+                          // smaller, it sat lower than the › beside it.
+                          if (noFolder.isNotEmpty)
+                            Text(
+                              noFolder,
+                              style: GaiaType.label.copyWith(
+                                color: GaiaInk.faint,
+                                fontWeight: FontWeight.w400,
                               ),
-                          ],
-                        ),
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: accent,
-                        ),
-                        overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
                       ),
                     ),
                     Icon(Icons.chevron_right, size: 16, color: muted),
@@ -1577,6 +1628,22 @@ class _SidebarState extends State<_Sidebar> {
 
   @override
   void dispose() {
+    // A new project still being named when the sidebar goes, as by Ctrl+B:
+    // as a click away, its name is kept, or it's dropped. After teardown,
+    // since both notify.
+    final id = _renaming;
+    final controller = widget.controller;
+    if (id != null && _renamingProject && controller.isUnnamed(id)) {
+      final name = _rename.text.trim();
+      scheduleMicrotask(() {
+        if (name.isEmpty || name == controller.project(id)?.name) {
+          controller.dropProject(id);
+          unawaited(controller.sidebar.setProjectOpen(id, false));
+        } else {
+          unawaited(controller.renameProject(id, name));
+        }
+      });
+    }
     _rename.dispose();
     _renameFocus.dispose();
     _nestedScroll?.stopAutoScroll();
@@ -1600,13 +1667,22 @@ class _SidebarState extends State<_Sidebar> {
     });
   }
 
-  /// Enter or a click away keeps the new name; Esc doesn't.
+  /// Enter or a click away keeps the new name; Esc doesn't. A new project
+  /// left unnamed isn't kept.
   void _endRename({required bool keep}) {
     final id = _renaming;
     if (id == null) return;
     setState(() => _renaming = null);
-    if (!keep) return;
+    final controller = widget.controller;
     final name = _rename.text.trim();
+    if (_renamingProject &&
+        controller.isUnnamed(id) &&
+        (!keep || name.isEmpty || name == controller.project(id)?.name)) {
+      controller.dropProject(id);
+      unawaited(controller.sidebar.setProjectOpen(id, false));
+      return;
+    }
+    if (!keep) return;
     unawaited(
       _renamingProject
           ? widget.controller.renameProject(id, name)
@@ -1818,10 +1894,14 @@ class _SidebarState extends State<_Sidebar> {
       );
 
   /// A project made, open and named "New project" in its row, ready to be
-  /// renamed; with [moving], those chats moved into it.
+  /// renamed; with [moving], those chats moved into it. Without, it's only
+  /// saved once it's named.
   Future<void> _newProject({List<GaiaChat> moving = const []}) async {
     final controller = widget.controller;
-    final project = await controller.createProject('New project');
+    final project = await controller.createProject(
+      'New project',
+      unnamed: moving.isEmpty,
+    );
     unawaited(controller.sidebar.setProjectOpen(project.id, true));
     for (final chat in moving) {
       await controller.moveChat(chat.id, project.id);
@@ -2953,7 +3033,7 @@ class _Messages extends StatefulWidget {
   final void Function(GaiaMessage message) onEdit;
 
   /// A message to attach to the draft as context (§9.3).
-  final void Function(GaiaMessage message) onAttach;
+  final void Function(GaiaMessage message, {String? part}) onAttach;
 
   /// For the cards in replies (§10), which answer through it.
   final GaiaController controller;
@@ -3530,7 +3610,8 @@ class _MessagesState extends State<_Messages>
 
   void _edit(GaiaMessage message) => widget.onEdit(message);
 
-  void _attach(GaiaMessage message) => widget.onAttach(message);
+  void _attach(GaiaMessage message, {String? part}) =>
+      widget.onAttach(message, part: part);
 
   /// An image's bytes onto the clipboard, as stored.
   Future<void> _copyImage(GaiaImagePart image) async {
@@ -4898,7 +4979,7 @@ class _MessageView extends StatelessWidget {
   final void Function(GaiaImagePart image) onOpen;
   final void Function(GaiaImagePart image) onCopyImage;
   final void Function(GaiaMessage message) onEdit;
-  final void Function(GaiaMessage message) onAttach;
+  final void Function(GaiaMessage message, {String? part}) onAttach;
 
   /// Its chapter's title to edit in its divider.
   final void Function(GaiaMessage message) onRenameChapter;
@@ -5094,6 +5175,7 @@ class _MessageView extends StatelessWidget {
               _arrival(index, switch (part) {
                 GaiaTextPart(:final text, :final checks) => _MessageText(
                   text: text,
+                  message: message.text,
                   markdown: true,
                   menu: _menu,
                   checks: checks,
@@ -5431,26 +5513,46 @@ class _MessageView extends StatelessWidget {
     );
   }
 
-  /// What right-clicking the message offers, beyond its text's own.
-  List<GaiaMenuItem> _menu() => [
+  /// What right-clicking the message offers, beyond its text's own and
+  /// [target]'s.
+  List<GaiaMenuItem> _menu([
+    GaiaMarkdownTarget target = const GaiaMarkdownTarget(),
+  ]) => [
     if (message.text.isNotEmpty)
       GaiaMenuItem(
         label: 'Copy message',
         icon: Icons.copy_all,
         onPressed: () => Clipboard.setData(ClipboardData(text: message.text)),
       ),
-    if (gaiaCodeBlocks(message.text) case final code?)
+    // On a code block, [target] copies that one.
+    if (gaiaCodeBlocks(message.text) case final code
+        when code.isNotEmpty && target.code == null)
       GaiaMenuItem(
-        label: 'Copy code',
+        label: code.length == 1 ? 'Copy code' : 'Copy all code',
         icon: Icons.code,
-        onPressed: () => Clipboard.setData(ClipboardData(text: code)),
+        onPressed: () =>
+            Clipboard.setData(ClipboardData(text: code.join('\n\n'))),
       ),
-    if (message.text.isNotEmpty && !readOnly)
-      GaiaMenuItem(
-        label: 'Attach as context',
-        icon: Icons.format_quote,
-        onPressed: () => onAttach(message),
-      ),
+    if (!readOnly) ...[
+      if (target.section case final section?)
+        GaiaMenuItem(
+          label: 'Attach section',
+          icon: Icons.format_quote,
+          onPressed: () => onAttach(message, part: section),
+        ),
+      if (target.selected case final selected?)
+        GaiaMenuItem(
+          label: 'Attach selection',
+          icon: Icons.format_quote,
+          onPressed: () => onAttach(message, part: selected),
+        )
+      else if (message.text.isNotEmpty)
+        GaiaMenuItem(
+          label: 'Attach as context',
+          icon: Icons.format_quote,
+          onPressed: () => onAttach(message),
+        ),
+    ],
     if (!readOnly) ..._actions(),
     if (message.chapter != null && !readOnly) ...[
       GaiaMenuItem(
@@ -5504,8 +5606,12 @@ class _MessageView extends StatelessWidget {
 
   /// Selectable, with the message's actions in its right-click menu. Gaia's
   /// as Markdown (§9.5); the user's as they typed it.
-  Widget _text(String text, {bool markdown = false}) =>
-      _MessageText(text: text, markdown: markdown, menu: _menu);
+  Widget _text(String text, {bool markdown = false}) => _MessageText(
+    text: text,
+    message: message.text,
+    markdown: markdown,
+    menu: _menu,
+  );
 
   /// "Forking…" while a fork from here waits on a prompt just sent. Rebuilt
   /// with the controller: that isn't on the message.
@@ -5866,6 +5972,7 @@ class _RetryLineState extends State<_RetryLine> {
 class _MessageText extends StatefulWidget {
   const _MessageText({
     required this.text,
+    required this.message,
     required this.markdown,
     required this.menu,
     this.checks = const {},
@@ -5873,6 +5980,9 @@ class _MessageText extends StatefulWidget {
   });
 
   final String text;
+
+  /// The whole message's text, which [text] can be a part of.
+  final String message;
   final bool markdown;
 
   /// As on [GaiaMarkdown].
@@ -5880,7 +5990,7 @@ class _MessageText extends StatefulWidget {
   final ValueChanged<int>? onCheck;
 
   /// Built only when the menu is: it scans the text for code.
-  final List<GaiaMenuItem> Function() menu;
+  final List<GaiaMenuItem> Function(GaiaMarkdownTarget target) menu;
 
   @override
   State<_MessageText> createState() => _MessageTextState();
@@ -5890,11 +6000,38 @@ class _MessageTextState extends State<_MessageText> {
   /// The same function every build: a different one makes the text build
   /// its open menu afresh, replaying its entrance, as a streaming reply
   /// rebuilds it.
-  Widget _contextMenu(BuildContext context, EditableTextState state) =>
-      gaiaTextMenu(context, state, extra: widget.menu());
+  Widget _contextMenu(BuildContext context, EditableTextState state) {
+    final TextEditingValue(:selection, :text) = state.textEditingValue;
+    final selected = selection.isValid ? selection.textInside(text) : '';
+    return gaiaTextMenu(
+      context,
+      state,
+      extra: widget.menu(
+        GaiaMarkdownTarget(selected: selected.trim().isEmpty ? null : selected),
+      ),
+    );
+  }
 
-  Widget _selectionMenu(BuildContext context, SelectableRegionState state) =>
-      gaiaSelectionMenu(context, state, extra: widget.menu());
+  Widget _selectionMenu(
+    BuildContext context,
+    SelectableRegionState state,
+    GaiaMarkdownTarget target,
+  ) {
+    final inMessage = target.inMessage(widget.message);
+    return gaiaSelectionMenu(
+      context,
+      state,
+      first: [
+        for (final action in inMessage.actions)
+          GaiaMenuItem(
+            label: action.label,
+            icon: action.icon,
+            onPressed: action.onPressed,
+          ),
+      ],
+      extra: widget.menu(inMessage),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => widget.markdown
@@ -6255,8 +6392,8 @@ class _ComposerState extends State<_Composer> {
 
   /// A palette row picked (§9.2): a built-in runs, a tier or an account
   /// switches, a standalone command sends, and any other command, or `/remember`, waits
-  /// for its arguments. A CLI's command that takes none sends too, unless
-  /// [complete] (Tab) asks only for its name.
+  /// for its arguments. A CLI's command that takes none sends too, as does
+  /// `/compact`, unless [complete] (Tab) asks only for its name.
   Future<void> _pick(GaiaPaletteItem item, {bool complete = false}) async {
     final controller = widget.controller;
     // A use counts once it runs: those that only fill the draft count as
@@ -6319,8 +6456,11 @@ class _ComposerState extends State<_Composer> {
       }
     } else if (item.native case final native?) {
       // Its arguments, if any, go after it (GAIA_NATIVE_COMMANDS.md §5).
-      // One that takes none sends, closed over as a standalone command is.
-      final send = native.argumentHint.isEmpty && !complete;
+      // One that takes none sends, closed over as a standalone command is,
+      // and so does `/compact`, whose instructions are rarely wanted.
+      final send =
+          !complete &&
+          (native.argumentHint.isEmpty || native.name == 'compact');
       final text = send ? '/${native.name}' : '/${native.name} ';
       if (send) _paletteClosedFor = text;
       _text.value = TextEditingValue(
@@ -7194,90 +7334,29 @@ class _ComposerState extends State<_Composer> {
                               ),
                             ),
                           ),
-                        // Sent, the window, control and quotes dissolve with
-                        // the text too, as the message's bubble fades them in.
-                        GaiaVanish(
-                          key: _contextVanish,
-                          refilled: controller.hasDraftContext,
-                          builder: (context, _) => Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (controller.windowContext case final window?)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 8),
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: _ContextChip(
-                                      label: window.label,
-                                      onRemove: controller.dropWindowContext,
-                                    ),
-                                  ),
-                                ),
-                              if (controller.draftControl case final control?)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 8),
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: _ContextChip(
-                                      label: control.label,
-                                      icon: Icons.ads_click,
-                                      onRemove: controller.dropDraftControl,
-                                    ),
-                                  ),
-                                ),
-                              // An Ask Gaia chat's memory, which its first
-                              // message carries (GAIA_SETTINGS_HLD.md §7.1).
-                              if (controller.draftAbout case final about?)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 8),
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: _ContextChip(
-                                      label: about.label,
-                                      icon: Icons.bookmark_outline,
-                                    ),
-                                  ),
-                                ),
-                              if (controller.draftQuotes.isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 8),
-                                  child: Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
-                                    children: [
-                                      for (final quote
-                                          in controller.draftQuotes)
-                                        _ContextChip(
-                                          label: quote.label,
-                                          icon: Icons.format_quote,
-                                          onRemove: () => controller
-                                              .removeDraftQuote(quote),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                            ],
-                          ),
+                        // The box's top edge, which the side questions sit on.
+                        // What's above it floats over the chat.
+                        CompositedTransformTarget(
+                          link: _fieldLink,
+                          child: GaiaFieldLine(key: _fieldMark),
                         ),
-                        // Sent, the images and files dissolve like the text, and
-                        // their row closes behind them.
-                        GaiaVanish(
-                          key: _imagesVanish,
-                          refilled:
-                              controller.draftImages.isNotEmpty ||
-                              controller.arrivingImages.isNotEmpty ||
-                              controller.draftFiles.isNotEmpty,
-                          builder: (context, _) =>
-                              controller.draftImages.isEmpty &&
-                                  controller.arrivingImages.isEmpty &&
-                                  controller.draftFiles.isEmpty
-                              ? const SizedBox.shrink()
-                              : Padding(
-                                  padding: const EdgeInsets.only(bottom: 8),
-                                  child: Wrap(
+                        // In a short chat its attachments scroll, rather than push
+                        // it out of it.
+                        Flexible(
+                          child: GaiaFieldBox(
+                            child: GaiaComposerBox(
+                              focusNode: _focus,
+                              // Sent, all of it dissolves with the text, and the
+                              // box closes behind them.
+                              draft: [
+                                GaiaVanish(
+                                  key: _imagesVanish,
+                                  refilled:
+                                      controller.draftImages.isNotEmpty ||
+                                      controller.arrivingImages.isNotEmpty ||
+                                      controller.draftFiles.isNotEmpty,
+                                  builder: (context, _) => GaiaDraftRow(
                                     spacing: 8,
-                                    runSpacing: 8,
                                     children: [
                                       for (final image
                                           in controller.draftImages)
@@ -7317,155 +7396,196 @@ class _ComposerState extends State<_Composer> {
                                     ],
                                   ),
                                 ),
-                        ),
-                        // The field's top edge, which the side questions sit on.
-                        // What's above it floats over the chat.
-                        CompositedTransformTarget(
-                          link: _fieldLink,
-                          child: GaiaFieldLine(key: _fieldMark),
-                        ),
-                        GaiaFieldBox(
-                          child: GaiaVanish(
-                            key: _vanish,
-                            controller: _text,
-                            builder: (context, vanishing) => GaiaTextField(
-                              controller: _text,
-                              focusNode: _focus,
-                              autofocus: true,
-                              minLines: vanishing ? null : 1,
-                              maxLines: vanishing ? null : 8,
-                              expands: vanishing,
-                              textAlignVertical: vanishing
-                                  ? TextAlignVertical.top
-                                  : null,
-                              hintText: vanishing
-                                  ? null
-                                  : switch (card?.kind) {
-                                      GaiaCardKind.question => 'Type an answer',
-                                      GaiaCardKind.permission =>
-                                        'Send to allow, or say why not',
-                                      GaiaCardKind.proposal
-                                          when card!.proposal?.delete ??
-                                              false =>
-                                        'Send to delete, or say what to change',
-                                      GaiaCardKind.proposal =>
-                                        'Send to save, or say what to change',
-                                      GaiaCardKind.control =>
-                                        'Send to run, or say why not',
-                                      null => 'Message Gaia',
-                                    },
-                              onPaste: _paste,
-                              undoController: controller.draftUndo,
-                              lists: true,
-                              onAddWord: (word) =>
-                                  unawaited(controller.addWord(word)),
-                              // The tier picker's notch, opening rightwards from the
-                              // field's left edge.
-                              leading: Padding(
-                                // Level with the send button.
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 3,
-                                ),
-                                child: GaiaNotch(
-                                  opensRight: true,
-                                  bare: true,
-                                  items: [
-                                    GaiaNotchItem<bool?>(
-                                      trigger: (color) => Icon(
-                                        Icons.add,
-                                        size: 16,
-                                        color: color,
-                                      ),
-                                      options: [
-                                        GaiaNotchOption(
-                                          value: false,
-                                          label: 'Add files',
-                                          icon: (color, {required lit}) => Icon(
-                                            Icons.description_outlined,
-                                            size: 16,
-                                            color: color,
-                                          ),
+                                GaiaVanish(
+                                  key: _contextVanish,
+                                  refilled: controller.hasDraftContext,
+                                  builder: (context, _) => GaiaDraftRow(
+                                    spacing: 6,
+                                    children: [
+                                      if (controller.windowContext
+                                          case final window?)
+                                        _ContextChip(
+                                          label: window.label,
+                                          onRemove:
+                                              controller.dropWindowContext,
                                         ),
-                                        GaiaNotchOption(
-                                          value: true,
-                                          label: 'Add folder',
-                                          icon: (color, {required lit}) => Icon(
-                                            Icons.folder_outlined,
+                                      if (controller.draftControl
+                                          case final control?)
+                                        _ContextChip(
+                                          label: control.label,
+                                          icon: Icons.ads_click,
+                                          onRemove: controller.dropDraftControl,
+                                        ),
+                                      // An Ask Gaia chat's memory, which its first
+                                      // message carries (GAIA_SETTINGS_HLD.md §7.1).
+                                      if (controller.draftAbout
+                                          case final about?)
+                                        _ContextChip(
+                                          label: about.label,
+                                          icon: Icons.bookmark_outline,
+                                        ),
+                                      for (final quote
+                                          in controller.draftQuotes)
+                                        _ContextChip(
+                                          label: quote.label,
+                                          icon: Icons.format_quote,
+                                          onRemove: () => controller
+                                              .removeDraftQuote(quote),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                              field: GaiaVanish(
+                                key: _vanish,
+                                controller: _text,
+                                builder: (context, vanishing) => GaiaTextField(
+                                  controller: _text,
+                                  focusNode: _focus,
+                                  edge: false,
+                                  autofocus: true,
+                                  minLines: vanishing ? null : 1,
+                                  maxLines: vanishing ? null : 8,
+                                  expands: vanishing,
+                                  textAlignVertical: vanishing
+                                      ? TextAlignVertical.top
+                                      : null,
+                                  hintText: vanishing
+                                      ? null
+                                      : switch (card?.kind) {
+                                          GaiaCardKind.question =>
+                                            'Type an answer',
+                                          GaiaCardKind.permission =>
+                                            'Send to allow, or say why not',
+                                          GaiaCardKind.proposal
+                                              when card!.proposal?.delete ??
+                                                  false =>
+                                            'Send to delete, or say what to change',
+                                          GaiaCardKind.proposal =>
+                                            'Send to save, or say what to change',
+                                          GaiaCardKind.control =>
+                                            'Send to run, or say why not',
+                                          null => 'Message Gaia',
+                                        },
+                                  onPaste: _paste,
+                                  undoController: controller.draftUndo,
+                                  lists: true,
+                                  onAddWord: (word) =>
+                                      unawaited(controller.addWord(word)),
+                                  // The tier picker's notch, opening rightwards from the
+                                  // field's left edge.
+                                  leading: Padding(
+                                    // Level with the send button.
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 3,
+                                    ),
+                                    child: GaiaNotch(
+                                      opensRight: true,
+                                      bare: true,
+                                      items: [
+                                        GaiaNotchItem<bool?>(
+                                          trigger: (color) => Icon(
+                                            Icons.add,
                                             size: 16,
                                             color: color,
                                           ),
+                                          options: [
+                                            GaiaNotchOption(
+                                              value: false,
+                                              label: 'Add files',
+                                              icon: (color, {required lit}) =>
+                                                  Icon(
+                                                    Icons.description_outlined,
+                                                    size: 16,
+                                                    color: color,
+                                                  ),
+                                            ),
+                                            GaiaNotchOption(
+                                              value: true,
+                                              label: 'Add folder',
+                                              icon: (color, {required lit}) =>
+                                                  Icon(
+                                                    Icons.folder_outlined,
+                                                    size: 16,
+                                                    color: color,
+                                                  ),
+                                            ),
+                                          ],
+                                          value: null,
+                                          onChanged: (folder) =>
+                                              _attach(folder: folder!),
                                         ),
                                       ],
-                                      value: null,
-                                      onChanged: (folder) =>
-                                          _attach(folder: folder!),
                                     ),
-                                  ],
-                                ),
-                              ),
-                              // Mid-reply it's the reply's stop, except for what
-                              // [_submit] takes before that stop: a side question
-                              // (GAIA_BTW_HLD.md §3), /queue (§13) and /remember
-                              // (§11) send as Enter does.
-                              trailing: AnimatedSwitcher(
-                                duration:
-                                    MediaQuery.disableAnimationsOf(context)
-                                    ? Duration.zero
-                                    : GaiaMotion.quick,
-                                transitionBuilder: (child, animation) =>
-                                    FadeTransition(
-                                      opacity: animation,
-                                      child: ScaleTransition(
-                                        scale: Tween(
-                                          begin: 0.6,
-                                          end: 1.0,
-                                        ).animate(animation),
-                                        child: child,
-                                      ),
-                                    ),
-                                child:
-                                    running &&
-                                        gaiaBtwText(_text.text) == null &&
-                                        gaiaQueueText(_text.text) == null &&
-                                        gaiaRememberText(_text.text) == null &&
-                                        // And /temp (GAIA_TEMP_HLD.md §3.4).
-                                        gaiaBuiltinIn(_text.text) !=
-                                            GaiaBuiltin.temp
-                                    ? GaiaActionIcon(
-                                        key: const ValueKey('stop'),
-                                        label: 'Stop',
-                                        icon: Icons.stop,
-                                        tooltip: false,
-                                        fill: false,
-                                        litColor: Theme.of(
-                                          context,
-                                        ).colorScheme.error,
-                                        // Dimmed at rest, so hover shows.
-                                        restColor: Theme.of(context)
-                                            .colorScheme
-                                            .error
-                                            .withValues(alpha: 0.6),
-                                        onPressed: () => controller.stop(
-                                          controller.currentChatId!,
+                                  ),
+                                  // Mid-reply it's the reply's stop, except for what
+                                  // [_submit] takes before that stop: a side question
+                                  // (GAIA_BTW_HLD.md §3), /queue (§13) and /remember
+                                  // (§11) send as Enter does.
+                                  trailing: AnimatedSwitcher(
+                                    duration:
+                                        MediaQuery.disableAnimationsOf(context)
+                                        ? Duration.zero
+                                        : GaiaMotion.quick,
+                                    transitionBuilder: (child, animation) =>
+                                        FadeTransition(
+                                          opacity: animation,
+                                          child: ScaleTransition(
+                                            scale: Tween(
+                                              begin: 0.6,
+                                              end: 1.0,
+                                            ).animate(animation),
+                                            child: child,
+                                          ),
                                         ),
-                                      )
-                                    : GaiaActionIcon(
-                                        key: const ValueKey('send'),
-                                        label: 'Send',
-                                        icon: Icons.arrow_upward,
-                                        tooltip: false,
-                                        fill: false,
-                                        // The ring's light, lit.
-                                        litColor: HSLColor.fromColor(
-                                          Theme.of(context).colorScheme.primary,
-                                        ).withSaturation(1).toColor(),
-                                        // A card answers to an empty send.
-                                        onPressed:
-                                            controller.draftIsEmpty &&
-                                                card == null
-                                            ? null
-                                            : _send,
-                                      ),
+                                    child:
+                                        running &&
+                                            gaiaBtwText(_text.text) == null &&
+                                            gaiaQueueText(_text.text) == null &&
+                                            gaiaRememberText(_text.text) ==
+                                                null &&
+                                            // And /temp (GAIA_TEMP_HLD.md §3.4).
+                                            gaiaBuiltinIn(_text.text) !=
+                                                GaiaBuiltin.temp
+                                        ? GaiaActionIcon(
+                                            key: const ValueKey('stop'),
+                                            label: 'Stop',
+                                            icon: Icons.stop,
+                                            tooltip: false,
+                                            fill: false,
+                                            litColor: Theme.of(
+                                              context,
+                                            ).colorScheme.error,
+                                            // Dimmed at rest, so hover shows.
+                                            restColor: Theme.of(context)
+                                                .colorScheme
+                                                .error
+                                                .withValues(alpha: 0.6),
+                                            onPressed: () => controller.stop(
+                                              controller.currentChatId!,
+                                            ),
+                                          )
+                                        : GaiaActionIcon(
+                                            key: const ValueKey('send'),
+                                            label: 'Send',
+                                            icon: Icons.arrow_upward,
+                                            tooltip: false,
+                                            fill: false,
+                                            // The ring's light, lit.
+                                            litColor: HSLColor.fromColor(
+                                              Theme.of(
+                                                context,
+                                              ).colorScheme.primary,
+                                            ).withSaturation(1).toColor(),
+                                            // A card answers to an empty send.
+                                            onPressed:
+                                                controller.draftIsEmpty &&
+                                                    card == null
+                                                ? null
+                                                : _send,
+                                          ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -7530,7 +7650,7 @@ class _ComposerState extends State<_Composer> {
                     child: GaiaRoutineCard(controller: controller),
                   ),
                 ),
-              KeyedSubtree(key: const ValueKey('composer'), child: composer),
+              Flexible(key: const ValueKey('composer'), child: composer),
             ],
           );
         },

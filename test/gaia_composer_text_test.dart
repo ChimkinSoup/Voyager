@@ -818,8 +818,39 @@ void main() {
         tester,
       ) async {
         final runner = await startNative(tester);
+        await type(tester, '/revi');
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(controller.draft.text, '/review ');
+        expect(runner.sent, isEmpty);
+        await settle(tester);
+      });
+
+      testWidgets('sends /compact, though it can take some', (tester) async {
+        final runner = await startNative(tester);
         await type(tester, '/compa');
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump(const Duration(seconds: 1));
+        expect(runner.sent.single.prompt, '/compact');
+        await settle(tester);
+      });
+
+      testWidgets('a click on /compact sends it', (tester) async {
+        final runner = await startNative(tester);
+        // Off screen, the palette would never grow in.
+        controller.onScreen.value = true;
+        await type(tester, '/compa');
+        await tester.pump(const Duration(seconds: 1));
+        await tester.tap(find.byKey(const ValueKey('/compact')));
+        await tester.pump(const Duration(seconds: 1));
+        expect(runner.sent.single.prompt, '/compact');
+        await settle(tester);
+      });
+
+      testWidgets('Tab only completes /compact', (tester) async {
+        final runner = await startNative(tester);
+        await type(tester, '/compa');
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         await tester.pump();
         expect(controller.draft.text, '/compact ');
         expect(runner.sent, isEmpty);
@@ -941,6 +972,7 @@ class _NativeRunner extends FakeClaudeRunner implements GaiaNativeCommander {
           description: 'Free up context',
           argumentHint: '<instructions>',
         ),
+        (name: 'review', description: 'Review a PR', argumentHint: '<pr>'),
         (name: 'usage', description: "The CLI's usage", argumentHint: ''),
       ];
 }

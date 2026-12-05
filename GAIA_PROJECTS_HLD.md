@@ -107,7 +107,7 @@ until it's moved.
   missing key would come back from another device's copy, while an empty one replaces the
   path everywhere. Every reader skips empty paths (`GaiaProject.folderPaths`). The chat's
   next turn drops the `--add-dir` and sends the block again, with "not on this device" or
-  no `folder` (§5.2).
+  "none linked" (§5.2).
 - **Always `--add-dir`, never the cwd** (decided 2026-11-10). The chat keeps Gaia's own
   working directory, so no project instruction file (CLAUDE.md, AGENTS.md) or project
   settings in the folder are loaded.
@@ -170,8 +170,9 @@ Project memories:
 </gaia_project>
 ```
 
-- `folder="not on this device"` when this device has no path for it, and no `folder`
-  when the project has none anywhere. The session entry also keeps the `folder` it was
+- `folder="not on this device"` when this device has no path for it, and
+  `folder="none linked"` when the project has none anywhere, with a line asking the agent to
+  say so if the user expects it to see the project's files (added 2026-12-04). The session entry also keeps the `folder` it was
   told of, so setting or changing the folder on this device sends the block again.
 - Taken out of a project, the next turn gets `<gaia_project removed/>` instead, so the
   agent knows the tools and folder are gone.
@@ -295,9 +296,11 @@ showing every call on the activity card, are what bounds it.
 The header's title starts with the chat's project as a breadcrumb crumb: "📁 Trip › Hotel
 options" (changed 2026-11-12, from a chip on the right that only chats in a project had).
 
-- **In a project:** the crumb is the project's name, with "· no folder here" when the
-  project has a folder but not on this device. The folder icon and the name are in the
-  accent, and the name is bold; the "no folder here" and the › stay muted.
+- **In a project:** the crumb is the project's name, with "· no folder" when the
+  project has none anywhere (added 2026-12-04) and "· no folder here" when it has one but not
+  on this device. Either way the folder icon is crossed out, which is all a narrow header
+  shows. The icon and the name are in the accent, and the name is bold; the "no folder" is
+  smaller and faint, so it doesn't read as the chat's title, and the › stays muted.
 - **Project names in move menus** are bold and in the accent, so they stand out from the menu's
   other text: "Move to **Trip**" here, and the project list in the sidebar's Move to
   project menu. The Gaia page does the same in a chat row's move menu and on the
@@ -305,7 +308,7 @@ options" (changed 2026-11-12, from a chip on the right that only chats in a proj
   menu that chip opens, and the project filter.
 - **No project:** a dimmed folder icon, "Add to project" on hover. It shows only once
   some project exists.
-- **Narrow** (under 240 px for the title, as in the floaters): the folder icon alone,
+- **Narrow** (under 240 px for the title, or 320 in a temporary chat, as in the floaters): the folder icon alone,
   with the name in its tooltip.
 - **New chats** show the project their first send goes in.
 - **The menu** opens under the crumb. The chat's own actions come first, then the

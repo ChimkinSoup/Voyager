@@ -137,14 +137,18 @@ void main() {
     });
   });
 
-  Future<void> pump(WidgetTester tester, String text) => tester.pumpWidget(
-    MaterialApp(
-      theme: VoyagerTheme.dark(),
-      home: Scaffold(
-        body: SizedBox(width: 600, child: GaiaMarkdown(text: text)),
-      ),
-    ),
-  );
+  Future<void> pump(WidgetTester tester, String text, {double width = 600}) =>
+      tester.pumpWidget(
+        MaterialApp(
+          theme: VoyagerTheme.dark(),
+          home: Scaffold(
+            body: SizedBox(
+              width: width,
+              child: GaiaMarkdown(text: text),
+            ),
+          ),
+        ),
+      );
 
   String plain(WidgetTester tester) => [
     for (final element in find.byType(RichText).evaluate())
@@ -193,6 +197,85 @@ void main() {
     }
   });
 
+  group('a table with a column wider than 320', () {
+    double tableWidth(WidgetTester tester) =>
+        tester.getSize(find.byType(Table)).width;
+    List<double> columnWidths(WidgetTester tester) {
+      final table = tester.renderObject<RenderTable>(find.byType(Table));
+      return [for (final cell in table.row(0)) cell.size.width];
+    }
+
+    void widen(WidgetTester tester) {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+    }
+
+    final words = List.filled(60, 'word').join(' ');
+
+    testWidgets('shows its math whole where there is room', (tester) async {
+      widen(tester);
+      // From a reply whose formula was cut off in a half-empty chat.
+      await pump(
+        tester,
+        '| Code / Condition | Justification |\n|---|---|\n'
+        r'| $\quad\lparen\!\lvert\ (k+1)^2 + (r - d) = n \land '
+        r'd + 2 = 2(k+1) + 1\ \rvert\!\rparen$ | implied (b) |',
+        width: 860,
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      final math = tester.getSize(find.byType(Math)).width;
+      expect(math, greaterThan(320));
+      final scroll = find.ancestor(
+        of: find.byType(Math),
+        matching: find.byType(SingleChildScrollView),
+      );
+      expect(
+        tester.getSize(scroll.first).width,
+        moreOrLessEquals(math, epsilon: 0.01),
+      );
+      expect(tableWidth(tester), lessThanOrEqualTo(860));
+    });
+
+    testWidgets('fills the room, its short column left whole', (tester) async {
+      widen(tester);
+      await pump(
+        tester,
+        '| a | b |\n|---|---|\n| $words | short |',
+        width: 860,
+      );
+      expect(tableWidth(tester), moreOrLessEquals(860));
+      // As wide as alone, for its 5 letters and the padding.
+      final short = columnWidths(tester)[1];
+      await pump(tester, '| b |\n|---|\n| short |', width: 860);
+      expect(short, moreOrLessEquals(tableWidth(tester)));
+    });
+
+    testWidgets('keeps it at 320 and scrolls without room', (tester) async {
+      await pump(
+        tester,
+        '| a | b |\n|---|---|\n| $words | $words |',
+        width: 400,
+      );
+      expect(columnWidths(tester), [320, 320]);
+      expect(tableWidth(tester), 640);
+    });
+
+    testWidgets('follows the room as it changes', (tester) async {
+      widen(tester);
+      final text = '| a | b |\n|---|---|\n| $words | $words |';
+      for (final (width, table) in [
+        (400.0, 640.0),
+        (900.0, 900.0),
+        (700.0, 700.0),
+      ]) {
+        await pump(tester, text, width: width);
+        expect(tableWidth(tester), moreOrLessEquals(table), reason: '$width');
+      }
+    });
+  });
+
   testWidgets('inline math sits on the line of text it is in', (tester) async {
     // A centred `$n$`, with nothing below its baseline, rode above the line.
     await pump(tester, r'so $n$ flags and $np(1-p)$ ok');
@@ -226,7 +309,10 @@ void main() {
   ) async {
     // Math.tex turns a weight into upright bold glyphs that spill out of
     // their box, so a header's fraction was cut off at the bottom.
-    await pump(tester, '| \$\\frac{a}{364}\$ |\n|---|\n| 1 |\n\n**Bold \$x\$**');
+    await pump(
+      tester,
+      '| \$\\frac{a}{364}\$ |\n|---|\n| 1 |\n\n**Bold \$x\$**',
+    );
     final maths = tester.widgetList<Math>(find.byType(Math));
     expect(maths, hasLength(2));
     for (final math in maths) {
@@ -251,28 +337,269 @@ void main() {
   String linkText(WidgetTester tester) =>
       links(tester).map((span) => span.text).join();
 
-  testWidgets(
-    'with no menu given, right-click shows the platform one',
-    (tester) async {
-      await pump(tester, 'Some words to select.');
-      final word = tester.getCenter(find.byType(RichText));
-      // A double click selects the word under it.
-      await tester.tapAt(word, kind: PointerDeviceKind.mouse);
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.tapAt(word, kind: PointerDeviceKind.mouse);
-      await tester.pump(const Duration(milliseconds: 500));
+  testWidgets('with no menu given, right-click shows the platform one', (
+    tester,
+  ) async {
+    await pump(tester, 'Some words to select.');
+    final word = tester.getCenter(find.byType(RichText));
+    // A double click selects the word under it.
+    await tester.tapAt(word, kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(word, kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tapAt(
+      word,
+      buttons: kSecondaryButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
+    expect(find.text('Copy'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  group('right-clicking', () {
+    late List<String> copied;
+
+    Future<void> show(WidgetTester tester, String text) async {
+      copied = [];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied.add((call.arguments as Map)['text'] as String);
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      await pump(tester, text);
+      // The texts join the selection in the frames after they're built.
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> rightClick(WidgetTester tester, String text) async {
       await tester.tapAt(
-        word,
+        // Its start, as a long path wraps.
+        tester.getTopLeft(
+              find.byWidgetPredicate(
+                (widget) =>
+                    widget is RichText && widget.text.toPlainText() == text,
+              ),
+            ) +
+            const Offset(5, 5),
         buttons: kSecondaryButton,
         kind: PointerDeviceKind.mouse,
       );
       await tester.pump();
-      expect(tester.takeException(), isNull);
-      expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
-      expect(find.text('Copy'), findsOneWidget);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
-  );
+    }
+
+    Future<String> copy(WidgetTester tester, String on, String item) async {
+      await rightClick(tester, on);
+      await tester.tap(find.text(item));
+      await tester.pump();
+      return copied.removeLast();
+    }
+
+    final windows = TargetPlatformVariant.only(TargetPlatform.windows);
+
+    testWidgets('a link copies its URL, and other text offers none', (
+      tester,
+    ) async {
+      await show(
+        tester,
+        '[the **docs**](https://example.com/a?q=a%26b)\n\nOther words.',
+      );
+      expect(
+        await copy(tester, 'the docs', 'Copy link'),
+        'https://example.com/a?q=a%26b',
+      );
+      expect(find.text('Copy link'), findsNothing);
+      await rightClick(tester, 'Other words.');
+      expect(find.text('Select all'), findsOneWidget);
+      expect(find.text('Copy link'), findsNothing);
+    }, variant: windows);
+
+    testWidgets('a heading copies its section as written', (tester) async {
+      await show(
+        tester,
+        'Intro\n\n# One\nText **bold**\n## Sub\n\n- a\n- b\n\n'
+        '```\n# not a heading\n```\n\nTwo\n===\nEnd\n\n> # Quoted',
+      );
+      const sub = '## Sub\n\n- a\n- b\n\n```\n# not a heading\n```';
+      expect(
+        await copy(tester, 'One', 'Copy section'),
+        '# One\nText **bold**\n$sub',
+      );
+      expect(await copy(tester, 'Sub', 'Copy section'), sub);
+      expect(
+        await copy(tester, 'Two', 'Copy section'),
+        'Two\n===\nEnd\n\n> # Quoted',
+      );
+      for (final other in ['Intro', 'Quoted']) {
+        await rightClick(tester, other);
+        expect(find.text('Select all'), findsOneWidget);
+        expect(find.text('Copy section'), findsNothing);
+      }
+    }, variant: windows);
+
+    testWidgets('one of two blocks the same copies its own section', (
+      tester,
+    ) async {
+      await show(tester, '## Same\n\nfirst\n\n## Same\n\nsecond');
+      final headings = find.byWidgetPredicate(
+        (widget) => widget is RichText && widget.text.toPlainText() == 'Same',
+      );
+      for (final (i, body) in ['first', 'second'].indexed) {
+        await tester.tapAt(
+          tester.getCenter(headings.at(i)),
+          buttons: kSecondaryButton,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        await tester.tap(find.text('Copy section'));
+        await tester.pump();
+        expect(copied.last, '## Same\n\n$body');
+      }
+    }, variant: windows);
+
+    testWidgets('a table copies as a spreadsheet pastes it', (tester) async {
+      await show(
+        tester,
+        '| Name | Note |\n|---|---|\n| **a** | "quoted" one |\n| b | |\n\nAfter',
+      );
+      expect(
+        await copy(tester, 'Name', 'Copy table'),
+        'Name\tNote\na\t"""quoted"" one"\nb\t',
+      );
+      await rightClick(tester, 'After');
+      expect(find.text('Copy table'), findsNothing);
+    }, variant: windows);
+
+    testWidgets('blank space offers nothing the last right-click did', (
+      tester,
+    ) async {
+      await show(tester, '# Title\n\nBody');
+      await rightClick(tester, 'Title');
+      expect(find.text('Copy section'), findsOneWidget);
+      await tester.tapAt(
+        const Offset(590, 50),
+        buttons: kSecondaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      expect(find.text('Select all'), findsOneWidget);
+      expect(find.text('Copy section'), findsNothing);
+    }, variant: windows);
+
+    testWidgets('an equation opens the menu, and is not selected by it', (
+      tester,
+    ) async {
+      await show(
+        tester,
+        r'| A |'
+        '\n|---|\n'
+        r'| $x^2$ |',
+      );
+      await tester.tapAt(
+        tester.getCenter(find.byType(Math)),
+        buttons: kSecondaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      expect(find.text('Select all'), findsOneWidget);
+      expect(find.text('Copy'), findsNothing);
+      await tester.tap(find.text('Copy table'));
+      expect(
+        copied.single,
+        'A\n'
+        r'$x^2$',
+      );
+    }, variant: windows);
+
+    group('a selection in a table copies', () {
+      const table =
+          'Before\n\n| A | B | C |\n|---|---|---|\n| one | | "x" |\n'
+          r'| two | $y^2$ | three |'
+          '\n\nAfter';
+
+      Offset end(WidgetTester tester, String text, {required bool start}) {
+        final rect = tester.getRect(
+          find.byWidgetPredicate(
+            (widget) => widget is RichText && widget.text.toPlainText() == text,
+          ),
+        );
+        return start
+            ? rect.centerLeft + const Offset(1, 0)
+            : rect.centerRight - const Offset(1, 0);
+      }
+
+      Future<String> drag(WidgetTester tester, String from, String to) async {
+        await show(tester, table);
+        final gesture = await tester.startGesture(
+          end(tester, from, start: true),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        await gesture.moveTo(end(tester, to, start: false));
+        await tester.pump();
+        await gesture.up();
+        await tester.pump();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+        return copied.single;
+      }
+
+      testWidgets('its cells tabbed, a line a row, between the text', (
+        tester,
+      ) async {
+        expect(
+          await drag(tester, 'Before', 'After'),
+          'Before\nA\tB\tC\none\t\t"x"\n'
+          r'two'
+          '\t'
+          r'$y^2$'
+          '\tthree\nAfter',
+        );
+      }, variant: windows);
+
+      testWidgets('lined up, from the middle of a row', (tester) async {
+        expect(await drag(tester, 'C', 'two'), '\t\tC\none\t\t"x"\ntwo\t\t');
+      }, variant: windows);
+
+      testWidgets('one cell alone as it is', (tester) async {
+        expect(await drag(tester, 'three', 'three'), 'three');
+      }, variant: windows);
+    });
+
+    testWidgets('a code block copies that one', (tester) async {
+      await show(tester, '```\nfirst\n```\n\n```\nsecond\n```');
+      expect(await copy(tester, 'second', 'Copy code'), 'second');
+    }, variant: windows);
+
+    testWidgets(
+      'a file link offers its folder, a folder link only its path',
+      (tester) async {
+        final dir = Directory.systemTemp.createTempSync('gaia_md');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final file = File('${dir.path}\\notes.txt')..writeAsStringSync('x');
+        await show(tester, '`${file.path}`\n\n`${dir.path}`');
+        await rightClick(tester, file.path);
+        expect(find.text('Show in folder'), findsOneWidget);
+        expect(await copy(tester, dir.path, 'Copy path'), dir.path);
+        await rightClick(tester, dir.path);
+        expect(find.text('Show in folder'), findsNothing);
+      },
+      variant: windows,
+      skip: !Platform.isWindows,
+    );
+  });
 
   group('references', () {
     test('a text with a definition stays one block', () {
