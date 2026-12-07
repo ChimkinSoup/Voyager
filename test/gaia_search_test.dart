@@ -16,14 +16,16 @@ import 'fakes/gaia_fakes.dart';
 void main() {
   final at = DateTime.utc(2026, 11, 8);
 
-  GaiaChat chat(String id, String title, {DateTime? last}) => GaiaChat(
-    id: id,
-    title: title,
-    createdAt: at,
-    updatedAt: at,
-    lastMessageAt: last ?? at,
-    tier: GaiaTier.standard,
-  );
+  GaiaChat chat(String id, String title, {DateTime? last, String? forkOf}) =>
+      GaiaChat(
+        id: id,
+        title: title,
+        forkOf: forkOf,
+        createdAt: at,
+        updatedAt: at,
+        lastMessageAt: last ?? at,
+        tier: GaiaTier.standard,
+      );
 
   /// [count] messages of [chatId], long enough that the chat scrolls.
   List<GaiaMessage> messages(String chatId, int count) => [
@@ -45,6 +47,10 @@ void main() {
   /// Older chats, beyond the two, as many as there are.
   var others = 0;
 
+  /// More chats, and projects, as a test puts them.
+  var extra = <GaiaChat>[];
+  var projects = <GaiaProject>[];
+
   Future<GaiaController> pump(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1100, 800);
     tester.view.devicePixelRatio = 1;
@@ -55,7 +61,11 @@ void main() {
       (call) async => false,
     );
     queries = [];
-    addTearDown(() => others = 0);
+    addTearDown(() {
+      others = 0;
+      extra = [];
+      projects = [];
+    });
     late FakeGaiaPipe companion;
     final main = FakeGaiaPipe.main();
     main
@@ -85,7 +95,10 @@ void main() {
                 'Short chat',
                 last: at.add(const Duration(days: 1)),
               ).toJson(),
+              for (final chat in extra) chat.toJson(),
             ];
+          case 'projects':
+            return [for (final project in projects) project.toJson()];
           case 'messages':
             final chatId = params['chatId']! as String;
             return [
@@ -288,9 +301,13 @@ void main() {
     expect(
       [
         for (final row in rows().evaluate())
-          for (final text in find
-              .descendant(of: find.byWidget(row.widget), matching: find.byType(Text))
-              .evaluate())
+          for (final text
+              in find
+                  .descendant(
+                    of: find.byWidget(row.widget),
+                    matching: find.byType(Text),
+                  )
+                  .evaluate())
             (text.widget as Text).data,
       ],
       ['Short chat', 'Long chat'],
@@ -319,6 +336,90 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await settle(tester);
     expect(controller.currentChatId, 'x299');
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets("a chat picked far down the sidebar's list is scrolled to "
+      'there', (tester) async {
+    others = 300;
+    final controller = await pump(tester);
+    final sidebar = find.byType(CustomScrollView).first;
+    double offset() =>
+        tester.widget<CustomScrollView>(sidebar).controller!.offset;
+    expect(offset(), 0);
+    await open(tester);
+    await search(tester, 'Older chat 150');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(controller.currentChatId, 'x150');
+    final row = find.descendant(
+      of: sidebar,
+      matching: find.text('Older chat 150'),
+    );
+    expect(row, findsOneWidget);
+    final list = tester.getRect(sidebar);
+    expect(list.contains(tester.getCenter(row)), isTrue);
+    // Near the middle.
+    expect((tester.getCenter(row).dy - list.center.dy).abs(), lessThan(60));
+
+    // One in view already leaves the list where it is.
+    final at = offset();
+    await open(tester);
+    await search(tester, 'Older chat 151');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(controller.currentChatId, 'x151');
+    expect(offset(), at);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('a chat picked in a shut project, under folded forks or in '
+      'the folded Archived is shown and scrolled to', (tester) async {
+    others = 60;
+    final old = at.subtract(const Duration(days: 30));
+    projects = [
+      GaiaProject(id: 'p1', name: 'Trip', createdAt: at, updatedAt: at),
+    ];
+    extra = [
+      chat('in', 'Planned in trip', last: old).copyWith(projectId: 'p1'),
+      chat('root', 'Root chat', last: old),
+      chat(
+        'fork',
+        'Fork of root',
+        last: old.add(const Duration(hours: 1)),
+        forkOf: 'root',
+      ),
+      gaiaArchived(chat('arch', 'Put away chat', last: old), true),
+    ];
+    final controller = await pump(tester);
+    await controller.sidebar.setCollapsed('root', true);
+    await tester.pump();
+    final sidebar = find.byType(CustomScrollView).first;
+
+    Future<void> pick(String title, String id) async {
+      expect(
+        find.descendant(of: sidebar, matching: find.text(title)),
+        findsNothing,
+      );
+      await open(tester);
+      await search(tester, title);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+      expect(controller.currentChatId, id);
+      final row = find.descendant(of: sidebar, matching: find.text(title));
+      expect(row, findsOneWidget, reason: title);
+      expect(
+        tester.getRect(sidebar).contains(tester.getCenter(row)),
+        isTrue,
+        reason: title,
+      );
+    }
+
+    await pick('Planned in trip', 'in');
+    expect(controller.sidebar.openProjects, {'p1'});
+    await pick('Fork of root', 'fork');
+    expect(controller.sidebar.collapsed, isEmpty);
+    await pick('Put away chat', 'arch');
     await tester.pump(const Duration(seconds: 1));
   });
 

@@ -318,6 +318,25 @@ class _DragAsksFirstState extends State<_DragAsksFirst>
   }
 }
 
+/// A [showVoyagerModal]'s content under the grab handle of the sheet it is on
+/// Android, where every sheet drags; unchanged on desktop, where the modal is
+/// a dialog. The handle sits outside [child], so a drag on it moves the sheet
+/// even when [child] scrolls.
+Widget withVoyagerModalHandle(Widget child) {
+  if (!isAndroid) return child;
+  return Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Padding(
+        padding: EdgeInsets.only(top: 12),
+        child: VoyagerSheetHandle(),
+      ),
+      Flexible(child: child),
+    ],
+  );
+}
+
 /// Opens [builder] as the app's standard modal, shaped for the platform.
 ///
 /// On desktop it floats: the same frosted [GlassWeight.heavy] material as

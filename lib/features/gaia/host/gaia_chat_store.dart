@@ -112,7 +112,8 @@ Future<void> gaiaSetRevisionCard(
 /// [withChats] its chats go to the trash with it, at the same instant, so
 /// restoring it brings them back; without, they're let go, to no project.
 /// Either way its memories stay in its topic, which becomes an ordinary one
-/// (GAIA_MEMORY_TOPICS_HLD.md §7). Gives back the chats it deleted.
+/// (GAIA_MEMORY_TOPICS_HLD.md §7); a topic holding nothing goes to the trash
+/// with it. Gives back the chats it deleted.
 Future<List<GaiaChat>> gaiaDeleteProject(
   GaiaRepository repository,
   String projectId, {
@@ -143,7 +144,13 @@ Future<List<GaiaChat>> gaiaDeleteProject(
     topics: [
       if (await repository.getMemoryTopic(gaiaProjectTopicId(projectId))
           case final topic? when topic.projectId == projectId)
-        topic.copyWith(clearProjectId: true),
+        gaiaTopicInUse(
+              topic.id,
+              await repository.listMemories(),
+              await repository.listMemoryTopics(),
+            )
+            ? topic.copyWith(clearProjectId: true)
+            : topic.copyWith(clearProjectId: true, deletedAt: at),
     ],
   );
   return withChats ? chats : const [];

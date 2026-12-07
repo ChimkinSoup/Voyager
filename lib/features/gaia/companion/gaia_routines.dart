@@ -381,7 +381,7 @@ const kGaiaFormSettle = Duration(seconds: 3);
 
 /// The colour of a handoff waiting on the user (§9.3, §11.1): the screen
 /// edge's and the side panel's header, as 0xRRGGBB.
-const kGaiaHandoffColor = 0xFFB454;
+const kGaiaHandoffColor = 0x40E0D0;
 
 /// What an attended handoff's Resume sends the item chat (§9.3), saying
 /// when [saved] that the notes are in the answer bank already: the model

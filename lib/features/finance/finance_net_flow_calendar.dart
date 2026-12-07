@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/utils/calendar_days.dart';
@@ -55,6 +56,7 @@ class FinanceNetFlowCalendar extends ConsumerStatefulWidget {
     required this.rangeStart,
     required this.today,
     required this.onDayTap,
+    this.scrollable = true,
   });
 
   final List<FinancialTransaction> transactions;
@@ -65,6 +67,11 @@ class FinanceNetFlowCalendar extends ConsumerStatefulWidget {
   final DateTime rangeStart;
   final DateTime today;
   final ValueChanged<DateTime> onDayTap;
+
+  /// Whether the year scrolls in a viewport of its own, filling the height it
+  /// is given. False lays it out at its full height, inside a scroll view of
+  /// the caller's.
+  final bool scrollable;
 
   @override
   ConsumerState<FinanceNetFlowCalendar> createState() =>
@@ -85,6 +92,34 @@ class _FinanceNetFlowCalendarState
   final _hover = ValueNotifier<_CalendarHover?>(null);
 
   late int _year = widget.today.year;
+
+  /// This month's tile, which the calendar opens on (BUG-648).
+  final _currentMonthKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.scrollable) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _revealThisMonth());
+    }
+  }
+
+  /// Scrolls just far enough for this month's tile to show whole, or to its
+  /// top when it is taller than the viewport. At phone width the months
+  /// stack in one column and December was eleven tiles down.
+  void _revealThisMonth() {
+    if (!mounted || !_scrollController.hasClients) return;
+    final tile = _currentMonthKey.currentContext?.findRenderObject();
+    if (tile == null) return;
+    final viewport = RenderAbstractViewport.of(tile);
+    final position = _scrollController.position;
+    final top = viewport.getOffsetToReveal(tile, 0).offset;
+    final bottom = viewport.getOffsetToReveal(tile, 1).offset;
+    final target = bottom > top ? top : position.pixels.clamp(bottom, top);
+    position.jumpTo(
+      target.clamp(position.minScrollExtent, position.maxScrollExtent),
+    );
+  }
 
   @override
   void dispose() {
@@ -138,6 +173,7 @@ class _FinanceNetFlowCalendarState
     }
 
     final busiest = busiestDailyFlow(flows, widget.series);
+    final months = _months(flowOn, busiest, weekStartsMonday);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -164,79 +200,99 @@ class _FinanceNetFlowCalendarState
           ],
         ),
         const SizedBox(height: 8),
-        Expanded(
-          child: VoyagerScrollView(
-            controller: _scrollController,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final columns = _columnsFor(constraints.maxWidth);
-                final rows = (12 / columns).ceil();
-                return Stack(
-                  key: _stackKey,
-                  clipBehavior: Clip.none,
-                  children: [
-                    RepaintBoundary(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (var row = 0; row < rows; row++) ...[
-                            if (row > 0) const SizedBox(height: 8),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                for (var col = 0; col < columns; col++) ...[
-                                  if (col > 0) const SizedBox(width: 8),
-                                  Expanded(
-                                    child: row * columns + col < 12
-                                        ? _MonthTile(
-                                            month: DateTime(
-                                              _year,
-                                              row * columns + col + 1,
-                                            ),
-                                            flowOn: flowOn,
-                                            busiest: busiest,
-                                            series: widget.series,
-                                            rangeStart: widget.rangeStart,
-                                            today: widget.today,
-                                            weekStartsMonday: weekStartsMonday,
-                                            onHover: _onHover,
-                                            onHoverEnd: _endHover,
-                                            onTap: widget.onDayTap,
-                                          )
-                                        : const SizedBox.shrink(),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ],
+        if (widget.scrollable)
+          Expanded(
+            child: VoyagerScrollView(
+              controller: _scrollController,
+              child: months,
+            ),
+          )
+        else
+          months,
+      ],
+    );
+  }
+
+  Widget _months(
+    DailyFlow Function(DateTime date) flowOn,
+    int busiest,
+    bool weekStartsMonday,
+  ) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = _columnsFor(constraints.maxWidth);
+        final rows = (12 / columns).ceil();
+        return Stack(
+          key: _stackKey,
+          clipBehavior: Clip.none,
+          children: [
+            RepaintBoundary(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var row = 0; row < rows; row++) ...[
+                    if (row > 0) const SizedBox(height: 8),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (var col = 0; col < columns; col++) ...[
+                          if (col > 0) const SizedBox(width: 8),
+                          Expanded(
+                            child: row * columns + col < 12
+                                ? _MonthTile(
+                                    key:
+                                        _year == widget.today.year &&
+                                            row * columns + col + 1 ==
+                                                widget.today.month
+                                        ? _currentMonthKey
+                                        : null,
+                                    compact: columns == 1,
+                                    month: DateTime(
+                                      _year,
+                                      row * columns + col + 1,
+                                    ),
+                                    flowOn: flowOn,
+                                    busiest: busiest,
+                                    series: widget.series,
+                                    rangeStart: widget.rangeStart,
+                                    today: widget.today,
+                                    weekStartsMonday: weekStartsMonday,
+                                    onHover: _onHover,
+                                    onHoverEnd: _endHover,
+                                    onTap: widget.onDayTap,
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
                         ],
-                      ),
-                    ),
-                    ValueListenableBuilder<_CalendarHover?>(
-                      valueListenable: _hover,
-                      builder: (context, hover, _) {
-                        if (hover == null) return const SizedBox.shrink();
-                        return LeetCodeActivityBubbleLayer(
-                          anchor: hover.position,
-                          visibleTop: hover.visibleTop,
-                          visibleBottom: hover.visibleBottom,
-                          child: FinanceNetFlowBubble(flow: flowOn(hover.date)),
-                        );
-                      },
+                      ],
                     ),
                   ],
+                ],
+              ),
+            ),
+            ValueListenableBuilder<_CalendarHover?>(
+              valueListenable: _hover,
+              builder: (context, hover, _) {
+                if (hover == null) return const SizedBox.shrink();
+                return LeetCodeActivityBubbleLayer(
+                  anchor: hover.position,
+                  visibleTop: hover.visibleTop,
+                  visibleBottom: hover.visibleBottom,
+                  child: FinanceNetFlowBubble(flow: flowOn(hover.date)),
                 );
               },
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 }
 
 class _MonthTile extends StatelessWidget {
   const _MonthTile({
+    super.key,
+    required this.compact,
     required this.month,
     required this.flowOn,
     required this.busiest,
@@ -249,6 +305,9 @@ class _MonthTile extends StatelessWidget {
     required this.onTap,
   });
 
+  /// One tile to a row, at phone width: a slimmer inset, so each day gets
+  /// a fingertip's 48 dp (BUG-656).
+  final bool compact;
   final DateTime month;
   final DailyFlow Function(DateTime date) flowOn;
   final int busiest;
@@ -269,7 +328,7 @@ class _MonthTile extends StatelessWidget {
       color: chartTooltipBubbleColor(context),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       child: Padding(
-        padding: const EdgeInsets.all(6),
+        padding: EdgeInsets.all(compact ? 4 : 6),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final daySize = constraints.maxWidth / 7;

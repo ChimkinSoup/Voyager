@@ -8,6 +8,7 @@ import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/adapters/claude_code/claude_code_events.dart';
 import 'package:voyager/features/gaia/companion/gaia_activity_chip.dart';
 import 'package:voyager/features/gaia/companion/gaia_app.dart';
+import 'package:voyager/features/gaia/companion/gaia_appear.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
 import 'package:voyager/features/gaia/companion/gaia_pinned_prompt.dart';
 import 'package:voyager/features/gaia/companion/gaia_steady_list.dart';
@@ -87,6 +88,25 @@ void main() {
             createdAt: at,
             updatedAt: at,
             lastMessageAt: at,
+          ).toJson(),
+          GaiaChat(
+            id: 'c2',
+            title: 'Other',
+            createdAt: at,
+            updatedAt: at,
+            lastMessageAt: at,
+          ).toJson(),
+        ],
+        'messages' when (params as Map?)?['chatId'] == 'c2' => [
+          GaiaMessage(
+            id: 'other',
+            chatId: 'c2',
+            seq: 1,
+            role: GaiaMessageRole.user,
+            parts: const [GaiaTextPart('Elsewhere')],
+            status: GaiaMessageStatus.complete,
+            createdAt: at,
+            updatedAt: at,
           ).toJson(),
         ],
         'messages' => [for (final message in messages) message.toJson()],
@@ -406,10 +426,7 @@ void main() {
     scroll(tester).jumpTo(100);
     await settle(tester);
 
-    expect(
-      find.byIcon(Icons.keyboard_double_arrow_down_rounded),
-      findsNothing,
-    );
+    expect(find.byIcon(Icons.keyboard_double_arrow_down_rounded), findsNothing);
   });
 
   testWidgets('fading out, the button no longer takes clicks', (tester) async {
@@ -646,5 +663,37 @@ void main() {
     }
 
     expect(scroll(tester).offset, 0);
+  });
+
+  testWidgets('a prompt still running here, its chat left and the list built '
+      'afresh, does not gather in again on coming back', (tester) async {
+    await start(tester);
+    runner.turns.add([
+      for (final event in claudeFixtureTurns('single_turn.jsonl').single)
+        if (event is! ClaudeResult) event,
+    ]);
+    unawaited(controller.send('Hello'));
+    for (var i = 0; i < 30; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await controller.selectChat('c2');
+    await settle(tester);
+    // Built afresh, as moving between the window and a floater does.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(GaiaApp(controller: controller));
+    await settle(tester);
+
+    await controller.selectChat('c1');
+    await tester.pump();
+
+    expect(controller.currentRunning, isTrue);
+    expect(
+      find.byWidgetPredicate((widget) => widget is GaiaAppear && widget.play),
+      findsNothing,
+    );
+    await settle(tester);
   });
 }

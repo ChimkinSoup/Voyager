@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -38,13 +40,34 @@ Future<void> showSubscriptionModal(
   final container = ProviderScope.containerOf(context, listen: false);
   await showVoyagerModal<void>(
     context: context,
-    enableDrag: false,
-    builder: (ctx) => ProviderScope(
-      parent: container,
-      child: _SubscriptionModal(container: container, existing: existing),
+    // An editor (VOYAGER_SHEET_DISMISS_HLD.md §5), with the handle its
+    // Android drag needs (BUG-652).
+    kind: VoyagerSheetKind.editor,
+    builder: (ctx) => withVoyagerModalHandle(
+      ProviderScope(
+        parent: container,
+        child: _SubscriptionModal(container: container, existing: existing),
+      ),
     ),
   );
 }
+
+/// A new subscription's typed fields, kept when its sheet closes unsaved, by
+/// Back or a drag, until the next new subscription takes them up or a save
+/// clears them (BUG-652). Session memory only, as the transaction sheet's.
+typedef _SubscriptionDraft = ({
+  String name,
+  String amount,
+  String store,
+  String note,
+  BillingPeriod period,
+  DateTime dueDate,
+  int colorValue,
+});
+
+final _subscriptionDraftProvider = StateProvider<_SubscriptionDraft?>(
+  (_) => null,
+);
 
 class _SubscriptionModal extends ConsumerStatefulWidget {
   const _SubscriptionModal({required this.container, this.existing});
@@ -86,24 +109,61 @@ class _SubscriptionModalState extends ConsumerState<_SubscriptionModal> {
   void initState() {
     super.initState();
     final existing = widget.existing;
-    _nameController = TextEditingController(text: existing?.name ?? '');
+    final draft = existing == null
+        ? widget.container.read(_subscriptionDraftProvider)
+        : null;
+    _nameController = TextEditingController(
+      text: existing?.name ?? draft?.name ?? '',
+    );
     _amountController = TextEditingController(
       text: existing == null
-          ? ''
+          ? draft?.amount ?? ''
           : (existing.amountCents / 100).toStringAsFixed(2),
     );
-    _noteController = TextEditingController(text: existing?.note ?? '');
-    _storeController = TextEditingController(text: existing?.store ?? '');
-    _period = existing?.period ?? BillingPeriod.monthly;
-    final base = existing?.anchorDueDate ?? DateTime.now();
+    _noteController = TextEditingController(
+      text: existing?.note ?? draft?.note ?? '',
+    );
+    _storeController = TextEditingController(
+      text: existing?.store ?? draft?.store ?? '',
+    );
+    _period = existing?.period ?? draft?.period ?? BillingPeriod.monthly;
+    final base = existing?.anchorDueDate ?? draft?.dueDate ?? DateTime.now();
     _dueDate = DateTime(base.year, base.month, base.day);
     _initialDueDate = _dueDate;
     _initialPeriod = _period;
-    _colorValue = existing?.colorValue ?? 0xFF7C9EFF;
+    _colorValue = existing?.colorValue ?? draft?.colorValue ?? 0xFF7C9EFF;
   }
+
+  /// Set once a save has written the subscription, so closing keeps no
+  /// draft of it.
+  var _saved = false;
 
   @override
   void dispose() {
+    if (widget.existing == null && !_saved) {
+      final draft = (
+        name: _nameController.text,
+        amount: _amountController.text,
+        store: _storeController.text,
+        note: _noteController.text,
+        period: _period,
+        dueDate: _dueDate,
+        colorValue: _colorValue,
+      );
+      final empty = [
+        draft.name,
+        draft.amount,
+        draft.store,
+        draft.note,
+      ].every((field) => field.trim().isEmpty);
+      final container = widget.container;
+      // Deferred: this runs mid tree teardown.
+      scheduleMicrotask(
+        () => container.read(_subscriptionDraftProvider.notifier).state = empty
+            ? null
+            : draft,
+      );
+    }
     _nameController.dispose();
     _amountController.dispose();
     _noteController.dispose();
@@ -246,6 +306,14 @@ class _SubscriptionModalState extends ConsumerState<_SubscriptionModal> {
         ),
       );
       await repo.upsertSubscription(subscription);
+      _saved = true;
+      if (existing == null) {
+        // After any draft a dismissal mid-write stored.
+        scheduleMicrotask(
+          () =>
+              container.read(_subscriptionDraftProvider.notifier).state = null,
+        );
+      }
       // Through the container, not `ref`: the invalidate has to land even
       // when the sheet was dismissed mid-write.
       container.invalidate(subscriptionsProvider);

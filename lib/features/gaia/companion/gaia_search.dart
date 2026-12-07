@@ -175,6 +175,7 @@ class _GaiaSearchState extends State<_GaiaSearch> {
   void _pick(_Result result) {
     Navigator.of(context).pop();
     final controller = widget.controller;
+    controller.sidebar.revealChat?.call(result.chat.id);
     if (result.hit case GaiaSearchHit(:final chatId, :final btwId?)) {
       unawaited(controller.revealBtw(chatId, btwId));
     } else if (result.hit case final hit?) {

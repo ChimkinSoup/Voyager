@@ -579,6 +579,49 @@ class _VoyagerToastState extends State<_VoyagerToast>
     lines.dispose();
   }
 
+  /// Whether the buttons go under the message rather than beside it: at a
+  /// large font on a phone the message was squeezed until it broke words in
+  /// half ("Resumin / g", BUG-683). Measured against its longest word.
+  bool _actionsBelow(ThemeData theme) {
+    if (widget.actions.isEmpty) return false;
+    final direction = Directionality.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    double widthOf(String text, TextStyle? style) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: direction,
+        textScaler: scaler,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    // The card's maximum width, less its padding and the icon.
+    var room = MediaQuery.sizeOf(context).width - 32 - 16 - 10 - 14 - 10;
+    // GlassButton's dense label style and padding.
+    final labelStyle = theme.textTheme.labelMedium?.copyWith(
+      letterSpacing: 0.2,
+    );
+    for (final action in widget.actions) {
+      room -= 16 + 20 + widthOf(action.label, labelStyle);
+    }
+    // The repeat's "×N" beside the message.
+    if (widget.count > 1) {
+      room -=
+          8 +
+          widthOf(
+            '×${widget.count}',
+            theme.textTheme.labelMedium,
+          );
+    }
+    final longestWord = widget.message
+        .split(RegExp(r'\s+'))
+        .map((word) => widthOf(word, theme.textTheme.labelLarge))
+        .fold(0.0, math.max);
+    return longestWord > room;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -604,72 +647,95 @@ class _VoyagerToastState extends State<_VoyagerToast>
       ),
     );
 
+    final lead = <Widget>[
+      SizedBox(
+        width: 14,
+        height: 14,
+        child: widget.icon == null
+            ? CircularProgressIndicator(
+                strokeWidth: 2,
+                color: theme.colorScheme.primary,
+              )
+            : Icon(widget.icon, size: 14, color: theme.colorScheme.primary),
+      ),
+      const SizedBox(width: 10),
+      Flexible(child: message),
+      if (widget.count > 1) ...[
+        const SizedBox(width: 8),
+        Text(
+          '×${widget.count}',
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    ];
+    final buttons = <Widget>[
+      for (final action in widget.actions)
+        GlassButton(
+          onPressed: () {
+            // A card already on its way out does not answer to the
+            // pointer. Replacement is not atomic: `dismiss()` only
+            // starts a 180 ms reverse, and the entry stays in the
+            // overlay for all of it, underneath whichever toast took
+            // its place — while `RenderOpacity` goes on hit-testing its
+            // child at opacity zero. Two cards centred on the same point
+            // with different widths leave the wider one's button
+            // exposed, so a click on an invisible Undo restored the
+            // *previous* deletion with no visible cause.
+            //
+            // Checked here rather than by rebuilding the card as an
+            // [IgnorePointer]: `dismiss()` is reachable from a locked
+            // phase — one delete replacing another's offer mid-build —
+            // and marking the element dirty from there throws.
+            if (widget.dismissRequested.value) return;
+            action.onPressed();
+            widget.onDismissRequested();
+          },
+          label: action.label,
+          dense: true,
+          color: theme.colorScheme.primary,
+          textColor: _toastActionLabelColor(theme),
+        ),
+    ];
+    final actionsBelow = _actionsBelow(theme);
+
     Widget card = Material(
       color: theme.colorScheme.surfaceContainerHighest,
       elevation: 4,
       borderRadius: BorderRadius.circular(20),
       child: Padding(
         padding: EdgeInsets.fromLTRB(16, 10, interactive ? 10 : 16, 10),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: 14,
-              height: 14,
-              child: widget.icon == null
-                  ? CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: theme.colorScheme.primary,
-                    )
-                  : Icon(
-                      widget.icon,
-                      size: 14,
-                      color: theme.colorScheme.primary,
-                    ),
-            ),
-            const SizedBox(width: 10),
-            Flexible(child: message),
-            if (widget.count > 1) ...[
-              const SizedBox(width: 8),
-              Text(
-                '×${widget.count}',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+        child: actionsBelow
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Row(mainAxisSize: MainAxisSize.min, children: lead),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final (i, button) in buttons.indexed) ...[
+                        if (i > 0) const SizedBox(width: 16),
+                        button,
+                      ],
+                    ],
+                  ),
+                ],
+              )
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ...lead,
+                  for (final button in buttons) ...[
+                    // Wide enough that the button reads as its own object
+                    // rather than as the end of the sentence next to it.
+                    const SizedBox(width: 16),
+                    button,
+                  ],
+                ],
               ),
-            ],
-            for (final action in widget.actions) ...[
-              // Wide enough that the button reads as its own object rather
-              // than as the end of the sentence next to it.
-              const SizedBox(width: 16),
-              GlassButton(
-                onPressed: () {
-                  // A card already on its way out does not answer to the
-                  // pointer. Replacement is not atomic: `dismiss()` only
-                  // starts a 180 ms reverse, and the entry stays in the
-                  // overlay for all of it, underneath whichever toast took
-                  // its place — while `RenderOpacity` goes on hit-testing its
-                  // child at opacity zero. Two cards centred on the same point
-                  // with different widths leave the wider one's button
-                  // exposed, so a click on an invisible Undo restored the
-                  // *previous* deletion with no visible cause.
-                  //
-                  // Checked here rather than by rebuilding the card as an
-                  // [IgnorePointer]: `dismiss()` is reachable from a locked
-                  // phase — one delete replacing another's offer mid-build —
-                  // and marking the element dirty from there throws.
-                  if (widget.dismissRequested.value) return;
-                  action.onPressed();
-                  widget.onDismissRequested();
-                },
-                label: action.label,
-                dense: true,
-                color: theme.colorScheme.primary,
-                textColor: _toastActionLabelColor(theme),
-              ),
-            ],
-          ],
-        ),
       ),
     );
 

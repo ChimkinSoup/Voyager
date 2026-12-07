@@ -173,10 +173,17 @@ class GaiaImageThumb extends StatelessWidget {
                     Positioned(
                       right: 2,
                       top: 2,
-                      child: GaiaButton(
-                        icon: Icons.close,
-                        onPressed: remove,
-                        size: 24,
+                      // Backed like the label, so it shows on light images.
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.6),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: GaiaButton(
+                          icon: Icons.close,
+                          onPressed: remove,
+                          size: 24,
+                        ),
                       ),
                     ),
                 ],

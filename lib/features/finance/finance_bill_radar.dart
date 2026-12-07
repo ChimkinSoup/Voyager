@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/theme/palette_color.dart';
 import 'package:voyager/core/utils/ids.dart';
@@ -79,6 +80,9 @@ class BillRadarPanel extends ConsumerWidget {
               GlassButton(
                 icon: const Icon(PhosphorIconsRegular.plus, size: 16),
                 dense: true,
+                // A fingertip's 48 on a phone (BUG-656).
+                width: isAndroid ? 48 : null,
+                height: isAndroid ? 48 : null,
                 tooltip: 'Add subscription',
                 onPressed: () => showSubscriptionModal(context, ref),
               ),
@@ -99,7 +103,10 @@ class BillRadarPanel extends ConsumerWidget {
               color: theme.colorScheme.outline.withValues(alpha: 0.12),
             ),
             const SizedBox(height: 8),
-            Row(
+            // Wraps rather than overflows at large text (BUG-655).
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
                   '${subscriptions.length} '
@@ -108,7 +115,6 @@ class BillRadarPanel extends ConsumerWidget {
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-                const Spacer(),
                 Text(
                   '≈ ${formatCents(monthlyEquivalentCents)}/mo',
                   style: theme.textTheme.labelMedium?.copyWith(

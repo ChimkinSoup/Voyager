@@ -354,11 +354,40 @@ void main() {
       expect(sorted!.keys, ['m2']);
       expect(runner.inputs.single, contains('1. Likes tea\n2. Biscuit'));
       expect(runner.inputs.single, contains('t3 · Pets'));
+      expect(runner.inputs.single, isNot(contains('not made yet')));
       expect(
         await GaiaUtility(
           FakeUtilityRunner((_) => 'no'),
         ).placeMany([(id: 'm1', text: 'x')], topics),
         isNull,
+      );
+    });
+
+    test('new topics offered and not made yet are listed, to be offered '
+        'again by the same name', () async {
+      final runner = FakeUtilityRunner(
+        (_) => '[{"n": 1, "new": {"name": "Dev environment", "parent": null}}]',
+      );
+      final sorted = await GaiaUtility(runner).placeMany(
+        [(id: 'm1', text: 'I use WSL')],
+        topics,
+        pending: [
+          (name: 'Dev environment', parentId: null),
+          (name: 'Vet', parentId: 't3'),
+        ],
+      );
+      expect(sorted!['m1']!.suggested, (
+        name: 'Dev environment',
+        parentId: null,
+      ));
+      expect(runner.inputs.single, contains('not made yet'));
+      expect(
+        runner.inputs.single,
+        contains('{"name": "Dev environment", "parent": null}'),
+      );
+      expect(
+        runner.inputs.single,
+        contains('{"name": "Vet", "parent": "t3"} (under Pets)'),
       );
     });
   });

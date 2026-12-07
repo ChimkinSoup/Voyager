@@ -84,6 +84,9 @@ class _LeetCodeFlashcardState extends State<LeetCodeFlashcard> {
 
 const _cardRadius = BorderRadius.all(Radius.circular(24));
 
+/// Below this inside height the front scrolls as one piece.
+const double _kPinnedFaceMinHeight = 200;
+
 Widget _glassContainer({
   required ThemeData theme,
   required VoyagerColors vc,
@@ -267,35 +270,56 @@ class _CardFront extends ConsumerWidget {
       vc: VoyagerColors.of(context),
       nearSolid: MediaQuery.maybeOf(context)?.highContrast ?? false,
       paperProgram: ref.watch(paperShaderProvider.settled).valueOrNull,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!(settings?.leetCodeHideDifficulty ?? false)) ...[
-            Align(
-              alignment: Alignment.centerRight,
-              child: LeetCodeDifficultyChip(problem.difficulty, tint: 0.16),
-            ),
-            const SizedBox(height: 8),
-          ],
-          Expanded(
-            child: VoyagerScrollView(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final chip = [
+            if (!(settings?.leetCodeHideDifficulty ?? false)) ...[
+              Align(
+                alignment: Alignment.centerRight,
+                child: LeetCodeDifficultyChip(problem.difficulty, tint: 0.16),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ];
+          final tags = [
+            if (problem.tags.isNotEmpty &&
+                !(settings?.leetCodeHideTags ?? false)) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 6,
+                runSpacing: 6,
+                children: [for (final tag in problem.tags) TagChip(tag: tag)],
+              ),
+            ],
+          ];
+          // Too short to pin the chip and tags around a scrolling middle:
+          // in landscape on a phone the middle got no height at all and the
+          // title was cut in half (BUG-684). The whole face scrolls instead.
+          if (constraints.maxHeight < _kPinnedFaceMinHeight) {
+            return VoyagerScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: blocks,
+                children: [...chip, ...blocks, ...tags],
               ),
-            ),
-          ),
-          if (problem.tags.isNotEmpty &&
-              !(settings?.leetCodeHideTags ?? false)) ...[
-            const SizedBox(height: 12),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 6,
-              runSpacing: 6,
-              children: [for (final tag in problem.tags) TagChip(tag: tag)],
-            ),
-          ],
-        ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ...chip,
+              Expanded(
+                child: VoyagerScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: blocks,
+                  ),
+                ),
+              ),
+              ...tags,
+            ],
+          );
+        },
       ),
     );
   }

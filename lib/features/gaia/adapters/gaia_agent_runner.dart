@@ -108,12 +108,30 @@ class GaiaToolUse extends GaiaAgentEvent {
 }
 
 /// Tools already reported by a [GaiaToolUse] that failed, by their ids, with
-/// why in brief.
+/// why in brief. [finished] are the ids of every call whose result came,
+/// failed or not: what ends a subagent's live status.
 class GaiaToolFailures extends GaiaAgentEvent {
-  const GaiaToolFailures(this.failures);
+  const GaiaToolFailures(this.failures, {this.finished = const {}});
 
   final Map<String, String> failures;
+  final Set<String> finished;
 }
+
+/// A subagent the agent started with its `Agent` call [parent] called
+/// [tool], with [detail] as [GaiaToolUse.detail]: its latest step, shown
+/// live on the call's chip. Not part of the reply.
+class GaiaSubagentStep extends GaiaAgentEvent {
+  const GaiaSubagentStep(this.parent, this.tool, {this.detail});
+
+  final String parent;
+  final String tool;
+  final String? detail;
+}
+
+/// A running subagent as its chip shows it: what it was asked to do
+/// ([task], its `Agent` call's description) and its latest tool call, none
+/// yet while it starts.
+typedef GaiaSubagentStatus = ({String? task, String? tool, String? detail});
 
 /// At most this many characters of why a tool call failed are kept.
 const kGaiaToolFailureMax = 120;
@@ -536,6 +554,7 @@ class GaiaTurnBuilder {
           GaiaCompactPart(preTokens: preTokens, postTokens: postTokens),
         );
       case GaiaSessionStarted() ||
+          GaiaSubagentStep() ||
           GaiaUsageUpdate() ||
           GaiaRetrying() ||
           GaiaCompacting() ||

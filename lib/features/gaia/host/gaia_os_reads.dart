@@ -362,7 +362,7 @@ class GaiaOsReads {
             '${shot.scale.toStringAsFixed(3)} image pixels per screen pixel.',
         if (shot.hidden > 0)
           '${shot.hidden} field(s) are blacked out, as sensitive or with no '
-              'name to judge them by.',
+              'name to judge them by, or as a list too long to check.',
       ]),
       image: base64Encode(shot.image!),
       mimeType: shot.mimeType,

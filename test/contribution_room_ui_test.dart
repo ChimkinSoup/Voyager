@@ -301,9 +301,13 @@ void main() {
       seed: _seedRoom,
     );
 
+    // Long-press opens the row's menu (BUG-643); Delete is in it.
     await tester.longPress(
       find.textContaining('TFSA A', findRichText: true).first,
     );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Delete'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(await repo.listAssetRoomEvents(), isEmpty);

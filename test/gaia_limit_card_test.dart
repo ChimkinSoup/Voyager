@@ -10,6 +10,7 @@ import 'package:voyager/core/media/media_clipboard.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/adapters/claude_code/claude_code_events.dart';
 import 'package:voyager/features/gaia/companion/gaia_app.dart';
+import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
 import 'package:voyager/features/gaia/companion/gaia_controls.dart';
 import 'package:voyager/features/gaia/companion/gaia_debug.dart';
@@ -470,6 +471,86 @@ void main() {
     await tester.pump();
     expect(controller.openCard, isNull, reason: 'answered');
     expect(runner.sent, isNotEmpty, reason: 'the answer went as a message');
+    await finish(tester);
+  });
+
+  testWidgets('a multi-select question keeps its picks until Enter or '
+      'Answer', (tester) async {
+    final (controller, runner) = await pump(
+      tester,
+      used: {kGaiaDefaultAccountId: 0},
+      messages: [asked('Which colour?'), _question(at, multiSelect: true)],
+    );
+    final answer = find.widgetWithText(GaiaButton, 'Answer');
+    expect(tester.widget<GaiaButton>(answer).onPressed, isNull);
+
+    await tester.tap(find.text('Red'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+    await tester.pump();
+    expect(controller.cardPicks('q1'), {0, 1});
+    expect(controller.openCard?.id, 'q1', reason: 'still open');
+    expect(tester.widget<GaiaButton>(answer).onPressed, isNotNull);
+
+    // In the composer, with nothing typed: plain Enter answers.
+    controller.focusComposer();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+    expect(controller.openCard, isNull, reason: 'answered');
+    expect(runner.sent.single.prompt, contains('Red, Blue'));
+    await finish(tester);
+  });
+
+  testWidgets('a single-select question: a digit only picks, for Enter to '
+      'answer', (tester) async {
+    final (controller, runner) = await pump(
+      tester,
+      used: {kGaiaDefaultAccountId: 0},
+      messages: [asked('Which colour?'), _question(at)],
+    );
+    final answer = find.widgetWithText(GaiaButton, 'Answer');
+    expect(tester.widget<GaiaButton>(answer).onPressed, isNull);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+    await tester.pump();
+    expect(controller.cardPicks('q1'), {1}, reason: 'the typo replaced');
+    expect(controller.openCard?.id, 'q1', reason: 'still open');
+    expect(tester.widget<GaiaButton>(answer).onPressed, isNotNull);
+
+    controller.focusComposer();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+    expect(controller.openCard, isNull, reason: 'answered');
+    expect(runner.sent.single.prompt, contains('Blue'));
+    await finish(tester);
+  });
+
+  testWidgets('a single-select question: a click answers it at once', (
+    tester,
+  ) async {
+    final (controller, runner) = await pump(
+      tester,
+      used: {kGaiaDefaultAccountId: 0},
+      messages: [asked('Which colour?'), _question(at)],
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+    await tester.pump();
+    await tester.tap(find.text('Red'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+    expect(controller.openCard, isNull, reason: 'answered');
+    expect(runner.sent.single.prompt, contains('Red'));
+    expect(runner.sent.single.prompt, isNot(contains('Blue')));
     await finish(tester);
   });
 
@@ -1122,20 +1203,21 @@ void main() {
 }
 
 /// An open question card with two options, as Gaia left it.
-GaiaMessage _question(DateTime at) => GaiaMessage(
+GaiaMessage _question(DateTime at, {bool multiSelect = false}) => GaiaMessage(
   id: 'm1',
   chatId: 'c1',
   seq: 1,
   role: GaiaMessageRole.assistant,
-  parts: const [
+  parts: [
     GaiaCardPart(
       id: 'q1',
       kind: GaiaCardKind.question,
       question: 'Which colour?',
-      options: [
+      options: const [
         (label: 'Red', description: ''),
         (label: 'Blue', description: ''),
       ],
+      multiSelect: multiSelect,
     ),
   ],
   status: GaiaMessageStatus.complete,

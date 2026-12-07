@@ -5,7 +5,9 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/constants/leetcode_constants.dart';
+import 'package:voyager/core/layout/touch_target.dart';
 import 'package:voyager/core/motion/motion.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/theme/app_fonts.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/widgets/ctrl_enter_to_submit_scope.dart';
@@ -342,6 +344,10 @@ class _ScratchOverlayState extends State<_ScratchOverlay>
   bool _comparing = false;
   late String _language = widget.language;
 
+  /// Clear's Undo offer, taken down with the editor: the pad it restores
+  /// belongs to the session, which may be gone by then.
+  VoyagerToast? _clearToast;
+
   @override
   void initState() {
     super.initState();
@@ -360,6 +366,7 @@ class _ScratchOverlayState extends State<_ScratchOverlay>
 
   @override
   void dispose() {
+    _clearToast?.dismiss();
     _controller.dispose();
     _editorFocus.dispose();
     super.dispose();
@@ -416,6 +423,32 @@ class _ScratchOverlayState extends State<_ScratchOverlay>
       offset: caret < 0 ? stripped.length : caret.clamp(0, stripped.length),
     );
     widget.onCodeChanged(stripped);
+  }
+
+  /// Clear at once, with an Undo: a phone has no Ctrl+Z to take it back
+  /// (BUG-681).
+  void _clear() {
+    final before = widget.controller.fullText;
+    widget.onClear();
+    if (widget.controller.fullText == before) return;
+    _clearToast = showVoyagerToast(
+      context,
+      message: 'Scratch pad cleared',
+      icon: PhosphorIconsRegular.eraser,
+      actions: [
+        VoyagerToastAction(
+          label: 'Undo',
+          onPressed: () {
+            if (!mounted) return;
+            widget.controller.fullText = before;
+            widget.controller.selection = TextSelection.collapsed(
+              offset: before.length,
+            );
+            widget.onCodeChanged(before);
+          },
+        ),
+      ],
+    );
   }
 
   void _setLanguage(String language) {
@@ -516,7 +549,7 @@ class _ScratchOverlayState extends State<_ScratchOverlay>
               onClose: _close,
               onCopy: _copy,
               onOpenOnLeetCode: _openOnLeetCode,
-              onClear: widget.onClear,
+              onClear: _clear,
               onStrip: _stripComments,
               onToggleCompare: () => setState(() => _comparing = !_comparing),
               onLanguageChanged: _setLanguage,
@@ -575,126 +608,157 @@ class _ExpandedCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            LayoutBuilder(
-              builder: (context, constraints) => Row(
-                children: [
+            Builder(
+              builder: (context) {
+                // 48 dp by touch: the desktop's 32 dp row is under the touch
+                // target, and scaling it down to fit a phone made it smaller
+                // still (BUG-679).
+                final buttonHeight = isAndroid
+                    ? kMinTouchTarget.minHeight
+                    : 32.0;
+                final close = GlassButton(
+                  dense: true,
+                  height: buttonHeight,
+                  width: isAndroid ? kMinTouchTarget.minWidth : null,
+                  icon: const Icon(PhosphorIconsRegular.x),
+                  tooltip: 'Close the scratch pad',
+                  onPressed: onClose,
+                );
+                final title = Expanded(
+                  // The card behind this may be hiding the question name, and
+                  // the pad is opened during that same review — a title in the
+                  // toolbar would hand straight back what the card is
+                  // withholding. The slot keeps its width either way, so the
+                  // buttons don't move when the setting is on.
+                  child: Consumer(
+                    builder: (context, ref, _) {
+                      final hidden =
+                          ref
+                              .watch(settingsProvider)
+                              .valueOrNull
+                              ?.leetCodeHideQuestionName ??
+                          false;
+                      return Text(
+                        hidden ? 'Scratch' : problem.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall,
+                      );
+                    },
+                  ),
+                );
+                final tools = <Widget>[
+                  // Heads the group: the sheet opens on the root navigator, so
+                  // it renders above this editor rather than inside it — and its
+                  // scrim, not this one, takes the tap that dismisses it.
+                  LeetCodeCheatSheetButton(dense: true, height: buttonHeight),
                   GlassButton(
                     dense: true,
-                    height: 32,
-                    icon: const Icon(PhosphorIconsRegular.x),
-                    tooltip: 'Close the scratch pad',
-                    onPressed: onClose,
+                    height: buttonHeight,
+                    icon: const Icon(PhosphorIconsRegular.copy),
+                    label: 'Copy',
+                    tooltip: 'Copy what you typed',
+                    onPressed: onCopy,
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    // The card behind this may be hiding the question name, and
-                    // the pad is opened during that same review — a title in the
-                    // toolbar would hand straight back what the card is
-                    // withholding. The slot keeps its width either way, so the
-                    // buttons don't move when the setting is on.
-                    child: Consumer(
-                      builder: (context, ref, _) {
-                        final hidden =
-                            ref
-                                .watch(settingsProvider)
-                                .valueOrNull
-                                ?.leetCodeHideQuestionName ??
-                            false;
-                        return Text(
-                          hidden ? 'Scratch' : problem.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall,
-                        );
-                      },
-                    ),
+                  GlassButton(
+                    dense: true,
+                    height: buttonHeight,
+                    icon: const Icon(PhosphorIconsRegular.arrowSquareOut),
+                    label: 'Open',
+                    // Kept visible rather than removed, so the row does not
+                    // change shape between problems — but coloured as the dead
+                    // control it is when the title has no slug to link to.
+                    color: hasUrl ? null : theme.colorScheme.error,
+                    tooltip: hasUrl
+                        ? 'Open this problem on LeetCode'
+                        : 'This problem has no LeetCode link',
+                    onPressed: hasUrl ? onOpenOnLeetCode : null,
                   ),
-                  const SizedBox(width: 8),
-                  // Six labelled buttons are wider than the window's 720px
-                  // minimum leaves once the title has ellipsised away, so the
-                  // group scales down instead of overflowing the row. The cap is
-                  // never reached at a normal window width, where they draw at
-                  // full size. Reserved: the ✕ and the two gaps around the
-                  // title.
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: (constraints.maxWidth - 52).clamp(
-                        0.0,
-                        double.infinity,
-                      ),
-                    ),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerRight,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                  GlassButton(
+                    dense: true,
+                    height: buttonHeight,
+                    icon: const Icon(PhosphorIconsRegular.eraser),
+                    label: 'Clear',
+                    tooltip: 'Reset the pad to its starter template',
+                    onPressed: onClear,
+                  ),
+                  GlassButton(
+                    dense: true,
+                    height: buttonHeight,
+                    icon: const Icon(Icons.comments_disabled_outlined),
+                    label: 'Strip',
+                    tooltip:
+                        'Remove ${labelForLeetCodeLanguage(language)} comments '
+                        'and the trailing blank line',
+                    onPressed: onStrip,
+                  ),
+                  GlassButton(
+                    dense: true,
+                    height: buttonHeight,
+                    icon: const Icon(PhosphorIconsRegular.columns),
+                    label: 'Compare',
+                    color: comparing ? theme.colorScheme.primary : null,
+                    tooltip: 'Compare against the saved solution',
+                    onPressed: onToggleCompare,
+                  ),
+                ];
+                if (isAndroid) {
+                  // Full-size buttons don't fit beside the title on a phone,
+                  // so they wrap onto their own rows under it.
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(children: [close, const SizedBox(width: 8), title]),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        // A bounded width makes a GlassButton fill it.
                         children: [
-                          // Heads the group: the sheet opens on the root navigator, so
-                          // it renders above this editor rather than inside it — and its
-                          // scrim, not this one, takes the tap that dismisses it.
-                          const LeetCodeCheatSheetButton(dense: true),
-                          const SizedBox(width: 6),
-                          GlassButton(
-                            dense: true,
-                            height: 32,
-                            icon: const Icon(PhosphorIconsRegular.copy),
-                            label: 'Copy',
-                            tooltip: 'Copy what you typed',
-                            onPressed: onCopy,
-                          ),
-                          const SizedBox(width: 6),
-                          GlassButton(
-                            dense: true,
-                            height: 32,
-                            icon: const Icon(
-                              PhosphorIconsRegular.arrowSquareOut,
-                            ),
-                            label: 'Open',
-                            // Kept visible rather than removed, so the row does not
-                            // change shape between problems — but coloured as the dead
-                            // control it is when the title has no slug to link to.
-                            color: hasUrl ? null : theme.colorScheme.error,
-                            tooltip: hasUrl
-                                ? 'Open this problem on LeetCode'
-                                : 'This problem has no LeetCode link',
-                            onPressed: hasUrl ? onOpenOnLeetCode : null,
-                          ),
-                          const SizedBox(width: 6),
-                          GlassButton(
-                            dense: true,
-                            height: 32,
-                            icon: const Icon(PhosphorIconsRegular.eraser),
-                            label: 'Clear',
-                            tooltip: 'Reset the pad to its starter template',
-                            onPressed: onClear,
-                          ),
-                          const SizedBox(width: 6),
-                          GlassButton(
-                            dense: true,
-                            height: 32,
-                            icon: const Icon(Icons.comments_disabled_outlined),
-                            label: 'Strip',
-                            tooltip:
-                                'Remove ${labelForLeetCodeLanguage(language)} comments '
-                                'and the trailing blank line',
-                            onPressed: onStrip,
-                          ),
-                          const SizedBox(width: 6),
-                          GlassButton(
-                            dense: true,
-                            height: 32,
-                            icon: const Icon(PhosphorIconsRegular.columns),
-                            label: 'Compare',
-                            color: comparing ? theme.colorScheme.primary : null,
-                            tooltip: 'Compare against the saved solution',
-                            onPressed: onToggleCompare,
-                          ),
+                          for (final tool in tools) IntrinsicWidth(child: tool),
                         ],
                       ),
-                    ),
+                    ],
+                  );
+                }
+                return LayoutBuilder(
+                  builder: (context, constraints) => Row(
+                    children: [
+                      close,
+                      const SizedBox(width: 8),
+                      title,
+                      const SizedBox(width: 8),
+                      // Six labelled buttons are wider than the window's 720px
+                      // minimum leaves once the title has ellipsised away, so the
+                      // group scales down instead of overflowing the row. The cap is
+                      // never reached at a normal window width, where they draw at
+                      // full size. Reserved: the ✕ and the two gaps around the
+                      // title.
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: (constraints.maxWidth - 52).clamp(
+                            0.0,
+                            double.infinity,
+                          ),
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final (i, tool) in tools.indexed) ...[
+                                if (i > 0) const SizedBox(width: 6),
+                                tool,
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                );
+              },
             ),
             const SizedBox(height: 10),
             SizedBox(
@@ -805,65 +869,70 @@ class _LeetCodeScratchCompareState extends State<LeetCodeScratchCompare> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      LayoutBuilder(builder: (context, constraints) => _build(constraints));
+
+  /// Below this the two columns are too narrow to read side by side, so they
+  /// stack and each scrolls sideways (BUG-680).
+  static const _sideBySideWidth = 600.0;
+
+  Widget _build(BoxConstraints constraints) {
     final theme = Theme.of(context);
+    final stacked = constraints.maxWidth < _sideBySideWidth;
+    Widget panes(Widget first, Widget second) => Flex(
+      direction: stacked ? Axis.vertical : Axis.horizontal,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: first),
+        stacked ? const SizedBox(height: 12) : const SizedBox(width: 12),
+        Expanded(child: second),
+      ],
+    );
+
     final solution = _solution;
     if (solution == null) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: _DiffPane(
-              title: 'Your scratch',
-              rows: [
-                for (final (i, line) in widget.scratch.split('\n').indexed)
-                  LeetCodeDiffRow(
-                    kind: LeetCodeDiffKind.same,
-                    left: line,
-                    leftNumber: i + 1,
-                  ),
-              ],
-              side: _DiffSide.left,
-              controller: _left,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Center(
-              child: Text(
-                'No saved solution',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
-                ),
+      return panes(
+        _DiffPane(
+          title: 'Your scratch',
+          rows: [
+            for (final (i, line) in widget.scratch.split('\n').indexed)
+              LeetCodeDiffRow(
+                kind: LeetCodeDiffKind.same,
+                left: line,
+                leftNumber: i + 1,
               ),
+          ],
+          side: _DiffSide.left,
+          controller: _left,
+          scrollsSideways: stacked,
+        ),
+        Center(
+          child: Text(
+            'No saved solution',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
             ),
           ),
-        ],
+        ),
       );
     }
 
     final rows = leetCodeDiffLines(widget.scratch, solution);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: _DiffPane(
-            title: 'Your scratch',
-            rows: rows,
-            side: _DiffSide.left,
-            controller: _left,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _DiffPane(
-            title: 'Saved solution',
-            rows: rows,
-            side: _DiffSide.right,
-            controller: _right,
-          ),
-        ),
-      ],
+    return panes(
+      _DiffPane(
+        title: 'Your scratch',
+        rows: rows,
+        side: _DiffSide.left,
+        controller: _left,
+        scrollsSideways: stacked,
+      ),
+      _DiffPane(
+        title: 'Saved solution',
+        rows: rows,
+        side: _DiffSide.right,
+        controller: _right,
+        scrollsSideways: stacked,
+      ),
     );
   }
 }
@@ -878,12 +947,16 @@ class _DiffPane extends StatelessWidget {
     required this.rows,
     required this.side,
     required this.controller,
+    required this.scrollsSideways,
   });
 
   final String title;
   final List<LeetCodeDiffRow> rows;
   final _DiffSide side;
   final ScrollController controller;
+
+  /// Whether long lines scroll sideways instead of being cut at the edge.
+  final bool scrollsSideways;
 
   /// Red where this side has a line the other does not, green where it is the
   /// side that carries the difference. A row present on neither side is a
@@ -936,50 +1009,69 @@ class _DiffPane extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: VoyagerScrollView(
               controller: controller,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final row in rows)
-                    Container(
-                      color: _tint(row, theme),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 1,
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: 30,
-                            child: Text(
-                              '${(side == _DiffSide.left ? row.leftNumber : row.rightNumber) ?? ''}',
-                              textAlign: TextAlign.right,
-                              style: numberStyle,
+              child: _sideways(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final row in rows)
+                      Container(
+                        color: _tint(row, theme),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 1,
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                              width: 30,
+                              child: Text(
+                                '${(side == _DiffSide.left ? row.leftNumber : row.rightNumber) ?? ''}',
+                                textAlign: TextAlign.right,
+                                style: numberStyle,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              (side == _DiffSide.left ? row.left : row.right) ??
-                                  '',
-                              style: textStyle,
-                              // Never wraps: a wrapped line would make this
-                              // row taller than its opposite number and the
-                              // two columns would stop lining up.
-                              maxLines: 1,
-                              overflow: TextOverflow.clip,
-                              softWrap: false,
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                (side == _DiffSide.left
+                                        ? row.left
+                                        : row.right) ??
+                                    '',
+                                style: textStyle,
+                                // Never wraps: a wrapped line would make this
+                                // row taller than its opposite number and the
+                                // two columns would stop lining up.
+                                maxLines: 1,
+                                overflow: TextOverflow.clip,
+                                softWrap: false,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ],
+    );
+  }
+
+  /// Lets [lines] run past the pane's edge and scroll sideways, each row
+  /// still as wide as the widest so the tints line up.
+  Widget _sideways(Widget lines) {
+    if (!scrollsSideways) return lines;
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minWidth: constraints.maxWidth),
+          child: IntrinsicWidth(child: lines),
+        ),
+      ),
     );
   }
 }

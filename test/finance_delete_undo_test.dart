@@ -70,15 +70,23 @@ Future<DriftFinanceRepository> pumpLedger(
   return repo;
 }
 
+/// Long-press opens the row's menu (BUG-643); Delete is in it.
+Future<void> deleteRow1(WidgetTester tester) async {
+  await tester.longPress(find.text('Row 1'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.tap(find.text('Delete'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
 void main() {
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
 
   testWidgets('deleting a row raises a toast, not a SnackBar', (tester) async {
     final repo = await pumpLedger(tester);
 
-    await tester.longPress(find.text('Row 1'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await deleteRow1(tester);
 
     expect(find.byType(SnackBar), findsNothing);
     expect(find.text('Deleted "Row 1"'), findsOneWidget);
@@ -94,9 +102,7 @@ void main() {
       (t) => t.id == 'txn-1',
     );
 
-    await tester.longPress(find.text('Row 1'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await deleteRow1(tester);
     await tester.tap(find.text('Undo'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));

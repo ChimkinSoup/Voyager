@@ -170,7 +170,7 @@ class _GaiaMemoryCardState extends State<GaiaMemoryCard> {
           ),
         if (suggested != null)
           GaiaTopicChip(
-            label: 'New topic: $suggested',
+            label: suggested,
             style: label,
             background: background,
             checked: taken,
@@ -180,6 +180,8 @@ class _GaiaMemoryCardState extends State<GaiaMemoryCard> {
                 ? "Don't make it"
                 : declined
                 ? 'Bring it back'
+                : suggested.startsWith('Move')
+                ? 'File it there'
                 : 'Make this topic',
             // Offered, taken, declined, and back to offered.
             onTap: () => widget.onNewTopic?.call(

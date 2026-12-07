@@ -29,10 +29,11 @@ Future<void> showCategoryModal(
   final container = ProviderScope.containerOf(context, listen: false);
   await showVoyagerModal<void>(
     context: context,
-    enableDrag: false,
-    builder: (ctx) => ProviderScope(
-      parent: container,
-      child: _CategoryModal(container: container, existing: existing),
+    builder: (ctx) => withVoyagerModalHandle(
+      ProviderScope(
+        parent: container,
+        child: _CategoryModal(container: container, existing: existing),
+      ),
     ),
   );
 }

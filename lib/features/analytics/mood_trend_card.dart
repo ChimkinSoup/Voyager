@@ -269,7 +269,12 @@ class _MoodTrendCardState extends ConsumerState<MoodTrendCard> {
             height: _kChartHeight,
             child: Padding(
               padding: const EdgeInsets.only(right: 8),
-              child: plot,
+              // The axis labels have fixed room: with large text "10" broke
+              // over two lines and the dates were cut (BUG-639).
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.3,
+                child: plot,
+              ),
             ),
           ),
         ],

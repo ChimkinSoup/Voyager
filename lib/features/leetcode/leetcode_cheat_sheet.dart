@@ -839,103 +839,140 @@ class _Header extends StatelessWidget {
   final VoidCallback onExportAll;
   final VoidCallback onClose;
 
+  /// Below this the tabs, search and buttons don't fit one row: the search
+  /// and Collapse all go on a second row, so Edit and Close stay on screen
+  /// (BUG-682).
+  static const _oneRowWidth = 560.0;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      child: Row(
-        children: [
-          Expanded(child: _tabStrip(context)),
-          const SizedBox(width: 12),
-          // Viewing mode only: entering Editing clears the filter, so a box
-          // that stayed would be a control with nothing to control (§2).
-          if (!editing)
-            SizedBox(
-              width: 200,
-              child: VoyagerTextField(
-                controller: searchController,
-                onChanged: onQueryChanged,
-                snippetsAllowed: false,
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: 'Search every tab',
-                  prefixIcon: const Icon(
-                    PhosphorIconsRegular.magnifyingGlass,
-                    size: 16,
-                  ),
-                  prefixIconConstraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                  border: const OutlineInputBorder(),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 8,
-                  ),
-                ),
-                style: theme.textTheme.bodySmall,
+    // Viewing mode only: entering Editing clears the filter, so a box
+    // that stayed would be a control with nothing to control (§2).
+    final search = editing
+        ? null
+        : VoyagerTextField(
+            controller: searchController,
+            onChanged: onQueryChanged,
+            snippetsAllowed: false,
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: 'Search every tab',
+              prefixIcon: const Icon(
+                PhosphorIconsRegular.magnifyingGlass,
+                size: 16,
+              ),
+              prefixIconConstraints: const BoxConstraints(
+                minWidth: 32,
+                minHeight: 32,
+              ),
+              border: const OutlineInputBorder(),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 8,
+                vertical: 8,
               ),
             ),
-          const SizedBox(width: 8),
-          GlassButton(
-            dense: true,
-            height: 32,
-            icon: Icon(
-              allCollapsed
-                  ? PhosphorIconsRegular.arrowsOutLineVertical
-                  : PhosphorIconsRegular.arrowsInLineVertical,
-            ),
-            label: allCollapsed ? 'Expand all' : 'Collapse all',
-            tooltip: allCollapsed
-                ? 'Expand every section in this tab'
-                : 'Collapse every section in this tab',
-            onPressed: onToggleCollapseAll,
+            style: theme.textTheme.bodySmall,
+          );
+    final collapseAll = GlassButton(
+      dense: true,
+      height: 32,
+      icon: Icon(
+        allCollapsed
+            ? PhosphorIconsRegular.arrowsOutLineVertical
+            : PhosphorIconsRegular.arrowsInLineVertical,
+      ),
+      label: allCollapsed ? 'Expand all' : 'Collapse all',
+      tooltip: allCollapsed
+          ? 'Expand every section in this tab'
+          : 'Collapse every section in this tab',
+      onPressed: onToggleCollapseAll,
+    );
+    final trailing = [
+      PopupMenuButton<bool>(
+        tooltip: 'Copy as markdown',
+        icon: const Icon(PhosphorIconsRegular.export, size: 18),
+        onSelected: (thisTabOnly) {
+          if (thisTabOnly) {
+            onExportTab?.call();
+          } else {
+            onExportAll();
+          }
+        },
+        itemBuilder: (context) => [
+          VoyagerPopupMenuItem(
+            value: true,
+            position: VoyagerMenuItemPosition.first,
+            enabled: onExportTab != null,
+            child: const Text('Copy this tab'),
           ),
-          const SizedBox(width: 6),
-          PopupMenuButton<bool>(
-            tooltip: 'Copy as markdown',
-            icon: const Icon(PhosphorIconsRegular.export, size: 18),
-            onSelected: (thisTabOnly) {
-              if (thisTabOnly) {
-                onExportTab?.call();
-              } else {
-                onExportAll();
-              }
-            },
-            itemBuilder: (context) => [
-              VoyagerPopupMenuItem(
-                value: true,
-                position: VoyagerMenuItemPosition.first,
-                enabled: onExportTab != null,
-                child: const Text('Copy this tab'),
-              ),
-              const VoyagerPopupMenuItem(
-                value: false,
-                position: VoyagerMenuItemPosition.last,
-                child: Text('Copy everything'),
-              ),
-            ],
-          ),
-          const SizedBox(width: 6),
-          GlassButton(
-            dense: true,
-            height: 32,
-            icon: const Icon(PhosphorIconsRegular.pencilSimple),
-            label: editing ? 'Done' : 'Edit',
-            color: editing ? theme.colorScheme.primary : null,
-            tooltip: editing ? 'Back to reading' : 'Add and change entries',
-            onPressed: onToggleEditing,
-          ),
-          const SizedBox(width: 6),
-          GlassButton(
-            dense: true,
-            height: 32,
-            icon: const Icon(PhosphorIconsRegular.x),
-            tooltip: 'Close the cheat sheet',
-            onPressed: onClose,
+          const VoyagerPopupMenuItem(
+            value: false,
+            position: VoyagerMenuItemPosition.last,
+            child: Text('Copy everything'),
           ),
         ],
+      ),
+      const SizedBox(width: 6),
+      GlassButton(
+        dense: true,
+        height: 32,
+        icon: const Icon(PhosphorIconsRegular.pencilSimple),
+        label: editing ? 'Done' : 'Edit',
+        color: editing ? theme.colorScheme.primary : null,
+        tooltip: editing ? 'Back to reading' : 'Add and change entries',
+        onPressed: onToggleEditing,
+      ),
+      const SizedBox(width: 6),
+      GlassButton(
+        dense: true,
+        height: 32,
+        icon: const Icon(PhosphorIconsRegular.x),
+        tooltip: 'Close the cheat sheet',
+        onPressed: onClose,
+      ),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= _oneRowWidth) {
+            return Row(
+              children: [
+                Expanded(child: _tabStrip(context)),
+                const SizedBox(width: 12),
+                if (search != null) SizedBox(width: 200, child: search),
+                const SizedBox(width: 8),
+                collapseAll,
+                const SizedBox(width: 6),
+                ...trailing,
+              ],
+            );
+          }
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: _tabStrip(context)),
+                  const SizedBox(width: 8),
+                  ...trailing,
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  if (search != null)
+                    Expanded(child: search)
+                  else
+                    const Spacer(),
+                  const SizedBox(width: 8),
+                  collapseAll,
+                ],
+              ),
+            ],
+          );
+        },
       ),
     );
   }

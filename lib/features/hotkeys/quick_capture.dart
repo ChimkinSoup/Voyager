@@ -1,4 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:voyager/core/platform/app_data_directory.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:voyager/features/calendar/calendar_event_panel.dart';
@@ -90,6 +96,47 @@ void storeFinanceCaptureDraft(
   scheduleMicrotask(
     () => container.read(financeCaptureDraftProvider.notifier).state = draft,
   );
+}
+
+/// Where [saveFinanceCaptureDraftFile] keeps the draft. Tests point it at a
+/// temporary directory.
+@visibleForTesting
+Future<Directory> Function() financeCaptureDraftDirectory = appDataDirectory;
+
+const _financeDraftFileName = 'finance_capture_draft.json';
+
+Future<File> _financeDraftFile() async => File(
+  p.join((await financeCaptureDraftDirectory()).path, _financeDraftFileName),
+);
+
+/// Writes [draft] to disk, or deletes the file when there is none. Android
+/// can end a backgrounded app's process at any time, and with it the draft,
+/// which is otherwise held in memory only (BUG-653).
+Future<void> saveFinanceCaptureDraftFile(FinanceTransactionDraft? draft) async {
+  try {
+    final file = await _financeDraftFile();
+    if (draft == null) {
+      if (await file.exists()) await file.delete();
+      return;
+    }
+    await file.writeAsString(jsonEncode(draft.toJson()), flush: true);
+  } catch (error) {
+    debugPrint('Finance draft could not be saved: $error');
+  }
+}
+
+/// The draft [saveFinanceCaptureDraftFile] last wrote, or null.
+Future<FinanceTransactionDraft?> loadFinanceCaptureDraftFile() async {
+  try {
+    final file = await _financeDraftFile();
+    if (!await file.exists()) return null;
+    return FinanceTransactionDraft.fromJson(
+      Map<String, dynamic>.from(jsonDecode(await file.readAsString()) as Map),
+    );
+  } catch (error) {
+    debugPrint('Finance draft could not be read: $error');
+    return null;
+  }
 }
 
 /// The new-reminder editor's unsaved fields, shared by the Inbox's dialog and

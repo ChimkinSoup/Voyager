@@ -477,6 +477,41 @@ void main() {
       expect((await repository.getMemoryTopic('cs'))!.name, 'CS246');
     });
 
+    test('undoing a topic merge brings back only the topic merged away: the '
+        'one kept, or a memory, deleted since stays in the trash', () async {
+      await memories.addSuggestions([
+        _found(GaiaSuggestionKind.topicMerge, topicIds: ['home', 'places']),
+      ], utcNow());
+      final decided = await memories.decideSuggestion(
+        (await standing()).single.id,
+        accept: true,
+      );
+      expect(decided.trashed, {'home'});
+      await memories.deleteTopic('places');
+      await memories.delete('new');
+
+      await memories.revert(
+        memories: decided.memories,
+        topics: decided.topics,
+        trashed: decided.trashed,
+      );
+      await memories.restoreSuggestion(decided.suggestion);
+      expect((await repository.getMemoryTopic('home'))!.isDeleted, isFalse);
+      expect((await repository.getMemoryTopic('places'))!.isDeleted, isTrue);
+      expect((await repository.getMemory('new'))!.isDeleted, isTrue);
+      // The suggestion names a topic gone, so it doesn't come back.
+      expect(await standing(), isEmpty);
+    });
+
+    test('deleting a topic drops the merge suggested for it', () async {
+      await memories.addSuggestions([
+        _found(GaiaSuggestionKind.topicMerge, topicIds: ['home', 'places']),
+      ], utcNow());
+      expect(await standing(), hasLength(1));
+      await memories.deleteTopic('home');
+      expect(await standing(), isEmpty);
+    });
+
     test(
       'a suggestion goes stale once what it names changes or goes',
       () async {

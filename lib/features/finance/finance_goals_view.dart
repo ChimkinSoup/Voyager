@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/theme/palette_color.dart';
 import 'package:voyager/core/widgets/glass_button.dart';
@@ -12,6 +13,7 @@ import 'package:voyager/features/finance/finance_transaction_modal.dart'
     show kIncomeGreen;
 import 'package:voyager/features/finance/geometric_progress_ring.dart';
 import 'package:voyager/core/layout/touch_target.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 
 /// Savings buckets shown as geometric progress rings that fill as the user
 /// allocates money into them.
@@ -85,25 +87,39 @@ class FinanceGoalsView extends ConsumerWidget {
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                   const SizedBox(width: 8),
+                  // The totals drop under the count when the two don't fit
+                  // side by side, rather than squeezing the count to a
+                  // letter a line at large text (BUG-655).
                   Expanded(
-                    child: Text(
-                      '$completed of ${goals.length} goal'
-                      '${goals.length == 1 ? '' : 's'} reached',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    '${formatNetCents(totalSaved)} of ${formatCents(totalTarget)}',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 2,
+                      children: [
+                        Text(
+                          '$completed of ${goals.length} goal'
+                          '${goals.length == 1 ? '' : 's'} reached',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          '${formatNetCents(totalSaved)} of ${formatCents(totalTarget)}',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(width: 8),
                   GlassButton(
                     icon: const Icon(PhosphorIconsRegular.plus, size: 16),
                     dense: true,
+                    // A fingertip's 48 on a phone (BUG-656).
+                    width: isAndroid ? 48 : null,
+                    height: isAndroid ? 48 : null,
                     tooltip: 'New goal',
                     onPressed: () => showGoalModal(context, ref),
                   ),
@@ -145,7 +161,9 @@ class _GoalCard extends ConsumerWidget {
     final daysLeft = goal.daysUntilTarget();
 
     return SizedBox(
-      width: 220,
+      // A phone's full width, one card a row; 220 left a third of it
+      // empty (BUG-658).
+      width: context.isCompactWidth ? double.infinity : 220,
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
@@ -248,6 +266,7 @@ class _GoalCard extends ConsumerWidget {
               icon: const Icon(PhosphorIconsRegular.plus, size: 14),
               label: 'Add funds',
               dense: true,
+              height: isAndroid ? 48 : null,
               color: color,
             ),
           ],

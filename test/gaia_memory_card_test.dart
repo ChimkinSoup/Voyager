@@ -223,7 +223,7 @@ void main() {
         onRemember: (_) {},
         filing: (
           topics: topics,
-          suggested: 'Vets under Pets',
+          suggested: 'New topic: Vets under Pets',
           newTopic: newTopic,
         ),
         onTopics: (edited) => topics = edited,

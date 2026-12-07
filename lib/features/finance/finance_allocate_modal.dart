@@ -39,13 +39,14 @@ Future<void> showAllocateModal(
       container ?? ProviderScope.containerOf(context, listen: false);
   await showVoyagerModal<void>(
     context: context,
-    enableDrag: false,
-    builder: (ctx) => ProviderScope(
-      parent: appContainer,
-      child: _AllocateModal(
-        container: appContainer,
-        goal: goal,
-        existing: existing,
+    builder: (ctx) => withVoyagerModalHandle(
+      ProviderScope(
+        parent: appContainer,
+        child: _AllocateModal(
+          container: appContainer,
+          goal: goal,
+          existing: existing,
+        ),
       ),
     ),
   );

@@ -181,6 +181,39 @@ class GaiaMemories {
   Future<List<GaiaTopicLine>> topicLines() async =>
       gaiaTopicLines(GaiaTopicTree(await _repository.listMemoryTopics()));
 
+  /// The new topics offered and not yet made or dropped (§5): on memories
+  /// not archived, in the sweep's standing placements, and [also] (the
+  /// companion's Sort these), each once, and none made since. Listed for
+  /// the utility model, so facts filed in separate calls can be offered
+  /// the same one.
+  Future<List<GaiaSuggestedTopic>> pendingTopics([
+    List<GaiaSuggestedTopic> also = const [],
+  ]) async {
+    final memories = await _repository.listMemories();
+    final topics = await _repository.listMemoryTopics();
+    final hints = await _repository.listMemoryHints();
+    final left = await _leftUnsorted(memories, topics, hints);
+    final tree = GaiaTopicTree(topics);
+    final pending = <String, GaiaSuggestedTopic>{};
+    for (final suggested in [
+      for (final memory in memories)
+        if (!memory.isDeleted && memory.status != GaiaMemoryStatus.archived)
+          ?memory.suggestedTopic,
+      for (final suggestion in await _standing(memories, topics, hints, left))
+        if (!suggestion.memoryIds.any(left.contains))
+          ?suggestion.placement?.suggested,
+      ...also,
+    ]) {
+      if (_filed(tree, const [], suggested).$2 case final offer?) {
+        pending.putIfAbsent(
+          '${offer.parentId}/${offer.name.toLowerCase()}',
+          () => offer,
+        );
+      }
+    }
+    return [...pending.values];
+  }
+
   /// What a new session's system prompt carries (GAIA_MEMORY_TOPICS_HLD.md
   /// §4.1): the pinned memories and the topic list, and which memories
   /// are pinned in it. Empty with no active memories.
@@ -1048,12 +1081,14 @@ class GaiaMemories {
   /// with [text], expired archived, topics merged or renamed), [keep]ing
   /// memory [keep] of two that disagree, the other trashed, or neither:
   /// kept apart, so it isn't suggested again. The suggestion goes. What it
-  /// changed as it was, and the suggestion, for Undo ([restoreSuggestion]).
+  /// changed as it was, the ids of those it put in the trash, and the
+  /// suggestion, for Undo ([revert] and [restoreSuggestion]).
   /// Throws a [GaiaReadException] for a suggestion gone, or a write refused.
   Future<
     ({
       List<GaiaMemory> memories,
       List<GaiaMemoryTopic> topics,
+      Set<String> trashed,
       GaiaMemorySuggestion suggestion,
     })
   >
@@ -1128,7 +1163,22 @@ class GaiaMemories {
       ));
     }
     await _repository.deleteMemorySuggestions([id]);
-    return (memories: before, topics: topics, suggestion: suggestion);
+    final trashed = {
+      for (final was in before)
+        if (!was.isDeleted &&
+            ((await _repository.getMemory(was.id))?.isDeleted ?? false))
+          was.id,
+      for (final was in topics)
+        if (!was.isDeleted &&
+            ((await _repository.getMemoryTopic(was.id))?.isDeleted ?? false))
+          was.id,
+    };
+    return (
+      memories: before,
+      topics: topics,
+      trashed: trashed,
+      suggestion: suggestion,
+    );
   }
 
   /// [decideSuggestion] undone, once what it changed is put back: the
@@ -1488,7 +1538,7 @@ class GaiaMemories {
 
   /// Each live project's topic made, brought back, linked again or renamed
   /// to match it, and a deleted project's let go (GAIA_MEMORY_TOPICS_HLD.md
-  /// §7). A topic made here for the first time also takes in the memories
+  /// §7), or deleted when it holds nothing. A topic made here for the first time also takes in the memories
   /// that name its project (§8): the migration. A topic already there,
   /// even deleted, means that's been done, so it's safe to run again, and
   /// two devices doing it at once write the same documents.
@@ -1547,10 +1597,23 @@ class GaiaMemories {
         default:
       }
     }
+    // A deleted project's topic holding nothing goes with it; one holding
+    // something stays, ordinary now. Also one an older build let go empty,
+    // while it still has its project's name.
+    final gone = {
+      for (final project in await _repository.listProjects(
+        includeDeleted: true,
+      ))
+        if (project.isDeleted) gaiaProjectTopicId(project.id): project.name,
+    };
     for (final topic in topics.values) {
-      if (!topic.isDeleted &&
-          topic.projectId != null &&
-          !live.contains(topic.projectId)) {
+      if (topic.isDeleted) continue;
+      final linked = topic.projectId != null && !live.contains(topic.projectId);
+      final leftOver = topic.projectId == null && gone[topic.id] == topic.name;
+      if (!linked && !leftOver) continue;
+      if (!gaiaTopicInUse(topic.id, memories, topics.values)) {
+        changedTopics.add(topic.copyWith(clearProjectId: true, deletedAt: now));
+      } else if (linked) {
         changedTopics.add(topic.copyWith(clearProjectId: true));
       }
     }
@@ -1750,14 +1813,21 @@ class GaiaMemories {
   /// settings panel's review (GAIA_SETTINGS_HLD.md §6.2), in one write: a
   /// memory's text, tags, status, project, topics, pin and offered topic; a
   /// topic's name and parent; each out of the trash. One no longer stored
-  /// is left out. The memories written, for their cards in their chats.
+  /// is left out. With [trashed], the ids the decision put in the trash,
+  /// only those come out of it: one in the trash now that isn't among them
+  /// was deleted since, and is left there. The memories written, for their
+  /// cards in their chats.
   Future<List<GaiaMemory>> revert({
     List<GaiaMemory> memories = const [],
     List<GaiaMemoryTopic> topics = const [],
+    Set<String>? trashed,
   }) async {
+    bool keep(String id, bool deleted) =>
+        trashed == null || !deleted || trashed.contains(id);
     final changedTopics = [
       for (final was in topics)
-        if (await _repository.getMemoryTopic(was.id) case final now?)
+        if (await _repository.getMemoryTopic(was.id) case final now?
+            when keep(now.id, now.isDeleted))
           now.copyWith(
             name: was.name,
             parentId: was.parentId,
@@ -1767,7 +1837,8 @@ class GaiaMemories {
     ];
     final changedMemories = [
       for (final was in memories)
-        if (await _repository.getMemory(was.id) case final now?)
+        if (await _repository.getMemory(was.id) case final now?
+            when keep(now.id, now.isDeleted))
           now.copyWith(
             text: was.text,
             tags: was.tags,
@@ -2080,18 +2151,23 @@ List<GaiaTopicLine> gaiaTopicLines(GaiaTopicTree tree) {
   return lines;
 }
 
-/// How [suggested] reads on a chip (§5): "Assignments under CS246", or the
-/// name alone at the root.
+/// How [suggested] reads on a chip (§5): "New topic: Assignments under
+/// CS246", or the name alone at the root; "Move into CS246 › Assignments"
+/// once a topic of that name is there.
 String gaiaSuggestedTopicLabel(
   GaiaSuggestedTopic suggested,
   GaiaTopicTree tree,
 ) {
-  final parent = suggested.parentId == null
+  // Made since it was offered (another memory's offer accepted, say):
+  // accepting files it there instead ([_filed]).
+  final (filed, offer) = _filed(tree, const [], suggested);
+  if (offer == null) return 'Move into ${tree.path(filed.single).join(' › ')}';
+  final parent = offer.parentId == null
       ? const <String>[]
-      : tree.path(suggested.parentId!);
+      : tree.path(offer.parentId!);
   return parent.isEmpty
-      ? suggested.name
-      : '${suggested.name} under ${parent.join(' › ')}';
+      ? 'New topic: ${offer.name}'
+      : 'New topic: ${offer.name} under ${parent.join(' › ')}';
 }
 
 /// How long Not now puts off a pin suggestion (GAIA_MEMORY_TOPICS_HLD.md

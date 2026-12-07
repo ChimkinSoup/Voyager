@@ -276,6 +276,49 @@ void main() {
   );
 
   test(
+    "a subagent runs inside its Agent call, not in the background: its steps "
+    "stream before the call's result, and its answer is the turn's",
+    skip: !_enabled,
+    timeout: _timeout,
+    () async {
+      final cli = runner('subagent');
+      final notes = Directory(p.join(workingDirectory.path, 'notes'))
+        ..createSync(recursive: true);
+      File(p.join(notes.path, 'a.txt')).writeAsStringSync('Apples are red.\n');
+      File(
+        p.join(notes.path, 'b.txt'),
+      ).writeAsStringSync('Bananas are yellow.\n');
+      try {
+        final (result, events) = await turn(
+          cli,
+          sessionId: _uuid.v4(),
+          resume: false,
+          model: 'haiku',
+          prompt:
+              'Use the Agent tool exactly once (general-purpose subagent, '
+              'description "Read the two notes") and have the subagent read '
+              'notes/a.txt and notes/b.txt with the Read tool, one call each, '
+              'then report what they say. Then answer in one short sentence.',
+        );
+        expect(result.isError, isFalse, reason: result.text);
+        final agent = events
+            .whereType<ClaudeToolUse>()
+            .singleWhere((e) => e.name == 'Agent')
+            .id!;
+        final steps = events.whereType<ClaudeSubagentStep>().toList();
+        expect(steps.map((s) => (s.parent, s.name)), contains((agent, 'Read')));
+        final finished = events.indexWhere(
+          (e) => e is ClaudeToolErrors && e.finished.contains(agent),
+        );
+        expect(finished, greaterThan(events.indexOf(steps.last)));
+        expect(_text(events).toLowerCase(), contains('yellow'));
+      } finally {
+        await cli.killAll();
+      }
+    },
+  );
+
+  test(
     "a prompt's entry in the session JSONL has the message id it was sent "
     'with as its uuid (GAIA_FORKING_HLD.md §5.1)',
     skip: !_enabled,

@@ -489,6 +489,8 @@ class _LeetCodeSessionPageState extends ConsumerState<LeetCodeSessionPage>
     final problems = ref.watch(leetcodeProblemsProvider.settled).valueOrNull;
     if (problems != null) _syncQueue(problems);
     final queue = _queue;
+    // A phone in landscape: less margin, so the card has room (BUG-684).
+    final gap = MediaQuery.sizeOf(context).height < 480 ? 12.0 : 24.0;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -518,21 +520,13 @@ class _LeetCodeSessionPageState extends ConsumerState<LeetCodeSessionPage>
                         onUndo: _canUndo ? _undo : null,
                       )
                     : Padding(
-                        padding: const EdgeInsets.all(24),
+                        padding: EdgeInsets.all(gap),
                         child: Column(
                           children: [
-                            Row(
-                              children: [
-                                IconButton(
-                                  onPressed: () => Navigator.of(context).pop(),
-                                  icon: const Icon(PhosphorIconsRegular.x),
-                                ),
-                                // Balances the three buttons on the right, so
-                                // the counter stays centred.
-                                const SizedBox(width: 96),
-                                const Spacer(),
-                                _SessionCounter(queue: queue),
-                                const Spacer(),
+                            StudySessionHeader(
+                              onClose: () => Navigator.of(context).pop(),
+                              title: _SessionCounter(queue: queue),
+                              actions: [
                                 const LeetCodeCheatSheetIconButton(),
                                 StudyHistoryControls(
                                   onUndo: _canUndo ? _undo : null,
@@ -580,7 +574,7 @@ class _LeetCodeSessionPageState extends ConsumerState<LeetCodeSessionPage>
                                 ),
                               ),
                             ),
-                            const SizedBox(height: 24),
+                            SizedBox(height: gap),
                             StudyGradingRow(
                               interval: queue.first.interval,
                               ease: queue.first.ease,

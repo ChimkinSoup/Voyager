@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -404,6 +405,14 @@ class _Main {
         return null;
       case 'memoryTopics':
         return gaiaTopicLinesToJson(await memories.topicLines());
+      case 'pendingTopics':
+        return [
+          for (final offer in await memories.pendingTopics([
+            for (final offer in params['also'] as List? ?? const [])
+              ?gaiaSuggestedTopicFromJson(offer),
+          ]))
+            gaiaSuggestedTopicToJson(offer),
+        ];
       case 'memoryFiling':
         final filing = await memories.filing(params['memoryId']! as String);
         return filing == null ? null : gaiaMemoryFilingToJson(filing);
@@ -1867,6 +1876,52 @@ void main() {
       timeout: const Timeout(Duration(seconds: 30)),
     );
 
+    test("subagents show on their Agent chip as they run, each until its "
+        'result comes, then none', () async {
+      // Each change to the running subagents, as their chip would show them.
+      final seen = <List<GaiaSubagentStatus>>[];
+      void record() {
+        final reply = controller.messages.lastOrNull;
+        if (reply == null || reply.role != GaiaMessageRole.assistant) return;
+        final now = controller.subagentsIn(reply.id, 1);
+        if (seen.isEmpty || !listEquals(seen.last, now)) seen.add(now);
+      }
+
+      controller.addListener(record);
+      await controller.send('/subagents');
+      await settle();
+      controller.removeListener(record);
+
+      // All three starting, with their tasks, before any step.
+      expect(
+        seen.firstWhere((s) => s.length == 3),
+        everyElement(
+          isA<GaiaSubagentStatus>().having((s) => s.tool, 'tool', isNull),
+        ),
+      );
+      // No task until the Agent calls' input comes.
+      expect(seen.expand((s) => s.map((s) => s.task)).toSet(), {
+        null,
+        'Check the sync tests',
+        'Look up the Firestore quota',
+        'Trace where uploads retry',
+      });
+      // The last to run, alone, on its last step.
+      expect(seen[seen.length - 2], [
+        (
+          task: 'Trace where uploads retry',
+          tool: 'Read',
+          detail: 'lib/data/storage/upload_queue.dart',
+        ),
+      ]);
+      expect(seen.last, isEmpty);
+      final reply = (await main.messages()).last;
+      final part = reply.parts[1] as GaiaActivityPart;
+      expect(part.tools, ['Agent', 'Agent', 'Agent']);
+      expect(part.failures, [null, 'Request timed out', null]);
+      expect(controller.subagentsIn(reply.id, 1), isEmpty);
+    }, timeout: const Timeout(Duration(seconds: 30)));
+
     test('tool steps come out as activity between text blocks', () async {
       await controller.send('/msg4');
       await settle();
@@ -2796,44 +2851,48 @@ void main() {
       expect(controller.pickedTier, GaiaTier.deep);
     });
 
-    test("the new chat's project and /temp are kept with its draft, with no "
-        'text, and synced in from another device', () async {
-      controller.pickNewChatProject('p1');
-      await controller.toggleTemporary();
-      await saved();
-      final kept = (await main.repository.getDraft(GaiaDraft.newChatId))!;
-      expect(kept.deletedAt, isNull);
-      expect(kept.projectId, 'p1');
-      expect(kept.temporary, isTrue);
-      expect(kept.tier, isNull);
-      controller.pickTier(GaiaTier.deep);
-      await saved();
-      expect(
-        (await main.repository.getDraft(GaiaDraft.newChatId))!.tier,
-        GaiaTier.deep,
-      );
+    test(
+      "the new chat's /temp is kept with its draft with no text, its "
+      'project only with text, and both synced in from another device',
+      () async {
+        controller.pickNewChatProject('p1');
+        await controller.toggleTemporary();
+        await saved();
+        final kept = (await main.repository.getDraft(GaiaDraft.newChatId))!;
+        expect(kept.deletedAt, isNull);
+        expect(kept.projectId, isNull);
+        expect(kept.temporary, isTrue);
+        expect(kept.tier, isNull);
+        controller.pickTier(GaiaTier.deep);
+        await saved();
+        expect(
+          (await main.repository.getDraft(GaiaDraft.newChatId))!.tier,
+          GaiaTier.deep,
+        );
 
-      final now = DateTime.now().toUtc().add(const Duration(seconds: 5));
-      await main.repository.upsertDraft(
-        GaiaDraft(
-          id: GaiaDraft.newChatId,
-          projectId: 'p2',
-          createdAt: kept.createdAt,
-          updatedAt: now,
-          version: kept.version + 1,
-        ),
-      );
-      main.pipe.notify('drafts');
-      await settle();
-      expect(controller.newChatProject, 'p2');
-      expect(controller.newChatTemporary, isFalse);
-      expect(controller.pickedTier, isNull);
+        final now = DateTime.now().toUtc().add(const Duration(seconds: 5));
+        await main.repository.upsertDraft(
+          GaiaDraft(
+            id: GaiaDraft.newChatId,
+            text: 'Hi',
+            projectId: 'p2',
+            createdAt: kept.createdAt,
+            updatedAt: now,
+            version: kept.version + 1,
+          ),
+        );
+        main.pipe.notify('drafts');
+        await settle();
+        expect(controller.newChatProject, 'p2');
+        expect(controller.newChatTemporary, isFalse);
+        expect(controller.pickedTier, isNull);
 
-      controller.pickNewChatProject(null);
-      await saved();
-      final cleared = (await main.repository.getDraft(GaiaDraft.newChatId))!;
-      expect(cleared.deletedAt, isNotNull);
-    });
+        controller.draft.clear();
+        await saved();
+        final cleared = (await main.repository.getDraft(GaiaDraft.newChatId))!;
+        expect(cleared.deletedAt, isNotNull);
+      },
+    );
 
     test(
       'a stashed draft never comes back from a list read mid-save',
@@ -2931,6 +2990,27 @@ void main() {
       await settle();
       expect(restarted.draft.text, 'Fresh');
       expect(restarted.newChatProject, 'p1');
+      expect(restarted.pickedTier, GaiaTier.deep);
+    });
+
+    test("an empty new chat's project isn't kept over a restart", () async {
+      controller.pickNewChatProject('p1');
+      controller.pickTier(GaiaTier.deep);
+      await saved();
+
+      main.companion.disconnect();
+      await main.pipe.startCompanion();
+      final restarted = GaiaController(
+        pipe: main.companion,
+        window: window,
+        runners: {kGaiaClaudeCodeAdapter: runner},
+        cliVersions: {kGaiaClaudeCodeAdapter: () async => (2, 1, 310)},
+        exit: exits.add,
+        draftDirectory: drafts.path,
+      );
+      await restarted.start();
+      await settle();
+      expect(restarted.newChatProject, isNull);
       expect(restarted.pickedTier, GaiaTier.deep);
     });
 
@@ -5239,7 +5319,7 @@ void main() {
         await settle();
         final filing = controller.memoryFiling(part)!;
         expect(filing.topics, [(id: 'pets', path: 'Pets')]);
-        expect(filing.suggested, 'Vets under Pets');
+        expect(filing.suggested, 'New topic: Vets under Pets');
         expect(filing.newTopic, isNull);
 
         await tools.call('memory_propose', {
@@ -8017,6 +8097,18 @@ void main() {
       await turn('Sent');
       expect((await stored(controller.currentChatId!)).projectId, 'p1');
       controller.newChat();
+      expect(controller.newChatProject, isNull);
+    });
+
+    test("another chat and back forgets an empty new chat's project", () async {
+      await main.store.createProject(trip);
+      await startCompanion();
+      await turn('Hi');
+      final chatId = controller.currentChatId!;
+      controller.newChatIn('p1');
+      await controller.selectChat(chatId);
+      controller.newChat();
+      expect(controller.draft.text, isEmpty);
       expect(controller.newChatProject, isNull);
     });
 

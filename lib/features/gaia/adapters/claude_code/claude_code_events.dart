@@ -101,11 +101,23 @@ class ClaudeToolInputs extends ClaudeEvent {
 }
 
 /// A `user` message's tool results that were errors, by their calls' ids,
-/// with why in brief: a failing command's is "Exit code 1".
+/// with why in brief: a failing command's is "Exit code 1". [finished] are
+/// the ids of all its results, errors or not.
 class ClaudeToolErrors extends ClaudeEvent {
-  const ClaudeToolErrors(this.errors);
+  const ClaudeToolErrors(this.errors, {this.finished = const {}});
 
   final Map<String, String> errors;
+  final Set<String> finished;
+}
+
+/// A subagent's `assistant` message called [name] with [input]: its
+/// latest call, as the `Agent` call [parent] started it.
+class ClaudeSubagentStep extends ClaudeEvent {
+  const ClaudeSubagentStep(this.parent, this.name, this.input);
+
+  final String parent;
+  final String name;
+  final Object? input;
 }
 
 /// The end of a turn. [isError] covers failures the CLI reports as a reply,
@@ -339,7 +351,23 @@ ClaudeEvent parseClaudeLine(String line) {
       }
     case 'assistant':
       // Read leniently, since its tool inputs are only shown. A subagent's
-      // calls aren't the reply's.
+      // calls aren't the reply's: only its latest shows, live, on its chip.
+      if (decoded['parent_tool_use_id'] case final String parent) {
+        final calls = [
+          if (decoded['message'] case {'content': final List content})
+            for (final block in content)
+              // Its report going back, not a step of its work (2.1.337).
+              if (block case {
+                'type': 'tool_use',
+                'name': final String name,
+              } when name != 'SubagentHandback')
+                (name, block['input']),
+        ];
+        if (calls.lastOrNull case (final name, final input)) {
+          return ClaudeSubagentStep(parent, name, input);
+        }
+        return const ClaudeIgnored();
+      }
       if (decoded['parent_tool_use_id'] != null) return const ClaudeIgnored();
       final inputs = <String, ({String name, Object? input})>{
         if (decoded['message'] case {'content': final List content})
@@ -376,7 +404,18 @@ ClaudeEvent parseClaudeLine(String line) {
                 }.replaceAll(_toolUseErrorTag, ''),
               ),
       };
-      return errors.isEmpty ? const ClaudeIgnored() : ClaudeToolErrors(errors);
+      final finished = {
+        if (decoded['message'] case {'content': final List content})
+          for (final block in content)
+            if (block case {
+              'type': 'tool_result',
+              'tool_use_id': final String id,
+            })
+              id,
+      };
+      return finished.isEmpty
+          ? const ClaudeIgnored()
+          : ClaudeToolErrors(errors, finished: finished);
     case 'result':
       return ClaudeResult(
         sessionId: field<String>(decoded, 'session_id'),
@@ -583,7 +622,18 @@ GaiaAgentEvent? gaiaEventOf(ClaudeEvent event) => switch (event) {
           id,
     },
   ),
-  ClaudeToolErrors(:final errors) => GaiaToolFailures(errors),
+  ClaudeToolErrors(:final errors, :final finished) => GaiaToolFailures(
+    errors,
+    finished: finished,
+  ),
+  ClaudeSubagentStep(:final parent, :final name, :final input) =>
+    GaiaSubagentStep(
+      parent,
+      name.startsWith(_gaiaToolPrefix)
+          ? name.substring(_gaiaToolPrefix.length)
+          : name,
+      detail: gaiaToolDetail(input, _detailKeys[name] ?? const []),
+    ),
   ClaudeRateLimit(:final usage) => GaiaUsageUpdate(usage),
   ClaudeResult() ||
   ClaudeControlRequest() ||

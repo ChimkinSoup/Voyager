@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +9,7 @@ import 'package:voyager/features/gaia/companion/gaia_controller.dart';
 import 'package:voyager/features/gaia/companion/gaia_orb_materials.dart';
 import 'package:voyager/features/gaia/companion/gaia_routine_panel.dart';
 import 'package:voyager/features/gaia/companion/gaia_routines.dart';
+import 'package:voyager/features/gaia/companion/gaia_scroll_fade.dart';
 import 'package:voyager/features/gaia/companion/gaia_settings_panel.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
 import 'package:voyager/features/gaia/companion/settings/gaia_routines_tab.dart';
@@ -113,7 +116,9 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
     final (body, foot) = run == null ? _launch(launch.routine) : _status(run);
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.fromLTRB(14, 10, 10, 12),
+      // Its sides' padding is inside the rows that scroll, so a focused
+      // field's glow spreads into it rather than being cut at their edge.
+      padding: const EdgeInsets.fromLTRB(0, 10, 0, 12),
       decoration: BoxDecoration(
         // Solid: it floats over the chat's foot, which scrolls under it
         // (BUG-480).
@@ -131,39 +136,51 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Icon(Icons.repeat, size: 16, color: GaiaInk.muted),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Routine: ${launch.routine.name}'
-                    '${run == null ? '' : ' · ${gaiaRunStateLabel(run)}'}',
-                    overflow: TextOverflow.ellipsis,
-                    style: GaiaType.row.copyWith(color: GaiaInk.bright),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 10, 0),
+              child: Row(
+                children: [
+                  Icon(Icons.repeat, size: 16, color: GaiaInk.muted),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Routine: ${launch.routine.name}'
+                      '${run == null ? '' : ' · ${gaiaRunStateLabel(run)}'}',
+                      overflow: TextOverflow.ellipsis,
+                      style: GaiaType.row.copyWith(color: GaiaInk.bright),
+                    ),
                   ),
-                ),
-                if (run == null || run.state != GaiaRunState.running)
-                  GaiaButton(
-                    tooltip: 'Close',
-                    icon: Icons.close,
-                    size: 24,
-                    iconSize: 16,
-                    onPressed: controller.closeRoutineLaunch,
-                  ),
-              ],
+                  if (run == null || run.state != GaiaRunState.running)
+                    GaiaButton(
+                      tooltip: 'Close',
+                      icon: Icons.close,
+                      size: 24,
+                      iconSize: 16,
+                      onPressed: controller.closeRoutineLaunch,
+                    ),
+                ],
+              ),
             ),
-            const SizedBox(height: 8),
             Flexible(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: body,
+              child: GaiaScrollFade(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: body,
+                  ),
                 ),
               ),
             ),
             // The buttons stay in view under the rows that scroll.
-            ...foot,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: foot,
+              ),
+            ),
           ],
         ),
       ),
@@ -213,33 +230,21 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
           style: GaiaType.label.copyWith(color: GaiaInk.faint),
         ),
       for (final (i, tab) in (_tabs ?? const []).indexed)
-        CheckboxListTile(
-          dense: true,
-          contentPadding: EdgeInsets.zero,
+        GaiaTick(
+          label: tab.title.isEmpty ? tab.url : tab.title,
           value: tab.ticked,
           onChanged: (on) => setState(() {
             _kept.clear();
-            _tabs![i] = (title: tab.title, url: tab.url, ticked: on ?? false);
+            _tabs![i] = (title: tab.title, url: tab.url, ticked: on);
           }),
-          title: Text(
-            tab.title.isEmpty ? tab.url : tab.title,
-            overflow: TextOverflow.ellipsis,
-            style: GaiaType.label.copyWith(color: GaiaInk.muted),
-          ),
         ),
       for (final i in duplicates)
-        CheckboxListTile(
-          dense: true,
-          contentPadding: EdgeInsets.zero,
+        GaiaTick(
+          label: 'Duplicate: ${urls[i]}',
           value: _kept.contains(i),
           onChanged: (on) => setState(() {
-            on == true ? _kept.add(i) : _kept.remove(i);
+            on ? _kept.add(i) : _kept.remove(i);
           }),
-          title: Text(
-            'Duplicate: ${urls[i]}',
-            overflow: TextOverflow.ellipsis,
-            style: GaiaType.label.copyWith(color: GaiaInk.muted),
-          ),
         ),
       const SizedBox(height: 8),
       Wrap(
@@ -273,7 +278,6 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
           ),
         ),
     ], [
-      const SizedBox(height: 8),
       Row(
         children: [
           Expanded(
@@ -326,6 +330,14 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
         '${cap == null ? '' : ' of ${gaiaCompactTokens(cap)}'} tokens',
         style: GaiaType.label.copyWith(color: GaiaInk.faint),
       ),
+      // While it waits on you, as the screen edge and the panel show it.
+      if (runner.waitingOnYou case final reason? when live) ...[
+        const SizedBox(height: 8),
+        _YourTurn(
+          reason: reason,
+          onTap: () => unawaited(controller.openRoutinePanel()),
+        ),
+      ],
       if (now != null) ...[
         const SizedBox(height: 6),
         Text(
@@ -379,7 +391,6 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
       ],
     ], [
       if (live) ...[
-        const SizedBox(height: 8),
         Row(
           children: [
             GaiaButton(
@@ -409,4 +420,44 @@ class _GaiaRoutineCardState extends State<GaiaRoutineCard> {
     GaiaRunItemStatus.skipped => 'Skipped',
     GaiaRunItemStatus.failed => 'Failed',
   };
+}
+
+/// The card's line while a run waits on you: its reason, in the handoff's
+/// colour, opening the side panel where Resume is.
+class _YourTurn extends StatelessWidget {
+  const _YourTurn({required this.reason, required this.onTap});
+
+  final String reason;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    const color = Color(0xFF000000 | kGaiaHandoffColor);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(GaiaRadius.row),
+      child: Ink(
+        padding: const EdgeInsets.fromLTRB(10, 7, 10, 7),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(GaiaRadius.row),
+          border: Border.all(color: color.withValues(alpha: 0.7)),
+        ),
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: 'Your turn',
+                style: GaiaType.label.copyWith(color: color),
+              ),
+              TextSpan(
+                text: reason.isEmpty ? ': Gaia needs you.' : ': $reason',
+                style: GaiaType.label.copyWith(color: GaiaInk.dim),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -157,9 +157,11 @@ void main() {
       of: find.text('January'),
       matching: find.byType(Card),
     );
-    await tester.tap(
-      find.descendant(of: januaryTile, matching: find.text('15')),
-    );
+    // The calendar opens on this month (BUG-648).
+    final day = find.descendant(of: januaryTile, matching: find.text('15'));
+    await tester.ensureVisible(day);
+    await frames(tester, 4);
+    await tester.tap(day);
     await frames(tester, 40);
 
     expect(find.text('Net flow per day'), findsNothing);

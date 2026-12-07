@@ -517,53 +517,75 @@ class _LeetCodeCodeInputState extends State<LeetCodeCodeInput> {
     );
   }
 
+  /// Below this the pills can't share a row with Strip without being cut off
+  /// under it, so they wrap clear of it instead (BUG-686).
+  static const _oneRowWidth = 480.0;
+
   @override
   Widget build(BuildContext context) {
+    Widget pill(String lang) => SelectorPill(
+      dense: true,
+      label: labelForLeetCodeLanguage(lang),
+      isActive: lang == widget.language,
+      // The whole capsule takes the accent when chosen. A border
+      // alone is a thin cue to carry the one thing this row says.
+      fillWhenActive: true,
+      onTap: () => widget.onLanguageChanged(lang),
+    );
+    final strip = GlassButton(
+      dense: true,
+      height: 32,
+      icon: const Icon(Icons.comments_disabled_outlined),
+      label: 'Strip',
+      tooltip:
+          'Remove ${labelForLeetCodeLanguage(widget.language)} '
+          'comments and the trailing blank line',
+      onPressed: _stripComments,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          height: 32,
-          child: Row(
-            children: [
-              Expanded(
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: leetCodeCodeLanguages.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 6),
-                  itemBuilder: (context, index) {
-                    final lang = leetCodeCodeLanguages[index];
-                    // One width for every language, so the row reads as a set of
-                    // equal choices rather than a ragged run sized by how long each
-                    // language happens to be spelled ("go" next to "typescript").
-                    return SizedBox(
-                      width: _kLanguagePillWidth,
-                      child: SelectorPill(
-                        dense: true,
-                        label: labelForLeetCodeLanguage(lang),
-                        isActive: lang == widget.language,
-                        // The whole capsule takes the accent when chosen. A border
-                        // alone is a thin cue to carry the one thing this row says.
-                        fillWhenActive: true,
-                        onTap: () => widget.onLanguageChanged(lang),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth < _oneRowWidth) {
+              // Every language in view, each pill as wide as its name so two
+              // rows hold them all.
+              return Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final lang in leetCodeCodeLanguages)
+                    SizedBox(height: 32, child: pill(lang)),
+                  // A bounded width makes a GlassButton fill it.
+                  IntrinsicWidth(child: strip),
+                ],
+              );
+            }
+            return SizedBox(
+              height: 32,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: leetCodeCodeLanguages.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 6),
+                      // One width for every language, so the row reads as a
+                      // set of equal choices rather than a ragged run sized by
+                      // how long each language happens to be spelled ("go"
+                      // next to "typescript").
+                      itemBuilder: (context, index) => SizedBox(
+                        width: _kLanguagePillWidth,
+                        child: pill(leetCodeCodeLanguages[index]),
                       ),
-                    );
-                  },
-                ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  strip,
+                ],
               ),
-              const SizedBox(width: 8),
-              GlassButton(
-                dense: true,
-                height: 32,
-                icon: const Icon(Icons.comments_disabled_outlined),
-                label: 'Strip',
-                tooltip:
-                    'Remove ${labelForLeetCodeLanguage(widget.language)} '
-                    'comments and the trailing blank line',
-                onPressed: _stripComments,
-              ),
-            ],
-          ),
+            );
+          },
         ),
         const SizedBox(height: 8),
         ConstrainedBox(

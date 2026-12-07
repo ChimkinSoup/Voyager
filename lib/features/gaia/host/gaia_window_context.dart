@@ -1108,6 +1108,138 @@ GaiaWindowScan? gaiaReadWindow(
 const _maxTreeText = 60000;
 const _maxLeafText = 20000;
 
+/// A window walked a control at a time ([gaiaLongListWindows]): how many
+/// items a list can hold and still be read, and how many controls the walk
+/// reads at most. Each takes about half a millisecond of the app's time.
+const _maxWalkChildren = 1000;
+const _maxWalkControls = 5000;
+
+/// [hwnd]'s list views, tree views, list boxes and combo boxes holding more
+/// than [_maxWalkChildren] items, as Everything's results (BUG-687). Each is
+/// asked its count, which costs it nothing, where asking UI Automation for
+/// its items has it build every one. A hung one isn't waited on.
+Set<int> gaiaLongListWindows(int hwnd) {
+  final className = wsalloc(256);
+  final count = calloc<IntPtr>();
+  final long = <int>{};
+  try {
+    void within(int parent) {
+      for (
+        var child = FindWindowEx(parent, 0, nullptr, nullptr);
+        child != 0;
+        child = FindWindowEx(parent, child, nullptr, nullptr)
+      ) {
+        GetClassName(child, className, 256);
+        // As named, or as WinForms names its own, "WindowsForms10.LISTBOX…".
+        final name = className.toDartString().toLowerCase();
+        final message = name.contains('syslistview32')
+            ? _lvmGetItemCount
+            : name.contains('systreeview32')
+            ? _tvmGetCount
+            : name.contains('listbox') || name.contains('combolbox')
+            ? _lbGetCount
+            : name.contains('combobox')
+            ? _cbGetCount
+            : null;
+        if (message == _tvmGetCount) {
+          if (_expandedTreeItems(child, count) > _maxWalkChildren) {
+            long.add(child);
+          }
+        } else if (message != null &&
+            SendMessageTimeout(
+                  child,
+                  message,
+                  0,
+                  0,
+                  SMTO_ABORTIFHUNG,
+                  1000,
+                  count,
+                ) !=
+                0 &&
+            count.value > _maxWalkChildren) {
+          long.add(child);
+        }
+        within(child);
+      }
+    }
+
+    within(hwnd);
+    return long;
+  } finally {
+    free(className);
+    free(count);
+  }
+}
+
+/// How many of tree view [hwnd]'s items are shown (their parents all
+/// expanded), up to one past [_maxWalkChildren]. UI Automation builds no
+/// item under a collapsed one, so the tree's whole count would call a tree
+/// long that reads in a moment, as regedit's.
+int _expandedTreeItems(int hwnd, Pointer<IntPtr> item) {
+  var shown = 0;
+  var flag = _tvgnRoot;
+  item.value = 0;
+  while (shown <= _maxWalkChildren &&
+      SendMessageTimeout(
+            hwnd,
+            _tvmGetNextItem,
+            flag,
+            item.value,
+            SMTO_ABORTIFHUNG,
+            1000,
+            item,
+          ) !=
+          0 &&
+      item.value != 0) {
+    shown++;
+    flag = _tvgnNextVisible;
+  }
+  return shown;
+}
+
+const _tvmGetNextItem = 0x110A;
+const _tvgnRoot = 0x0;
+const _tvgnNextVisible = 0x6;
+const _lvmGetItemCount = 0x1004;
+const _tvmGetCount = 0x1105;
+const _lbGetCount = 0x018B;
+const _cbGetCount = 0x0146;
+
+/// [element]'s children for a walk a control at a time, each with
+/// [request]'s properties, as far as [_maxWalkChildren], and whether it has
+/// more.
+({List<Pointer<COMObject>> children, bool more}) _walkChildren(
+  IUIAutomationTreeWalker walker,
+  IUIAutomationElement element,
+  Pointer<COMObject> request,
+) {
+  final children = <Pointer<COMObject>>[];
+  var next = calloc<COMObject>();
+  // The element and the request themselves, not the slots holding them.
+  var hr = walker.getFirstChildElementBuildCache(
+    element.ptr.ref.lpVtbl.cast(),
+    request.ref.lpVtbl.cast(),
+    next.cast(),
+  );
+  while (SUCCEEDED(hr) && !next.ref.isNull) {
+    if (children.length == _maxWalkChildren) {
+      _releaseFound(next);
+      free(next);
+      return (children: children, more: true);
+    }
+    children.add(next);
+    next = calloc<COMObject>();
+    hr = walker.getNextSiblingElementBuildCache(
+      children.last.ref.lpVtbl.cast(),
+      request.ref.lpVtbl.cast(),
+      next.cast(),
+    );
+  }
+  _releaseFound(next);
+  free(next);
+  return (children: children, more: false);
+}
+
 /// [lines] without the groups that hold only a text of their own name: the text
 /// stands in for its group, a level up. [groups] has the line of each group that
 /// may be dropped, and how its text's line starts. One since given a label isn't
@@ -1695,6 +1827,7 @@ GaiaWindowScan? gaiaScanWindow(
   final root = calloc<COMObject>();
   final request = calloc<COMObject>();
   final cached = calloc<COMObject>();
+  IUIAutomationTreeWalker? walking;
   try {
     final url = browser ? _addressBar(uia, hwnd) : null;
     final web = browser || gaiaHostsChromiumPage(hwnd);
@@ -1739,7 +1872,19 @@ GaiaWindowScan? gaiaScanWindow(
     ]) {
       cache.addProperty(property);
     }
-    cache.treeScope = TreeScope_Subtree;
+    // Asked for its whole tree at once, an app builds every item of a long
+    // list before it answers, and stops responding until it has: a minute and
+    // more for Everything's million results (BUG-687). A window with one is
+    // walked a control at a time instead, and that list not at all.
+    final long = gaiaLongListWindows(hwnd);
+    final walker = walking = long.isEmpty
+        ? null
+        : IUIAutomationTreeWalker(uia.controlViewWalker);
+    if (walker != null) cache.addProperty(UIA_NativeWindowHandlePropertyId);
+    cache.treeScope = walker == null ? TreeScope_Subtree : TreeScope_Element;
+    // Past [_maxWalkControls], the walk stops: the read is cut short, and the
+    // screenshot hides the whole window, as what wasn't walked isn't judged.
+    var overBudget = false;
     final hr = _detached(IUIAutomationElement(root)).buildUpdatedCache(
       // The request itself, not the slot holding it.
       request.ref.lpVtbl.cast(),
@@ -1926,6 +2071,10 @@ GaiaWindowScan? gaiaScanWindow(
     }) {
       final isRoot = atRoot;
       atRoot = false;
+      if (walker != null && controls >= _maxWalkControls) {
+        overBudget = true;
+        return;
+      }
       if (text && written >= _maxTreeText) {
         cut = true;
         return;
@@ -2074,14 +2223,41 @@ GaiaWindowScan? gaiaScanWindow(
         }
         return;
       }
+      // A long list isn't read: none of it is checked, so all of it is
+      // hidden, as a field that can't be judged is.
+      if (walker != null && long.contains(element.cachedNativeWindowHandle)) {
+        unjudged.add(bounds);
+        cut = true;
+        if (text &&
+            (offscreen || element.cachedIsOffscreen == 0) &&
+            inRegion(bounds)) {
+          emit(
+            '${'  ' * depth}$type (too many items to read) $place',
+            kept: keeps(type, '', null),
+          );
+        }
+        return;
+      }
       final children = calloc<COMObject>();
+      // Walked, what's under it; past [_maxWalkChildren] it's a long list
+      // too, and hidden whole.
+      final walked = walker == null
+          ? null
+          : _walkChildren(walker, element, request);
+      if (walked != null && walked.more) {
+        unjudged.add(bounds);
+        cut = true;
+      }
       var printed = false;
       try {
-        element.getCachedChildren(children.cast());
-        final leaf = children.ref.isNull;
-        final array = leaf
+        if (walked == null) element.getCachedChildren(children.cast());
+        final leaf = walked == null
+            ? children.ref.isNull
+            : walked.children.isEmpty;
+        final array = leaf || walked != null
             ? null
             : _detached(IUIAutomationElementArray(children));
+        final count = walked?.children.length ?? array?.length ?? 0;
         // A group the read shows as its text alone.
         var folds = false;
         if (text &&
@@ -2133,7 +2309,7 @@ GaiaWindowScan? gaiaScanWindow(
             folds =
                 type == 'Group' &&
                 shown.isNotEmpty &&
-                array?.length == 1 &&
+                count == 1 &&
                 !_cachedFlag(element, UIA_IsInvokePatternAvailablePropertyId) &&
                 !_cachedFlag(element, UIA_IsKeyboardFocusablePropertyId);
             if (folds && !keptGroups.contains(line)) {
@@ -2159,11 +2335,12 @@ GaiaWindowScan? gaiaScanWindow(
             above = name;
           }
         }
-        if (array == null) return;
-        for (var i = 0; i < array.length; i++) {
-          final child = calloc<COMObject>();
+        if (leaf) return;
+        for (var i = 0; i < count; i++) {
+          final child = walked?.children[i] ?? calloc<COMObject>();
           try {
-            if (SUCCEEDED(array.getElement(i, child.cast())) &&
+            if ((walked != null ||
+                    SUCCEEDED(array!.getElement(i, child.cast()))) &&
                 !child.ref.isNull) {
               final inner = _detached(IUIAutomationElement(child));
               walk(
@@ -2175,7 +2352,7 @@ GaiaWindowScan? gaiaScanWindow(
               );
               // A text that's all a control of its name holds is that
               // control, not another one to choose from.
-              if (array.length == 1 &&
+              if (count == 1 &&
                   matches.length == matchesBefore + 2 &&
                   _controlTypeName(inner.cachedControlType) == 'Text' &&
                   matches.last.exact &&
@@ -2198,6 +2375,10 @@ GaiaWindowScan? gaiaScanWindow(
     }
 
     walk(_detached(IUIAutomationElement(cached)), 0, '');
+    if (overBudget) {
+      cut = true;
+      unjudged.add(window);
+    }
     // Controls sharing a type and name each get their question (§15.4). A
     // page's Back doesn't share its name with the browser's (BUG-551).
     final sharing = <String, int>{};
@@ -2240,6 +2421,7 @@ GaiaWindowScan? gaiaScanWindow(
     free(root);
     free(request);
     free(cached);
+    if (walking != null) _release(walking);
     _release(uia);
     CoUninitialize();
   }
@@ -3354,7 +3536,9 @@ String? _selectedText(IUIAutomation uia, int hwnd) {
       if (FAILED(uia.getFocusedElement(focused.cast())) || focused.ref.isNull) {
         return null;
       }
-    } else if (FAILED(uia.elementFromHandle(hwnd, root.cast())) ||
+    } else if (gaiaLongListWindows(hwnd).isNotEmpty ||
+        // The search would go through every item of a long list (BUG-687).
+        FAILED(uia.elementFromHandle(hwnd, root.cast())) ||
         root.ref.isNull ||
         FAILED(
           uia.createPropertyCondition(

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/layout/touch_target.dart';
 import 'package:voyager/core/theme/palette_color.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/utils/ids.dart';
@@ -380,8 +381,10 @@ class TrackerEntryRowState extends ConsumerState<TrackerEntryRow> {
               const SizedBox(width: 10),
               ConstrainedBox(
                 constraints: BoxConstraints(minWidth: editorColumn),
+                // Taller than the other editors: − and + need a fingertip's
+                // 48 dp (BUG-635).
                 child: SizedBox(
-                  height: _editorHeight,
+                  height: kMinTouchTarget.minHeight,
                   child: Align(
                     alignment: Alignment.centerLeft,
                     widthFactor: 1,

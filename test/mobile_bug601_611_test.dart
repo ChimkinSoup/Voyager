@@ -315,6 +315,35 @@ void main() {
     }
   });
 
+  test('a "+N" is on a shown block its hidden events overlap', () {
+    DateTime at(int hour, [int minute = 0]) =>
+        _today.add(Duration(hours: hour, minutes: minute));
+    // A chain of overlaps, one column wide: B hides beside A, D beside C.
+    final slots = layoutDayColumn(
+      day: _today,
+      events: [
+        _event('A', at(9), at(11)),
+        _event('B', at(10), at(12)),
+        _event('C', at(11, 30), at(13, 30)),
+        _event('D', at(12), at(14)),
+      ],
+      todos: const [],
+      pxPerHour: calendarWeekPxPerHour,
+      taskBarHeight: calendarWeekTaskBarHeight,
+      columnWidth: 42,
+    );
+    final overflow = {
+      for (final slot in slots)
+        slot.entry.event!.title: [
+          for (final entry in slot.overflow) entry.event!.title,
+        ],
+    };
+    expect(overflow, {
+      'A': ['B'],
+      'C': ['D'],
+    });
+  });
+
   testWidgets('BUG-604: the week "+N" lists the hidden events', (tester) async {
     await _pumpPage(tester, events: _overlapping());
     await _switchTo(tester, 'Week');

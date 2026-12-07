@@ -34,6 +34,10 @@ class GaiaSidebar extends ChangeNotifier {
   /// The projects folded open to their chats (GAIA_PROJECTS_HLD.md §7.1).
   var openProjects = <String>{};
 
+  /// Scrolls the sidebar's list to a chat, for one opened from search: set
+  /// by the sidebar while it's built.
+  void Function(String chatId)? revealChat;
+
   /// Where the sidebar, as laid out, ends (0 when hidden), so the stars
   /// behind it can fade out at its edge.
   final edge = ValueNotifier(0.0);

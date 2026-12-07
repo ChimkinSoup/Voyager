@@ -89,46 +89,53 @@ class _TreePopoverRoute<T> extends PopupRoute<T> {
   ) {
     final reduced = VoyagerMotion.reduced(context);
     return capturedThemes.wrap(
-      CustomSingleChildLayout(
-        delegate: _CenterOnAnchorDelegate(
-          anchor: anchor,
-          width: width,
-          maxWidth: maxWidth,
-          height: height,
+      // Laid out above the keyboard: over it, a phone in landscape left the
+      // bucket list's add field under the keys (BUG-666).
+      Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
-        child: Builder(
-          builder: (context) {
-            final theme = Theme.of(context);
-            final accent = accentColor ?? theme.colorScheme.primary;
-            final surface = GlassSurface(
-              borderRadius: BorderRadius.circular(16),
-              accentBorder: accent,
-              child: Material(
-                type: MaterialType.transparency,
-                child: builder(context),
-              ),
-            );
-            if (reduced) {
-              return FadeTransition(opacity: animation, child: surface);
-            }
-            // Grows outward from the anchor point rather than a rect, so a
-            // little overshoot reads as "popping out of the blossom" instead
-            // of a generic menu opening.
-            return ScaleTransition(
-              scale: CurvedAnimation(
-                parent: animation,
-                curve: VoyagerSpring.momentumCurve,
-              ),
-              alignment: Alignment.center,
-              child: FadeTransition(
-                opacity: CurvedAnimation(
-                  parent: animation,
-                  curve: const Interval(0.0, 0.6, curve: Curves.easeOut),
+        child: CustomSingleChildLayout(
+          delegate: _CenterOnAnchorDelegate(
+            anchor: anchor,
+            width: width,
+            maxWidth: maxWidth,
+            height: height,
+          ),
+          child: Builder(
+            builder: (context) {
+              final theme = Theme.of(context);
+              final accent = accentColor ?? theme.colorScheme.primary;
+              final surface = GlassSurface(
+                borderRadius: BorderRadius.circular(16),
+                accentBorder: accent,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: builder(context),
                 ),
-                child: surface,
-              ),
-            );
-          },
+              );
+              if (reduced) {
+                return FadeTransition(opacity: animation, child: surface);
+              }
+              // Grows outward from the anchor point rather than a rect, so a
+              // little overshoot reads as "popping out of the blossom" instead
+              // of a generic menu opening.
+              return ScaleTransition(
+                scale: CurvedAnimation(
+                  parent: animation,
+                  curve: VoyagerSpring.momentumCurve,
+                ),
+                alignment: Alignment.center,
+                child: FadeTransition(
+                  opacity: CurvedAnimation(
+                    parent: animation,
+                    curve: const Interval(0.0, 0.6, curve: Curves.easeOut),
+                  ),
+                  child: surface,
+                ),
+              );
+            },
+          ),
         ),
       ),
     );

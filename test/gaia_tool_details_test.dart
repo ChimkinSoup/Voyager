@@ -183,4 +183,32 @@ void main() {
     final part = builder.finished.single as GaiaActivityPart;
     expect([for (var i = 0; i < 3; i++) part.idAt(i)], ['read', null, null]);
   });
+
+  testWidgets("a running subagent's line shows its task and latest call, or "
+      'that it is starting, and goes once it ends', (tester) async {
+    const part = GaiaActivityPart(['Agent', 'Agent'], details: ['A', 'B']);
+    Widget withSubagents(List<GaiaSubagentStatus> subagents) => MaterialApp(
+      home: Scaffold(
+        body: GaiaActivityChip(
+          label: 'Used Agent ×2',
+          part: part,
+          subagents: subagents,
+        ),
+      ),
+    );
+    await tester.pumpWidget(
+      withSubagents(const [
+        (task: 'Find the notes', tool: 'Bash', detail: 'ls\n  -la'),
+        (task: null, tool: null, detail: null),
+      ]),
+    );
+    expect(find.text('Find the notes  ·  Bash ls -la'), findsOneWidget);
+    expect(find.text('Subagent  ·  starting…'), findsOneWidget);
+    // Closed, the descriptions aren't shown beside them.
+    expect(find.text('A'), findsNothing);
+
+    await tester.pumpWidget(withSubagents(const []));
+    expect(find.textContaining('·'), findsNothing);
+    expect(find.text('Used Agent ×2'), findsOneWidget);
+  });
 }

@@ -139,6 +139,13 @@ class ContextMenuRegionState extends State<ContextMenuRegion> {
   /// or above it.
   void openMenuUnder(Rect globalRect) => _openMenu(globalRect);
 
+  /// Whether this region's menu is on screen.
+  bool get isMenuOpen => _menuEntry != null;
+
+  /// Closes this region's menu, if it is open. For a route over the page
+  /// whose own Back handling would otherwise run first.
+  void closeMenu() => _closeMenu();
+
   void _openMenu(Rect anchor) {
     _closeMenu();
     final items = widget.items ?? widget.itemsBuilder!();

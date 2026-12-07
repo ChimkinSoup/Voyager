@@ -4,10 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/motion/motion.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/utils/calendar_days.dart';
 import 'package:voyager/core/widgets/context_menu.dart';
+import 'package:voyager/core/widgets/voyager_scroll_view.dart';
 import 'package:voyager/domain/models/finance_models.dart';
 import 'package:voyager/domain/services/finance_analytics.dart';
 import 'package:voyager/features/finance/finance_net_flow_calendar.dart';
@@ -52,9 +54,18 @@ String _rangeLabel(FinanceHeroRange range) => switch (range) {
 /// Always reads the full ledger. A tag filter on the ledger below narrows the
 /// rows, never this.
 class FinanceNetFlowHero extends StatefulWidget {
-  const FinanceNetFlowHero({super.key, required this.transactions});
+  const FinanceNetFlowHero({
+    super.key,
+    required this.transactions,
+    this.compact = false,
+  });
 
   final List<FinancialTransaction> transactions;
+
+  /// One line: the month's net and the expand cue, for a page too short for
+  /// the full card (a phone in landscape, or with the keyboard up), where it
+  /// left room for a row or two of the ledger (BUG-651).
+  final bool compact;
 
   @override
   State<FinanceNetFlowHero> createState() => _FinanceNetFlowHeroState();
@@ -97,7 +108,9 @@ class _FinanceNetFlowHeroState extends State<FinanceNetFlowHero> {
         behavior: HitTestBehavior.opaque,
         child: Container(
           key: _key,
-          padding: const EdgeInsets.all(20),
+          padding: widget.compact
+              ? const EdgeInsets.symmetric(horizontal: 16, vertical: 10)
+              : const EdgeInsets.all(20),
           decoration: BoxDecoration(
             color: theme.colorScheme.surfaceContainerHighest.withValues(
               alpha: _hovered ? 0.5 : 0.35,
@@ -107,77 +120,111 @@ class _FinanceNetFlowHeroState extends State<FinanceNetFlowHero> {
               color: accent.withValues(alpha: _hovered ? 0.35 : 0.12),
             ),
           ),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final chartWidth = (constraints.maxWidth * 0.45).clamp(
-                120.0,
-                360.0,
-              );
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'Net flow · ${DateFormat.MMMM().format(now)}',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                            letterSpacing: 0.5,
-                          ),
+          child: widget.compact
+              ? Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Net flow · ${DateFormat.MMMM().format(now)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          letterSpacing: 0.5,
                         ),
-                        const SizedBox(height: 6),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            formatCents(monthNet, signed: true),
-                            style: theme.textTheme.displaySmall?.copyWith(
-                              color: netFlowSignInk(monthNet, theme),
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.5,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${formatCents(delta, signed: true)} vs last month',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: netFlowSignInk(delta, theme),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 16),
-                  SizedBox(
-                    width: chartWidth,
-                    height: 64,
-                    // fl_chart hit-tests its plot even with touches off; the
-                    // card's tap has to win everywhere on it.
-                    child: IgnorePointer(
-                      child: FinanceNetFlowChart(flows: flows, compact: true),
+                    const SizedBox(width: 12),
+                    Text(
+                      formatCents(monthNet, signed: true),
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: netFlowSignInk(monthNet, theme),
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Align(
-                    alignment: Alignment.topCenter,
-                    child: Icon(
+                    const SizedBox(width: 8),
+                    Icon(
                       PhosphorIconsRegular.arrowsOut,
                       size: 14,
                       color: theme.colorScheme.onSurfaceVariant.withValues(
                         alpha: _hovered ? 0.8 : 0.4,
                       ),
                     ),
-                  ),
-                ],
-              );
-            },
-          ),
+                  ],
+                )
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    final chartWidth = (constraints.maxWidth * 0.45).clamp(
+                      120.0,
+                      360.0,
+                    );
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Net flow · ${DateFormat.MMMM().format(now)}',
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  formatCents(monthNet, signed: true),
+                                  style: theme.textTheme.displaySmall?.copyWith(
+                                    color: netFlowSignInk(monthNet, theme),
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.5,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              // Wraps between words: cut to one line it read
+                              // "vs last…" on a phone (BUG-657).
+                              Text(
+                                '${formatCents(delta, signed: true)} vs last month',
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: netFlowSignInk(delta, theme),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        SizedBox(
+                          width: chartWidth,
+                          height: 64,
+                          // fl_chart hit-tests its plot even with touches off; the
+                          // card's tap has to win everywhere on it.
+                          child: IgnorePointer(
+                            child: FinanceNetFlowChart(
+                              flows: flows,
+                              compact: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Align(
+                          alignment: Alignment.topCenter,
+                          child: Icon(
+                            PhosphorIconsRegular.arrowsOut,
+                            size: 14,
+                            color: theme.colorScheme.onSurfaceVariant
+                                .withValues(alpha: _hovered ? 0.8 : 0.4),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
         ),
       ),
     );
@@ -218,6 +265,20 @@ class _NetFlowOverlayState extends State<_NetFlowOverlay>
     duration: const Duration(milliseconds: 300),
   );
   bool _closing = false;
+
+  /// The detail card's category menu, which Back and Esc close before the
+  /// view (BUG-650): the menu is an overlay entry, not a route, so the
+  /// view's [PopScope] hears Back first.
+  final _categoryMenuKey = GlobalKey<ContextMenuRegionState>();
+
+  void _back() {
+    final menu = _categoryMenuKey.currentState;
+    if (menu != null && menu.isMenuOpen) {
+      menu.closeMenu();
+      return;
+    }
+    _close();
+  }
 
   @override
   void initState() {
@@ -261,19 +322,22 @@ class _NetFlowOverlayState extends State<_NetFlowOverlay>
 
   @override
   Widget build(BuildContext context) {
-    final targetRect = leetCodeZoomRect(
-      Offset.zero & MediaQuery.sizeOf(context),
-    );
+    final screen = Offset.zero & MediaQuery.sizeOf(context);
+    // A phone gets the whole screen: inside the zoom's margin a month's seven
+    // days had 39 dp each, under a fingertip's 48 (BUG-656).
+    final targetRect = context.isCompactWidth
+        ? screen
+        : leetCodeZoomRect(screen);
     final reducedMotion = VoyagerMotion.reduced(context);
 
     return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): _close},
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): _back},
       child: Focus(
         autofocus: true,
         child: PopScope(
           canPop: false,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) _close();
+            if (!didPop) _back();
           },
           child: Material(
             color: Colors.black.withValues(alpha: 0.001),
@@ -338,7 +402,11 @@ class _NetFlowOverlayState extends State<_NetFlowOverlay>
                   ],
                 );
               },
-              child: _NetFlowDetailCard(onClose: _close, onDayTap: _jumpTo),
+              child: _NetFlowDetailCard(
+                onClose: _close,
+                onDayTap: _jumpTo,
+                categoryMenuKey: _categoryMenuKey,
+              ),
             ),
           ),
         ),
@@ -348,10 +416,15 @@ class _NetFlowOverlayState extends State<_NetFlowOverlay>
 }
 
 class _NetFlowDetailCard extends ConsumerStatefulWidget {
-  const _NetFlowDetailCard({required this.onClose, required this.onDayTap});
+  const _NetFlowDetailCard({
+    required this.onClose,
+    required this.onDayTap,
+    required this.categoryMenuKey,
+  });
 
   final VoidCallback onClose;
   final ValueChanged<DateTime> onDayTap;
+  final GlobalKey<ContextMenuRegionState> categoryMenuKey;
 
   @override
   ConsumerState<_NetFlowDetailCard> createState() => _NetFlowDetailCardState();
@@ -364,7 +437,6 @@ class _NetFlowDetailCardState extends ConsumerState<_NetFlowDetailCard> {
   /// The category the view is narrowed to, or null for All. Session-only.
   String? _categoryId;
 
-  final _categoryMenuKey = GlobalKey<ContextMenuRegionState>();
   final _categoryButtonKey = GlobalKey();
 
   void _toggle(NetFlowSeries series) => setState(() {
@@ -375,7 +447,7 @@ class _NetFlowDetailCardState extends ConsumerState<_NetFlowDetailCard> {
     final box =
         _categoryButtonKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null) return;
-    _categoryMenuKey.currentState?.openMenuAt(
+    widget.categoryMenuKey.currentState?.openMenuAt(
       box.localToGlobal(box.size.bottomLeft(Offset.zero)),
     );
   }
@@ -415,11 +487,13 @@ class _NetFlowDetailCardState extends ConsumerState<_NetFlowDetailCard> {
       clipBehavior: Clip.antiAlias,
       child: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+          // Narrow on a phone, so a month's days get their 48 dp (BUG-656).
+          padding: context.isCompactWidth
+              ? const EdgeInsets.fromLTRB(8, 12, 8, 12)
+              : const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final header = Row(
                 children: [
                   Expanded(
                     child: Text(
@@ -434,96 +508,135 @@ class _NetFlowDetailCardState extends ConsumerState<_NetFlowDetailCard> {
                     tooltip: 'Close',
                   ),
                 ],
-              ),
-              const SizedBox(height: 4),
-              Wrap(
-                spacing: 12,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SegmentedButton<FinanceHeroRange>(
-                    showSelectedIcon: false,
-                    style: SegmentedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    segments: [
-                      for (final value in FinanceHeroRange.values)
-                        ButtonSegment(
-                          value: value,
-                          label: Text(_rangeLabel(value)),
+              );
+              // Too short for the chart and a calendar beside each other (a phone
+              // in landscape): everything under the title scrolls as one, the
+              // calendar at its full height (BUG-649).
+              final short = constraints.maxHeight < 560;
+              final calendar = FinanceNetFlowCalendar(
+                transactions: transactions,
+                where: where,
+                series: _selected ?? NetFlowSeries.net,
+                rangeStart: rangeStart,
+                today: today,
+                onDayTap: widget.onDayTap,
+                scrollable: !short,
+              );
+              final body = <Widget>[
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    // Scaled down rather than wrapped on a phone, where
+                    // "Month" broke as "Mont/h" (BUG-657).
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: SegmentedButton<FinanceHeroRange>(
+                        showSelectedIcon: false,
+                        style: SegmentedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          visualDensity: VisualDensity.compact,
                         ),
-                    ],
-                    selected: {range},
-                    onSelectionChanged: (set) {
-                      if (set.isEmpty) return;
-                      ref
-                          .read(financeUiPrefsProvider.notifier)
-                          .setHeroExpandRange(set.first);
-                    },
-                  ),
-                  ContextMenuRegion(
-                    key: _categoryMenuKey,
-                    itemsBuilder: () => [
-                      ContextMenuItem(
-                        label: 'All categories',
-                        icon: category == null
-                            ? PhosphorIconsRegular.check
-                            : null,
-                        onTap: () => setState(() => _categoryId = null),
+                        segments: [
+                          for (final value in FinanceHeroRange.values)
+                            ButtonSegment(
+                              value: value,
+                              label: Text(_rangeLabel(value)),
+                            ),
+                        ],
+                        selected: {range},
+                        onSelectionChanged: (set) {
+                          if (set.isEmpty) return;
+                          ref
+                              .read(financeUiPrefsProvider.notifier)
+                              .setHeroExpandRange(set.first);
+                        },
                       ),
-                      for (final c in categories)
+                    ),
+                    ContextMenuRegion(
+                      key: widget.categoryMenuKey,
+                      itemsBuilder: () => [
                         ContextMenuItem(
-                          label: c.name,
-                          icon: c.id == category?.id
+                          label: 'All categories',
+                          icon: category == null
                               ? PhosphorIconsRegular.check
                               : null,
-                          onTap: () => setState(() => _categoryId = c.id),
+                          onTap: () => setState(() => _categoryId = null),
                         ),
-                    ],
-                    child: TextButton.icon(
-                      key: _categoryButtonKey,
-                      onPressed: _openCategoryMenu,
-                      icon: const Icon(PhosphorIconsRegular.funnel, size: 15),
-                      label: Text(category?.name ?? 'All categories'),
+                        for (final c in categories)
+                          ContextMenuItem(
+                            label: c.name,
+                            icon: c.id == category?.id
+                                ? PhosphorIconsRegular.check
+                                : null,
+                            onTap: () => setState(() => _categoryId = c.id),
+                          ),
+                      ],
+                      child: TextButton.icon(
+                        key: _categoryButtonKey,
+                        onPressed: _openCategoryMenu,
+                        icon: const Icon(PhosphorIconsRegular.funnel, size: 15),
+                        label: Text(category?.name ?? 'All categories'),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: FinanceNetFlowLegend(
-                  flows: flows,
-                  selected: _selected,
-                  onSelect: _toggle,
+                  ],
                 ),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                height: _kExpandedChartHeight,
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: FinanceNetFlowChart(
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FinanceNetFlowLegend(
                     flows: flows,
                     selected: _selected,
-                    onDayTap: widget.onDayTap,
+                    onSelect: _toggle,
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Expanded(
-                child: FinanceNetFlowCalendar(
-                  transactions: transactions,
-                  where: where,
-                  series: _selected ?? NetFlowSeries.net,
-                  rangeStart: rangeStart,
-                  today: today,
-                  onDayTap: widget.onDayTap,
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: _kExpandedChartHeight,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    // Axis labels capped, as on Analytics (BUG-639): at 2.0
+                    // they were cut by the axes' room (BUG-655).
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.3,
+                      child: FinanceNetFlowChart(
+                        flows: flows,
+                        selected: _selected,
+                        onDayTap: widget.onDayTap,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+              ];
+              if (short) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    header,
+                    Expanded(
+                      child: VoyagerScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [...body, calendar],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  header,
+                  ...body,
+                  Expanded(child: calendar),
+                ],
+              );
+            },
           ),
         ),
       ),

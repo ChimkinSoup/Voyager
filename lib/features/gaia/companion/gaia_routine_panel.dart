@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
+import 'package:voyager/features/gaia/companion/gaia_controls.dart';
 import 'package:voyager/features/gaia/companion/gaia_orb_materials.dart';
 import 'package:voyager/features/gaia/companion/gaia_routines.dart';
+import 'package:voyager/features/gaia/companion/gaia_scroll_fade.dart';
 import 'package:voyager/features/gaia/companion/gaia_settings_panel.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
 import 'package:voyager/features/gaia/companion/settings/gaia_routines_tab.dart';
@@ -72,9 +74,11 @@ class GaiaRoutinePanel extends StatelessWidget {
                     style: GaiaType.label.copyWith(color: GaiaInk.faint),
                   ),
                 )
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
-                  children: _body(run, routine, waiting),
+              : GaiaScrollFade(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
+                    children: _body(run, routine, waiting),
+                  ),
                 ),
         ),
       ],
@@ -113,16 +117,8 @@ class GaiaRoutinePanel extends StatelessWidget {
         style: style(GaiaInk.dim),
       ),
       const SizedBox(height: 6),
-      ClipRRect(
-        borderRadius: BorderRadius.circular(2),
-        child: LinearProgressIndicator(
-          value: total == 0 ? 0 : done / total,
-          minHeight: 3,
-          backgroundColor: GaiaInk.hairline,
-          color: GaiaInk.muted,
-        ),
-      ),
-      const SizedBox(height: 6),
+      GaiaProgressBar(value: total == 0 ? 0 : done / total),
+      const SizedBox(height: 8),
       Text(
         '${gaiaCompactTokens(run.usage.counted)}'
         '${cap == null ? '' : ' of ${gaiaCompactTokens(cap)}'} tokens',
@@ -135,8 +131,8 @@ class GaiaRoutinePanel extends StatelessWidget {
       ],
       if (now != null) ...[
         const SizedBox(height: 12),
-        Text('Now', style: style(GaiaInk.muted)),
-        const SizedBox(height: 2),
+        const Text('Now', style: GaiaType.heading),
+        const SizedBox(height: 4),
         Text(now.label, style: style(GaiaInk.dim)),
         if (posting != null)
           Text(
@@ -149,8 +145,8 @@ class GaiaRoutinePanel extends StatelessWidget {
       ],
       if (next.isNotEmpty) ...[
         const SizedBox(height: 12),
-        Text('Next', style: style(GaiaInk.muted)),
-        const SizedBox(height: 2),
+        const Text('Next', style: GaiaType.heading),
+        const SizedBox(height: 4),
         for (final item in next)
           Text(
             item.label,
@@ -160,7 +156,7 @@ class GaiaRoutinePanel extends StatelessWidget {
       ],
       if (parked.isNotEmpty) ...[
         const SizedBox(height: 12),
-        Text('Parked', style: style(GaiaInk.muted)),
+        const Text('Parked', style: GaiaType.heading),
         for (final item in parked)
           GaiaParkedItem(
             key: ValueKey('${item.url} ${item.chatId}'),
@@ -218,19 +214,18 @@ class _HandoffState extends State<_Handoff> {
   Widget build(BuildContext context) {
     final runner = widget.controller.routineRunner;
     final asking = runner.handoff == null ? runner.itemChat : null;
+    const color = Color(0xFF000000 | kGaiaHandoffColor);
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(GaiaRadius.row),
-        border: Border.all(color: const Color(0xFF000000 | kGaiaHandoffColor)),
+        border: Border.all(color: color.withValues(alpha: 0.7)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Your turn',
-            style: GaiaType.row.copyWith(color: GaiaInk.bright),
-          ),
+          Text('Your turn', style: GaiaType.row.copyWith(color: color)),
           const SizedBox(height: 4),
           Text(
             widget.reason.isEmpty ? 'Gaia needs you.' : widget.reason,
@@ -266,22 +261,10 @@ class _HandoffState extends State<_Handoff> {
               runSpacing: 4,
               children: [
                 if (_notes.text.trim().isNotEmpty)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Checkbox(
-                        value: _toBank,
-                        visualDensity: VisualDensity.compact,
-                        onChanged: (on) =>
-                            setState(() => _toBank = on ?? false),
-                      ),
-                      Flexible(
-                        child: Text(
-                          'Save to answer bank',
-                          style: GaiaType.label.copyWith(color: GaiaInk.faint),
-                        ),
-                      ),
-                    ],
+                  GaiaTick(
+                    label: 'Save to answer bank',
+                    value: _toBank,
+                    onChanged: (on) => setState(() => _toBank = on),
                   ),
                 GaiaButton(
                   label: 'Resume',
@@ -374,8 +357,16 @@ class _GaiaParkedItemState extends State<GaiaParkedItem> {
     final item = widget.item;
     final chatId = item.chatId;
     final hasNote = _note.text.trim().isNotEmpty;
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
+    // Each its own tile, so one item's note and buttons don't run into
+    // the next's.
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: GaiaInk.hover,
+        borderRadius: BorderRadius.circular(GaiaRadius.row),
+        border: Border.all(color: GaiaInk.hairline),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -394,36 +385,28 @@ class _GaiaParkedItemState extends State<GaiaParkedItem> {
               item.reason!,
               style: GaiaType.label.copyWith(color: GaiaInk.faint),
             ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
           GaiaPanelField(
             controller: _note,
             hintText: 'Note: answer what it asked',
             minLines: 1,
             maxLines: 4,
           ),
+          const SizedBox(height: 6),
           // Wrapped, so a narrow panel puts the buttons under the box
-          // rather than overflowing (BUG-499).
+          // rather than overflowing (BUG-499). The answer bank tick shows
+          // once there's a note to save, as on the "Your turn" card.
           Wrap(
-            alignment: WrapAlignment.spaceBetween,
+            alignment: hasNote ? WrapAlignment.spaceBetween : WrapAlignment.end,
             crossAxisAlignment: WrapCrossAlignment.center,
             runSpacing: 4,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Checkbox(
-                    value: _toBank,
-                    visualDensity: VisualDensity.compact,
-                    onChanged: (on) => setState(() => _toBank = on ?? false),
-                  ),
-                  Flexible(
-                    child: Text(
-                      'Save to answer bank',
-                      style: GaiaType.label.copyWith(color: GaiaInk.faint),
-                    ),
-                  ),
-                ],
-              ),
+              if (hasNote)
+                GaiaTick(
+                  label: 'Save to answer bank',
+                  value: _toBank,
+                  onChanged: (on) => setState(() => _toBank = on),
+                ),
               Wrap(
                 spacing: 6,
                 runSpacing: 4,
@@ -585,4 +568,46 @@ class GaiaRunControls extends StatelessWidget {
       ],
     );
   }
+}
+
+/// A Gaia checkbox with its [label] beside it, which flips it too.
+class GaiaTick extends StatelessWidget {
+  const GaiaTick({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTap: () => onChanged(!value),
+    child: MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            GaiaCheckbox(value: value, onChanged: onChanged),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: GaiaType.label.copyWith(
+                  color: value ? GaiaInk.muted : GaiaInk.faint,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

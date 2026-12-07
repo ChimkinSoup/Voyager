@@ -10,6 +10,7 @@ import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/companion/gaia_app.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
 import 'package:voyager/features/gaia/companion/gaia_settings_panel.dart';
+import 'package:voyager/features/gaia/companion/gaia_spinner.dart';
 import 'package:voyager/features/gaia/companion/gaia_window.dart';
 import 'package:voyager/features/gaia/companion/settings/gaia_memories_tab.dart';
 import 'package:voyager/features/gaia/gaia_pipe.dart';
@@ -841,8 +842,9 @@ void main() {
     );
   });
 
-  testWidgets('Tidy memories weekly turned on is saved with this device',
-      (tester) async {
+  testWidgets('Tidy memories weekly turned on is saved with this device', (
+    tester,
+  ) async {
     final controller = await pump(
       tester,
       settings: GaiaSettings.initial().copyWith(tidyMemories: false),
@@ -1094,5 +1096,102 @@ void main() {
     main.notify('memories');
     await settle(tester);
     expect(sent('memories').length, before + 1);
+  });
+
+  testWidgets('Pinned and Remembered fold; at the bottom of a long '
+      'Remembered its heading is still in view, and folding it goes back up '
+      'to it', (tester) async {
+    final controller = await pump(tester);
+    memories = [
+      ...memories,
+      for (var i = 0; i < 60; i++) memory('k$i', 'Long list fact $i'),
+    ];
+    await open(tester, controller);
+    expect(inTab(find.text('I like green tea')), findsOneWidget);
+    await tester.tap(inTab(find.text('Pinned (1)')));
+    await tester.pump();
+    expect(inTab(find.text('I like green tea')), findsNothing);
+    await tester.tap(inTab(find.text('Pinned (1)')));
+    await tester.pump();
+    expect(inTab(find.text('I like green tea')), findsOneWidget);
+
+    final position = tester
+        .state<ScrollableState>(
+          inTab(
+            find.byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            ),
+          ),
+        )
+        .position;
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pump();
+    final heading = inTab(find.text('Remembered (63)')).hitTestable();
+    expect(heading, findsOneWidget);
+    final top = tester.getRect(find.byType(GaiaMemoriesTab)).top;
+    expect(tester.getTopLeft(heading).dy, lessThan(top + 60));
+    expect(inTab(find.text('Long list fact 0')), findsOneWidget);
+
+    await tester.tap(heading);
+    await tester.pump();
+    await tester.pump();
+    expect(inTab(find.text('Long list fact 0')), findsNothing);
+    expect(inTab(find.text('Pack sunscreen')), findsNothing);
+    expect(heading, findsOneWidget);
+    expect(inTab(find.text('Archived (1)')).hitTestable(), findsOneWidget);
+    await tester.tap(heading);
+    await tester.pump();
+    expect(inTab(find.text('Long list fact 59')), findsOneWidget);
+  });
+
+  testWidgets('a remembered memory with a topic offered has a dot on its '
+      'icon; Suggest topics shows a spinner while it asks', (tester) async {
+    final controller = await pump(
+      tester,
+      utility: GaiaUtility(
+        FakeUtilityRunner((job) => '{"topics": [], "new": null, "tags": []}'),
+      ),
+    );
+    memories = [
+      for (final m in memories)
+        m.id == 'm6'
+            ? m.copyWith(suggestedTopic: (name: 'Beach', parentId: null))
+            : m,
+    ];
+    await open(tester, controller);
+    Finder dot(String id) => find.descendant(
+      of: inTab(find.byKey(ValueKey(id))),
+      matching: find.byWidgetPredicate(
+        (w) =>
+            w is Container &&
+            w.decoration is BoxDecoration &&
+            (w.decoration! as BoxDecoration).shape == BoxShape.circle,
+      ),
+    );
+    expect(dot('m6'), findsOneWidget);
+    expect(dot('m3'), findsNothing);
+    expect(dot('m1'), findsNothing);
+
+    final asked = Completer<void>();
+    final answer = main.onRequest!;
+    main.onRequest = (method, params) async {
+      if (method == 'memoryTopics') await asked.future;
+      return answer(method, params);
+    };
+    await hover(tester, inTab(find.text('I prefer metric units')));
+    await tester.tap(inTab(find.byTooltip('Suggest topics')));
+    await tester.pump();
+    expect(inTab(find.text('Suggesting topics…')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: inTab(find.byKey(const ValueKey('m3'))),
+        matching: find.byType(GaiaSpinner),
+      ),
+      findsOneWidget,
+    );
+    asked.complete();
+    await settle(tester);
+    await settle(tester);
+    expect(inTab(find.text('Suggesting topics…')), findsNothing);
   });
 }

@@ -1277,7 +1277,7 @@ Where the code differs from the sections above, and why:
   chat: it's answered on its card in the item chat, not in the panel. Its wait isn't counted in the
   item's minutes. Ten minutes with no input park the item: "no answer in 10 minutes".
 - **The lit edge is the control border** (`gaia_control_border.cpp`), not a new aurora overlay.
-  While a handoff waits, its label is "Your turn: {reason} · {combo} to resume", in amber
+  While a handoff waits, its label is "Your turn: {reason} · {combo} to resume", in turquoise
   (`kGaiaHandoffColor`), and the panel's header takes the same colour.
 - **The side panel is the companion's own window** in a new mode, `GaiaMode.panel`: 340 px wide,
   docked to the right of the work area under the cursor, a topmost tool window, out of capture

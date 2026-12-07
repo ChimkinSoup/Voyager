@@ -1619,11 +1619,25 @@ class _SidebarState extends State<_Sidebar> {
   String? _anchor;
   var _shown = <String>[];
 
+  final _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.sidebar.revealChat = _reveal;
+  }
+
   @override
   void didUpdateWidget(_Sidebar old) {
     super.didUpdateWidget(old);
     // The tiles' taps go to the controller they were built with.
-    if (widget.controller != old.controller) _tiles.clear();
+    if (widget.controller != old.controller) {
+      _tiles.clear();
+      if (old.controller.sidebar.revealChat == _reveal) {
+        old.controller.sidebar.revealChat = null;
+      }
+      widget.controller.sidebar.revealChat = _reveal;
+    }
   }
 
   @override
@@ -1647,8 +1661,108 @@ class _SidebarState extends State<_Sidebar> {
     _rename.dispose();
     _renameFocus.dispose();
     _nestedScroll?.stopAutoScroll();
+    if (controller.sidebar.revealChat == _reveal) {
+      controller.sidebar.revealChat = null;
+    }
+    _scroll.dispose();
     super.dispose();
   }
+
+  /// [chatId]'s row scrolled to the middle of the list unless it's in view,
+  /// the project, fork fold or Archived hiding it opened first: a chat
+  /// opened from search.
+  void _reveal(String chatId) {
+    final controller = widget.controller;
+    if (!_shown.contains(chatId)) {
+      final sections = gaiaChatSections(
+        controller.chats,
+        controller.projects,
+        inView: controller.currentChatId,
+      );
+      final lists = <(List<GaiaForkGroup>, VoidCallback?)>[
+        (sections.pinned, null),
+        for (final section in sections.projects)
+          (
+            section.groups,
+            () => unawaited(
+              controller.sidebar.setProjectOpen(section.project.id, true),
+            ),
+          ),
+        (sections.chats, null),
+        (sections.archived, () => setState(() => _archivedOpen = true)),
+      ];
+      for (final (groups, open) in lists) {
+        final group = groups
+            .where(
+              (g) => g.chat.id == chatId || g.forks.any((f) => f.id == chatId),
+            )
+            .firstOrNull;
+        if (group == null) continue;
+        open?.call();
+        if (controller.sidebar.collapsed.contains(group.chat.id)) {
+          unawaited(controller.sidebar.setCollapsed(group.chat.id, false));
+        }
+        break;
+      }
+    }
+    _scrollTo(chatId, 4);
+  }
+
+  /// After this frame, [chatId]'s row scrolled to, as [_reveal] says. Only
+  /// the rows near the view are built: one that isn't is scrolled towards
+  /// from the nearest that is, by rows' height, and looked for again, up to
+  /// [tries] times.
+  void _scrollTo(String chatId, int tries) =>
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted || !_scroll.hasClients || tries == 0) return;
+        final position = _scroll.position;
+        Future<void> go(double to) {
+          to = to.clamp(position.minScrollExtent, position.maxScrollExtent);
+          if (MediaQuery.disableAnimationsOf(context)) {
+            _scroll.jumpTo(to);
+            return Future.value();
+          }
+          return _scroll.animateTo(
+            to,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOutCubic,
+          );
+        }
+
+        RenderBox? row(String id) => switch (_rowKeys['chat $id']
+            ?.currentContext
+            ?.findRenderObject()) {
+          final RenderBox box when box.attached => box,
+          _ => null,
+        };
+        if (row(chatId) case final box?) {
+          final viewport = RenderAbstractViewport.of(box);
+          // The offsets that put it at the top, and at the bottom.
+          final top = viewport.getOffsetToReveal(box, 0).offset;
+          final bottom = viewport.getOffsetToReveal(box, 1).offset;
+          if (position.pixels >= bottom && position.pixels <= top) return;
+          await go((top + bottom) / 2);
+          return;
+        }
+        final at = _shown.indexOf(chatId);
+        if (at < 0) return;
+        int? near;
+        RenderBox? nearBox;
+        for (final (i, id) in _shown.indexed) {
+          if (near != null && (i - at).abs() >= (near - at).abs()) continue;
+          if (row(id) case final box?) {
+            near = i;
+            nearBox = box;
+          }
+        }
+        if (near == null || nearBox == null) return;
+        final from = RenderAbstractViewport.of(
+          nearBox,
+        ).getOffsetToReveal(nearBox, 0.5).offset;
+        // A chat's row is 36 high, and 2 apart.
+        await go(from + (at - near) * 38);
+        if (mounted) _scrollTo(chatId, tries - 1);
+      });
 
   /// Renames chat or [project] [id], from [name], in its row.
   void _startRename(String id, String name, {bool project = false}) {
@@ -2610,6 +2724,7 @@ class _SidebarState extends State<_Sidebar> {
             ).copyWith(scrollbars: false),
             child: GaiaScrollFade(
               child: CustomScrollView(
+                controller: _scroll,
                 slivers: [
                   SliverPadding(
                     padding: const EdgeInsets.symmetric(
@@ -3317,20 +3432,25 @@ class _MessagesState extends State<_Messages>
     super.didUpdateWidget(old);
     _place();
     final revealed = _takeReveal();
+    final chatId = widget.messages.firstOrNull?.chatId;
+    final sameChat = chatId == _chatId;
+    _chatId = chatId;
     // The user's latest message new while a reply's claimed here: just sent
     // from this window, so it gathers in. Its reply may already be in after
     // it. The controller adds to the list it gave last time, so it's told
-    // apart by [_seen].
+    // apart by [_seen]. Sent in the chat in view, or as a new chat's first
+    // prompt: not one switched to, which a list built afresh since leaving
+    // it hasn't seen.
     final question = widget.messages
         .where((message) => message.role == GaiaMessageRole.user)
         .lastOrNull;
     final sent =
-        question != null && widget.running && !_seen.contains(question.id);
+        question != null &&
+        widget.running &&
+        !_seen.contains(question.id) &&
+        (sameChat || widget.controller.justSent);
     if (sent) _appearing.add(question.id);
     _seen.addAll(widget.messages.map((message) => message.id));
-    final chatId = widget.messages.firstOrNull?.chatId;
-    final sameChat = chatId == _chatId;
-    _chatId = chatId;
     // A reveal places the new chat itself, unentered; the last chat's
     // restore, and its entrance, are off.
     if (!sameChat && revealed) {
@@ -5198,6 +5318,7 @@ class _MessageView extends StatelessWidget {
                       builder: (context, _) => GaiaActivityChip(
                         label: gaiaActivityLabel(part.tools),
                         part: part,
+                        subagents: controller.subagentsIn(message.id, index),
                         hasResult: (id) =>
                             controller.hasToolResult(message.chatId, id),
                         result: (id) =>
@@ -5235,7 +5356,8 @@ class _MessageView extends StatelessWidget {
                         ? controller.proposalFields(part)
                         : null,
                     sendKey: '${_sendCombo(controller)}',
-                    onPick: (index) => controller.pickCardOption(part, index),
+                    onPick: (index) => _clickOption(controller, part, index),
+                    onAnswer: () => _answerQuestion(controller, part),
                     onAllow: part.kind == GaiaCardKind.proposal
                         ? () => controller.acceptProposal(part)
                         : () => controller.allowCard(part),
@@ -7176,6 +7298,12 @@ class _ComposerState extends State<_Composer> {
         card != null && card.options.isNotEmpty && _text.text.isEmpty
         ? _digits.length
         : 0;
+    // Plain Enter answers a question with its picks, while there's nothing
+    // typed for it to break the line of.
+    final enterAnswers =
+        card != null &&
+        controller.cardPicks(card.id).isNotEmpty &&
+        _text.text.isEmpty;
     final composer = LayoutBuilder(
       builder: (context, constraints) {
         // A little wider than the messages' column, as in Claude's apps.
@@ -7201,6 +7329,12 @@ class _ComposerState extends State<_Composer> {
               for (var i = 0; i < pickable; i++)
                 SingleActivator(_digits[i]): () =>
                     controller.pickCardOption(card!, i),
+              if (enterAnswers) ...{
+                const SingleActivator(LogicalKeyboardKey.enter): () =>
+                    _answerQuestion(controller, card),
+                const SingleActivator(LogicalKeyboardKey.numpadEnter): () =>
+                    _answerQuestion(controller, card),
+              },
             },
             // The side questions while open (GAIA_BTW_HLD.md §8.1), floating
             // over the chat on the field's top edge, as wide as it. Under
@@ -8565,10 +8699,7 @@ Future<bool> _submitCard(GaiaController controller) async {
   final text = draft.text;
   switch (card.kind) {
     case GaiaCardKind.question:
-      if (await controller.answerCard(card, text: text)) {
-        draft.clear();
-        controller.history.add(text);
-      }
+      await _answerQuestion(controller, card);
     case GaiaCardKind.permission:
       if (text.trim().isEmpty) {
         controller.allowCard(card);
@@ -8595,6 +8726,35 @@ Future<bool> _submitCard(GaiaController controller) async {
       }
   }
   return true;
+}
+
+/// Answers question [card] with its picks and the draft, which it takes.
+Future<void> _answerQuestion(
+  GaiaController controller,
+  GaiaCardPart card,
+) async {
+  final draft = controller.draft;
+  final text = draft.text;
+  if (await controller.answerCard(card, text: text)) {
+    draft.clear();
+    controller.history.add(text);
+  }
+}
+
+/// A question's option clicked: a multi-select card's is picked or
+/// unpicked, and a single-select card's answers it at once, with the draft.
+/// Its digit only picks it, a typo being easier than a misclick.
+void _clickOption(GaiaController controller, GaiaCardPart card, int index) {
+  if (card.multiSelect) {
+    controller.pickCardOption(card, index);
+    return;
+  }
+  // Picked already, by its digit or an answer turned away mid-reply: not
+  // unpicked, but answered.
+  if (!controller.cardPicks(card.id).contains(index)) {
+    controller.pickCardOption(card, index);
+  }
+  unawaited(_answerQuestion(controller, card));
 }
 
 /// The composer's keys for an open card, wherever in the window the focus

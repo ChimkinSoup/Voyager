@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/widgets/context_menu.dart';
@@ -69,6 +70,9 @@ class BudgetPanel extends ConsumerWidget {
               GlassButton(
                 icon: const Icon(PhosphorIconsRegular.plus, size: 16),
                 dense: true,
+                // A fingertip's 48 on a phone (BUG-656).
+                width: isAndroid ? 48 : null,
+                height: isAndroid ? 48 : null,
                 tooltip: 'Add budget',
                 onPressed: () => showBudgetModal(context, ref),
               ),
@@ -219,10 +223,16 @@ class _BudgetRow extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    '${formatCents(spentCents)} / ${formatCents(budget.limitCents)}',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
+                  // Flexible, so at large text the amounts wrap instead of
+                  // taking the whole row and leaving the tag chip blank
+                  // (BUG-655).
+                  Flexible(
+                    child: Text(
+                      '${formatCents(spentCents)} / ${formatCents(budget.limitCents)}',
+                      textAlign: TextAlign.end,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ],

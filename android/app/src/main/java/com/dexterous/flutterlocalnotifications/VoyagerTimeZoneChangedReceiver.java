@@ -19,7 +19,8 @@ import org.json.JSONObject;
  * alarm. On a timezone change this renames that zone to the new one and has
  * the plugin set every alarm again, so a 9 AM reminder still fires at 9 AM —
  * what the app itself computes the next time it runs. Instants (timed to-dos
- * and events, snooze ends) are scheduled in UTC and left alone (BUG-469).
+ * and events, snooze ends) are scheduled in UTC, named "Etc/Universal", and
+ * left alone (BUG-469).
  *
  * <p>In the plugin's package only because {@code rescheduleNotifications} (what
  * its boot receiver calls) is package-private. The cache it edits is the
@@ -42,10 +43,10 @@ public class VoyagerTimeZoneChangedReceiver extends BroadcastReceiver {
       JSONArray notifications = new JSONArray(json);
       for (int i = 0; i < notifications.length(); i++) {
         JSONObject notification = notifications.getJSONObject(i);
-        // Instants, scheduled in UTC, stay put: "Etc/UTC" is the name of the
-        // Dart timezone package's tz.UTC.
+        // Instants stay put: UTC by a name no device gives as its own zone,
+        // as one set to UTC gives "Etc/UTC" for its wall-clock alerts.
         String scheduledZone = notification.optString("timeZoneName", "");
-        if (scheduledZone.isEmpty() || scheduledZone.equals("Etc/UTC")) continue;
+        if (scheduledZone.isEmpty() || scheduledZone.equals("Etc/Universal")) continue;
         notification.put("timeZoneName", zone);
       }
       preferences.edit().putString(SCHEDULED_NOTIFICATIONS, notifications.toString()).commit();

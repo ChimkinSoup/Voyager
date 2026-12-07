@@ -830,8 +830,13 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
         'topicId': from.id,
         'intoId': into.id,
       });
-      return () =>
-          _controller.revertMemories(memories: memories, topics: topics);
+      // Only the one merged away comes out of the trash: one deleted since
+      // stays deleted.
+      return () => _controller.revertMemories(
+        memories: memories,
+        topics: topics,
+        trashed: {from.id},
+      );
     });
   }
 
@@ -1835,11 +1840,13 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
             ),
         if (memory.suggestedTopic case final suggested?) ...[
           GaiaTopicChip(
-            label: 'New topic: ${gaiaSuggestedTopicLabel(suggested, tree)}',
+            label: gaiaSuggestedTopicLabel(suggested, tree),
             style: label,
             background: background,
             checked: false,
-            tooltip: 'Make this topic and file it there',
+            tooltip: gaiaSuggestedTopicLabel(suggested, tree).startsWith('Move')
+                ? 'File it there'
+                : 'Make this topic and file it there',
             onTap: () => write('acceptSuggestedTopic'),
           ),
           GaiaTopicChip(
@@ -1936,7 +1943,7 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
             ),
         if (placement.suggested case final offer?)
           GaiaTopicChip(
-            label: 'New topic: ${gaiaSuggestedTopicLabel(offer, tree)}',
+            label: gaiaSuggestedTopicLabel(offer, tree),
             style: label,
             background: background,
             tooltip: "Don't make it",

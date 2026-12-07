@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:voyager/core/theme/app_fonts.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
+import 'package:voyager/features/gaia/adapters/gaia_agent_runner.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_markdown.dart';
 import 'package:voyager/features/gaia/companion/gaia_orb_materials.dart';
@@ -23,17 +24,22 @@ import 'package:voyager/features/gaia/tools/gaia_mcp.dart';
 ///
 /// A call whose result this device kept ([hasResult]) shows what the tool
 /// answered beneath it, as [result] reads it.
+///
+/// While [subagents] are running from its `Agent` calls, each has a line
+/// under the label: what it was asked to do, then its latest tool call.
 class GaiaActivityChip extends StatefulWidget {
   const GaiaActivityChip({
     super.key,
     required this.label,
     required this.part,
+    this.subagents = const [],
     this.hasResult,
     this.result,
   });
 
   final String label;
   final GaiaActivityPart part;
+  final List<GaiaSubagentStatus> subagents;
   final bool Function(String callId)? hasResult;
   final Future<GaiaToolResult?> Function(String callId)? result;
 
@@ -87,7 +93,18 @@ class _GaiaActivityChipState extends State<GaiaActivityChip> {
           ),
       ],
     );
-    if (!expandable) return row;
+    final live = [
+      for (final subagent in widget.subagents)
+        _SubagentLine(subagent: subagent, style: style),
+    ];
+    if (!expandable) {
+      if (live.isEmpty) return row;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [row, ...live],
+      );
+    }
     final scheme = theme.colorScheme;
     final nameStyle = theme.textTheme.labelSmall?.copyWith(
       color: muted,
@@ -112,6 +129,7 @@ class _GaiaActivityChipState extends State<GaiaActivityChip> {
             child: Semantics(button: true, expanded: _open, child: row),
           ),
         ),
+        ...live,
         // A framed panel in neutral colours, not the reply's prose: the
         // calls as a log, each with its kind's icon and its input as code.
         if (_open)
@@ -297,6 +315,55 @@ class _GaiaRecallChipState extends State<GaiaRecallChip> {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// A running subagent under its chip's label, indented past the chip's
+/// icon: "Find the release notes  ·  WebFetch https://…" on one line, its
+/// tool's icon first, or "starting…" before its first call.
+class _SubagentLine extends StatelessWidget {
+  const _SubagentLine({required this.subagent, required this.style});
+
+  final GaiaSubagentStatus subagent;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    final (:task, :tool, :detail) = subagent;
+    return Padding(
+      padding: const EdgeInsets.only(left: 18, top: 3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(_iconOf(tool ?? 'Agent'), size: 12, color: style?.color),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: task ?? 'Subagent',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const TextSpan(text: '  ·  '),
+                  TextSpan(
+                    text: tool == null
+                        ? 'starting…'
+                        : [
+                            tool,
+                            ?detail?.replaceAll(RegExp(r'\s+'), ' '),
+                          ].join(' '),
+                  ),
+                ],
+              ),
+              style: style,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

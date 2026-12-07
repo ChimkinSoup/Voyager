@@ -154,6 +154,10 @@ class _AnalyticsPageState extends ConsumerState<AnalyticsPage> {
           ? ref.watch(workoutDaysProvider.settled)
           : null,
       Theme.of(context),
+      // The day too: a page kept past midnight otherwise stayed on yesterday,
+      // and its last square edited yesterday's value (BUG-636).
+      ref.watch(todayProvider(0)),
+      ref.watch(journalTodayProvider),
     );
     final page = _page;
     if (page != null && (!inSight || inputs == _builtFrom)) return page;
@@ -249,7 +253,13 @@ class _AnalyticsPageState extends ConsumerState<AnalyticsPage> {
                       gridTrackers,
                       // The day too: the rows reckon "today" as they build,
                       // so a grid kept past midnight still ends on yesterday.
-                      builtFrom: (trackers, showDefaultsInGrid, accent, today),
+                      builtFrom: (
+                        trackers,
+                        showDefaultsInGrid,
+                        accent,
+                        today,
+                        todayDay,
+                      ),
                       analytics: analytics,
                     ),
                 ],
@@ -363,90 +373,133 @@ class _MacroStatsRow extends StatelessWidget {
     // give the icon's room to the value.
     return LayoutBuilder(
       builder: (context, constraints) {
-        final chipWidth =
-            (constraints.maxWidth - 10 * (chipCount - 1)) / chipCount;
-        final showIcon = chipWidth >= _minChipWidthWithIcon;
-        return IntrinsicHeight(
-          child: Row(
-            children: [
-              _StatChip(
-                label: 'Entries',
-                value: compactNumberLabel(totalEntries),
-                icon: PhosphorIconsRegular.notebook,
-                accent: accent,
-                showIcon: showIcon,
-                onTap: () => _showStatisticDetail(
-                  context: context,
-                  tracker: entriesTracker,
-                  analytics: analytics,
-                ),
-              ),
-              const SizedBox(width: 10),
-              _StatChip(
-                label: 'Words',
-                value: compactNumberLabel(totalWords),
-                icon: PhosphorIconsRegular.textAa,
-                accent: accent,
-                showIcon: showIcon,
-                onTap: () => _showStatisticDetail(
-                  context: context,
-                  tracker: wordCountTracker,
-                  analytics: analytics,
-                ),
-              ),
-              const SizedBox(width: 10),
-              _StatChip(
-                label: 'Best Streak',
-                value:
-                    '${compactNumberLabel(longestStreak)} '
-                    '${longestStreak == 1 ? 'day' : 'days'}',
-                icon: PhosphorIconsRegular.flame,
-                accent: accent,
-                showIcon: showIcon,
-                onTap: () => _showStatisticDetail(
-                  context: context,
-                  tracker: streakTracker,
-                  analytics: analytics,
-                ),
-              ),
-              const SizedBox(width: 10),
-              _TasksChip(showIcon: showIcon),
-              if (dreamLoggedTracker != null) ...[
-                const SizedBox(width: 10),
-                _StatChip(
-                  label: 'Dream Today',
-                  value: dreamLoggedToday ? 'Yes' : 'No',
-                  icon: PhosphorIconsRegular.moonStars,
-                  accent: accent,
-                  showIcon: showIcon,
-                  onTap: () => _showStatisticDetail(
-                    context: context,
-                    tracker: dreamLoggedTracker!,
-                    analytics: analytics,
-                  ),
-                ),
-              ],
-              if (workedOutTracker != null) ...[
-                const SizedBox(width: 10),
-                _StatChip(
-                  label: 'Workout Today',
-                  value: workedOutToday ? 'Yes' : 'No',
-                  icon: PhosphorIconsRegular.barbell,
-                  accent: accent,
-                  showIcon: showIcon,
-                  onTap: () => _showStatisticDetail(
-                    context: context,
-                    tracker: workedOutTracker!,
-                    analytics: analytics,
-                  ),
-                ),
-              ],
-            ],
+        // Fewer chips a row when a label's longest word wouldn't fit one, as
+        // with large text on a phone: it broke mid-word, "Entri/es" (BUG-639).
+        final labelStyle = Theme.of(context).textTheme.labelSmall;
+        final scaler = MediaQuery.textScalerOf(context);
+        var widestWord = 0.0;
+        for (final word in _chipLabelWords) {
+          final painter = TextPainter(
+            text: TextSpan(text: word, style: labelStyle),
+            textScaler: scaler,
+            textDirection: Directionality.of(context),
+          )..layout();
+          widestWord = math.max(widestWord, painter.width);
+          painter.dispose();
+        }
+        double widthFor(int perRow) =>
+            (constraints.maxWidth - 10 * (perRow - 1)) / perRow;
+        var perRow = chipCount;
+        while (perRow > 1 && widthFor(perRow) - 30 < widestWord) {
+          perRow--;
+        }
+        final chipWidth = widthFor(perRow);
+        final showIcon =
+            perRow == chipCount && chipWidth >= _minChipWidthWithIcon;
+        final chips = <Widget>[
+          _StatChip(
+            label: 'Entries',
+            value: compactNumberLabel(totalEntries),
+            icon: PhosphorIconsRegular.notebook,
+            accent: accent,
+            showIcon: showIcon,
+            onTap: () => _showStatisticDetail(
+              context: context,
+              tracker: entriesTracker,
+              analytics: analytics,
+            ),
           ),
+          _StatChip(
+            label: 'Words',
+            value: compactNumberLabel(totalWords),
+            icon: PhosphorIconsRegular.textAa,
+            accent: accent,
+            showIcon: showIcon,
+            onTap: () => _showStatisticDetail(
+              context: context,
+              tracker: wordCountTracker,
+              analytics: analytics,
+            ),
+          ),
+          _StatChip(
+            label: 'Best Streak',
+            value:
+                '${compactNumberLabel(longestStreak)} '
+                '${longestStreak == 1 ? 'day' : 'days'}',
+            icon: PhosphorIconsRegular.flame,
+            accent: accent,
+            showIcon: showIcon,
+            onTap: () => _showStatisticDetail(
+              context: context,
+              tracker: streakTracker,
+              analytics: analytics,
+            ),
+          ),
+          _TasksChip(showIcon: showIcon),
+          if (dreamLoggedTracker != null)
+            _StatChip(
+              label: 'Dream Today',
+              value: dreamLoggedToday ? 'Yes' : 'No',
+              icon: PhosphorIconsRegular.moonStars,
+              accent: accent,
+              showIcon: showIcon,
+              onTap: () => _showStatisticDetail(
+                context: context,
+                tracker: dreamLoggedTracker!,
+                analytics: analytics,
+              ),
+            ),
+          if (workedOutTracker != null)
+            _StatChip(
+              label: 'Workout Today',
+              value: workedOutToday ? 'Yes' : 'No',
+              icon: PhosphorIconsRegular.barbell,
+              accent: accent,
+              showIcon: showIcon,
+              onTap: () => _showStatisticDetail(
+                context: context,
+                tracker: workedOutTracker!,
+                analytics: analytics,
+              ),
+            ),
+        ];
+        return Column(
+          children: [
+            for (var start = 0; start < chips.length; start += perRow) ...[
+              if (start > 0) const SizedBox(height: 10),
+              IntrinsicHeight(
+                child: Row(
+                  children: [
+                    for (var i = start; i < start + perRow; i++) ...[
+                      if (i > start) const SizedBox(width: 10),
+                      // An empty slot keeps the last row's chips as wide as
+                      // the others.
+                      if (i < chips.length)
+                        chips[i]
+                      else
+                        const Expanded(child: SizedBox()),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ],
         );
       },
     );
   }
+
+  /// Every word of every chip label, for the fit check above.
+  static const _chipLabelWords = [
+    'Entries',
+    'Words',
+    'Best',
+    'Streak',
+    'Tasks',
+    'Dream',
+    'Today',
+    'Workout',
+  ];
 }
 
 /// Open to-do tasks, opening a popup with the completed count too.
@@ -2207,20 +2260,15 @@ class _HeatmapRow extends ConsumerWidget {
                             builder: (ctx) {
                               final period = shown[i];
                               final showLabel = (shown.length - 1 - i) % 5 == 0;
-                              return Padding(
+                              // The whole cell, gaps and date included, is
+                              // the square's tap target (BUG-635). Not for a
+                              // read-only row, whose gaps stay the tile's.
+                              Widget cell(Widget square) => Padding(
                                 padding: const EdgeInsets.only(right: gap),
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    _HeatmapSquare(
-                                      tracker: tracker,
-                                      valuesByDay: valuesByDay,
-                                      hasSingleIntValue: hasSingleIntValue,
-                                      periodDate: period,
-                                      maxInPeriod: max,
-                                      analytics: analytics,
-                                      size: squareSize,
-                                    ),
+                                    square,
                                     const SizedBox(height: 4),
                                     // Under the square, not on it: inert, and
                                     // so kept out of the pointer's way for the
@@ -2247,6 +2295,15 @@ class _HeatmapRow extends ConsumerWidget {
                                                     period,
                                                     tracker.cadence,
                                                   ),
+                                                  // Capped: with large text
+                                                  // the dates ran into each
+                                                  // other (BUG-639).
+                                                  textScaler:
+                                                      MediaQuery.textScalerOf(
+                                                        ctx,
+                                                      ).clamp(
+                                                        maxScaleFactor: 1.3,
+                                                      ),
                                                   style: theme
                                                       .textTheme
                                                       .labelSmall
@@ -2270,6 +2327,17 @@ class _HeatmapRow extends ConsumerWidget {
                                   ],
                                 ),
                               );
+                              final square = _HeatmapSquare(
+                                tracker: tracker,
+                                valuesByDay: valuesByDay,
+                                hasSingleIntValue: hasSingleIntValue,
+                                periodDate: period,
+                                maxInPeriod: max,
+                                analytics: analytics,
+                                size: squareSize,
+                                cell: tracker.isDefault ? null : cell,
+                              );
+                              return tracker.isDefault ? cell(square) : square;
                             },
                           ),
                       ],
@@ -3275,6 +3343,7 @@ Widget _hoverTooltip({
   required VoidCallback onSaved,
   required Widget child,
   Color? valueColor,
+  Widget Function(Widget square)? cell,
 }) {
   final valueLabel = _hoverValueLabel(
     tracker: tracker,
@@ -3290,6 +3359,7 @@ Widget _hoverTooltip({
     initialValue: value,
     onSaved: onSaved,
     readOnly: tracker.isDefault,
+    cell: cell,
     child: child,
   );
 }
@@ -3312,6 +3382,7 @@ class _HoverEditPopover extends ConsumerStatefulWidget {
     required this.initialValue,
     required this.onSaved,
     this.readOnly = false,
+    this.cell,
     required this.child,
   });
 
@@ -3327,6 +3398,12 @@ class _HoverEditPopover extends ConsumerStatefulWidget {
   /// value can't be edited). Used by virtual default trackers.
   final bool readOnly;
   final Widget child;
+
+  /// Builds the square's whole cell around it — its share of the gaps and
+  /// the date under it — so a tap anywhere in the cell edits it. A square a
+  /// few dp across was too small a target for a finger (BUG-635). The hover
+  /// bubble still anchors to the square itself.
+  final Widget Function(Widget square)? cell;
 
   @override
   ConsumerState<_HoverEditPopover> createState() => _HoverEditPopoverState();
@@ -3553,6 +3630,24 @@ class _HoverEditPopoverState extends ConsumerState<_HoverEditPopover> {
     ref.listen(_heatmapDraggingProvider, (_, dragging) {
       if (dragging) _hide();
     });
+    final cell = widget.cell;
+    if (cell != null) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _handleTap,
+        child: cell(
+          CompositedTransformTarget(
+            link: _link,
+            child: MouseRegion(
+              key: _key,
+              onEnter: (_) => _show(),
+              onExit: (_) => _hide(),
+              child: widget.child,
+            ),
+          ),
+        ),
+      );
+    }
     return CompositedTransformTarget(
       link: _link,
       child: MouseRegion(
@@ -3877,6 +3972,19 @@ class _MorphPopoverState extends ConsumerState<_MorphPopover>
     final theme = Theme.of(context);
     final accent = paletteColor(widget.tracker.colorValue, context);
     final cardRect = _cardRect ?? widget.anchorRect;
+    // Raised clear of the keyboard, which the field's autofocus brings up:
+    // a square low on the page opened its editor behind it (BUG-640).
+    final media = MediaQuery.of(context);
+    final room = media.size.height - media.viewInsets.bottom - 8;
+    final lift = _cardRect == null
+        ? 0.0
+        : math.max(
+            0.0,
+            math.min(
+              cardRect.bottom - room,
+              cardRect.top - media.padding.top - 8,
+            ),
+          );
 
     return Stack(
       children: [
@@ -3888,126 +3996,147 @@ class _MorphPopoverState extends ConsumerState<_MorphPopover>
             child: const SizedBox.expand(),
           ),
         ),
-        // The frame: the one shape that actually moves and resizes from
-        // the tooltip's rect to the card's rect, every frame — this is
-        // what makes it read as a single popup morphing, not two
-        // separate popups shrinking/growing independently.
-        AnimatedBuilder(
-          animation: _morphController,
-          builder: (context, _) {
-            final t = Curves.easeInOutCubic.transform(_morphController.value);
-            final rect = Rect.lerp(widget.anchorRect, cardRect, t)!;
-            return Positioned.fromRect(
-              rect: rect,
-              // The blurred/spread box shadows below are re-rasterized every
-              // tick since their radii are animating — isolating them in
-              // their own compositing layer keeps that repaint from also
-              // repainting the sibling tooltip/editor/date layers in this
-              // Stack, which don't otherwise share a layer with this one.
-              child: RepaintBoundary(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Color.lerp(
-                      // Must be the very fill the hover bubble draws with —
-                      // this frame starts life sitting exactly on top of it.
-                      _tooltipBubbleColor(context),
-                      theme.colorScheme.surface,
-                      t,
-                    ),
-                    borderRadius: BorderRadius.lerp(
-                      BorderRadius.circular(8),
-                      BorderRadius.circular(12),
-                      t,
-                    ),
-                    border: Border.lerp(
-                      Border.all(color: VoyagerColors.of(context).hairline),
-                      Border.all(color: accent, width: 3),
-                      t,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: VoyagerColors.of(context).shadow.withValues(
-                          alpha:
-                              VoyagerColors.of(context).strongShadowAlpha * t,
+        Positioned.fill(
+          child: Transform.translate(
+            offset: Offset(0, -lift),
+            child: Stack(
+              children: [
+                // The frame: the one shape that actually moves and resizes from
+                // the tooltip's rect to the card's rect, every frame — this is
+                // what makes it read as a single popup morphing, not two
+                // separate popups shrinking/growing independently.
+                AnimatedBuilder(
+                  animation: _morphController,
+                  builder: (context, _) {
+                    final t = Curves.easeInOutCubic.transform(
+                      _morphController.value,
+                    );
+                    final rect = Rect.lerp(widget.anchorRect, cardRect, t)!;
+                    return Positioned.fromRect(
+                      rect: rect,
+                      // The blurred/spread box shadows below are re-rasterized every
+                      // tick since their radii are animating — isolating them in
+                      // their own compositing layer keeps that repaint from also
+                      // repainting the sibling tooltip/editor/date layers in this
+                      // Stack, which don't otherwise share a layer with this one.
+                      child: RepaintBoundary(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Color.lerp(
+                              // Must be the very fill the hover bubble draws with —
+                              // this frame starts life sitting exactly on top of it.
+                              _tooltipBubbleColor(context),
+                              theme.colorScheme.surface,
+                              t,
+                            ),
+                            borderRadius: BorderRadius.lerp(
+                              BorderRadius.circular(8),
+                              BorderRadius.circular(12),
+                              t,
+                            ),
+                            border: Border.lerp(
+                              Border.all(
+                                color: VoyagerColors.of(context).hairline,
+                              ),
+                              Border.all(color: accent, width: 3),
+                              t,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: VoyagerColors.of(context).shadow
+                                    .withValues(
+                                      alpha:
+                                          VoyagerColors.of(
+                                            context,
+                                          ).strongShadowAlpha *
+                                          t,
+                                    ),
+                                blurRadius:
+                                    10 *
+                                    t *
+                                    VoyagerColors.of(context).shadowBlurScale,
+                                offset: Offset(0, 4 * t),
+                              ),
+                            ],
+                          ),
                         ),
-                        blurRadius:
-                            10 * t * VoyagerColors.of(context).shadowBlurScale,
-                        offset: Offset(0, 4 * t),
                       ),
-                    ],
+                    );
+                  },
+                ),
+                // Tooltip content — pinned at the tooltip's own rect, fades out
+                // early in the morph.
+                Positioned(
+                  left: widget.anchorRect.left,
+                  top: widget.anchorRect.top,
+                  child: IgnorePointer(
+                    child: FadeTransition(
+                      opacity: Tween<double>(begin: 1, end: 0).animate(
+                        CurvedAnimation(
+                          parent: _morphController,
+                          curve: const Interval(0.0, 0.3),
+                        ),
+                      ),
+                      child: _buildTooltipBubble(theme),
+                    ),
                   ),
                 ),
-              ),
-            );
-          },
-        ),
-        // Tooltip content — pinned at the tooltip's own rect, fades out
-        // early in the morph.
-        Positioned(
-          left: widget.anchorRect.left,
-          top: widget.anchorRect.top,
-          child: IgnorePointer(
-            child: FadeTransition(
-              opacity: Tween<double>(begin: 1, end: 0).animate(
-                CurvedAnimation(
-                  parent: _morphController,
-                  curve: const Interval(0.0, 0.3),
+                // Editor content — pinned at the card's resting position. Stays
+                // fully hidden until the frame has completely finished expanding,
+                // then fades in via the same controller/timing as the Save/Delete/
+                // Cancel row — otherwise its fixed, full size content would appear
+                // partway through the expand and overflow the still-growing frame.
+                Positioned(
+                  left: cardRect.left,
+                  top: cardRect.top,
+                  child: FadeTransition(
+                    opacity: _controlsController,
+                    child: _buildEditorContent(theme, accent),
+                  ),
                 ),
-              ),
-              child: _buildTooltipBubble(theme),
+                // The date text — the one piece of content that's continuously
+                // visible throughout: instead of fading out of the tooltip and
+                // back in on the editor, it slides from its measured resting spot
+                // in the tooltip to its measured resting spot in the editor, in
+                // lockstep with the frame's own morph.
+                // Renders as soon as [_tooltipDateRect] is known (seeded
+                // synchronously from [widget.anchorDateRect], so that's frame one)
+                // rather than waiting on [_editorDateRect] too — the morph hasn't
+                // started at that point anyway (t is still 0), so lerping toward
+                // the tooltip's own rect as a placeholder end target is a no-op
+                // until [_measure] fills in the real editor-side rect.
+                if (_tooltipDateRect != null)
+                  AnimatedBuilder(
+                    animation: _morphController,
+                    builder: (context, _) {
+                      final t = Curves.easeInOutCubic.transform(
+                        _morphController.value,
+                      );
+                      final origin = Offset.lerp(
+                        _tooltipDateRect!.topLeft,
+                        (_editorDateRect ?? _tooltipDateRect!).topLeft,
+                        t,
+                      )!;
+                      return Positioned(
+                        left: origin.dx,
+                        top: origin.dy,
+                        child: IgnorePointer(
+                          child: Text(
+                            widget.periodLabel,
+                            style: TextStyle.lerp(
+                              _tooltipDateStyle(theme),
+                              _editorDateStyle(theme),
+                              t,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+              ],
             ),
           ),
         ),
-        // Editor content — pinned at the card's resting position. Stays
-        // fully hidden until the frame has completely finished expanding,
-        // then fades in via the same controller/timing as the Save/Delete/
-        // Cancel row — otherwise its fixed, full size content would appear
-        // partway through the expand and overflow the still-growing frame.
-        Positioned(
-          left: cardRect.left,
-          top: cardRect.top,
-          child: FadeTransition(
-            opacity: _controlsController,
-            child: _buildEditorContent(theme, accent),
-          ),
-        ),
-        // The date text — the one piece of content that's continuously
-        // visible throughout: instead of fading out of the tooltip and
-        // back in on the editor, it slides from its measured resting spot
-        // in the tooltip to its measured resting spot in the editor, in
-        // lockstep with the frame's own morph.
-        // Renders as soon as [_tooltipDateRect] is known (seeded
-        // synchronously from [widget.anchorDateRect], so that's frame one)
-        // rather than waiting on [_editorDateRect] too — the morph hasn't
-        // started at that point anyway (t is still 0), so lerping toward
-        // the tooltip's own rect as a placeholder end target is a no-op
-        // until [_measure] fills in the real editor-side rect.
-        if (_tooltipDateRect != null)
-          AnimatedBuilder(
-            animation: _morphController,
-            builder: (context, _) {
-              final t = Curves.easeInOutCubic.transform(_morphController.value);
-              final origin = Offset.lerp(
-                _tooltipDateRect!.topLeft,
-                (_editorDateRect ?? _tooltipDateRect!).topLeft,
-                t,
-              )!;
-              return Positioned(
-                left: origin.dx,
-                top: origin.dy,
-                child: IgnorePointer(
-                  child: Text(
-                    widget.periodLabel,
-                    style: TextStyle.lerp(
-                      _tooltipDateStyle(theme),
-                      _editorDateStyle(theme),
-                      t,
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
       ],
     );
   }
@@ -4429,9 +4558,13 @@ class _HeatmapSquare extends ConsumerStatefulWidget {
     required this.maxInPeriod,
     required this.analytics,
     required this.size,
+    this.cell,
   });
 
   final StatisticTracker tracker;
+
+  /// See [_HoverEditPopover.cell].
+  final Widget Function(Widget square)? cell;
 
   /// This tracker's values keyed by calendar day (see [_HeatmapRow.build]) —
   /// an O(1) lookup for this square's [periodDate] instead of each square
@@ -4491,6 +4624,7 @@ class _HeatmapSquareState extends ConsumerState<_HeatmapSquare> {
       periodDate: widget.periodDate,
       valueColor: value == null ? null : _heatmapValueColor(color, intensity),
       onSaved: () => invalidateTrackerCache(widget.tracker.id),
+      cell: widget.cell,
       child: Container(
         width: widget.size,
         height: widget.size,
@@ -6867,7 +7001,6 @@ class _TrackerDialogState extends ConsumerState<_TrackerDialog> {
   late TrackerStyle _trackingStyle;
   late int _colorValue;
   var _initialized = false;
-  late bool _showOnCalendar;
   late bool _fitAxisToData;
   late bool _hasCap;
   late bool _defaultBool;
@@ -6888,7 +7021,6 @@ class _TrackerDialogState extends ConsumerState<_TrackerDialog> {
     _cadence = t?.cadence ?? TrackerCadence.daily;
     _trackingStyle = t?.effectiveTrackingStyle ?? TrackerStyle.independent;
     _colorValue = t?.colorValue ?? 0xFF7C9EFF;
-    _showOnCalendar = t?.showOnCalendar ?? false;
     _fitAxisToData = t?.fitAxisToData ?? false;
     _hasCap = t?.integerCap != null;
     _defaultBool = t?.defaultBool ?? false;
@@ -6936,7 +7068,61 @@ class _TrackerDialogState extends ConsumerState<_TrackerDialog> {
     final enumOptions = _enumOptions;
     final accent = paletteColor(_colorValue, context);
     final canSubmit = !_waitingForDeviceId(ref.watch(deviceIdProvider));
+    // As in Search's dialogs (BUG-613): in landscape with the keyboard up the
+    // title and pinned buttons left the fields no height at all, so the name
+    // was typed blind (BUG-638). With that little room the buttons end the
+    // scrolling content instead. The title goes whenever the window is short,
+    // keyboard or not: dropping it as the keyboard rose rebuilt the fields,
+    // which closed the keyboard again.
+    final media = MediaQuery.of(context);
+    final room = media.size.height - media.padding.vertical;
+    final short = room < 360;
+    final cramped = room - media.viewInsets.bottom < 200;
+    final actions = <Widget>[
+      // Delete's touch route: on a phone the row's hold-to-reorder takes
+      // the long press that opens its menu (BUG-625).
+      if (widget.tracker case final tracker? when !tracker.isDefault)
+        Row(
+          children: [
+            GlassButton(
+              onPressed: () => _delete(tracker),
+              label: 'Delete',
+              color: Theme.of(context).colorScheme.error,
+              dense: true,
+            ),
+            const Spacer(),
+            GlassButton(
+              onPressed: () => Navigator.pop(context),
+              label: 'Cancel',
+              dense: true,
+            ),
+            const SizedBox(width: 8),
+            GlassButton(
+              onPressed: canSubmit ? _submit : null,
+              label: 'Save',
+              color: accent,
+              dense: true,
+            ),
+          ],
+        )
+      else ...[
+        GlassButton(
+          onPressed: () => Navigator.pop(context),
+          label: 'Cancel',
+          dense: true,
+        ),
+        GlassButton(
+          onPressed: canSubmit ? _submit : null,
+          label: widget.tracker != null ? 'Save' : 'Create',
+          color: accent,
+          dense: true,
+        ),
+      ],
+    ];
     final dialog = AlertDialog(
+      insetPadding: cramped
+          ? const EdgeInsets.symmetric(horizontal: 24, vertical: 8)
+          : null,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: accent, width: 3),
@@ -6952,11 +7138,13 @@ class _TrackerDialogState extends ConsumerState<_TrackerDialog> {
         4,
       ),
       contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-      title: Text(
-        widget.tracker != null
-            ? 'Edit statistic tracker'
-            : 'New statistic tracker',
-      ),
+      title: short
+          ? null
+          : Text(
+              widget.tracker != null
+                  ? 'Edit statistic tracker'
+                  : 'New statistic tracker',
+            ),
       content: SizedBox(
         width: 420,
         child: VoyagerScrollView(
@@ -7136,15 +7324,6 @@ class _TrackerDialogState extends ConsumerState<_TrackerDialog> {
                     const SizedBox(height: 12),
                   ],
                 ),
-              ),
-              SwitchListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: kHoverRowInset,
-                ),
-                title: const Text('Show on calendar'),
-                value: _showOnCalendar,
-                activeColor: accent,
-                onChanged: (value) => setState(() => _showOnCalendar = value),
               ),
               if (_type == TrackerType.counter ||
                   (_type == TrackerType.integer &&
@@ -7448,53 +7627,42 @@ class _TrackerDialogState extends ConsumerState<_TrackerDialog> {
                   onChanged: (value) => setState(() => _colorValue = value),
                 ),
               ),
+              if (cramped) ...[
+                const SizedBox(height: 12),
+                if (actions.length == 1)
+                  actions.single
+                else
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      for (var i = 0; i < actions.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        actions[i],
+                      ],
+                    ],
+                  ),
+              ],
             ],
           ),
         ),
       ),
-      actions: [
-        // Delete's touch route: on a phone the row's hold-to-reorder takes
-        // the long press that opens its menu (BUG-625).
-        if (widget.tracker case final tracker? when !tracker.isDefault)
-          Row(
-            children: [
-              GlassButton(
-                onPressed: () => _delete(tracker),
-                label: 'Delete',
-                color: Theme.of(context).colorScheme.error,
-                dense: true,
-              ),
-              const Spacer(),
-              GlassButton(
-                onPressed: () => Navigator.pop(context),
-                label: 'Cancel',
-                dense: true,
-              ),
-              const SizedBox(width: 8),
-              GlassButton(
-                onPressed: canSubmit ? _submit : null,
-                label: 'Save',
-                color: accent,
-                dense: true,
-              ),
-            ],
-          )
-        else ...[
-          GlassButton(
-            onPressed: () => Navigator.pop(context),
-            label: 'Cancel',
-            dense: true,
-          ),
-          GlassButton(
-            onPressed: canSubmit ? _submit : null,
-            label: widget.tracker != null ? 'Save' : 'Create',
-            color: accent,
-            dense: true,
-          ),
-        ],
-      ],
+      actions: cramped ? null : actions,
     );
-    return CtrlEnterToSubmitScope(onSubmit: _submit, child: dialog);
+    return CtrlEnterToSubmitScope(
+      onSubmit: _submit,
+      // The keyboard's inset applied at once, as in Search's dialogs: [Dialog]
+      // eases it in after the field has scrolled into view (BUG-613).
+      child: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+          child: MediaQuery.removeViewInsets(
+            context: context,
+            removeBottom: true,
+            child: dialog,
+          ),
+        ),
+      ),
+    );
   }
 
   /// Asks as the row's menu does; once confirmed, this dialog closes and the
@@ -7631,7 +7799,9 @@ class _TrackerDialogState extends ConsumerState<_TrackerDialog> {
       type: _type,
       cadence: _cadence,
       colorValue: _colorValue,
-      showOnCalendar: _showOnCalendar,
+      // No switch for it: nothing shows a tracker on the calendar (BUG-642).
+      // Kept as it was, for the data and other devices.
+      showOnCalendar: widget.tracker?.showOnCalendar ?? false,
       integerCap: _type == TrackerType.integer && _hasCap
           ? int.tryParse(_capController.text.trim())
           : null,

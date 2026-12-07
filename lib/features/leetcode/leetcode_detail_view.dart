@@ -64,8 +64,13 @@ const double _kCardFadeInFraction = 0.3;
 ///
 /// Shared with the activity overlay, which performs the same zoom and has to
 /// come to rest in the same place.
-Rect leetCodeZoomRect(Rect screen) =>
-    screen.deflate((screen.shortestSide * 0.05).clamp(16.0, 48.0));
+///
+/// Inside [safeArea], the screen's system insets: on a phone the card's top
+/// edge ran under the status bar (BUG-674).
+Rect leetCodeZoomRect(Rect screen, [EdgeInsets safeArea = EdgeInsets.zero]) {
+  final safe = safeArea.deflateRect(screen);
+  return safe.deflate((safe.shortestSide * 0.05).clamp(16.0, 48.0));
+}
 
 class _LeetCodeDetailOverlayState extends State<_LeetCodeDetailOverlay>
     with SingleTickerProviderStateMixin {
@@ -104,7 +109,10 @@ class _LeetCodeDetailOverlayState extends State<_LeetCodeDetailOverlay>
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final targetRect = leetCodeZoomRect(Offset.zero & size);
+    final targetRect = leetCodeZoomRect(
+      Offset.zero & size,
+      MediaQuery.paddingOf(context),
+    );
     final reducedMotion = VoyagerMotion.reduced(context);
 
     return CallbackShortcuts(
@@ -208,132 +216,130 @@ class _DetailCard extends StatelessWidget {
       elevation: 8,
       borderRadius: BorderRadius.circular(20),
       clipBehavior: Clip.antiAlias,
-      child: SafeArea(
-        // Edit and close stay pinned as light overlays so they never scroll
-        // away, the same way the track modal's close does; content runs under
-        // them rather than behind a reserved header bar.
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: VoyagerScrollView(
-                // Top inset clears the overlaid buttons on first paint; once
-                // the user scrolls, content runs under them to the top edge.
-                padding: const EdgeInsets.fromLTRB(20, 40, 20, 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${problem.questionFrontendId ?? ''} ${problem.title}'
-                          .trim(),
-                      style: theme.textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 4),
-                    LeetCodeDifficultyChip(problem.difficulty),
-                    if (problem.tags.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final tag in problem.tags) TagChip(tag: tag),
-                        ],
-                      ),
-                    ],
-                    if (problem.description != null &&
-                        problem.description!.trim().isNotEmpty) ...[
-                      const SizedBox(height: 20),
-                      Text('Description', style: theme.textTheme.labelLarge),
-                      const SizedBox(height: 6),
-                      LeetCodeProseText(
-                        problem.description!,
-                        style: theme.textTheme.bodyMedium,
-                        language: problem.codeLanguage,
-                      ),
-                    ],
-                    if (problem.examples.isNotEmpty) ...[
-                      const SizedBox(height: 20),
-                      Text('Examples', style: theme.textTheme.labelLarge),
-                      const SizedBox(height: 8),
-                      LeetCodeExamplesView(examples: problem.examples),
-                    ],
-                    for (var i = 0; i < problem.solutions.length; i++) ...[
-                      // The editor's rule, repeated on the read side: a faint
-                      // accent line *between* solutions only, never above the
-                      // first or below the last.
-                      if (i > 0) ...[
-                        const SizedBox(height: 24),
-                        Divider(
-                          height: 1,
-                          thickness: 1,
-                          color: theme.colorScheme.primary.withValues(
-                            alpha: 0.25,
-                          ),
-                        ),
-                      ],
-                      _DetailSolution(
-                        solution: problem.solutions[i],
-                        number: problem.solutions.length > 1 ? i + 1 : null,
-                      ),
-                    ],
-                    if (problem.leetcodeUrl != null) ...[
-                      const SizedBox(height: 20),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: GlassButton(
-                          onPressed: () =>
-                              launchUrl(Uri.parse(problem.leetcodeUrl!)),
-                          icon: const Icon(
-                            PhosphorIconsRegular.arrowSquareOut,
-                            size: 16,
-                          ),
-                          label: 'Open on LeetCode',
-                          dense: true,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            Positioned(
-              top: 4,
-              right: 4,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+      // Edit and close stay pinned as light overlays so they never scroll
+      // away, the same way the track modal's close does; content runs under
+      // them rather than behind a reserved header bar.
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: VoyagerScrollView(
+              // Top inset clears the overlaid buttons on first paint; once
+              // the user scrolls, content runs under them to the top edge.
+              padding: const EdgeInsets.fromLTRB(20, 40, 20, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Consumer(
-                    builder: (context, ref, _) => IconButton(
-                      onPressed: () async {
-                        final saved = await showLeetCodeTrackModal(
-                          context,
-                          ref,
-                          existing: problem,
-                        );
-                        // The card above still shows the pre-edit snapshot,
-                        // so close it too once saved rather than leave stale
-                        // data on screen — the dashboard behind it already
-                        // has the fresh data via the invalidated provider.
-                        if (saved) onClose();
-                      },
-                      icon: const Icon(
-                        PhosphorIconsRegular.pencilSimple,
-                        size: 20,
-                      ),
-                      visualDensity: VisualDensity.compact,
-                      tooltip: 'Edit',
+                  Text(
+                    '${problem.questionFrontendId ?? ''} ${problem.title}'
+                        .trim(),
+                    style: theme.textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 4),
+                  LeetCodeDifficultyChip(problem.difficulty),
+                  if (problem.tags.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final tag in problem.tags) TagChip(tag: tag),
+                      ],
                     ),
-                  ),
-                  IconButton(
-                    onPressed: onClose,
-                    icon: const Icon(PhosphorIconsRegular.x, size: 20),
-                    visualDensity: VisualDensity.compact,
-                    tooltip: 'Close',
-                  ),
+                  ],
+                  if (problem.description != null &&
+                      problem.description!.trim().isNotEmpty) ...[
+                    const SizedBox(height: 20),
+                    Text('Description', style: theme.textTheme.labelLarge),
+                    const SizedBox(height: 6),
+                    LeetCodeProseText(
+                      problem.description!,
+                      style: theme.textTheme.bodyMedium,
+                      language: problem.codeLanguage,
+                    ),
+                  ],
+                  if (problem.examples.isNotEmpty) ...[
+                    const SizedBox(height: 20),
+                    Text('Examples', style: theme.textTheme.labelLarge),
+                    const SizedBox(height: 8),
+                    LeetCodeExamplesView(examples: problem.examples),
+                  ],
+                  for (var i = 0; i < problem.solutions.length; i++) ...[
+                    // The editor's rule, repeated on the read side: a faint
+                    // accent line *between* solutions only, never above the
+                    // first or below the last.
+                    if (i > 0) ...[
+                      const SizedBox(height: 24),
+                      Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: theme.colorScheme.primary.withValues(
+                          alpha: 0.25,
+                        ),
+                      ),
+                    ],
+                    _DetailSolution(
+                      solution: problem.solutions[i],
+                      number: problem.solutions.length > 1 ? i + 1 : null,
+                    ),
+                  ],
+                  if (problem.leetcodeUrl != null) ...[
+                    const SizedBox(height: 20),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: GlassButton(
+                        onPressed: () =>
+                            launchUrl(Uri.parse(problem.leetcodeUrl!)),
+                        icon: const Icon(
+                          PhosphorIconsRegular.arrowSquareOut,
+                          size: 16,
+                        ),
+                        label: 'Open on LeetCode',
+                        dense: true,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
-          ],
-        ),
+          ),
+          Positioned(
+            top: 4,
+            right: 4,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Consumer(
+                  builder: (context, ref, _) => IconButton(
+                    onPressed: () async {
+                      final saved = await showLeetCodeTrackModal(
+                        context,
+                        ref,
+                        existing: problem,
+                      );
+                      // The card above still shows the pre-edit snapshot,
+                      // so close it too once saved rather than leave stale
+                      // data on screen — the dashboard behind it already
+                      // has the fresh data via the invalidated provider.
+                      if (saved) onClose();
+                    },
+                    icon: const Icon(
+                      PhosphorIconsRegular.pencilSimple,
+                      size: 20,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Edit',
+                  ),
+                ),
+                IconButton(
+                  onPressed: onClose,
+                  icon: const Icon(PhosphorIconsRegular.x, size: 20),
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Close',
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

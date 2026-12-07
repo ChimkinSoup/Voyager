@@ -1,0 +1,8 @@
+final now = DateTime.now().toUtc();
+final r = c.read(remoteSyncServiceProvider);
+final jr = c.read(journalRepositoryProvider);
+final alphaId = (await jr.listJournals()).firstWhere((j) => j.name == 'Alpha').id;
+final d = DateTime(2025, 12, 5, 9).toUtc();
+final en = JournalEntry(id: 'v428-otd', createdAt: now, updatedAt: now, version: 1, journalId: alphaId, title: 'V428 OTD Dec5 2025', body: 'One year ago today.', entryDate: d, timestamp: d, mood: 5, weatherIcon: 'sunny', tags: const []);
+await jr.upsertEntry(en); r.pushJournalEntryNow(en);
+debugPrint('V428 otd seeded');

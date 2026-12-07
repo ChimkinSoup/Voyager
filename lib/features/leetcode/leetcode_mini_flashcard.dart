@@ -205,19 +205,19 @@ class _LeetCodeMiniFlashcardState extends ConsumerState<LeetCodeMiniFlashcard> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const SizedBox(height: 4),
-                Center(
-                  child: searchHighlightedText(
-                    problem.title,
-                    style:
-                        theme.textTheme.titleMedium ??
-                        const TextStyle(fontSize: 16),
-                    keywords: widget.keywords,
-                    maxLines: hasDescription ? 2 : 4,
-                    overflow: TextOverflow.ellipsis,
-                    brightness: theme.brightness,
-                  ),
-                ),
                 if (hasDescription) ...[
+                  Center(
+                    child: searchHighlightedText(
+                      problem.title,
+                      style:
+                          theme.textTheme.titleMedium ??
+                          const TextStyle(fontSize: 16),
+                      keywords: widget.keywords,
+                      maxLines: hasDescription ? 2 : 4,
+                      overflow: TextOverflow.ellipsis,
+                      brightness: theme.brightness,
+                    ),
+                  ),
                   const SizedBox(height: 6),
                   Expanded(
                     child: LeetCodeProseText(
@@ -239,7 +239,38 @@ class _LeetCodeMiniFlashcardState extends ConsumerState<LeetCodeMiniFlashcard> {
                     ),
                   ),
                 ] else
-                  const Spacer(),
+                  // Four lines of a long title don't fit at a large font:
+                  // show as many whole lines as do, rather than overflow
+                  // the tile (BUG-683).
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final style =
+                            theme.textTheme.titleMedium ??
+                            const TextStyle(fontSize: 16);
+                        final line = TextPainter(
+                          text: TextSpan(text: 'M', style: style),
+                          textDirection: TextDirection.ltr,
+                          textScaler: MediaQuery.textScalerOf(context),
+                        )..layout();
+                        final lines = (constraints.maxHeight / line.height)
+                            .floor()
+                            .clamp(1, 4);
+                        line.dispose();
+                        return Align(
+                          alignment: Alignment.topCenter,
+                          child: searchHighlightedText(
+                            problem.title,
+                            style: style,
+                            keywords: widget.keywords,
+                            maxLines: lines,
+                            overflow: TextOverflow.ellipsis,
+                            brightness: theme.brightness,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
               ],
             ),
           ),
@@ -383,7 +414,9 @@ class _LeetCodeMiniFlashcardState extends ConsumerState<LeetCodeMiniFlashcard> {
   }) {
     final theme = Theme.of(context);
     return SizedBox(
-      height: 20,
+      // Grows with the font, or a large text size cut the tags in half
+      // (BUG-683).
+      height: 20 * MediaQuery.textScalerOf(context).scale(10) / 10,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [

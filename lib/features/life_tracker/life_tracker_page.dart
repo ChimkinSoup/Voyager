@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/features/life_tracker/blossom_stat_popup.dart';
 import 'package:voyager/features/life_tracker/bucket_list_popup.dart';
 import 'package:voyager/features/life_tracker/life_tracker_providers.dart';
@@ -155,6 +156,66 @@ class _LifeTrackerPageState extends ConsumerState<LifeTrackerPage> {
                   ),
                 ),
               ),
+              // On touch the trunk alone was ~16 dp wide and unmarked
+              // (BUG-661): a fingertip-wide strip over it, and a label at its
+              // foot.
+              if (isAndroid)
+                ...() {
+                  final trunk = weepingTrunkPath(size).getBounds();
+                  final width = math.max(kMinInteractiveDimension, trunk.width);
+                  final labelTop = math.min(
+                    trunk.bottom,
+                    size.height - kMinInteractiveDimension,
+                  );
+                  void open() => _openBucketList(size, accent);
+                  return [
+                    Positioned(
+                      left: trunk.center.dx - width / 2,
+                      width: width,
+                      top: trunk.top,
+                      height: trunk.height,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: open,
+                      ),
+                    ),
+                    Positioned(
+                      left: trunk.center.dx - 80,
+                      width: 160,
+                      top: labelTop,
+                      height: kMinInteractiveDimension,
+                      child: Semantics(
+                        button: true,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: open,
+                          // Shrunk, not wrapped: at a large font it broke
+                          // in two and ran under the nav bar (BUG-668).
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              '[ BUCKET LIST ]',
+                              style: TextStyle(
+                                fontFamily: labelMonoFamily,
+                                fontFamilyFallback: labelMonoFallback,
+                                fontSize: 11,
+                                height: 1.35,
+                                letterSpacing: 1.1,
+                                fontWeight: FontWeight.w600,
+                                color: ink.withValues(alpha: 0.88),
+                                shadows: [
+                                  Shadow(color: paper, blurRadius: 1.5),
+                                  Shadow(color: paper, blurRadius: 3),
+                                  Shadow(color: paper, blurRadius: 6),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ];
+                }(),
               if (askBirthDate)
                 Positioned(
                   left: 16,
@@ -191,38 +252,91 @@ class _LifeTrackerPageState extends ConsumerState<LifeTrackerPage> {
                     lifetimeMood: statsAsync.valueOrNull?.lifetimeMood,
                     moodKnown: statsAsync.hasValue,
                   );
-                  final x = labels.anchors[i].dx;
+                  // Without leaders (a phone) the columns run in from the
+                  // page's edges, wide enough for a name on one line and a
+                  // figure at a readable size: kept at the leaders' fractions
+                  // they were ~61 dp, which broke "[ KILOM / ETRES ]" and
+                  // shrank the km to ~6 sp (BUG-662).
+                  final edgeColumn = math.min(120.0, size.width * 0.32);
+                  // The slots are fractions of the tree, so they don't move
+                  // apart as the text grows: at a large font each label ran
+                  // into the next (BUG-668). A label shrinks to the gap to
+                  // its nearest neighbour on its side, and to the page.
+                  final dy = labels.anchors[i].dy;
+                  var room = 2.0 * math.min(dy, size.height - dy);
+                  for (var j = 0; j < lifeStatBlossoms.length; j++) {
+                    if (j == i ||
+                        lifeStatBlossoms[j].onLeft != blossom.onLeft) {
+                      continue;
+                    }
+                    room = math.min(
+                      room,
+                      (labels.anchors[j].dy - dy).abs() - 4,
+                    );
+                  }
+                  final x = labels.leaders
+                      ? labels.anchors[i].dx
+                      : blossom.onLeft
+                      ? 8 + edgeColumn
+                      : size.width - 8 - edgeColumn;
                   return Positioned(
                     left: blossom.onLeft ? null : x,
                     right: blossom.onLeft ? size.width - x : null,
-                    top: labels.anchors[i].dy,
+                    top: dy,
                     child: FractionalTranslation(
                       translation: const Offset(0, -0.5),
-                      child: SizedBox(
+                      child: () {
                         // Never wider than the room left before the canvas
                         // edge, or a long value runs off it at small sizes.
-                        width: math.max(
-                          0,
-                          math.min(
-                            labelWidth,
-                            (blossom.onLeft ? x : size.width - x) - 8,
+                        final width = labels.leaders
+                            ? math.max(
+                                0.0,
+                                math.min(
+                                  labelWidth,
+                                  (blossom.onLeft ? x : size.width - x) - 8,
+                                ),
+                              )
+                            : edgeColumn;
+                        return SizedBox(
+                          width: width,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight: math.max(0, room),
+                            ),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: blossom.onLeft
+                                  ? Alignment.centerRight
+                                  : Alignment.centerLeft,
+                              // At its own width, so a name stays whole and
+                              // the label shrinks as one; only a sentence in
+                              // place of a figure wraps at the column's.
+                              child: SizedBox(
+                                width: resolved.isPlaceholder && labels.leaders
+                                    ? width
+                                    : null,
+                                child: StatLeaderLabel(
+                                  name: resolved.shortLabel,
+                                  value:
+                                      resolved.isPlaceholder && !labels.leaders
+                                      ? '—'
+                                      : resolved.value,
+                                  valueIsProse: resolved.isPlaceholder,
+                                  onLeft: blossom.onLeft,
+                                  inkColor: ink,
+                                  accentColor: accent,
+                                  haloColor: paper,
+                                  onTap: () =>
+                                      _openBlossomPopup(blossom, size, accent),
+                                  onHoverChanged: (hovered) => setState(
+                                    () => _hoveredLabel = hovered ? i : -1,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                        child: StatLeaderLabel(
-                          name: resolved.shortLabel,
-                          value: resolved.isPlaceholder && !labels.leaders
-                              ? '—'
-                              : resolved.value,
-                          valueIsProse: resolved.isPlaceholder,
-                          onLeft: blossom.onLeft,
-                          inkColor: ink,
-                          accentColor: accent,
-                          haloColor: paper,
-                          onTap: () => _openBlossomPopup(blossom, size, accent),
-                          onHoverChanged: (hovered) =>
-                              setState(() => _hoveredLabel = hovered ? i : -1),
-                        ),
-                      ),
+                        );
+                      }(),
                     ),
                   );
                 }(),

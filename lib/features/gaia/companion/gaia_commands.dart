@@ -398,7 +398,7 @@ String? gaiaRoutineText(String draft) {
 /// of [listed], in the sidebar's order, but the chat's [current] one, that
 /// match it as the palette matches names, best first; then null, for
 /// Remove from project, when it has a [current] one and the query is empty or
-/// matches that.
+/// matches that or its alias Clear.
 List<GaiaProject?> gaiaProjectRows(
   List<GaiaProject> listed,
   String? current,
@@ -412,7 +412,9 @@ List<GaiaProject?> gaiaProjectRows(
   return [
     for (final (_, _, project) in scored) project,
     if (current != null &&
-        (query.isEmpty || _fuzzyScore('Remove from project', query) != null))
+        (query.isEmpty ||
+            _fuzzyScore('Remove from project', query) != null ||
+            _fuzzyScore('Clear', query) != null))
       null,
   ];
 }

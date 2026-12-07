@@ -394,7 +394,7 @@ class LocalNotificationsReminderOsNotifier implements ReminderOsNotifier {
           // instant goes in UTC, which the receiver leaves alone, as it does
           // any alert where the zone isn't known (BUG-469).
           scheduledDate: zone == null || !alert.wallClock
-              ? tz.TZDateTime.from(alert.fireAt.toUtc(), tz.UTC)
+              ? tz.TZDateTime.from(alert.fireAt.toUtc(), _instantZone)
               : tz.TZDateTime(
                   zone,
                   wall.year,
@@ -428,6 +428,13 @@ class LocalNotificationsReminderOsNotifier implements ReminderOsNotifier {
       _report(error, stackTrace, 'scheduling reminder notifications');
     }
   }
+
+  /// UTC under a name no device gives as its own zone, so the receiver tells
+  /// an instant from a wall-clock alert even on a device set to UTC. Made
+  /// here, as latest_10y has no such alias; only its name reaches Android.
+  static final _instantZone = tz.Location('Etc/Universal', [], [], [
+    tz.TimeZone.UTC,
+  ]);
 
   static const _timezoneChannel = MethodChannel('voyager/timezone');
   var _timeZonesLoaded = false;

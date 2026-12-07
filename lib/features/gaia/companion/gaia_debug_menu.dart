@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:path/path.dart' as p;
 import 'package:voyager/core/theme/app_fonts.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
+import 'package:voyager/features/gaia/adapters/gaia_agent_runner.dart';
 import 'package:voyager/features/gaia/companion/gaia_activity_chip.dart';
 import 'package:voyager/features/gaia/companion/gaia_action_icon.dart';
 import 'package:voyager/features/gaia/companion/gaia_appear.dart';
@@ -558,6 +560,21 @@ class _DebugMenuState extends State<_DebugMenu> {
           },
         ),
       ),
+      heading('Routine UI'),
+      Text(
+        "A made-up attended run of nine job applications: the routine's "
+        'card in the chat in view, the side panel, and while it waits on '
+        'you the lit screen edge, the panel\'s coloured header and the '
+        'Resume hotkey. Held in memory only, never saved or synced. Pause, '
+        'Resume and End change what\'s shown; a note, Retry, "I submitted '
+        'it" and Answer these are refused. The summary is posted in a new '
+        'temporary chat. Asking you plays an item\'s ask_user in a new '
+        'temporary chat, which Answer in chat opens: any answer gets the '
+        'same reply.',
+        style: muted,
+      ),
+      const SizedBox(height: 8),
+      _RoutinePreview(controller: controller),
       heading('Side questions'),
       Text(
         "The /btw panel and chip on the open chat, with made-up side "
@@ -601,6 +618,15 @@ class _DebugMenuState extends State<_DebugMenu> {
         style: muted,
       ),
       const _ActivityDedupePreview(),
+      heading('Subagents'),
+      Text(
+        "While a subagent runs, its Agent chip has a line for it: what it was "
+        'asked to do, then its latest tool call. The line goes when its '
+        'result comes. Play runs one through a whole reply here; /subagent '
+        'and /subagents above play it in a real chat.',
+        style: muted,
+      ),
+      const _SubagentPreview(),
       heading('Memory card'),
       Text(
         'The card memory_propose puts in a reply: edit the text, then '
@@ -833,6 +859,133 @@ const _files = [
 /// The tier picker of a new chat (GAIA_HLD.md §7.2), as the composer has it,
 /// with a stand-in router that answers [_answer] after [_think]. New chat
 /// starts over.
+/// The debug menu's routine preview: which of its screens shows, why it
+/// waits on you, the side panel and the summary.
+class _RoutinePreview extends StatefulWidget {
+  const _RoutinePreview({required this.controller});
+
+  final GaiaController controller;
+
+  @override
+  State<_RoutinePreview> createState() => _RoutinePreviewState();
+}
+
+class _RoutinePreviewState extends State<_RoutinePreview> {
+  final _reason = TextEditingController(
+    text: 'The page asks for the verification code sent to your email.',
+  );
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  GaiaController get controller => widget.controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final runner = controller.routineRunner;
+    final on = controller.routinePreview;
+    final launch = controller.routineLaunch;
+    final state =
+        runner.run?.state ??
+        controller.routineRuns
+            .firstWhereOrNull((run) => run.id == launch?.runId)
+            ?.state;
+    final waiting = on && runner.handoff != null;
+    final asking = on && runner.gate?.asking != null;
+    Widget choice(
+      String label,
+      bool selected,
+      GaiaRunState? to, {
+      bool wait = false,
+    }) => GaiaPanelChoice(
+      label: label,
+      selected: on && selected,
+      onTap: () => controller.previewRoutine(
+        state: to,
+        waiting: wait ? _reason.text.trim() : null,
+      ),
+    );
+    if (controller.routinePreviewBlocked) {
+      return Text(
+        'A run is on this device: end it to preview.',
+        style: GaiaType.label.copyWith(color: GaiaInk.faint),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            choice('Launch card', launch != null && launch.runId == null, null),
+            choice(
+              'Running',
+              state == GaiaRunState.running && !waiting && !asking,
+              GaiaRunState.running,
+            ),
+            choice('Waiting on you', waiting, GaiaRunState.running, wait: true),
+            GaiaPanelChoice(
+              label: 'Asking you',
+              selected: asking,
+              onTap: () => unawaited(controller.previewRoutineQuestion()),
+            ),
+            choice('Paused', state == GaiaRunState.paused, GaiaRunState.paused),
+            choice('Done', state == GaiaRunState.done, GaiaRunState.done),
+            choice('Ended', state == GaiaRunState.ended, GaiaRunState.ended),
+          ],
+        ),
+        const SizedBox(height: 8),
+        GaiaPanelField(
+          controller: _reason,
+          hintText: 'Why it waits on you (empty: "Gaia needs you")',
+          // Applied to a wait shown now, as the edge's label too.
+          onSubmitted: waiting
+              ? () => controller.previewRoutine(
+                  state: GaiaRunState.running,
+                  waiting: _reason.text.trim(),
+                )
+              : null,
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            GaiaButton(
+              label: 'Open the side panel',
+              icon: Icons.view_sidebar_outlined,
+              // The panel takes the window's place; its close comes back.
+              onPressed: on && state != null
+                  ? () {
+                      Navigator.of(context).pop();
+                      unawaited(controller.openRoutinePanel());
+                    }
+                  : null,
+            ),
+            GaiaButton(
+              label: 'Post the summary',
+              icon: Icons.summarize_outlined,
+              onPressed: () {
+                Navigator.of(context).pop();
+                unawaited(controller.postRoutinePreviewSummary());
+              },
+            ),
+            GaiaButton(
+              label: 'End the preview',
+              icon: Icons.close,
+              onPressed: on ? controller.endRoutinePreview : null,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 class _AutoRoutePreview extends StatefulWidget {
   const _AutoRoutePreview({required this.controller});
 
@@ -2062,6 +2215,271 @@ class _ActivityDedupePreviewState extends State<_ActivityDedupePreview> {
             selected: {_after},
             onSelectionChanged: (picked) =>
                 setState(() => _after = picked.single),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// [GaiaActivityChip]'s subagent lines, in the states they have, and a
+/// reply that plays one subagent from its start to the answer.
+class _SubagentPreview extends StatefulWidget {
+  const _SubagentPreview();
+
+  @override
+  State<_SubagentPreview> createState() => _SubagentPreviewState();
+}
+
+class _SubagentPreviewState extends State<_SubagentPreview> {
+  static const _task = 'Find what changed in Flutter 3.40';
+  static const _one = GaiaActivityPart(['Agent'], details: [_task]);
+  static const _three = GaiaActivityPart(
+    ['Agent', 'Agent', 'Agent'],
+    details: [
+      'Check the sync tests',
+      'Look up the Firestore quota',
+      'Trace where uploads retry',
+    ],
+  );
+
+  /// Each state: what it's called, the chip's part, and its running
+  /// subagents.
+  static const _states = <(String, GaiaActivityPart, List<GaiaSubagentStatus>)>[
+    ('Starting: no call yet', _one, [(task: _task, tool: null, detail: null)]),
+    (
+      'Working',
+      _one,
+      [
+        (
+          task: _task,
+          tool: 'WebFetch',
+          detail:
+              'https://docs.flutter.dev/release/release-notes/'
+              'release-notes-3.40.0',
+        ),
+      ],
+    ),
+    (
+      'A multi-line command, on one line',
+      _one,
+      [
+        (
+          task: _task,
+          tool: 'Bash',
+          detail: 'flutter --version\nflutter pub outdated',
+        ),
+      ],
+    ),
+    (
+      'No description: its input not in yet',
+      GaiaActivityPart(['Agent']),
+      [(task: null, tool: 'Grep', detail: 'TextField|EditableText')],
+    ),
+    (
+      'Three at once',
+      _three,
+      [
+        (
+          task: 'Check the sync tests',
+          tool: 'Read',
+          detail: 'test/sync_merge_test.dart',
+        ),
+        (
+          task: 'Look up the Firestore quota',
+          tool: 'WebSearch',
+          detail: 'firestore write quota per second',
+        ),
+        (task: 'Trace where uploads retry', tool: null, detail: null),
+      ],
+    ),
+    (
+      'One done, one failed, one still running',
+      GaiaActivityPart(
+        ['Agent', 'Agent', 'Agent'],
+        details: [
+          'Check the sync tests',
+          'Look up the Firestore quota',
+          'Trace where uploads retry',
+        ],
+        failures: [null, 'Request timed out'],
+      ),
+      [
+        (
+          task: 'Trace where uploads retry',
+          tool: 'Bash',
+          detail: 'git log --oneline -5 -- lib/data/storage',
+        ),
+      ],
+    ),
+    ('Finished: the chip as it stays', _one, []),
+  ];
+
+  /// The played reply's steps: its parts and running subagents, each held
+  /// for its duration.
+  static const _flow = <(List<GaiaPart>, List<GaiaSubagentStatus>, Duration)>[
+    (
+      [GaiaTextPart("I'll have a subagent look through the release notes.")],
+      [],
+      Duration(milliseconds: 900),
+    ),
+    (
+      [
+        GaiaTextPart("I'll have a subagent look through the release notes."),
+        GaiaActivityPart(['Agent'], details: [_task]),
+      ],
+      [(task: _task, tool: null, detail: null)],
+      Duration(milliseconds: 1200),
+    ),
+    (
+      [
+        GaiaTextPart("I'll have a subagent look through the release notes."),
+        GaiaActivityPart(['Agent'], details: [_task]),
+      ],
+      [(task: _task, tool: 'WebSearch', detail: 'flutter 3.40 release notes')],
+      Duration(seconds: 2),
+    ),
+    (
+      [
+        GaiaTextPart("I'll have a subagent look through the release notes."),
+        GaiaActivityPart(['Agent'], details: [_task]),
+      ],
+      [
+        (
+          task: _task,
+          tool: 'WebFetch',
+          detail:
+              'https://docs.flutter.dev/release/release-notes/'
+              'release-notes-3.40.0',
+        ),
+      ],
+      Duration(seconds: 2),
+    ),
+    (
+      [
+        GaiaTextPart("I'll have a subagent look through the release notes."),
+        GaiaActivityPart(['Agent'], details: [_task]),
+      ],
+      [(task: _task, tool: 'Grep', detail: 'TextField|EditableText')],
+      Duration(milliseconds: 1500),
+    ),
+    (
+      [
+        GaiaTextPart("I'll have a subagent look through the release notes."),
+        GaiaActivityPart(['Agent'], details: [_task]),
+      ],
+      [(task: _task, tool: 'Read', detail: 'pubspec.yaml')],
+      Duration(milliseconds: 1200),
+    ),
+    (
+      [
+        GaiaTextPart("I'll have a subagent look through the release notes."),
+        GaiaActivityPart(['Agent'], details: [_task]),
+        GaiaTextPart(
+          'Two changes touch you: `TextField` drops its old '
+          '`selectionControls` path, and the minimum Dart is now 3.12.',
+        ),
+      ],
+      [],
+      Duration.zero,
+    ),
+  ];
+
+  /// The played reply's step, or null before Play.
+  int? _step;
+  Timer? _timer;
+
+  void _play() {
+    _timer?.cancel();
+    setState(() => _step = 0);
+    _next();
+  }
+
+  void _next() {
+    final step = _step!;
+    if (step == _flow.length - 1) return;
+    _timer = Timer(_flow[step].$3, () {
+      if (!mounted) return;
+      setState(() => _step = step + 1);
+      _next();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final label = theme.textTheme.labelSmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final (parts, subagents, _) = _flow[_step ?? _flow.length - 1];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: theme.scaffoldBackgroundColor,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (i, (name, part, running)) in _states.indexed) ...[
+                if (i > 0) const SizedBox(height: 14),
+                Text(name, style: label),
+                const SizedBox(height: 4),
+                GaiaActivityChip(
+                  label: gaiaActivityLabel(part.tools),
+                  part: part,
+                  subagents: running,
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          constraints: const BoxConstraints(minHeight: 140),
+          padding: const EdgeInsets.all(16),
+          alignment: Alignment.topLeft,
+          decoration: BoxDecoration(
+            color: theme.scaffoldBackgroundColor,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final part in parts)
+                switch (part) {
+                  GaiaTextPart(:final text) => Text(text),
+                  GaiaActivityPart() => Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: GaiaActivityChip(
+                      label: gaiaActivityLabel(part.tools),
+                      part: part,
+                      subagents: subagents,
+                    ),
+                  ),
+                  _ => const SizedBox.shrink(),
+                },
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: GaiaButton(
+            icon: Icons.play_arrow,
+            label: _step == null ? 'Play' : 'Play again',
+            onPressed: _play,
           ),
         ),
       ],

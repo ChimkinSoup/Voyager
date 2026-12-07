@@ -1,16 +1,16 @@
-# Graph Report - Voyager  (2026-12-04)
+# Graph Report - Voyager  (2026-12-05)
 
 ## Corpus Check
-- 1133 files · ~569,542,998 words
+- 1134 files · ~581,606,549 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 36974 nodes · 51673 edges · 970 communities (846 shown, 124 thin omitted)
+- 37112 nodes · 51729 edges · 998 communities (827 shown, 171 thin omitted)
 - Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS · INFERRED: 5 edges (avg confidence: 0.74)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `e731a121`
+- Built from commit: `1fb4c06e`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -908,16 +908,44 @@
 - DevGeometricTextureSection
 - _Composer
 - _ProjectCrumb
+- gaiaSelectionMenu
 - _NoteSectionSlivers
+- gaiaTextMenu
 - _openInAnalytics
+- _grow
 - _RenderRevealSliver
 - _SliverRevealState
+- growFrom
+- _grown
+- highlight
+- _hovered
+- icon
+- _ids
+- initState
+- items
+- label
+- menu
+- _menuMargin
+- _menuRow
+- onClose
+- onPressed
+- _returnFocus
+- _rows
+- _rowsAtOpen
+- _rowsList
+- scales
+- shortcut
+- showGaiaMenu
+- _snap
+- width
+- GaiaVanishState
+- SelectableRegionContextMenuBuilder?
 
 ## God Nodes (most connected - your core abstractions)
-1. `Summary (Final Review, 2026-10-05)` - 666 edges
-2. `_State` - 276 edges
-3. `settingsProvider` - 141 edges
-4. `remoteSyncServiceProvider` - 96 edges
+1. `Summary (Final Review, 2026-10-05)` - 692 edges
+2. `_State` - 263 edges
+3. `settingsProvider` - 132 edges
+4. `remoteSyncServiceProvider` - 91 edges
 5. `Map` - 82 edges
 6. `settingsRepositoryProvider` - 64 edges
 7. `Voy` - 61 edges
@@ -926,21 +954,21 @@
 10. `financeRepositoryProvider` - 46 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `_delete` --references--> `financeRepositoryProvider`  [EXTRACTED]
-  lib/features/finance/finance_budget_modal.dart → lib/app/providers.dart
-- `_delete` --references--> `financeRepositoryProvider`  [EXTRACTED]
-  lib/features/finance/finance_category_modal.dart → lib/app/providers.dart
-- `_save` --references--> `financeRepositoryProvider`  [EXTRACTED]
-  lib/features/finance/finance_category_modal.dart → lib/app/providers.dart
-- `deleteStudyDeck` --references--> `studyRepositoryProvider`  [EXTRACTED]
-  lib/features/study/study_actions.dart → lib/app/providers.dart
-- `deleteStudyFolder` --references--> `studyRepositoryProvider`  [EXTRACTED]
-  lib/features/study/study_actions.dart → lib/app/providers.dart
+- `_RenderModalBarrierGuard` --inherits--> `RenderProxyBox`  [EXTRACTED]
+  lib/core/widgets/modal_barrier_guard.dart → lib/features/gaia/companion/gaia_markdown.dart
+- `RenderProseHighlightUnderlay` --inherits--> `RenderProxyBox`  [EXTRACTED]
+  lib/core/widgets/prose_highlight_underlay.dart → lib/features/gaia/companion/gaia_markdown.dart
+- `RenderScrollOffsetFollower` --inherits--> `RenderProxyBox`  [EXTRACTED]
+  lib/core/widgets/scroll_offset_follower.dart → lib/features/gaia/companion/gaia_markdown.dart
+- `_reload` --references--> `todoRepositoryProvider`  [EXTRACTED]
+  lib/features/todo/todo_manage_sheet.dart → lib/app/providers.dart
+- `_remove` --references--> `settingsRepositoryProvider`  [EXTRACTED]
+  lib/features/settings/dictionary_dialog.dart → lib/app/providers.dart
 
 ## Import Cycles
 - None detected.
 
-## Communities (970 total, 124 thin omitted)
+## Communities (998 total, 171 thin omitted)
 
 ### Community 0 - "app_database.dart"
 Cohesion: 0.00
@@ -960,11 +988,11 @@ Nodes (384): AppSettings, CharacterOpRegistry, CharacterOpRegistry get, Characte
 
 ### Community 4 - "calendar_page.dart"
 Cohesion: 0.01
-Nodes (317): AnimationStatusListener?, _, class _RenderCalendarToolbar extends RenderBox, _abortMorphAnimation, accentColor, _addEvent, _addEventButtonKey, adjacentColor (+309 more)
+Nodes (315): AnimationStatusListener?, _, class _RenderCalendarToolbar extends RenderBox, _abortMorphAnimation, accentColor, _addEvent, _addEventButtonKey, adjacentColor (+307 more)
 
 ### Community 5 - "analytics_page.dart"
 Cohesion: 0.01
-Nodes (300): trackerCacheInvalidatorProvider, trackerRepositoryProvider, accent, _addOption, all, analytics, anchor, anchorDateRect (+292 more)
+Nodes (277): AnalyticsService, await, accent, _addOption, all, analytics, anchor, anchorDateRect (+269 more)
 
 ### Community 6 - "calendar_day_grid.dart"
 Cohesion: 0.01
@@ -981,7 +1009,7 @@ Nodes (231): AsyncValue, accent, accentColor, activeCount, _activeInList, _activ
 
 ### Community 9 - "journal_page.dart"
 Cohesion: 0.01
-Nodes (205): accent, accentColor, _addImages, _adoptSavedEntry, allEntriesCount, _appliedDefaultJournalId, _appliedSavedPreferences, _applySavedPreferencesIfReady (+197 more)
+Nodes (212): journalListEntriesProvider, accent, accentColor, _addImages, _adoptSavedEntry, allEntriesCount, _appliedDefaultJournalId, _appliedSavedPreferences (+204 more)
 
 ### Community 10 - "settings_models.dart"
 Cohesion: 0.01
@@ -993,7 +1021,7 @@ Nodes (257): Float32List, Float64List, add, advance, amplitude, _applyWeeks, bac
 
 ### Community 12 - "providers.dart"
 Cohesion: 0.01
-Nodes (189): ChangeNotifierProvider, accountAdmissionProvider, activeWorkoutSessionProvider, all, _allDataProviders, allJournalEntriesScope, backupCollectionsProvider, backupsFailing (+181 more)
+Nodes (196): ChangeNotifierProvider, accountAdmissionProvider, activeWorkoutSessionProvider, all, _allDataProviders, allJournalEntriesScope, analyticsServiceProvider, backupCollectionsProvider (+188 more)
 
 ### Community 13 - "leetcode_cheat_sheet.dart"
 Cohesion: 0.01
@@ -1005,7 +1033,7 @@ Nodes (136): FolderBackupStatus? get, a, acceptDrop, addSource, age, ago, alert,
 
 ### Community 15 - "notification_inbox_popover.dart"
 Cohesion: 0.01
-Nodes (182): initState, noteCaptureDraftProvider, accent, adjustPositionForNewDimensions, applyTo, at, attach, builder (+174 more)
+Nodes (182): accent, adjustPositionForNewDimensions, applyTo, at, attach, builder, child, _clearAll (+174 more)
 
 ### Community 16 - "vim_text_ops.dart"
 Cohesion: 0.01
@@ -1021,11 +1049,11 @@ Nodes (126): allowOverflow, allowVerticalOverflow, axisMaxY, axisMinY, belowPath
 
 ### Community 19 - "StatelessWidget"
 Cohesion: 0.03
-Nodes (62): sessionShuffleRandomProvider, sessionCheckpointStoreProvider, _hydrate, initState, _startFresh, after, before, _buildCheckpoint (+54 more)
+Nodes (75): leetcodeProblemsProvider, sessionCheckpointStoreProvider, _handleKeyEvent, leetCodeCheatSheetOpenProvider, openLeetCodeCheatSheet, build, initState, _startOver (+67 more)
 
 ### Community 20 - "reminder_engine.dart"
 Cohesion: 0.03
-Nodes (66): acknowledge, _act, _alertSignature, _armTimer, _bells, _checkExactAlarms, _deliver, deviceId (+58 more)
+Nodes (58): acknowledge, _act, _alertSignature, _armTimer, _bells, _checkExactAlarms, _deliver, deviceId (+50 more)
 
 ### Community 21 - "todo_edit_panel.dart"
 Cohesion: 0.02
@@ -1066,16 +1094,16 @@ Nodes (105): integers,
 
 ### Community 30 - "leetcode_track_modal.dart"
 Cohesion: 0.02
-Nodes (94): LeetCodeTrackDraft? draft,
-  LeetCodeTrackDraftOutcome, accentColor, _addExample, _addSolution, algorithm, _applyRetrack, _attachDraftListeners, _attachSolutionListeners (+86 more)
+Nodes (93): LeetCodeTrackDraft? draft,
+  LeetCodeTrackDraftOutcome, accentColor, _addExample, _addSolution, algorithm, _applyRetrack, _attachDraftListeners, _attachSolutionListeners (+85 more)
 
 ### Community 31 - "life_tracker_page.dart"
 Cohesion: 0.02
-Nodes (138): _EmptyTrackersCard, _GridView, _HeatmapGroupDivider, _HeatmapMonthTile, _MacroStatsRow, _SectionLabel, _StatChip, _StatisticDetailBody (+130 more)
+Nodes (134): GaiaPanel, _EmptyTrackersCard, _GridView, _HeatmapGroupDivider, _HeatmapMonthTile, _MacroStatsRow, _SectionLabel, _StatChip (+126 more)
 
 ### Community 32 - "rankings_map_chrome.dart"
 Cohesion: 0.02
-Nodes (108): _allDotsZoom, anchor, _anchorOf, apart, _apartFrom, _ask, _asked, backing (+100 more)
+Nodes (109): _allDotsZoom, anchor, _anchorOf, apart, _apartFrom, _ask, _asked, backing (+101 more)
 
 ### Community 33 - "list_text_editing.dart"
 Cohesion: 0.02
@@ -1091,7 +1119,7 @@ Nodes (142): GaiaBeaconService? get, GaiaPower? get, _abort, _aborted, _accent, 
 
 ### Community 36 - "rankings_map_view.dart"
 Cohesion: 0.02
-Nodes (82): RankingsMapViewport, _asinh, category, _CategoryLabel, _ClusterBubble, _ClusterBubbleState, _container, _cosh (+74 more)
+Nodes (81): RankingsMapViewport, _asinh, category, _CategoryLabel, _ClusterBubble, _ClusterBubbleState, _container, _cosh (+73 more)
 
 ### Community 37 - "finance_room_event_modal.dart"
 Cohesion: 0.08
@@ -1099,15 +1127,15 @@ Nodes (23): accent, build, child, createState, destination, didUpdateWidget, _fi
 
 ### Community 38 - "search_page.dart"
 Cohesion: 0.02
-Nodes (123): DismissIntent, accentColor, _activeQuery, _adopt, _autosaveTimer, _backFromChat, _baseline, _body (+115 more)
+Nodes (128): DateTimePick, DismissIntent, DreamEntry, DreamWriteCoordinator?, JournalEntry, JournalWriteCoordinator?, accentColor, _activeQuery (+120 more)
 
 ### Community 39 - "vim_text_overlay.dart"
 Cohesion: 0.02
 Nodes (87): accentColor, _advanceWidth, autocorrectSession, boxes, build, _caretForegroundFor, caretOffset, child (+79 more)
 
 ### Community 40 - "finance_analytics_view.dart"
-Cohesion: 0.02
-Nodes (89): abs, accent, _AnalyticsCard, _arcMidpoint, asset, _AssetRow, _AssetRowState, _barsSpace (+81 more)
+Cohesion: 0.03
+Nodes (85): abs, accent, _AnalyticsCard, _arcMidpoint, asset, _AssetRow, _AssetRowState, _barsSpace (+77 more)
 
 ### Community 41 - "vim_text_scope.dart"
 Cohesion: 0.02
@@ -1115,7 +1143,7 @@ Nodes (88): accentColor, _active, _autocorrectActive, autocorrectAllowed, _autoc
 
 ### Community 42 - "finance_net_flow_chart.dart"
 Cohesion: 0.04
-Nodes (54): StatisticTracker, _SparklineRow, counterStepProvider, build, HeatmapCalendar, month, tracker, values (+46 more)
+Nodes (47): int?, _buildEditor, _buildName, _capLabelExtent, _capLabelFontSize, _capLabelGap, _clampInt, commit (+39 more)
 
 ### Community 43 - "sync_engine.dart"
 Cohesion: 0.03
@@ -1127,7 +1155,7 @@ Nodes (44): 10. Error handling, 11. Implementation phases, 12. Testing plan, 13.
 
 ### Community 45 - "rankings_page.dart"
 Cohesion: 0.03
-Nodes (116): calendarEditDraftProvider, ConsumerState, ConsumerStatefulWidget, calendarRepositoryProvider, calendarsProvider, calendarTodoMarkersProvider, calendarViewEventsProvider, dataExportServiceProvider (+108 more)
+Nodes (123): ConsumerState, ConsumerStatefulWidget, hiddenNotificationFeedProvider, pinnedNotesProvider, studyCardImagesProvider, studyCardsProvider, studyDeckByIdProvider, studyDeckStatsProvider (+115 more)
 
 ### Community 46 - "todo_task_sorting.dart"
 Cohesion: 0.02
@@ -1144,19 +1172,19 @@ Nodes (86): DateTime? day,
 
 ### Community 49 - "rankings_manage_sheet.dart"
 Cohesion: 0.03
-Nodes (79): accent, _actions, _active, affected, _all, build, busy, categories (+71 more)
+Nodes (78): accent, _actions, _active, affected, _all, build, busy, categories (+70 more)
 
 ### Community 50 - "calendar_grid.dart"
 Cohesion: 0.02
 Nodes (105): _, calendar_day_entries.dart, calendar_day_grid.dart, calendar_todo_markers.dart, calendar_week_timeline.dart, CalendarEntryMenuBuilder, accentColor, allDay (+97 more)
 
 ### Community 51 - "leetcode_inline_code.dart"
-Cohesion: 0.03
-Nodes (68): DateTimeRange, goalAllocationsProvider, build, CompactBackBar, label, onBack, GoalAllocation, SavingsGoal (+60 more)
+Cohesion: 0.01
+Nodes (199): DateTimeRange, financeRepositoryProvider, goalAllocationsProvider, Budget, FinanceCategory, GoalAllocation, SavingsGoal, Subscription (+191 more)
 
 ### Community 52 - "finance_goal_modal.dart"
 Cohesion: 0.01
-Nodes (355): EdgeDraggingAutoScroller?, GaiaBtwDock, GaiaBtwDockState, GaiaCardView, GaiaLimitCard, GaiaUsage?, above, _accept (+347 more)
+Nodes (402): GaiaGrowIn, _GaiaGrowInState, Column, DrivenScrollActivity, EdgeDraggingAutoScroller?, GaiaBtwDock, GaiaBtwDockState, GaiaCardView (+394 more)
 
 ### Community 53 - "voyager_toast.dart"
 Cohesion: 0.03
@@ -1186,7 +1214,7 @@ Nodes (75): _aborted, adapters, _beaconMode, beacons, _beat, calls, _collection,
 
 ### Community 59 - "finance_page.dart"
 Cohesion: 0.02
-Nodes (126): financeRepositoryProvider, Budget, Subscription, _save, _detach, _delete, _save, before (+118 more)
+Nodes (84): candidates, filterTransactionOrigins, LedgerTitle, ledgerTransactionTitle, matches, n, needle, o (+76 more)
 
 ### Community 60 - "leetcode_code_field.dart"
 Cohesion: 0.03
@@ -1194,7 +1222,7 @@ Nodes (74): build, code, _codeContentPadding, _codeDecoration, _codeEditorShortc
 
 ### Community 61 - "jobs_track_modal.dart"
 Cohesion: 0.02
-Nodes (110): accentColor, application, applicationId, _commit, companies, _companyController, createState, _current (+102 more)
+Nodes (106): accentColor, application, applicationId, _commit, companies, _companyController, createState, _current (+98 more)
 
 ### Community 62 - "rankings_score_input.dart"
 Cohesion: 0.03
@@ -1202,7 +1230,7 @@ Nodes (75): accentColor, build, cancelled, _canPop, _clear, _close, commit, crea
 
 ### Community 63 - "remoteSyncServiceProvider"
 Cohesion: 0.03
-Nodes (104): authNotifierProvider, backgroundSyncOrchestratorProvider, cachedCurrentWeatherProvider, connectivityStatusProvider, currentWeatherProvider, databaseProvider, deviceIdProvider, deviceRegistrationsProvider (+96 more)
+Nodes (88): authNotifierProvider, backgroundSyncOrchestratorProvider, connectivityStatusProvider, databaseProvider, firestoreWriteGateProvider, journalAllEntryIdsProvider, journalEntryCountsProvider, journalTodayProvider (+80 more)
 
 ### Community 64 - "finance_models.dart"
 Cohesion: 0.02
@@ -1214,7 +1242,7 @@ Nodes (69): amountCents, assetCents, best, BreakdownFocusResult, BreakdownSlice,
 
 ### Community 66 - "voyager_spinner_wheel.dart"
 Cohesion: 0.02
-Nodes (94): LeetCodeProblem, LeetCodeSolution, anchorRect, build, _close, _closing, _ComplexityTile, _controller (+86 more)
+Nodes (96): LeetCodeProblem, LeetCodeSolution, anchorRect, build, _close, _closing, _ComplexityTile, _controller (+88 more)
 
 ### Community 67 - "tag_suggestion_overlay.dart"
 Cohesion: 0.03
@@ -1230,7 +1258,7 @@ Nodes (79): anchor, _anim, borderRadius, build, _buildRootMenu, _buildSubmenu, c
 
 ### Community 70 - "leetcode_code_controller.dart"
 Cohesion: 0.03
-Nodes (71): CodeController, 0, apostrophe, at, backspace, bare, base, caret (+63 more)
+Nodes (69): 0, apostrophe, at, backspace, bare, base, caret, char (+61 more)
 
 ### Community 71 - "rankings_actions.dart"
 Cohesion: 0.03
@@ -1255,15 +1283,15 @@ Nodes (65): _applyDecision, bucket0, bucket1, bucket2, _BucketProgressBar, _buck
 
 ### Community 76 - "leetcode_scratch_pad.dart"
 Cohesion: 0.03
-Nodes (81): anchorRect, build, _close, _closing, _comparing, controller, _copy, _copyAndOpen (+73 more)
+Nodes (65): CodeController, LeetCodeCodeController, anchorRect, build, _close, _closing, _comparing, controller (+57 more)
 
 ### Community 77 - "workout_history.dart"
 Cohesion: 0.03
-Nodes (69): actions, _addDrop, _addExercise, _addSet, _back, createState, _creating, _date (+61 more)
+Nodes (68): actions, _addDrop, _addExercise, _addSet, _back, _create, createState, _creating (+60 more)
 
 ### Community 78 - "settings_page.dart"
 Cohesion: 0.02
-Nodes (92): autoBackupServiceProvider, colorPaletteProvider, mediaDiskLowProvider, build, _copyPrompt, _parse, _changeEventColor, initState (+84 more)
+Nodes (106): autoBackupServiceProvider, colorPaletteProvider, dataExportServiceProvider, build, CalendarEvent, TodoTask, _copyPrompt, _parse (+98 more)
 
 ### Community 79 - "rankings_field_editor.dart"
 Cohesion: 0.06
@@ -1271,7 +1299,7 @@ Nodes (32): addExerciseToDay, clearExercisePrescription, createExercise, current
 
 ### Community 80 - "exercise_detail_view.dart"
 Cohesion: 0.03
-Nodes (63): _addDrop, _addSet, anchor, _ChartPlaceholder, createState, _cuesController, _current, dispose (+55 more)
+Nodes (58): _addDrop, _addSet, anchor, _ChartPlaceholder, createState, _cuesController, _current, dispose (+50 more)
 
 ### Community 81 - "rankings_location_dialog.dart"
 Cohesion: 0.03
@@ -1298,16 +1326,16 @@ Cohesion: 0.05
 Nodes (39): 10. Explicitly Out of Scope (v1), 11. Acceptance Criteria (summary), 12. Decision Log (from product review), 1. Purpose, 2. Shell & Navigation, 3.1 Always-visible header (compact), 3.2 Main surface — flat table, 3.3 Editor panel (todo-page pattern) (+31 more)
 
 ### Community 87 - "firestore_sync_repository.dart"
-Cohesion: 0.03
-Nodes (60): appendOperation, appendOperationGroup, appendOperationsBatch, _changedSince, claimCalendarLock, claimWeatherFetchLock, close, _collection (+52 more)
+Cohesion: 0.02
+Nodes (131): DocumentReference, FirebaseFirestore, FirebaseFunctions?, _call, CloudFunctionWeatherClient, _firestore, FirestoreWeatherReader, _functions (+123 more)
 
 ### Community 88 - "study_page.dart"
 Cohesion: 0.04
-Nodes (56): bool brackets,, accent, _awake, axisLength, _blush, build, _Centre, closeCurve (+48 more)
+Nodes (55): bool brackets,, accent, _awake, axisLength, _blush, build, _Centre, closeCurve (+47 more)
 
 ### Community 89 - "scheduled_reminders_section.dart"
 Cohesion: 0.03
-Nodes (74): _allDevices, at, body, bt, _bySoonest, _close, _countdown, createState (+66 more)
+Nodes (73): _allDevices, at, body, bt, _bySoonest, _close, _countdown, createState (+65 more)
 
 ### Community 90 - "study_session_page.dart"
 Cohesion: 0.01
@@ -1319,11 +1347,11 @@ Nodes (57): baseR, buildLeafSprite, canvas, center, cx, cy, endRecording, extent
 
 ### Community 92 - "calendar_event_panel.dart"
 Cohesion: 0.02
-Nodes (88): _allDayFocusNode, build, _buildPayload, CalendarEventDraft, CalendarEventPanel, _calendarFlagColor, calendarId, calendarIdBasis (+80 more)
+Nodes (86): _allDayFocusNode, _buildPayload, CalendarEventDraft, _calendarFlagColor, calendarId, calendarIdBasis, calendars, _closingAfterSave (+78 more)
 
 ### Community 93 - "app_shell.dart"
-Cohesion: 0.03
-Nodes (75): GoRouter, revealSettingsSection, accent, axis, _bottomFade, branchIndex, canPopNotifier, child (+67 more)
+Cohesion: 0.04
+Nodes (57): accent, axis, _bottomFade, branchIndex, canPopNotifier, child, color, _CompactShell (+49 more)
 
 ### Community 94 - "study_actions.dart"
 Cohesion: 0.04
@@ -1338,8 +1366,8 @@ Cohesion: 0.02
 Nodes (132): Color spill,, double radius, opacity,, double tumble, turnEven, turnOdd,, double x, y,, a, advance, apply, _argb (+124 more)
 
 ### Community 97 - "rankings_providers.dart"
-Cohesion: 0.04
-Nodes (58): bool inMonth, today,, _DayCell, build, _cell, _cellFor, createState, _day, _DayCell (+50 more)
+Cohesion: 0.02
+Nodes (89): bool inMonth, today,, _DayCell, GaiaProposal get, build, _cell, _cellFor, createState, _day (+81 more)
 
 ### Community 98 - "package:phosphoricons_flutter/phosphoricons_flutter.dart"
 Cohesion: 0.04
@@ -1350,8 +1378,8 @@ Cohesion: 0.03
 Nodes (69): aborted, adapters, alphabet, beaconMode, beacons, cards, chatId, claimedBy (+61 more)
 
 ### Community 100 - "contextual_popover.dart"
-Cohesion: 0.04
-Nodes (57): accentBorder, _accentBorderWidth, accentColor, barrierColor, barrierDismissible, barrierLabel, box, build (+49 more)
+Cohesion: 0.03
+Nodes (58): accentBorder, _accentBorderWidth, accentColor, barrierColor, barrierDismissible, barrierLabel, box, build (+50 more)
 
 ### Community 101 - "calendar_recurrence.dart"
 Cohesion: 0.03
@@ -1367,19 +1395,19 @@ Nodes (59): _, _asterisk, available, _backtick, buffer, canClose, canOpen, close
 
 ### Community 104 - "folder_backup_archive.dart"
 Cohesion: 0.04
-Nodes (56): Digest?, a, absolute, add, b, base, capturedAt, _chunkSize (+48 more)
+Nodes (54): Digest?, a, absolute, add, b, base, capturedAt, _chunkSize (+46 more)
 
 ### Community 105 - "tag_highlighted_text_field.dart"
 Cohesion: 0.07
 Nodes (28): FocusNode, accent, active, build, controller, focusNode, hintText, onSubmitted (+20 more)
 
 ### Community 106 - "leetcode_cram_page.dart"
-Cohesion: 0.09
-Nodes (21): active, anchor, batch, completeTodoTask, due, latest, listId, next (+13 more)
+Cohesion: 0.05
+Nodes (36): active, anchor, batch, completeTodoTask, due, latest, listId, next (+28 more)
 
 ### Community 107 - "floater_window.dart"
 Cohesion: 0.03
-Nodes (60): studyAllCardsProvider, build, _returnRestoredCard, _startOver, accent, after, before, _buildCheckpoint (+52 more)
+Nodes (64): studyAllCardsProvider, studyAllDecksProvider, build, _cramCard, _returnRestoredCard, _startOver, accent, after (+56 more)
 
 ### Community 108 - "leetcode_models.dart"
 Cohesion: 0.04
@@ -1399,15 +1427,15 @@ Nodes (40): 10. Acceptance Criteria (summary), 11. Decision Log (from product re
 
 ### Community 112 - "finance_transaction_modal.dart"
 Cohesion: 0.04
-Nodes (45): _amountController, _amountFocusNode, build, _canSave, _colorValue, container, createState, _datePopoverOpen (+37 more)
+Nodes (64): calendarEditDraftProvider, Completer, calendarRepositoryProvider, calendarsProvider, calendarTodoMarkersProvider, calendarViewEventsProvider, entityRemindersProvider, workoutDaysProvider (+56 more)
 
 ### Community 113 - "streaming_zip.dart"
 Cohesion: 0.04
-Nodes (53): _DigestSink, abandon, add, addEntry, _CallbackSink, _centralSignature, _chunkSize, _clamp32 (+45 more)
+Nodes (50): abandon, add, addEntry, _centralSignature, _chunkSize, _clamp32, close, compressedSize (+42 more)
 
 ### Community 114 - "voyager_scroll_view.dart"
 Cohesion: 0.04
-Nodes (55): Axis get, AxisDirection, AxisDirection get, class _RenderSingleChildViewport extends, class _SingleChildViewportElement extends, ClipRectLayer, LayerHandle, applyPaintTransform (+47 more)
+Nodes (52): Axis get, AxisDirection, AxisDirection get, class _RenderSingleChildViewport extends, class _SingleChildViewportElement extends, ClipRectLayer, LayerHandle, applyPaintTransform (+44 more)
 
 ### Community 115 - "snippet_session.dart"
 Cohesion: 0.04
@@ -1419,7 +1447,7 @@ Nodes (52): brace, _braceDelta, camel, _capitalize, cleaned, containerDepth, _de
 
 ### Community 117 - "glass_button.dart"
 Cohesion: 0.04
-Nodes (50): ButtonActivateIntent, alignment, autofocus, backdrop, borderColor, borderOpacity, borderRadius, borderWidth (+42 more)
+Nodes (52): ButtonActivateIntent, alignment, autofocus, backdrop, borderColor, borderOpacity, borderRadius, borderWidth (+44 more)
 
 ### Community 118 - "ConsumerWidget"
 Cohesion: 0.05
@@ -1427,7 +1455,7 @@ Nodes (43): 0.1 What's the same, and what isn't, 0.2 Code that behaves different
 
 ### Community 119 - "flaggedWordsProvider"
 Cohesion: 0.00
-Nodes (666): All Blockers, BUG-001 [Phase 1] Signing in after a signed-out launch leaves sync signed out until restart, BUG-002 [Phase 1] Full startup pull saturates Firestore: false "offline" badge and a pull that stalls, BUG-003 [Phase 1] Brand-new account: the Journal editor accepts text that is never saved, BUG-004 [Phase 1] First entry on a new account: its journal and entry stay invisible until restart, BUG-005 [Phase 1] Signing into a different account keeps the previous account's local data, and an edit uploads it (corrupted) into the new account, BUG-006 [Phase 1] Login page is only partly keyboard-operable: no initial focus, invisible button focus, buttons ignore Enter/Space, BUG-007 [Phase 2] Rail clock changes minute up to 30 s late (+658 more)
+Nodes (692): All Blockers, BUG-001 [Phase 1] Signing in after a signed-out launch leaves sync signed out until restart, BUG-002 [Phase 1] Full startup pull saturates Firestore: false "offline" badge and a pull that stalls, BUG-003 [Phase 1] Brand-new account: the Journal editor accepts text that is never saved, BUG-004 [Phase 1] First entry on a new account: its journal and entry stay invisible until restart, BUG-005 [Phase 1] Signing into a different account keeps the previous account's local data, and an edit uploads it (corrupted) into the new account, BUG-006 [Phase 1] Login page is only partly keyboard-operable: no initial focus, invisible button focus, buttons ignore Enter/Space, BUG-007 [Phase 2] Rail clock changes minute up to 30 s late (+684 more)
 
 ### Community 120 - "bucket_list_popup.dart"
 Cohesion: 0.04
@@ -1455,7 +1483,7 @@ Nodes (62): Axis, WorkoutPlanEntry, _accept, active, build, createState, dayInde
 
 ### Community 126 - "vim_anchored_chrome.dart"
 Cohesion: 0.03
-Nodes (61): Float32List _transforms, _rects, _radius,, Int32List _rgb,, advance, _alpha, begin, build, _capture, _caughtUp (+53 more)
+Nodes (68): Float32List _transforms, _rects, _radius,, Int32List _rgb,, advance, _alpha, begin, build, _capture, _caughtUp (+60 more)
 
 ### Community 127 - "SoftDeletable"
 Cohesion: 0.03
@@ -1486,12 +1514,12 @@ Cohesion: 0.04
 Nodes (50): appendOperation, appendOperationGroup, appendOperationsBatch, _calendarLock, claimCalendarLock, claimWeatherFetchLock, _collectionWatchers, _currentWeather (+42 more)
 
 ### Community 134 - "leetcode_mini_flashcard.dart"
-Cohesion: 0.04
-Nodes (51): _answer, _asset, beacon, _beaconFor, beaconName, _chat, chatId, _client (+43 more)
+Cohesion: 0.03
+Nodes (64): GaiaCardPart, GaiaCompactPart, GaiaContextPart, GaiaElementPart, GaiaImagePart, GaiaMemoryPart, GaiaMemoryRefPart, GaiaPart (+56 more)
 
 ### Community 135 - "leetcode_activity_calendar.dart"
-Cohesion: 0.04
-Nodes (53): build, child, createState, didUpdateWidget, _entry, initState, LocalOverlayWrapper, _LocalOverlayWrapperState (+45 more)
+Cohesion: 0.05
+Nodes (44): accent, _arrival, body, build, createState, _current, didChangeDependencies, _dismiss (+36 more)
 
 ### Community 136 - "rankings_child_list.dart"
 Cohesion: 0.03
@@ -1507,11 +1535,12 @@ Nodes (8): EnumProc, DllImport, IntPtr, POINT, RECT, StringBuilder, uint, Voy
 
 ### Community 139 - "settings_color_palette_section.dart"
 Cohesion: 0.04
-Nodes (47): colorReplacementServiceProvider, _addColor, build, _cancelDrag, _colorChip, _controller, createRenderObject, createState (+39 more)
+Nodes (55): int? current,
+  Set, assign, nextColor, palette, PaletteAssigner, paletteFromItems, pickColorFromPalette, pickPaletteColorWithRef (+47 more)
 
 ### Community 140 - "perf_stall_logger.dart"
-Cohesion: 0.04
-Nodes (48): breadcrumb, breadcrumbMessages, _breadcrumbs, _breadcrumbWindow, _buildMode, clearLog, _clicks, context (+40 more)
+Cohesion: 0.03
+Nodes (75): dart:collection, _current, currentFps, dispose, _fps, _history, historyLength, isRunning (+67 more)
 
 ### Community 141 - "window_visibility.dart"
 Cohesion: 0.05
@@ -1539,11 +1568,11 @@ Nodes (33): Phase 0 — Setup, Phase 10 — Calendar, Phase 11 — Search, Phase
 
 ### Community 147 - "snippet_editor.dart"
 Cohesion: 0.03
-Nodes (65): IOSink get, busy, codexHome, codexLoginHome, CodexProcess, codexPrompt, codexSandboxReady, codexVersion (+57 more)
+Nodes (57): IOSink get, busy, codexHome, codexLoginHome, CodexProcess, codexPrompt, codexSandboxReady, codexVersion (+49 more)
 
 ### Community 148 - "calendar_overlap_engine.dart"
 Cohesion: 0.04
-Nodes (50): double?, CalendarDayEntry, build, CalendarDayEntryBar, date, entry, fontSize, height (+42 more)
+Nodes (49): CalendarDayEntry, build, CalendarDayEntryBar, date, entry, fontSize, height, onTap (+41 more)
 
 ### Community 149 - "time_selector_popovers.dart"
 Cohesion: 0.05
@@ -1554,8 +1583,8 @@ Cohesion: 0.03
 Nodes (60): Drag?, ImageProvider? get, asset, _AssetImage, assets, build, captions, changes (+52 more)
 
 ### Community 151 - "jobs_manage_sheet.dart"
-Cohesion: 0.04
-Nodes (79): rankingCategoriesProvider, rankingChildrenByParentProvider, rankingParentsProvider, _loadSaved, _LocationDialogState, actionLabel, _AllCategoriesBody, _ArchivedBanner (+71 more)
+Cohesion: 0.03
+Nodes (63): actionLabel, _ArchivedBanner, categories, category, children, childrenByParent, _closePanel, collapsed (+55 more)
 
 ### Community 152 - "Timer?"
 Cohesion: 0.03
@@ -1571,7 +1600,7 @@ Nodes (42): ForecastPeriod?, 0, bucketHours, buckets, buildDayForecastChartSerie
 
 ### Community 155 - "jobs_edit_panel.dart"
 Cohesion: 0.01
-Nodes (158): class _RenderMathSelectable extends, Comparator, addListener, _asked, _baseline, _baselineAsked, blank, _Block (+150 more)
+Nodes (197): class _RenderMathSelectable extends, Comparator, IntrinsicColumnWidth, add, addListener, _asked, _baseline, _baselineAsked (+189 more)
 
 ### Community 156 - "confetti.dart"
 Cohesion: 0.05
@@ -1591,11 +1620,11 @@ Nodes (47): build, byId, calendarWeekMorphEntries, CalendarWeekMorphEntriesLayer
 
 ### Community 160 - "jobs_page.dart"
 Cohesion: 0.02
-Nodes (114): GaiaMemory get, GaiaMemorySuggestion, GaiaPlacement, _accepts, _addTopic, askChat, _askGaia, _Breadcrumb (+106 more)
+Nodes (116): GaiaMemory get, GaiaMemorySuggestion, GaiaPlacement, _accepts, _addTopic, askChat, _askGaia, _Breadcrumb (+108 more)
 
 ### Community 161 - "data_import_service.dart"
-Cohesion: 0.05
-Nodes (44): Archive, archive, BackupDamagedException, BackupFormatException, BackupSettingsUploader, BackupVersionException, checksums, _collections (+36 more)
+Cohesion: 0.03
+Nodes (67): Archive, archive, backupFormatVersion, backupManifestFileName, backupMediaDirectory, backupVaultMediaDirectory, backupVaultMediaName, buildArchiveContents (+59 more)
 
 ### Community 162 - "package:flutter/widgets.dart"
 Cohesion: 0.05
@@ -1603,7 +1632,7 @@ Nodes (38): 10.1 Collapsed trigger, 10.2 Expanded content, 10.3 Ordering, 10. Fo
 
 ### Community 163 - "calendar_list_actions.dart"
 Cohesion: 0.04
-Nodes (53): studyFolderByIdProvider, build, color, ColorCornerFlag, colorValue, _CornerFlagPainter, items, JournalBookmarkFlag (+45 more)
+Nodes (42): Color, accent, build, important, NotificationUrgencyDot, size, accent, appAccent (+34 more)
 
 ### Community 164 - "folder_backup_list_dialog.dart"
 Cohesion: 0.09
@@ -1618,28 +1647,28 @@ Cohesion: 0.05
 Nodes (43): _accent, accentColor, anchor, build, _buildCustomPage, _buildPresetPage, _commit, createState (+35 more)
 
 ### Community 167 - "contribution_room_models.dart"
-Cohesion: 0.03
-Nodes (62): ClaudeCodeSetup, email, installed, json, loggedIn, null, probeClaudeCode, tested (+54 more)
+Cohesion: 0.08
+Nodes (26): ClaudeCodeSetup, email, installed, json, loggedIn, null, probeClaudeCode, tested (+18 more)
 
 ### Community 168 - "package:voyager/core/soft_delete/soft_delete_toast.dart"
-Cohesion: 0.01
-Nodes (158): Alignment get, BoxDecoration, above, accented, animate, color, decoration, destructive (+150 more)
+Cohesion: 0.02
+Nodes (114): Alignment get, _Flight?, at, attach, _Bar, bare, _barWidth, border (+106 more)
 
 ### Community 169 - "reminder_models.dart"
-Cohesion: 0.05
-Nodes (43): Client, dart:typed_data, FirebaseAuth, FirebaseStorage, _auth, _classify, delete, download (+35 more)
+Cohesion: 0.04
+Nodes (54): added, _attachedToastDwell, attachImagesForOwner, count, facet, _failedToastDwell, fileStore, images (+46 more)
 
 ### Community 170 - "TextEditingController?"
-Cohesion: 0.09
-Nodes (22): build, clampListWidth, createState, defaultListWidth, dividerWidth, _dragging, _dragStartGlobalX, editorPadding (+14 more)
+Cohesion: 0.05
+Nodes (40): double?, createRenderObject, onHeight, performLayout, _reported, updateRenderObject, build, clampListWidth (+32 more)
 
 ### Community 171 - "_VoyagerAppState"
-Cohesion: 0.04
-Nodes (49): build, canManage, createState, _error, initialTrigger, messenger, openSettings, outcome (+41 more)
+Cohesion: 0.06
+Nodes (31): description, difficulty, easy, examples, hard, LeetCodeApiQuestion, LeetCodeQuestionCounts, medium (+23 more)
 
 ### Community 172 - "text_field_context_menu.dart"
-Cohesion: 0.06
-Nodes (30): BuildContext, isCompactWidth, kCompactWidthBreakpoint, WindowSizeClass, WindowSizeClassX, _anchor, _anchorAcrossTop, _anchorTop (+22 more)
+Cohesion: 0.08
+Nodes (24): _anchor, _anchorAcrossTop, _anchorTop, build, buildChildLayout, buildSlivers, context, createRenderObject (+16 more)
 
 ### Community 173 - "workout_prescription_editor.dart"
 Cohesion: 0.05
@@ -1659,19 +1688,19 @@ Nodes (71): active, _aim, _areaPerStar, build, child, clear, _clearEdge, _cluste
 
 ### Community 177 - "jobs_actions.dart"
 Cohesion: 0.03
-Nodes (59): _attempts, decoded, _directions, _download, _downloads, _downloadWakeupPending, drain, drainDownloads (+51 more)
+Nodes (82): dart:typed_data, FirebaseAuth, FirebaseStorage, _attempts, decoded, _directions, _download, _downloads (+74 more)
 
 ### Community 178 - "leetcode_scratch_host.dart"
 Cohesion: 0.04
-Nodes (48): LeetCodeProblem? get, LeetCodeScratchSession? get, buffer, leetCodeCheatSheetMarkdown, toString, code, copyWith, expanded (+40 more)
+Nodes (52): LeetCodeProblem? get, LeetCodeScratchSession? get, _applyPrimed, buildScratchArea, _discardLegacyScratchFile, dispose, _expanding, _expandScratch (+44 more)
 
 ### Community 179 - "leetcode_activity_card.dart"
-Cohesion: 0.04
-Nodes (22): DateTime?, _backfillTodoDueHasTime, _foldCalendarDoneDatesColumn, next, now, problems, timer, wake (+14 more)
+Cohesion: 0.03
+Nodes (33): DateTime, _backfillTodoDueHasTime, _foldCalendarDoneDatesColumn, auroras, chats, comets, count, days (+25 more)
 
 ### Community 180 - "static const"
-Cohesion: 0.09
-Nodes (23): build, _canImport, _confirmingClose, _controller, createState, deckId, dispose, importedCount (+15 more)
+Cohesion: 0.08
+Nodes (42): allDreamEntriesProvider, allJournalEntriesProvider, analyticsServiceProvider, counterStepProvider, gaiaChatsProvider, gaiaMessageSearchProvider, journalEntryCacheInvalidatorProvider, journalsProvider (+34 more)
 
 ### Community 181 - "job_queries.dart"
 Cohesion: 0.05
@@ -1679,7 +1708,7 @@ Nodes (43): any, byDate, byKey, compareJobApplications, counts, day, days, every
 
 ### Community 182 - "reminder_bell_button.dart"
 Cohesion: 0.04
-Nodes (51): CustomPainter, _VimOverlayPainter, GeometricTexturePainter, _PetalPainter, _TagHighlightPainter, _EventFocusRingPainter, CalendarWeekDayColumnBorderPainter, CalendarWeekTimeGridPainter (+43 more)
+Nodes (52): CustomPainter, _VimOverlayPainter, GeometricTexturePainter, _PetalPainter, _TagHighlightPainter, _EventFocusRingPainter, CalendarWeekDayColumnBorderPainter, CalendarWeekTimeGridPainter (+44 more)
 
 ### Community 183 - "Other"
 Cohesion: 0.08
@@ -1695,19 +1724,19 @@ Nodes (54): Float32List _sourceX, _sourceY,, Float32List _transforms,, Int32List
 
 ### Community 186 - "trash_walkthrough_test.dart"
 Cohesion: 0.06
-Nodes (34): bytes, _closeDialog, data, end, _eraseLeftovers, _eventually, file, gone (+26 more)
+Nodes (36): bytes, _closeDialog, data, _deleteFromManageSheet, end, _eraseLeftovers, _eventually, file (+28 more)
 
 ### Community 187 - "study_deck_workbench_page.dart"
-Cohesion: 0.04
-Nodes (58): _done, _save, _align, angleIds, angles, cadence, _checkIn, checkIns (+50 more)
+Cohesion: 0.02
+Nodes (137): DelegatedTransitionBuilder? get, secureVaultHeaderProvider, vaultMediaServiceProvider, _revealPhotoSeries, PhotoSeries, NotificationInboxPopover, _NotificationInboxPopoverState, secureVaultLostProvider (+129 more)
 
 ### Community 188 - "autocorrect_session.dart"
 Cohesion: 0.05
-Nodes (38): _alwaysFocused, _applyCorrection, _applying, applyReplacementAt, _applyValue, _caretInPendingCloser, _caretInside, _carryTypedToken (+30 more)
+Nodes (40): _alwaysFocused, _applyCorrection, _applying, applyReplacementAt, _applyValue, _caretInPendingCloser, _caretInside, _carryTypedToken (+32 more)
 
 ### Community 189 - "voyager_spell_check_service.dart"
 Cohesion: 0.05
-Nodes (42): _backtick, _boundaryBackward, _boundaryChar, _boundaryForwardPad, checkIncremental, checkTextSync, _customWords, _dictionary (+34 more)
+Nodes (40): _backtick, _boundaryBackward, _boundaryChar, _boundaryForwardPad, checkIncremental, checkTextSync, _customWords, _dictionary (+32 more)
 
 ### Community 190 - "spell_check_field_support.dart"
 Cohesion: 0.05
@@ -1723,45 +1752,45 @@ Nodes (68): _add, arc, at, _axis, _axisSide, _axisUp, _axle, _bezel (+60 more)
 
 ### Community 193 - "study_import_text_modal.dart"
 Cohesion: 0.06
-Nodes (34): mediaTransferWorkerProvider, asset, borderRadius, build, byHeight, byWidth, color, contentHash (+26 more)
+Nodes (31): asset, borderRadius, byHeight, byWidth, color, contentHash, createState, decodeFullResolution (+23 more)
 
 ### Community 194 - "local_account_store.dart"
-Cohesion: 0.05
-Nodes (58): _ActionsTab, build, _ChatsTab, _ChatsTabState, GaiaPage, _GaiaPageState, initState, _MemoriesTab (+50 more)
+Cohesion: 0.03
+Nodes (92): _ActionsTab, build, _ChatsTab, _ChatsTabState, GaiaPage, _GaiaPageState, initState, _MemoriesTab (+84 more)
 
 ### Community 195 - "rankings_offline_maps.dart"
 Cohesion: 0.06
-Nodes (37): LatLngBounds?, _areas, bounds, build, byteSize, client, count, delete (+29 more)
+Nodes (36): _areas, bounds, build, byteSize, client, count, delete, download (+28 more)
 
 ### Community 196 - "journal_floater.dart"
 Cohesion: 0.06
-Nodes (39): BoxFit, vaultMediaServiceProvider, VaultPhotoProblem, build, _ensureWindow, vaultImageCacheProvider, blobId, build (+31 more)
+Nodes (36): BoxFit, Image, VaultPhotoProblem, vaultImageCacheProvider, blobId, build, bytes, _cache (+28 more)
 
 ### Community 197 - "Set"
 Cohesion: 0.06
-Nodes (33): DateTime get, best, bestStreak, cadence, checkIns, current, currentDone, currentPeriod (+25 more)
+Nodes (33): best, bestStreak, cadence, checkIns, current, currentDone, currentPeriod, currentStreak (+25 more)
 
 ### Community 198 - "prose_text_span.dart"
 Cohesion: 0.04
 Nodes (43): scanEnd, tokenizeWords, tokens, zone, zones, base, buildProseSpan, children (+35 more)
 
 ### Community 199 - "rankings_offline_maps_dialogs.dart"
-Cohesion: 0.03
-Nodes (75): Future, clearLog, _enqueue, log, _logFileName, logFilePath, _maxLogBytes, readLog (+67 more)
+Cohesion: 0.02
+Nodes (150): dart:async, dart:io, dart:isolate, File, Future, _buildMode, clearLog, _crashBudget (+142 more)
 
 ### Community 200 - "Widget"
 Cohesion: 0.04
-Nodes (52): GaiaVanishState, int?, _NoScrollbarScrollBehavior, _afterFrame, autofocus, _beforeEdit, build, buildScrollbar (+44 more)
+Nodes (46): _afterFrame, autofocus, _beforeEdit, build, buildScrollbar, _caretHidden, _caretIn, _contextMenu (+38 more)
 
 ### Community 201 - "voyager_popup_menu_item.dart"
 Cohesion: 0.05
-Nodes (45): BoxConstraints, BoxConstraints? constraints,
+Nodes (46): BoxConstraints, BoxConstraints? constraints,
   EdgeInsetsGeometry, Clip, Color? accentColor,
-  bool, _ContextualPopoverRoute, barrierColor, barrierDismissible, barrierLabel (+37 more)
+  bool, GuardedModalBarrier, _ContextualPopoverRoute, barrierColor, barrierDismissible (+38 more)
 
 ### Community 202 - "voyager_time_picker_spinner.dart"
 Cohesion: 0.05
-Nodes (36): _amPmController, build, _buildWheel, createState, _currentAmPmIndex, _currentDate, _currentHourIndex, _currentMinuteIndex (+28 more)
+Nodes (38): _amPmController, build, _buildWheel, createState, _currentAmPmIndex, _currentDate, _currentHourIndex, _currentMinuteIndex (+30 more)
 
 ### Community 203 - "journal_models.dart"
 Cohesion: 0.04
@@ -1780,12 +1809,12 @@ Cohesion: 0.05
 Nodes (43): 10. Component sketch (implementation guide), 11. Risks & constraints, 12. Acceptance checklist, 13. Follow-ups (explicitly later), 14.1 App page drawn inside the journal floater (not confirmed), 14.2 Alt+Tab behaviour around floaters (fixed 2026-09-18, for context), 14. Known issues, 1. Goals (+35 more)
 
 ### Community 207 - "double?"
-Cohesion: 0.03
-Nodes (136): allDreamEntriesProvider, allJournalEntriesProvider, allTodoTasksProvider, analyticsServiceProvider, build, customQuotesProvider, customWordsProvider, dictionaryProvider (+128 more)
+Cohesion: 0.05
+Nodes (81): allDreamEntriesProvider, build, counterAdjustmentsProvider, customQuotesProvider, customWordsProvider, dictionaryProvider, dreamRepositoryProvider, dreamWriteCoordinatorProvider (+73 more)
 
 ### Community 208 - "build"
-Cohesion: 0.04
-Nodes (50): PhotoSeriesSnapshot, cache, kPhotoSeriesPath, now, path, photoSeriesPageVisible, session, timer (+42 more)
+Cohesion: 0.06
+Nodes (36): DateTimePick get, QuickPickBuilder, accentColor, build, _canPop, _changed, createState, _currentDateTime (+28 more)
 
 ### Community 209 - "ValueChanged"
 Cohesion: 0.06
@@ -1793,15 +1822,15 @@ Nodes (30): 0. Status, 1.1 Topology, 1.2 Bring-up (per session), 1.3 Oracles, 1.
 
 ### Community 210 - "sparkline_touch.dart"
 Cohesion: 0.02
-Nodes (116): AssetRoomEvent? get, assetRoomEventsProvider, assetsProvider, assetValuationsProvider, contributionRoomsProvider, _asOf, assetId, _AssetModal (+108 more)
+Nodes (118): AssetRoomEvent? get, assetRoomEventsProvider, assetsProvider, assetValuationsProvider, contributionRoomsProvider, _NetWorthCard, _asOf, assetId (+110 more)
 
 ### Community 211 - "weather_forecast_merge.dart"
-Cohesion: 0.03
-Nodes (65): bool get, class ConnectivityStatusController extends, dart:async, AccountAdmission, _admit, _admitting, _auth, AuthNotifier (+57 more)
+Cohesion: 0.07
+Nodes (26): class ConnectivityStatusController extends, _consecutiveFailures, didChangeAppLifecycleState, dispose, _disposed, _failuresBeforeOffline, _inFlight, _isOnline (+18 more)
 
 ### Community 212 - "leetcode_actions.dart"
-Cohesion: 0.05
-Nodes (42): confirmed, container, context, copyLeetCodeCode, current, deleteLeetCodeProblem, draft, _firstCodeOf (+34 more)
+Cohesion: 0.03
+Nodes (63): _authorizationEndpoint, DesktopGoogleOAuth, redirectUri, _tokenEndpoint, close, _endpoint, fetchBySlug, fetchMostRecentAcceptedSubmission (+55 more)
 
 ### Community 213 - "life_tree_figure.dart"
 Cohesion: 0.06
@@ -1813,12 +1842,11 @@ Nodes (45): Color accent, ink,, _ambient, attach, _attachedTo, _bloomTime, build
 
 ### Community 215 - "trash_service.dart"
 Cohesion: 0.03
-Nodes (69): isExpired, purgeCutoff, purgeEligibleAfter, SoftDeletePolicy, byCollection, _collections, _colorField, ColorReplacementService (+61 more)
+Nodes (69): begin, complete, fail, stateFor, _states, WarmupTracker, Map, byCollection (+61 more)
 
 ### Community 216 - "leetcode_cheat_entry.dart"
-Cohesion: 0.03
-Nodes (56): Color?, dart:math, indices, main, r, sorted, Key? dateKey,
-  double, alphaBlend (+48 more)
+Cohesion: 0.05
+Nodes (39): dart:math, indices, main, r, sorted, _daysBetween, _lastUsed, nextQuote (+31 more)
 
 ### Community 217 - "shell_keyboard_shortcuts.dart"
 Cohesion: 0.06
@@ -1829,20 +1857,20 @@ Cohesion: 0.05
 Nodes (38): JobRepository get, addCategory, addSeason, addStage, application, _container, createApplication, deleteApplication (+30 more)
 
 ### Community 219 - "todo_floater.dart"
-Cohesion: 0.06
-Nodes (33): _aes, ciphertext, current, decrypt, decryptBytes, _derive, encrypt, encryptBytes (+25 more)
+Cohesion: 0.04
+Nodes (50): _aes, ciphertext, current, decrypt, decryptBytes, _derive, encrypt, encryptBytes (+42 more)
 
 ### Community 220 - "journal_debug_logger.dart"
-Cohesion: 0.02
-Nodes (112): JobsActions get, jobApplicationsProvider, jobCategoriesProvider, jobCompaniesProvider, jobSeasonsProvider, jobStagesProvider, _provider, JobsActions (+104 more)
+Cohesion: 0.04
+Nodes (71): jobApplicationsProvider, jobCategoriesProvider, jobCompaniesProvider, jobSeasonsProvider, jobStagesProvider, build, _CategoriesTabState, _SeasonsTabState (+63 more)
 
 ### Community 221 - "media_gallery_strip.dart"
-Cohesion: 0.12
-Nodes (16): PreserveSelectionOnAppResume, _DismissOnClose, _ResumeAfterDrag, _TrackFocus, FloaterController, _channel, _check, install (+8 more)
+Cohesion: 0.06
+Nodes (32): AppLifecycleListener, _away, _controller, dispose, _focusedSingleLineEditable, _handleFocusChange, _handleLeaveForeground, _handleReturnToForeground (+24 more)
 
 ### Community 222 - "package:voyager/domain/models/calendar_models.dart"
-Cohesion: 0.12
-Nodes (33): budgetsProvider, dayStartHour, financeCategoriesProvider, savingsGoalsProvider, subscriptionsProvider, tagColorsProvider, todayProvider, transactionsProvider (+25 more)
+Cohesion: 0.08
+Nodes (42): budgetsProvider, dayStartHour, financeCategoriesProvider, savingsGoalsProvider, subscriptionsProvider, tagColorsProvider, todayProvider, transactionsProvider (+34 more)
 
 ### Community 223 - "tracker_entry_row.dart"
 Cohesion: 0.03
@@ -1853,8 +1881,8 @@ Cohesion: 0.06
 Nodes (35): a, addDays, addDaysKeepingTime, _addMonthsClamped, _addYearsClamped, after, anchorLocal, _clampDay (+27 more)
 
 ### Community 225 - "finance_net_flow_hero.dart"
-Cohesion: 0.04
-Nodes (51): leetcodeProblemsProvider, leetcodeReviewLogProvider, _ActivityDetailCard, _ActivityDetailCardState, anchorRect, build, _close, _closing (+43 more)
+Cohesion: 0.07
+Nodes (33): didChangeAppLifecycleState, reminderEngineProvider, ReminderSourceView, _revealEvent, _revealTask, build, _busy, count (+25 more)
 
 ### Community 226 - "floater_controller.dart"
 Cohesion: 0.05
@@ -1865,8 +1893,8 @@ Cohesion: 0.06
 Nodes (34): backtickStrings, blockComments, char, charLiterals, closer, _closesAsCharLiteral, _cStyle, false (+26 more)
 
 ### Community 228 - "study_deck_link_actions.dart"
-Cohesion: 0.04
-Nodes (56): _actions, _align, aligned, angles, _asksToDiscard, below, bytes, _cancel (+48 more)
+Cohesion: 0.06
+Nodes (28): firestoreId, legacyTodoListFirestoreId, legacyTodoListId, localId, todoListDocumentIdForFirestore, todoListDocumentIdFromFirestore, oldest, alt (+20 more)
 
 ### Community 229 - "weather_location_tile.dart"
 Cohesion: 0.06
@@ -1874,15 +1902,15 @@ Nodes (34): 10. Behaviors & edge cases, 11. Acceptance criteria, 12. Implementat
 
 ### Community 230 - "media_models.dart"
 Cohesion: 0.06
-Nodes (31): assetCount, byteSize, collection, contentHash, copyWith, displayWidthPx, documentId, downloadState (+23 more)
+Nodes (32): DateTime get, assetCount, byteSize, collection, contentHash, copyWith, displayWidthPx, documentId (+24 more)
 
 ### Community 231 - "snippet_index.dart"
-Cohesion: 0.05
-Nodes (39): DelegatedTransitionBuilder? get, PhotoSeries, secureVaultLostProvider, angleOrder, _busy, checkIns, _create, createState (+31 more)
+Cohesion: 0.07
+Nodes (27): FixedExtentScrollController, FixedExtentScrollPhysics, applyTo, build, _controller, createBallisticSimulation, createState, didUpdateWidget (+19 more)
 
 ### Community 232 - "autocorrect_flash_layer.dart"
 Cohesion: 0.03
-Nodes (61): borderColor, child, _closeDeck, _closeGeneration, _closing, _create, _createFolderOrDeck, _CreateMenu (+53 more)
+Nodes (75): minuteTickProvider, studyDeckGraphProvider, studyDecksProvider, studyFoldersProvider, studyStatsProvider, open, _linkTile, build (+67 more)
 
 ### Community 233 - "VoidCallback"
 Cohesion: 0.04
@@ -1893,8 +1921,8 @@ Cohesion: 0.03
 Nodes (67): GaiaRareAurora, GaiaSatellite, accounts, _AuroraCurtains, _auroraNames, _bands, build, child (+59 more)
 
 ### Community 235 - "suggestion_list.dart"
-Cohesion: 0.08
-Nodes (23): _activeAt, AmbientClock, _frameCallback, _gap, idleAfter, _inputSinceLastFrame, instance, _joined (+15 more)
+Cohesion: 0.05
+Nodes (39): _activeAt, AmbientClock, _frameCallback, _gap, idleAfter, _inputSinceLastFrame, instance, _joined (+31 more)
 
 ### Community 236 - "snippet.dart"
 Cohesion: 0.06
@@ -1905,8 +1933,8 @@ Cohesion: 0.04
 Nodes (44): absorbRemote, allOps, CharacterOpRegistry, CharacterOpSession, clear, _clientDigits, clientId, compareOps (+36 more)
 
 ### Community 238 - "weather_forecast_chart_transition.dart"
-Cohesion: 0.04
-Nodes (52): DayForecastChartSeries, _advance, build, createState, dispose, _done, _frame, initState (+44 more)
+Cohesion: 0.06
+Nodes (33): DayForecastChartSeries, _animation, _beginTransition, build, _controller, createState, _currentTimeHour, didUpdateWidget (+25 more)
 
 ### Community 239 - "finance_origin_field.dart"
 Cohesion: 0.06
@@ -1941,8 +1969,8 @@ Cohesion: 0.06
 Nodes (35): at, CalendarDoneMark, calendarId, colorValue, copyWith, defaultEventColorFor, done, doneDates (+27 more)
 
 ### Community 247 - "leetcode_cheat_models.dart"
-Cohesion: 0.04
-Nodes (46): GaiaTier, build, busyLabel, _decodeHeight, file, GaiaImageThumb, height, label (+38 more)
+Cohesion: 0.02
+Nodes (95): _ActionRow, GaiaAccount, GaiaTier, build, busyLabel, _decodeHeight, file, GaiaImageThumb (+87 more)
 
 ### Community 248 - "character_operation.dart"
 Cohesion: 0.06
@@ -1965,16 +1993,16 @@ Cohesion: 0.07
 Nodes (27): main, ops, pos, s, allOps, main, merger, opsA (+19 more)
 
 ### Community 253 - "session_checkpoint.dart"
-Cohesion: 0.05
-Nodes (36): GeometricTextureParamsNotifier, after, before, bucket0, bucket1, bucket2, buckets, CramBucketsDto (+28 more)
+Cohesion: 0.06
+Nodes (31): after, before, bucket0, bucket1, bucket2, buckets, CramBucketsDto, decided (+23 more)
 
 ### Community 254 - "session_checkpoint_store.dart"
 Cohesion: 0.06
 Nodes (36): accentColor, _attachFocusNode, autofocus, build, companies, contentPadding, controller, createState (+28 more)
 
 ### Community 255 - "workout_day_column.dart"
-Cohesion: 0.18
-Nodes (10): int get, copyWith, description, fromJson, hashCode, id, listFromJson, name (+2 more)
+Cohesion: 0.08
+Nodes (24): accentColor, _boxKey, build, _celebrate, celebrateOnComplete, CheckMarkPainter, color, _controller (+16 more)
 
 ### Community 256 - "active_workout_view.dart"
 Cohesion: 0.11
@@ -2002,11 +2030,11 @@ Nodes (51): _applied, build, _calls, _cap, _context, controller, count, createSt
 
 ### Community 262 - "transactionsProvider"
 Cohesion: 0.02
-Nodes (134): GaiaMemories get, gaiaRepositoryProvider, GaiaProjectSection, GaiaMergeSuggestion, GaiaPinSuggestion, action, _ActionRow, _adapter (+126 more)
+Nodes (136): GaiaMemories get, gaiaRepositoryProvider, GaiaCommand, GaiaProjectSection, GaiaMergeSuggestion, GaiaPinSuggestion, action, _ActionRow (+128 more)
 
 ### Community 263 - "sync_activity.dart"
-Cohesion: 0.04
-Nodes (56): CameraController?, CameraDescription?, _angle, angles, aspect, _cameras, _CaptureScreen, _CaptureScreenState (+48 more)
+Cohesion: 0.01
+Nodes (195): CameraController?, CameraDescription?, PhotoCheckInImage, PhotoSeriesSnapshot, _angle, angles, aspect, _cameras (+187 more)
 
 ### Community 264 - "quick_journal_entry.dart"
 Cohesion: 0.06
@@ -2017,20 +2045,20 @@ Cohesion: 0.06
 Nodes (32): Architecture overview, Clipboard rules, Data model, Download / prefetch, Explicitly deferred, Fan (journal), Gallery presentations, Goals (+24 more)
 
 ### Community 266 - "workout_target_editor.dart"
-Cohesion: 0.02
-Nodes (98): journalDebugLoggerProvider, loadDictionaryFromAssets, raw, OnThisDayCadence, CustomQuote, build, DevErrorLogSection, _logDialogOpen (+90 more)
+Cohesion: 0.03
+Nodes (60): journalDebugLoggerProvider, DevFlags, disableCache, disablePetalField, forceOffline, showRankingsMapZoom, showTimeSelectorHitboxes, slowHeatmapPopoverAnimation (+52 more)
 
 ### Community 267 - "media_ingest.dart"
-Cohesion: 0.05
-Nodes (37): GaiaUsageWindow? get, _authFailure, checkedAt, _codexSignedOut, fiveHour, fromJson, GaiaAccountUsage, gaiaJsonShape (+29 more)
+Cohesion: 0.06
+Nodes (34): GaiaUsageWindow? get, _authFailure, checkedAt, _codexSignedOut, fiveHour, fromJson, GaiaAccountUsage, gaiaJsonShape (+26 more)
 
 ### Community 268 - "study_models.dart"
-Cohesion: 0.03
-Nodes (64): HotKey get, key, keyToken, modifiers, parseHotKey, parts, _physicalKey, alt (+56 more)
+Cohesion: 0.05
+Nodes (37): HotKey get, activator, alt, combo, control, defaultCombo, _digits, _fixedActivator (+29 more)
 
 ### Community 269 - "shell_page_transition.dart"
-Cohesion: 0.04
-Nodes (51): Duration, Duration get, cancel, DebouncedCallback, debounceDelay, Debouncer, delay, dispose (+43 more)
+Cohesion: 0.05
+Nodes (41): _afterFrames, _arrivalFrames, _branch, build, children, createState, currentIndex, descendantsAreFocusable (+33 more)
 
 ### Community 270 - "trash_kinds.dart"
 Cohesion: 0.04
@@ -2050,8 +2078,8 @@ Nodes (34): int? toValuationCents,
   List, event, eventId, existingLegs, from, fromValuationCents, groupId, id (+26 more)
 
 ### Community 274 - "voyager_app.dart"
-Cohesion: 0.08
-Nodes (24): _auth, _authErrorMessage, authStateChanges, changePassword, _controller, currentUserEmail, currentUserId, dispose (+16 more)
+Cohesion: 0.05
+Nodes (42): AccountAdmission, _admit, _admitting, _auth, AuthNotifier, dispose, _generation, isAuthenticated (+34 more)
 
 ### Community 275 - "media_transfer_worker.dart"
 Cohesion: 0.05
@@ -2063,15 +2091,15 @@ Nodes (30): 10. Implementation outline, 11. Testing, 12. Open questions, 1. Goal
 
 ### Community 277 - "todo_models.dart"
 Cohesion: 0.05
-Nodes (39): colorValue, completed, completedAt, completedUtcOffsetMinutes, copyWith, deleted, deletedAt, dueDate (+31 more)
+Nodes (38): colorValue, completed, completedAt, completedUtcOffsetMinutes, copyWith, deleted, deletedAt, dueDate (+30 more)
 
 ### Community 278 - "study_srs_engine.dart"
 Cohesion: 0.07
 Nodes (29): 2, applyStudyGrade, byDay, _clampEase, copyWith, _dateOnly, days, due (+21 more)
 
 ### Community 279 - "leetcode_activity_data.dart"
-Cohesion: 0.07
-Nodes (27): firestoreId, legacyTodoListFirestoreId, legacyTodoListId, localId, todoListDocumentIdForFirestore, todoListDocumentIdFromFirestore, addCalendarDays, calendarDayOf (+19 more)
+Cohesion: 0.10
+Nodes (19): addCalendarDays, calendarDayOf, calendarDayOfOrNull, calendarDaysBetween, calendarWeekStart, day, firstDay, journalDay (+11 more)
 
 ### Community 280 - "weather_chart_plot_cache.dart"
 Cohesion: 0.07
@@ -2090,36 +2118,36 @@ Cohesion: 0.06
 Nodes (33): at, before, chosen, _firstLine, gaiaApprovalToken, gaiaFormatWhen, gaiaParseWhen, gaiaProposalChanged (+25 more)
 
 ### Community 284 - "package:voyager/domain/models/settings_models.dart"
-Cohesion: 0.05
-Nodes (45): isAppSeed, seedSlug, defaultColorPalette, id, OutOfSyncJournalEntryPurge, OutOfSyncJournalEntryTarget, purgeAll, purgeOne (+37 more)
+Cohesion: 0.03
+Nodes (82): defaultColorPalette, id, OutOfSyncJournalEntryPurge, OutOfSyncJournalEntryTarget, purgeAll, purgeOne, reason, targetsFrom (+74 more)
 
 ### Community 285 - "date_selector_popover.dart"
 Cohesion: 0.05
 Nodes (41): accentColor, _awaitingRangeEnd, build, _canPop, createState, DateSelectorPopover, didUpdateWidget, dispose (+33 more)
 
 ### Community 286 - "datetime_selector_popover.dart"
-Cohesion: 0.04
-Nodes (54): applySettings, devForceConflictUi, DevSettingsController, disableCache, loadFromSettings, _persist, setDevForceConflictUi, setDisableCache (+46 more)
+Cohesion: 0.12
+Nodes (15): CharOpsPayload, applyMergedPayload, applyMergedText, _completeCharOpPayloads, _latestSnapshot, _legacySnapshot, mergeOperations, _mergeParsed (+7 more)
 
 ### Community 287 - "weather_service.dart"
 Cohesion: 0.06
 Nodes (35): accent, accentColor, _AddButton, asset, _assets, _busy, collection, createState (+27 more)
 
 ### Community 288 - "journal_list_actions.dart"
-Cohesion: 0.07
-Nodes (29): byDay, colorForLeetCodeActivitySeries, countFor, countForSeries, days, difficulty, easy, forDifficulty (+21 more)
+Cohesion: 0.04
+Nodes (49): EdgeInsetsGeometry, colorForLeetCodeDifficulty, key, kLeetCodeEasyColor, kLeetCodeHardColor, kLeetCodeMediumColor, labelForLeetCodeDifficulty, labelForLeetCodeLanguage (+41 more)
 
 ### Community 289 - "study_card_editor_modal.dart"
 Cohesion: 0.03
-Nodes (79): AssetRoomEvent, ContributionRoom, RoomYearSummary, Asset, candidates, filterTransactionOrigins, LedgerTitle, ledgerTransactionTitle (+71 more)
+Nodes (66): AssetRoomEvent, ContributionRoom, RoomYearSummary, Asset, asset, container, createState, _detach (+58 more)
 
 ### Community 290 - "fps_monitor_controller.dart"
-Cohesion: 0.05
-Nodes (38): CustomClipper, _WeekTimedViewportClipper, _TrunkClipper, _aId, _angleId, angles, best, _bId (+30 more)
+Cohesion: 0.40
+Nodes (6): CustomClipper, _WeekTimedViewportClipper, _TrunkClipper, _RightOf, _LeftFractionClipper, Path
 
 ### Community 291 - "trash_dialog.dart"
 Cohesion: 0.01
-Nodes (380): account, accounts, accountsFor, adapter, add, adding, agentFor, agents (+372 more)
+Nodes (379): account, accounts, accountsFor, adapter, add, adding, agentFor, agents (+371 more)
 
 ### Community 292 - "media_fan_stack.dart"
 Cohesion: 0.04
@@ -2131,15 +2159,15 @@ Nodes (30): 10. Alignment tool (Windows and Android), 11. Playback, 12. Compare,
 
 ### Community 294 - "calendar_recurrence_editing.dart"
 Cohesion: 0.04
-Nodes (49): ActivateIntent, build, compact, createState, fill, _focused, GaiaActionIcon, _GaiaActionIconState (+41 more)
+Nodes (56): ActivateIntent, build, compact, createState, fill, _focused, GaiaActionIcon, _GaiaActionIconState (+48 more)
 
 ### Community 295 - "finance_asset_modal.dart"
-Cohesion: 0.04
-Nodes (52): RankingStatus, assets, captions, collect, context, messenger, ordered, rankingsLightboxViewportFraction (+44 more)
+Cohesion: 0.05
+Nodes (39): RankingStatus, accent, build, category, child, children, createState, _decoration (+31 more)
 
 ### Community 296 - "finance_subscription_modal.dart"
-Cohesion: 0.03
-Nodes (60): FixedExtentScrollController, FixedExtentScrollPhysics, applyTo, build, _controller, createBallisticSimulation, createState, didUpdateWidget (+52 more)
+Cohesion: 0.06
+Nodes (35): applyBoundaryConditions, applyPhysicsToUserOffset, applyTo, build, _bump, child, controller, createBallisticSimulation (+27 more)
 
 ### Community 297 - "package:voyager/domain/models/leetcode_models.dart"
 Cohesion: 0.07
@@ -2155,27 +2183,27 @@ Nodes (47): anchor, _BreakdownRow, build, child, count, counts, date, getConstra
 
 ### Community 300 - "keep_alive_scroll.dart"
 Cohesion: 0.03
-Nodes (57): _applyDecision, bucket0, bucket1, bucket2, _BucketProgressBar, _bucketsNow, _buildCheckpoint, _canRedo (+49 more)
+Nodes (67): sessionShuffleRandomProvider, _hydrate, _startFresh, _hydrate, _startFresh, _applyDecision, bucket0, bucket1 (+59 more)
 
 ### Community 301 - "voyager_crossfade.dart"
 Cohesion: 0.03
-Nodes (76): _AgentsSection, _CommandsSection, GaiaCommand, actions, _adapter, _adapterLabels, _adding, _AgentEditor (+68 more)
+Nodes (73): _AgentsSection, _CommandsSection, actions, _adapter, _adapterLabels, _adding, _AgentEditor, _AgentEditorState (+65 more)
 
 ### Community 302 - "pull_progress_toast.dart"
 Cohesion: 0.06
-Nodes (32): _activeEditRange, build, _cachedSpans, controller, createState, descenderClearance, didChangeDependencies, didUpdateWidget (+24 more)
+Nodes (32): ProseSpanBuilder, _activeEditRange, build, _cachedSpans, controller, createState, descenderClearance, didChangeDependencies (+24 more)
 
 ### Community 303 - "study_card_tile.dart"
 Cohesion: 0.04
 Nodes (53): _, application, _archiveColumnWidth, available, base, build, _cell, _cellGap (+45 more)
 
 ### Community 304 - "leetcode_track_draft.dart"
-Cohesion: 0.04
-Nodes (54): colorForLeetCodeDifficulty, key, kLeetCodeEasyColor, kLeetCodeHardColor, kLeetCodeMediumColor, labelForLeetCodeDifficulty, labelForLeetCodeLanguage, leetCodeCodeLanguages (+46 more)
+Cohesion: 0.05
+Nodes (42): startLeetCodeTrackFlow, a, algorithm, b, code, codeLanguage, description, difficulty (+34 more)
 
 ### Community 305 - "life_tracker_stats.dart"
 Cohesion: 0.08
-Nodes (36): _ProjectRow, gaiaBeaconsProvider, gaiaClockProvider, gaiaDevicesProvider, gaiaLiveProvider, gaiaMessagesProvider, gaiaRemoteClientProvider, gaiaTickProvider (+28 more)
+Nodes (23): abandonInFlight, cause, _generation, hasStartupBacklog, inFlight, inFlightLimit, isPaused, isStalled (+15 more)
 
 ### Community 306 - "dream_models.dart"
 Cohesion: 0.04
@@ -2191,7 +2219,7 @@ Nodes (31): Add task while filtered, All tasks view, Completed tasks, Composer `
 
 ### Community 309 - "weather_chart_transition_warmup.dart"
 Cohesion: 0.08
-Nodes (26): AsyncNotifier, SettingsNotifier, weatherForecastProvider, AppSettings, _DefaultSettings, build, _controller, createState (+18 more)
+Nodes (25): weatherForecastProvider, _advance, build, createState, dispose, _done, _frame, initState (+17 more)
 
 ### Community 310 - "return"
 Cohesion: 0.06
@@ -2206,8 +2234,8 @@ Cohesion: 0.06
 Nodes (30): 10.1 Storage, 10.2 Changes, 10.3 Spikes before building, 10. Implementation outline, 11. Testing, 12. Open questions, 1. Goals, 2. Non-goals (v1) (+22 more)
 
 ### Community 313 - "jobs_table.dart"
-Cohesion: 0.04
-Nodes (63): folderBackupServiceProvider, _FolderBackupAlertSection, _act, _Action, build, createState, _deleteAll, _entries (+55 more)
+Cohesion: 0.03
+Nodes (70): bool?, class, ContextAction, DirectionalCaretMovementIntent, clean, formatTime12Hour, formatTimeOfDay12Hour, hour (+62 more)
 
 ### Community 314 - "calendar_day_entries.dart"
 Cohesion: 0.06
@@ -2234,8 +2262,8 @@ Cohesion: 0.06
 Nodes (34): at, bright, chip, curve, dim, faint, from, gaiaFade (+26 more)
 
 ### Community 320 - "dictionary_search.dart"
-Cohesion: 0.06
-Nodes (33): bundled, candidates, candidatesComplete, complete, contains, custom, customMatches, dictionarySearchLimit (+25 more)
+Cohesion: 0.08
+Nodes (24): bundled, candidates, candidatesComplete, complete, contains, custom, customMatches, dictionarySearchLimit (+16 more)
 
 ### Community 321 - "pending_text_merge.dart"
 Cohesion: 0.07
@@ -2247,23 +2275,23 @@ Nodes (49): actions, codex, commandUses, console, controller, countTokens, debug
 
 ### Community 323 - "firebase_auth_repository.dart"
 Cohesion: 0.06
-Nodes (37): accentColor, _BellChoice, _BellCustom, _BellOff, _BellPreset, build, createState, current (+29 more)
+Nodes (39): accentColor, _BellChoice, _BellCustom, _BellOff, _BellPreset, build, createState, current (+31 more)
 
 ### Community 324 - "stat_leader_label.dart"
 Cohesion: 0.02
-Nodes (101): bool?, class, devSoundGalleryPanelOpenProvider, srsMasteryColor, clean, formatTime12Hour, formatTimeOfDay12Hour, hour (+93 more)
+Nodes (137): AsyncNotifier, SettingsNotifier, GeometricWaveShape, OnThisDayCadence, AppSettings, CustomQuote, _buildForm, createState (+129 more)
 
 ### Community 325 - "folder_backup_source_dialog.dart"
-Cohesion: 0.07
-Nodes (30): build, _chatRoom, _closeDrag, collapsed, createState, dispose, _dragFrom, _dragged (+22 more)
+Cohesion: 0.06
+Nodes (31): build, _chatRoom, _closeDrag, collapsed, createState, dispose, _dragFrom, _dragged (+23 more)
 
 ### Community 326 - "media_image.dart"
 Cohesion: 0.07
-Nodes (27): at, _changed, clear, dedupeKey, detail, _file, _fileName, fromJson (+19 more)
+Nodes (26): at, _changed, clear, dedupeKey, detail, _file, _fileName, fromJson (+18 more)
 
 ### Community 327 - "CustomPainter"
-Cohesion: 0.06
-Nodes (30): GaiaAccount, GaiaAgent, account, accounts, adapter, agent, gaiaFullWindows, GaiaLimitCard (+22 more)
+Cohesion: 0.07
+Nodes (29): GaiaAgent, account, accounts, adapter, agent, gaiaFullWindows, GaiaLimitCard, gaiaLimitName (+21 more)
 
 ### Community 328 - "media_storage_dialog.dart"
 Cohesion: 0.06
@@ -2274,8 +2302,8 @@ Cohesion: 0.10
 Nodes (20): 10. Data, sync, backup, 11. Edge cases, 12. Files (when implementing), 13. Copy, 1. Goals, 2. Decisions locked in, 3. What exists today, 4. Product model (+12 more)
 
 ### Community 330 - "data_export_service.dart"
-Cohesion: 0.02
-Nodes (87): _ActionRow, ChangeNotifier, GaiaRunItem, GaiaController, build, controller, createState, dispose (+79 more)
+Cohesion: 0.03
+Nodes (74): ChangeNotifier, GaiaRunItem, GaiaController, build, controller, createState, dispose, _error (+66 more)
 
 ### Community 331 - "leetcode_srs_engine.dart"
 Cohesion: 0.10
@@ -2290,12 +2318,12 @@ Cohesion: 0.03
 Nodes (61): external int, LASTINPUTINFO, _applyCapturable, _aroundClient, attend, blurred, _cameFrom, _capturable (+53 more)
 
 ### Community 334 - "study_grading_row.dart"
-Cohesion: 0.08
-Nodes (25): _adoptIfNewer, changePassword, create, localHeader, message, minPasswordLength, _photoSeries, refreshHeader (+17 more)
+Cohesion: 0.09
+Nodes (22): _adoptIfNewer, changePassword, create, localHeader, message, minPasswordLength, _photoSeries, refreshHeader (+14 more)
 
 ### Community 335 - "month_zoom_prewarm_tracker.dart"
-Cohesion: 0.09
-Nodes (21): CacheItemStatus get, checks, _checksEqual, _checksEqualLists, detail, idle, isFullyPrewarmed, label (+13 more)
+Cohesion: 0.10
+Nodes (20): CacheItemStatus get, checks, _checksEqual, _checksEqualLists, detail, idle, isFullyPrewarmed, label (+12 more)
 
 ### Community 336 - "quick_capture.dart"
 Cohesion: 0.08
@@ -2310,32 +2338,32 @@ Cohesion: 0.07
 Nodes (28): FormField, FormFieldState, InputDecoration?, accentColor, autofocus, build, createState, decoration (+20 more)
 
 ### Community 339 - "voyager_menu_catalog.dart"
-Cohesion: 0.06
-Nodes (39): LatLng?, RankingFilters, _resolveLink, accent, build, _centre, createState, dispose (+31 more)
+Cohesion: 0.07
+Nodes (38): geoapifyClientProvider, RankingFilters, build, _resolveLink, _add, build, _near, RankingLocationsSection (+30 more)
 
 ### Community 340 - "String?"
 Cohesion: 0.09
 Nodes (21): 10. Open points, 11. Files touched, 1. Goals, 2. Non-goals (v1), 3. Product decisions (locked), 4. Matching rules, 5.1 States, 5.2 What tucks it away (+13 more)
 
 ### Community 341 - "shell_bottom_nav.dart"
-Cohesion: 0.05
-Nodes (38): Image?, bytes, byteSize, contentHash, data, _decode, decoded, encoded (+30 more)
+Cohesion: 0.04
+Nodes (52): empty, hasImage, hasText, imageBytes, _imageFormats, isEmpty, isImageOnly, MediaClipboard (+44 more)
 
 ### Community 342 - "workout_segment_fields.dart"
-Cohesion: 0.03
-Nodes (65): 90, active, _BubbleRow, build, _clearHover, color, compact, createState (+57 more)
+Cohesion: 0.02
+Nodes (85): build, colorValue, tag, TagChip, _clearHover, createState, _handleTouch, _hoverIndex (+77 more)
 
 ### Community 343 - "forecast_archive.js"
 Cohesion: 0.10
 Nodes (18): chartBucketHour(), firestore_1, forecastBucketKey(), formatDateKey(), localPartsFromUtc(), localTodayKey(), mergeForecastArchive(), parseBucketDateKey() (+10 more)
 
 ### Community 344 - "deviceIdProvider"
-Cohesion: 0.08
-Nodes (25): beaconMode, cancelCountdown, countdown, _defaultStateFile, _dryRun, _execute, gaiaParseLidAc, GaiaPower (+17 more)
+Cohesion: 0.09
+Nodes (21): build, child, createState, _currentLocation, dense, dispose, initState, isLeetCodeCheatChord (+13 more)
 
 ### Community 345 - "_StudyPageState"
-Cohesion: 0.06
-Nodes (33): build, _Builder, current, cutoff, dir, end, firstFile, _healthyWithin (+25 more)
+Cohesion: 0.03
+Nodes (66): cancel, DebouncedCallback, debounceDelay, Debouncer, delay, dispose, schedule, _timer (+58 more)
 
 ### Community 346 - "cache_status.dart"
 Cohesion: 0.07
@@ -2363,27 +2391,27 @@ Nodes (32): detectDreamEntryConflict, detectJournalEntryConflict, detectTodoTask
 
 ### Community 352 - "media_file_store.dart"
 Cohesion: 0.04
-Nodes (51): ContextAction, DirectionalCaretMovementIntent, EditableTextState, int x, y, w,, invoke, isEnabled, _singleLineField, SingleLineVerticalCaretAction (+43 more)
+Nodes (44): int x, y, w,, _adb, add, _appPath, bounds, c, call, clickable (+36 more)
 
 ### Community 353 - "forecast_archive.ts"
 Cohesion: 0.15
 Nodes (18): ArchiveDoc, archiveLocationMatches(), chartBucketHour(), clearForecastArchive(), forecastBucketKey(), ForecastPeriod, formatDateKey(), localPartsFromUtc() (+10 more)
 
 ### Community 354 - "DragSource"
-Cohesion: 0.06
-Nodes (37): _bounds, build, _busy, _cancelled, createState, _delete, _device, dispose (+29 more)
+Cohesion: 0.04
+Nodes (54): LatLng?, LatLngBounds?, RankingParent, accent, build, _centre, createState, dispose (+46 more)
 
 ### Community 355 - "full_sync_check.dart"
 Cohesion: 0.02
-Nodes (128): autocorrectScopeProvider, devGeometricTexturePanelOpenProvider, devGeometricWavePanelOpenProvider, geometricDebugRowFadeProvider, geometricShaderProvider, geometricTextureParamsProvider, geometricWaveParamsProvider, heatWatchMonitorProvider (+120 more)
+Nodes (107): autocorrectScopeProvider, folderBackupServiceProvider, geometricShaderProvider, heatWatchMonitorProvider, jobRepositoryProvider, snippetScopeProvider, themeModeProvider, trackerRepositoryProvider (+99 more)
 
 ### Community 356 - "app_data_directory.dart"
 Cohesion: 0.04
 Nodes (45): _AlignEditor, _AlignEditorState, angle, _at, bytes, _changed, _copyPrevious, createState (+37 more)
 
 ### Community 357 - "key_binding.dart"
-Cohesion: 0.12
-Nodes (16): boundary, buildOwner, container, dpr, focusManager, media, pipelineOwner, radius (+8 more)
+Cohesion: 0.08
+Nodes (28): ContainerBoxParentData, ContainerRenderObjectMixin, RenderBox, _RenderSingleChildViewport, _CalendarToolbarParentData, _RenderCalendarToolbar, boundary, buildOwner (+20 more)
 
 ### Community 358 - "weather_chart_curve.dart"
 Cohesion: 0.04
@@ -2394,8 +2422,8 @@ Cohesion: 0.08
 Nodes (23): _asAddress, _checkAddress, _checkExcluded, _checkVault, _describeWindow, _filter, _focusedWindow, _framed (+15 more)
 
 ### Community 360 - "rankings_location_preview.dart"
-Cohesion: 0.03
-Nodes (77): CacheStatusSnapshot, _CacheStatusItemList, _CacheStatusSummary, compact, snapshot, _AddExerciseButton, controller, count (+69 more)
+Cohesion: 0.04
+Nodes (51): SpringMotion, accent, color, createState, didChangeDependencies, dispose, formatRestRemaining, initState (+43 more)
 
 ### Community 361 - "notification_bell.dart"
 Cohesion: 0.06
@@ -2406,20 +2434,20 @@ Cohesion: 0.10
 Nodes (19): dropdownMenuTheme, endRowPadding, _itemHighlightRadius, itemPadding, menuBorderRadius, menuColor, menuColorOf, menuStyle (+11 more)
 
 ### Community 363 - "calendar_keyboard_shortcuts.dart"
-Cohesion: 0.07
-Nodes (28): _CapsLockCaretPainter, VoyagerFade, VimAnchoredChrome, _TapThroughBarrier, color, createRenderObject, paint, _paintFill (+20 more)
+Cohesion: 0.04
+Nodes (52): double get, _CapsLockCaretPainter, VimAnchoredChrome, _TapThroughBarrier, buildModalBarrier, createRenderObject, guardBarrier, GuardedModalBarrier (+44 more)
 
 ### Community 364 - "finance_search.dart"
 Cohesion: 0.04
-Nodes (54): CounterAdjustment, TrackerValue, AssetValuation, FinancialTransaction, applicationId, applicationUrl, archivedAt, categoryId (+46 more)
+Nodes (52): CounterAdjustment, TrackerValue, AssetValuation, FinancialTransaction, applicationId, applicationUrl, archivedAt, categoryId (+44 more)
 
 ### Community 365 - "autoBackupServiceProvider"
-Cohesion: 0.06
-Nodes (34): alsoVia, before, confirmed, container, copies, count, current, existing (+26 more)
+Cohesion: 0.02
+Nodes (126): body, build, floatingActionButton, PlatformAdaptiveScaffold, StudyDeckLink, _cardPool, cards, colors (+118 more)
 
 ### Community 366 - "OtherB"
-Cohesion: 0.09
-Nodes (21): all, angles, angleSeries, byCheckIn, bySeries, byTime, changedAngles, changedImages (+13 more)
+Cohesion: 0.07
+Nodes (26): GeometricTextureParamsNotifier, all, angles, angleSeries, byCheckIn, bySeries, byTime, changedAngles (+18 more)
 
 ### Community 367 - "prose_highlight_underlay.dart"
 Cohesion: 0.19
@@ -2442,8 +2470,8 @@ Cohesion: 0.04
 Nodes (52): Fix verification (FV) — app changes made during the audit, FV-10 — Backup restore audit fixes, FV-11 — BUG-002 (restore half): a first pull reads every operation log at once, FV-12 — BUG-167: the location dialog's map took the keyboard focus, and Ctrl+Enter didn't add after a suggestion click, FV-13 — BUG-042, BUG-045, BUG-046, BUG-047, FV-14 — BUG-049, BUG-050, BUG-051, BUG-052, BUG-054, BUG-055 (BUG-053 skipped), FV-15 — BUG-048, FV-16 — BUG-056, BUG-057, BUG-059, BUG-060 (BUG-058 skipped) (+44 more)
 
 ### Community 372 - "shell_page_storage_keys.dart"
-Cohesion: 0.06
-Nodes (35): allCalendars, assigner, choice, color, container, context, created, defaultCalendarIdFor (+27 more)
+Cohesion: 0.03
+Nodes (71): allCalendars, assigner, choice, color, container, context, created, defaultCalendarIdFor (+63 more)
 
 ### Community 373 - "trash_labels.dart"
 Cohesion: 0.03
@@ -2458,28 +2486,28 @@ Cohesion: 0.08
 Nodes (25): _attachFromClipboard, build, _busy, child, clipboard, collection, createState, documentId (+17 more)
 
 ### Community 376 - "reminder_sticky_stack.dart"
-Cohesion: 0.07
-Nodes (27): dart:collection, _current, currentFps, dispose, _fps, _history, historyLength, isRunning (+19 more)
+Cohesion: 0.09
+Nodes (22): build, controller, dispose, focusNode, formatters, hintText, normalize, onChanged (+14 more)
 
 ### Community 377 - "package:voyager/domain/models/study_models.dart"
 Cohesion: 0.05
 Nodes (41): build, _changed, _chats, _chatsChanged, controller, createState, didUpdateWidget, _dim (+33 more)
 
 ### Community 378 - "media_attach.dart"
-Cohesion: 0.09
-Nodes (21): Curve, dampen, drawer, drawerCurve, _findSettleSeconds, momentum, momentumCurve, move (+13 more)
+Cohesion: 0.05
+Nodes (37): AnimationController?, Curve, animateTo, controller, defaultSpring, dispose, jumpTo, _spring (+29 more)
 
 ### Community 379 - "package:voyager/core/platform/platform_info.dart"
-Cohesion: 0.13
-Nodes (15): Exercise, build, createState, dispose, exercise, ExerciseTarget, _ExerciseTargetEditor, _ExerciseTargetEditorState (+7 more)
+Cohesion: 0.10
+Nodes (21): deviceIdProvider, _commit, _createTracker, _editTracker, _handleTap, _HeatmapBucket, _HeatmapBucketState, _heatmapDraggingProvider (+13 more)
 
 ### Community 380 - "dev_leaf_gallery_tile.dart"
 Cohesion: 0.07
 Nodes (28): 10.1 Changes, 10.2 Order, 10.3 Checks before building, 10. Implementation outline, 11. Testing, 12. Open questions, 1. Goals, 2. Non-goals (v1) (+20 more)
 
 ### Community 381 - "leetcode_content.dart"
-Cohesion: 0.07
-Nodes (26): AutocorrectSession, _addSnippet, anchor, _applySuggestion, autocorrectSession, build, createState, editableTextState (+18 more)
+Cohesion: 0.05
+Nodes (38): AutocorrectSession, _darkRestingAlpha, decoration, focusBorderColor, focusShape, hoverColor, _isDark, _restingBorderColor (+30 more)
 
 ### Community 382 - "leetcode_api_models.dart"
 Cohesion: 0.09
@@ -2498,12 +2526,13 @@ Cohesion: 0.07
 Nodes (28): _channel, clock, _describe, last, lateness, main, pings, _row (+20 more)
 
 ### Community 386 - "study_debug_generator.dart"
-Cohesion: 0.05
-Nodes (41): _Ambient, _AmbientState, _ChapterRail, _ChapterRailState, _ChatSwitcher, _ChatSwitcherState, _ChatTile, _ChatTileState (+33 more)
+Cohesion: 0.10
+Nodes (20): Key? dateKey,
+  double, alphaBlend, anchor, base, build, ChartHoverBubble, chartTooltipBubbleColor, chartTooltipDateStyle (+12 more)
 
 ### Community 387 - "dart:ui"
-Cohesion: 0.05
-Nodes (51): class _RenderChatBody extends RenderBox, ContainerBoxParentData, ContainerRenderObjectMixin, LeafRenderObjectWidget, RenderBox, _CalendarToolbarParentData, _RenderCalendarToolbar, _addGap (+43 more)
+Cohesion: 0.04
+Nodes (51): class _RenderChatBody extends RenderBox, LeafRenderObjectWidget, _CalendarToolbar, _addGap, attach, _band, _body, _BodyParentData (+43 more)
 
 ### Community 388 - "Exception"
 Cohesion: 0.06
@@ -2523,11 +2552,11 @@ Nodes (15): 10. Decisions locked in, 1. Goals, 2. What exists today, 3. Product 
 
 ### Community 392 - "backup_collections.dart"
 Cohesion: 0.07
-Nodes (28): CalendarRepository, TrackerRepository, WorkoutRepository, _bySet, _byStartTime, calendar, _clip, _date (+20 more)
+Nodes (27): CalendarRepository, TrackerRepository, WorkoutRepository, _bySet, _byStartTime, calendar, _clip, _date (+19 more)
 
 ### Community 393 - "workout_wheel_pair.dart"
-Cohesion: 0.08
-Nodes (40): pinnedNotesProvider, secureVaultHeaderProvider, visibleNotificationFeedProvider, _revealPhotoSeries, build, _clearAll, _FeedSection, NotificationInboxPopover (+32 more)
+Cohesion: 0.10
+Nodes (19): key, keyToken, modifiers, parseHotKey, parts, _physicalKey, createHotkeyService, dispose (+11 more)
 
 ### Community 394 - "app_router.dart"
 Cohesion: 0.08
@@ -2547,28 +2576,28 @@ Cohesion: 0.05
 Nodes (46): _addKey, _addTopic, _answerable, background, build, checked, createState, declined (+38 more)
 
 ### Community 398 - "sync_conflict.dart"
-Cohesion: 0.03
-Nodes (62): EdgeInsetsGeometry, accentColor, alignLabelToTop, borderRadius, borderWidth, build, child, color (+54 more)
+Cohesion: 0.06
+Nodes (31): accentColor, alignLabelToTop, borderRadius, borderWidth, build, child, color, contentPadding (+23 more)
 
 ### Community 399 - "google_maps_link.dart"
 Cohesion: 0.05
 Nodes (42): ContextMenuController?, double fraction,, double value, min,, accent, actions, _at, build, content (+34 more)
 
 ### Community 400 - "stat_number_format.dart"
-Cohesion: 0.12
-Nodes (15): empty, hasImage, hasText, imageBytes, _imageFormats, isEmpty, isImageOnly, MediaClipboard (+7 more)
+Cohesion: 0.11
+Nodes (19): Animation, _animDuration, _barVisible, build, child, _controller, createState, DesktopWindowFrame (+11 more)
 
 ### Community 401 - "jobs_track_draft.dart"
-Cohesion: 0.03
-Nodes (74): DateTimePick get, QuickPickBuilder, accentColor, build, _canPop, _changed, createState, _currentDateTime (+66 more)
+Cohesion: 0.05
+Nodes (40): DateTimePick, build, CalendarTodoPanel, _CalendarTodoPanelState, _closingAfterSave, _completed, createState, didUpdateWidget (+32 more)
 
 ### Community 402 - "leetcode_cheat_providers.dart"
 Cohesion: 0.03
-Nodes (85): action, actions, active, apply, attempt, block, _calls, card (+77 more)
+Nodes (95): ClaudeCodeRunner, CodexAccountRunners, CodexAppServerRunner, CodexRunner, action, actions, active, apply (+87 more)
 
 ### Community 403 - "build"
-Cohesion: 0.09
-Nodes (32): syncActivityProvider, build, devDisablePetalFieldProvider, devForceOfflineProvider, DevPage, devShowTimeSelectorHitboxesProvider, devSlowHeatmapPopoverAnimationProvider, devSlowTodoEditPanelAnimationProvider (+24 more)
+Cohesion: 0.05
+Nodes (58): cachedCurrentWeatherProvider, currentWeatherProvider, deviceIdProvider, deviceRegistrationsProvider, reminderLogsProvider, reminderRepositoryProvider, scheduledReminderRulesProvider, syncActivityProvider (+50 more)
 
 ### Community 404 - "prose_highlight_paint.dart"
 Cohesion: 0.09
@@ -2576,19 +2605,19 @@ Nodes (23): devConfettiGalleryPanelOpenProvider, build, _cellKeys, _ConfettiCell
 
 ### Community 405 - "prose_paste.dart"
 Cohesion: 0.02
-Nodes (95): ProseSpanBuilder, PastEndScrollController, build, color, controller, createState, didUpdateWidget, dispose (+87 more)
+Nodes (95): PastEndScrollController, build, color, controller, createState, didUpdateWidget, dispose, em (+87 more)
 
 ### Community 406 - "study_card_bulk_import.dart"
 Cohesion: 0.07
 Nodes (27): 10. Implementation sketch, 11. Edge cases (accepted), 12. Optional features (this pass), 13. Open implementation details (non-blocking), 14. Success criteria, 1. Goals, 2. Non-goals (v1), 3. Product decisions (locked) (+19 more)
 
 ### Community 407 - "floater_host.dart"
-Cohesion: 0.07
-Nodes (27): build, _CarouselArrow, _CarouselCounter, _CarouselDots, compact, count, createState, deckName (+19 more)
+Cohesion: 0.04
+Nodes (45): IconData, icon, size, accent, build, color, _CountButton, entryId (+37 more)
 
 ### Community 408 - "GlobalKey"
 Cohesion: 0.03
-Nodes (73): active, attempt, block, ClaudeAbandoned, ClaudeCompacted, ClaudeCompacting, claudeContextTokens, claudeContextWindow (+65 more)
+Nodes (74): GaiaUsage?, active, attempt, block, ClaudeAbandoned, ClaudeCompacted, ClaudeCompacting, claudeContextTokens (+66 more)
 
 ### Community 409 - "firebase_auth_errors.dart"
 Cohesion: 0.07
@@ -2599,20 +2628,20 @@ Cohesion: 0.11
 Nodes (17): 10. Open questions, 1. Goals, 2. Non-goals, 3. Why this is needed (what breaks today), 4. Decisions, 5.1 One source of truth: `DevProfile`, 5.2 Runner (`windows/runner/main.cpp`, `flutter_window.*`), 5.3 Data root (`app_data_directory.dart`) (+9 more)
 
 ### Community 411 - "geoapify_client.dart"
-Cohesion: 0.06
-Nodes (30): double get, _RenderCapsLockCaret, RenderVoyagerFade, RenderVimAnchoredChrome, RenderClampToTargetBounds, _RenderTapThroughBarrier, applyPaintTransform, attach (+22 more)
+Cohesion: 0.10
+Nodes (20): _RenderCapsLockCaret, RenderVoyagerFade, RenderVimAnchoredChrome, RenderClampToTargetBounds, _RenderTapThroughBarrier, RenderReportHeight, _RenderFieldBox, _RenderHaloHole (+12 more)
 
 ### Community 412 - "calendar_overlay_dialog.dart"
-Cohesion: 0.03
-Nodes (61): added, _attachedToastDwell, attachImagesForOwner, count, facet, _failedToastDwell, fileStore, images (+53 more)
+Cohesion: 0.06
+Nodes (32): _capName, clusters, deletedMessage, _guarded, hiddenMessage, _HideStreak, keys, keysInStreak (+24 more)
 
 ### Community 413 - "finance_origins.dart"
 Cohesion: 0.09
 Nodes (25): mediaStorageProvider, mediaStorageUsageProvider, asset, build, _busy, createState, _deleteAll, _deleteOne (+17 more)
 
 ### Community 414 - "ordered_list_edit.dart"
-Cohesion: 0.08
-Nodes (28): mediaServiceProvider, build, _reload, build, _reload, _reorder, _load, MediaAsset (+20 more)
+Cohesion: 0.07
+Nodes (29): mediaServiceProvider, build, _reload, build, _reload, _reorder, build, _load (+21 more)
 
 ### Community 415 - "jobs_option_list.dart"
 Cohesion: 0.07
@@ -2651,12 +2680,12 @@ Cohesion: 0.08
 Nodes (24): _buildForm, _buildOffer, canReplaceHere, _controller, createState, dispose, _error, _FlagOutcome (+16 more)
 
 ### Community 424 - "package:voyager/domain/models/ranking_models.dart"
-Cohesion: 0.06
-Nodes (38): _firestoreCall, authRepositoryProvider, firestoreProvider, fullSyncCheckProvider, lastJournalCompareProvider, remoteSyncCompareServiceProvider, syncCompareLoggerProvider, _buildForm (+30 more)
+Cohesion: 0.23
+Nodes (20): rankingCategoriesProvider, rankingChildrenByParentProvider, rankingParentsProvider, _DateSelectorPopoverState, _loadSaved, _LocationDialogState, _AllCategoriesBody, build (+12 more)
 
 ### Community 425 - "jobs_option_list.dart"
 Cohesion: 0.06
-Nodes (34): any, fullBleed, getOrderedDestinations, getVisibleDestinations, icon, index, label, order (+26 more)
+Nodes (35): any, fullBleed, getOrderedDestinations, getVisibleDestinations, icon, index, label, order (+27 more)
 
 ### Community 426 - "double get"
 Cohesion: 0.07
@@ -2667,8 +2696,8 @@ Cohesion: 0.08
 Nodes (24): 10. Implementation sketch (ordered), 11. Open implementation choices (non-blocking), 1. Goals, 2. Non-goals (v1), 3. Product decisions (locked), 4.1 Domain, 4.2 Persistence, 4.3 Suggestion query (+16 more)
 
 ### Community 428 - "workout_constants.dart"
-Cohesion: 0.04
-Nodes (58): activeWorkoutPlanProvider, exercisesProvider, trashItemsProvider, workoutPlanEntriesProvider, workoutPlansProvider, build, _findDeleted, _TrashItemDetail (+50 more)
+Cohesion: 0.03
+Nodes (96): ConsumerWidget, activeWorkoutPlanProvider, devGeometricTexturePanelOpenProvider, devGeometricWavePanelOpenProvider, devLeafGalleryPanelOpenProvider, exercisesProvider, geometricDebugRowFadeProvider, geometricTextureParamsProvider (+88 more)
 
 ### Community 429 - "package:voyager/domain/models/enums.dart"
 Cohesion: 0.16
@@ -2676,15 +2705,15 @@ Nodes (11): MD-4.6: the branches (locations) of ranking parent md4-rp on A, B an
 
 ### Community 430 - "SingleChildLayoutDelegate"
 Cohesion: 0.06
-Nodes (34): GaiaCompactPart, GaiaContextPart, GaiaElementPart, GaiaFilePart, GaiaImagePart, GaiaMemoryPart, GaiaMemoryRefPart, GaiaPart (+26 more)
+Nodes (31): GaiaFilePart, build, extension, file, GaiaFileCard, gaiaFileType, height, onRemove (+23 more)
 
 ### Community 431 - "enums.dart"
 Cohesion: 0.33
 Nodes (6): HOW TO RUN A PHASE SESSION, Practical notes, RULES (this session and every phase session), SESSION WORKFLOW (for every phase session), Standard test configuration (Juno's preference): Juno's background settings, The five dimensions (every phase covers all of them)
 
 ### Community 432 - "workout_name_modal.dart"
-Cohesion: 0.03
-Nodes (115): _ChatLink, WindowVisibility, _CreateNameColorDialog, _CreateNameColorDialogState, DateTimeSelectorPopover, _DateTimeSelectorPopoverState, DesktopWindowFrame, _DesktopWindowFrameState (+107 more)
+Cohesion: 0.02
+Nodes (128): AutomaticKeepAliveClientMixin, GaiaMenu, _GaiaMenuState, GaiaPalette, _GaiaPaletteState, _MenuShell, _MenuShellState, _ChatLink (+120 more)
 
 ### Community 433 - "static const double"
 Cohesion: 0.06
@@ -2719,16 +2748,16 @@ Cohesion: 0.09
 Nodes (21): abort, _aborted, capture, close, connect, connected, GaiaDevPipe, hotkey (+13 more)
 
 ### Community 441 - ".Down"
-Cohesion: 0.06
-Nodes (38): geoapifyClientProvider, RankingLocation, RankingParent, build, accent, _add, build, copyWith (+30 more)
+Cohesion: 0.08
+Nodes (25): RankingLocation, accent, copyWith, createState, _edit, editRankingLocation, index, location (+17 more)
 
 ### Community 442 - "delta_scramble_test.dart"
 Cohesion: 0.20
 Nodes (8): local, main, newRemote, newRemote2, oldRemote, oldRemote2, main, lib/core/sync/text_delta_injector.dart
 
 ### Community 443 - "leetcode_constants.dart"
-Cohesion: 0.07
-Nodes (36): studyDeckGraphProvider, studyDecksProvider, studyFoldersProvider, body, build, floatingActionButton, PlatformAdaptiveScaffold, _linkTile (+28 more)
+Cohesion: 0.10
+Nodes (19): _account, ClaudeUtilityRunner, claudeUtilityTokens, _configDir, configure, _dropSpares, generate, _generation (+11 more)
 
 ### Community 444 - "session_checkpoint_store.dart"
 Cohesion: 0.33
@@ -2739,16 +2768,16 @@ Cohesion: 0.20
 Nodes (9): candidates, edits1, generateSuggestions, _letterChars, list, lower, _maxDistance2Explored, maxResults (+1 more)
 
 ### Community 446 - "local_overlay_wrapper.dart"
-Cohesion: 0.07
-Nodes (30): RankingFieldValue, RankingTemplateField, accent, accentColor, build, child, createState, didUpdateWidget (+22 more)
+Cohesion: 0.11
+Nodes (17): build, color, ColorCornerFlag, colorValue, _CornerFlagPainter, items, JournalBookmarkFlag, JournalTitleCornerFlag (+9 more)
 
 ### Community 447 - "package:voyager/core/widgets/voyager_dialog.dart"
 Cohesion: 0.11
 Nodes (17): _collapseBlankLines, cut, _decodeHtmlEntities, _dropFromFirstExample, _dropTrailingSections, _exampleHeading, examples, headings (+9 more)
 
 ### Community 449 - "Duration"
-Cohesion: 0.10
-Nodes (20): arrowsNavigateHistory, build, child, createState, dispose, _enabled, _handleGradeKey, _handleHistoryKey (+12 more)
+Cohesion: 0.06
+Nodes (32): build, _captured, createState, current, dispose, _handleKeyEvent, initState, _KeyBindingDialog (+24 more)
 
 ### Community 450 - "text_delta_injector.dart"
 Cohesion: 0.22
@@ -2756,11 +2785,11 @@ Nodes (8): _, adjustedSelection, _commonPrefixLength, _commonSuffixLength, _fall
 
 ### Community 451 - "ids.dart"
 Cohesion: 0.00
-Nodes (652): ConnectivityStatusController?, ConnectivityStatusController? get, GaiaChat? get, GaiaCommandHistory, GaiaCommandUses, GaiaDebug, GaiaGreetings, GaiaHand get (+644 more)
+Nodes (654): ConnectivityStatusController?, ConnectivityStatusController? get, GaiaChat? get, GaiaCommandHistory, GaiaCommandUses, GaiaDebug, GaiaGreetings, GaiaHand get (+646 more)
 
 ### Community 452 - "leetcode_scratch_session.dart"
-Cohesion: 0.11
-Nodes (18): FocusNode get, build, controller, createState, dispose, _down, _focus, focusNode (+10 more)
+Cohesion: 0.07
+Nodes (27): FocusNode get, build, controller, createState, dispose, _down, _focus, focusNode (+19 more)
 
 ### Community 453 - "neetcode150.dart"
 Cohesion: 0.25
@@ -2775,8 +2804,8 @@ Cohesion: 0.10
 Nodes (19): 1. Environment, 1b. Phone environment (MOBILE_TEST_PLAN.md M0), 2. QA accounts, 3. Phase log, 4. Test data currently present, 5. Environment quirks, 6. Manual-only / out of scope, 6b. Deferred until the screen lock is off, or needing Juno (phone) (+11 more)
 
 ### Community 456 - "prompt_name_dialog.dart"
-Cohesion: 0.07
-Nodes (32): RankingScorePrecision, _ChildRow, _ChildRowState, RankingScoreHold, accentColor, build, createState, emptyColor (+24 more)
+Cohesion: 0.03
+Nodes (62): RankingFieldValue, RankingScorePrecision, RankingTemplateField, _ChildRow, _ChildRowState, accent, accentColor, build (+54 more)
 
 ### Community 457 - "calendar_constants.dart"
 Cohesion: 0.08
@@ -2808,7 +2837,7 @@ Nodes (4): evens, main, odds, s
 
 ### Community 464 - "StateNotifier"
 Cohesion: 0.06
-Nodes (32): DailyFlow, NetFlowSeries, 1, build, busiest, _CalendarHover, _columnsFor, createState (+24 more)
+Nodes (31): DailyFlow, NetFlowSeries, 1, build, busiest, _CalendarHover, _columnsFor, createState (+23 more)
 
 ### Community 465 - "rubber_band.dart"
 Cohesion: 0.40
@@ -2832,27 +2861,27 @@ Nodes (3): resolveNewItemTarget, shortDestinationName, trimmed
 
 ### Community 470 - "Probe.cs"
 Cohesion: 0.10
-Nodes (19): _admit, admitAccount, admitted, backups, confirmDiscardUnsynced, context, gate, local (+11 more)
+Nodes (20): _admit, admitAccount, admitted, backups, confirmDiscardUnsynced, context, gate, local (+12 more)
 
 ### Community 473 - "calendar_days.dart"
-Cohesion: 0.04
-Nodes (44): crossfade, reduced, VoyagerMotion, _activeUntil, idleGrace, instance, maxWait, noteActivity (+36 more)
+Cohesion: 0.03
+Nodes (54): crossfade, reduced, VoyagerMotion, AppFonts, applyTo, family, leadingFor, monoFamily (+46 more)
 
 ### Community 476 - "double?"
 Cohesion: 0.02
 Nodes (98): actions, all, allQueued, at, btws, canControl, canSeeScreen, changed (+90 more)
 
 ### Community 477 - "build"
-Cohesion: 0.06
-Nodes (30): InheritedWidget, CapsLockIndicatorScope, enabled, of, updateShouldNotify, MediaPasteOwnerScope, SnippetSettingsLauncher, updateShouldNotify (+22 more)
+Cohesion: 0.09
+Nodes (20): InheritedWidget, CapsLockIndicatorScope, enabled, of, updateShouldNotify, MediaPasteOwnerScope, SnippetSettingsLauncher, updateShouldNotify (+12 more)
 
 ### Community 478 - "package:voyager/domain/models/media_models.dart"
-Cohesion: 0.09
-Nodes (22): build, buttonHeight, buttonRadius, buttonWidth, createState, DesktopWindowTitleBar, _DesktopWindowTitleBarState, dispose (+14 more)
+Cohesion: 0.10
+Nodes (21): build, buttonHeight, buttonRadius, buttonWidth, createState, DesktopWindowTitleBar, _DesktopWindowTitleBarState, dispose (+13 more)
 
 ### Community 480 - "local_overlay_wrapper.dart"
-Cohesion: 0.05
-Nodes (37): FocusManager?, build, child, didPop, didPush, didRemove, didReplace, _isScrimmed (+29 more)
+Cohesion: 0.09
+Nodes (21): FocusManager?, context, didChangeMetrics, didPop, didPush, didRemove, didReplace, focus (+13 more)
 
 ### Community 481 - "package:voyager/core/motion/motion.dart"
 Cohesion: 0.07
@@ -2860,11 +2889,11 @@ Nodes (28): at, build, chips, _core, _cream, _drawEmber, _ember, _embers (+20 mo
 
 ### Community 482 - "weather_location_tile.dart"
 Cohesion: 0.08
-Nodes (23): CapturedThemes, Color get, accentColor, anchor, barrierColor, barrierDismissible, barrierLabel, builder (+15 more)
+Nodes (24): CapturedThemes, Color get, Duration get, accentColor, anchor, barrierColor, barrierDismissible, barrierLabel (+16 more)
 
 ### Community 483 - "quick_add_snippet.dart"
-Cohesion: 0.06
-Nodes (29): checkedAt, collection, _collections, currentDatabaseChangeCounter, databaseChangeCounter, FullSyncCheck, FullSyncCheckReport, gaps (+21 more)
+Cohesion: 0.05
+Nodes (39): kCycleWorkoutPlanId, kDefaultDropDecrementKg, kDefaultDropDecrementLb, kMaxDropsPerSet, kMaxReps, kMaxSets, kMaxWeightKg, kMaxWeightLb (+31 more)
 
 ### Community 484 - "journal_entry_delete.dart"
 Cohesion: 0.04
@@ -2879,16 +2908,16 @@ Cohesion: 0.33
 Nodes (6): 7.1 Naming, 7.2 Which tier answers, 7.3 Inline tier commands, 7.4 Same vendor vs. cross vendor, 7.5 Switch confirmation, 7. Tiers and routing
 
 ### Community 487 - "jobs_providers.dart"
-Cohesion: 0.06
-Nodes (32): _bind, build, _container, _controller, _coordinator, createState, _creating, _delete (+24 more)
+Cohesion: 0.12
+Nodes (16): GoRouter, auth, build, child, _preloadedShellPaths, _RemountOnRestore, settingsRepo, startupPathOf (+8 more)
 
 ### Community 488 - "_LifeTreeCanvasState"
 Cohesion: 0.40
 Nodes (5): 2.1 Nesting, 2.2 Unclosed delimiters, 2.3 Parsing precedence, 2.4 List bullets vs italic, 2. Syntax
 
 ### Community 489 - "color_palette_codec.dart"
-Cohesion: 0.09
-Nodes (26): codexErrorText, CodexEvent, CodexIgnored, CodexMessage, CodexParseException, CodexThreadStarted, CodexTool, codexToolFailure (+18 more)
+Cohesion: 0.08
+Nodes (28): codexErrorText, CodexEvent, CodexIgnored, CodexMessage, CodexThreadStarted, CodexTool, codexToolFailure, CodexTurnEnded (+20 more)
 
 ### Community 490 - "RankingScorePopover"
 Cohesion: 0.40
@@ -2899,8 +2928,8 @@ Cohesion: 0.09
 Nodes (22): 10. Open implementation notes (non-blocking), 1. Goals, 2.1 Setting, 2.2 Where it may appear, 2. Product model, 3. Visibility rules (normative), 4.1 Horizontal flip at the right edge, 4. Visual design (+14 more)
 
 ### Community 492 - "leetcode_scratch_draft.dart"
-Cohesion: 0.06
-Nodes (29): IconData, accentColor, build, child, dense, ellipsize, fillWhenActive, icon (+21 more)
+Cohesion: 0.12
+Nodes (16): build, child, didPop, didPush, didRemove, didReplace, _isScrimmed, ModalScrimObserver (+8 more)
 
 ### Community 501 - "login.ps1"
 Cohesion: 0.83
@@ -2927,16 +2956,16 @@ Cohesion: 0.50
 Nodes (4): 14. Test plan, Integration, Unit, Widget
 
 ### Community 528 - "Timer?"
-Cohesion: 0.08
-Nodes (24): before, copied, _extended, false, gaiaCopySelection, gaiaRestoreClipboard, gaiaSaveClipboard, GaiaSavedClipboard (+16 more)
+Cohesion: 0.12
+Nodes (15): child, confirmation, confirmationColor, createState, _FloaterSurface, kind, _mainSize, QuickCaptureKind (+7 more)
 
 ### Community 529 - "package:voyager/core/notifications/notification_history.dart"
 Cohesion: 0.50
 Nodes (4): 6.1 Spellcheck, 6.2 Autocorrect, 6.3 Word-boundary semantics, 6. Spellcheck & autocorrect
 
 ### Community 530 - "dev_geometric_wave_tile.dart"
-Cohesion: 0.06
-Nodes (31): applySettings, clearTimer, collection, direction, _displayDuration, dispose, event, eventFor (+23 more)
+Cohesion: 0.02
+Nodes (105): _Repaint, applySettings, devForceConflictUi, DevSettingsController, disableCache, loadFromSettings, _persist, setDevForceConflictUi (+97 more)
 
 ### Community 531 - "notificationRepositoryProvider"
 Cohesion: 0.50
@@ -2951,8 +2980,8 @@ Cohesion: 0.10
 Nodes (19): 10. Open follow-ups (not this HLD), 1. Goals, 2. Non-goals, 3. Shortcut policy, 4. Shared helper, 5.1 Rules, 5.2 Per-sheet chains, 5. Finance Enter focus chains (finance-only Enter change) (+11 more)
 
 ### Community 534 - "rankings_count.dart"
-Cohesion: 0.07
-Nodes (28): _buildMode, clearLog, _crashBudget, _crashBytes, _crashDropped, _crashLongest, _crashQuiet, _crashStartedAt (+20 more)
+Cohesion: 0.13
+Nodes (14): SnippetExpandKey, autocorrect, customWords, expandKey, flaggedWords, fromJson, GaiaTextSettings, off (+6 more)
 
 ### Community 535 - "confirm_dialog.dart"
 Cohesion: 0.10
@@ -2967,10 +2996,10 @@ Cohesion: 0.12
 Nodes (16): copyWith, edits, GaiaDraftImage, gaiaQuoteSelection, gaiaRelabelDraft, label, labels, mediaId (+8 more)
 
 ### Community 539 - "package:intl/intl.dart"
-Cohesion: 0.02
-Nodes (93): Alignment, Animation, AnimationController, bool? enableDrag,
+Cohesion: 0.07
+Nodes (29): Alignment, bool? enableDrag,
   bool, BoxConstraints? constraints,
-  VoyagerSheetKind, animateTo, controller, defaultSpring (+85 more)
+  VoyagerSheetKind, accentBorder, alignment, _backdropContrast, _backdropFilter, _backdropSaturation (+21 more)
 
 ### Community 540 - "analytics_service.dart"
 Cohesion: 0.20
@@ -2981,32 +3010,32 @@ Cohesion: 0.11
 Nodes (18): _byAge, byCreated, _cardsByDeck, deck, _decks, dropped, effectiveCards, empty (+10 more)
 
 ### Community 543 - "_LogPastWorkoutState"
-Cohesion: 0.08
-Nodes (26): _alpha, alwaysNeedsCompositing, build, _buildLayer, children, createRenderObject, createState, didChangeDependencies (+18 more)
+Cohesion: 0.07
+Nodes (27): _alpha, alwaysNeedsCompositing, build, _buildLayer, children, createRenderObject, createState, didChangeDependencies (+19 more)
 
 ### Community 544 - "Duration"
-Cohesion: 0.05
-Nodes (43): accent, _accentOf, activeStatuses, _allCategoriesIcon, _allCategoriesLabel, _averageWidth, categories, category (+35 more)
+Cohesion: 0.04
+Nodes (49): rankingParentCountsProvider, accent, _accentOf, activeStatuses, _allCategoriesIcon, _allCategoriesLabel, _averageWidth, build (+41 more)
 
 ### Community 545 - "_DigestSink"
 Cohesion: 0.12
 Nodes (16): 10. Open questions, 1. Summary, 2. What Claude desktop does, and what Gaia keeps, 3.1 One writer: `setChapter`, 3. Data, 4. Naming a chapter, 5. Chapters and the rest of Gaia, 6.1 Menu items (+8 more)
 
 ### Community 546 - "InheritedWidget"
-Cohesion: 0.04
-Nodes (91): entityRemindersProvider, exerciseSetLogsProvider, leetCodeApiClientProvider, leetCodeRepositoryProvider, remoteSyncServiceProvider, studyAllDecksProvider, studyCardImagesProvider, studyCardsProvider (+83 more)
+Cohesion: 0.03
+Nodes (128): _firestoreCall, allJournalEntriesProvider, allTodoTasksProvider, authRepositoryProvider, firestoreProvider, fullSyncCheckProvider, journalEntryCacheInvalidatorProvider, journalRepositoryProvider (+120 more)
 
 ### Community 547 - "gaia_text_settings.dart"
 Cohesion: 0.07
-Nodes (27): BorderRadius, _basePer10k, borderRadius, build, _cacheKey, child, color, createState (+19 more)
+Nodes (29): BorderRadius, _basePer10k, borderRadius, build, _cacheKey, child, color, createState (+21 more)
 
 ### Community 548 - "leetcode_track_draft_store.dart"
 Cohesion: 0.29
 Nodes (7): 9.1 Keys and Vim, 9.2 Custom commands — two kinds, 9.3 Attachments and the "[image N]" question, 9.4 Annotation, 9.5 Text: Markdown, spellcheck, Vim and snippets (Phase 6), 9.6 Stop gives the message back (added 2026-11-05), 9. Composer
 
 ### Community 549 - "launch_at_login.dart"
-Cohesion: 0.04
-Nodes (49): VaultMediaService, createCheckIn, createSeries, deleteCheckIn, deleteSeries, kDefaultPhotoAngleName, _media, message (+41 more)
+Cohesion: 0.08
+Nodes (25): createCheckIn, createSeries, deleteCheckIn, deleteSeries, kDefaultPhotoAngleName, _media, message, openNote (+17 more)
 
 ### Community 550 - "launch_at_login.dart"
 Cohesion: 0.50
@@ -3041,8 +3070,8 @@ Cohesion: 0.13
 Nodes (14): close, kProseHighlightMark, kProseHighlightRadius, offset, open, paintProseHighlights, path, ProseBoxesFor (+6 more)
 
 ### Community 558 - "_CalendarMorphWarmupState"
-Cohesion: 0.03
-Nodes (80): dart:ffi, _check, init, owner, pickFolder, run, _android, blankBeforeClear (+72 more)
+Cohesion: 0.02
+Nodes (95): dart:ffi, _check, init, owner, pickFolder, run, _android, blankBeforeClear (+87 more)
 
 ### Community 559 - "_PalettePickDialog"
 Cohesion: 0.11
@@ -3053,8 +3082,8 @@ Cohesion: 0.11
 Nodes (17): Cross-Section Leads, Final Consolidation, Final consolidation (when every section is DONE), Findings, Instructions for any chat picking this up, [LOW] Crafted backup can delete a live image's blob locally and in Storage via a shared `contentHash` — Section 7, [LOW] Desktop Google sign-in has no `state`, so login CSRF can route new entries into the attacker's account — Sections 2, 5, 7, [MEDIUM] Job `applicationUrl` is passed to `ShellExecuteW` with no scheme allow-list — Sections 9, 12 (+9 more)
 
 ### Community 561 - "VoyagerToast"
-Cohesion: 0.15
-Nodes (11): FilteringTextInputFormatter, NormalizeNewlinesFormatter, formatEditUpdate, selectAllTimeText, TimeTextInputFormatter, AmountInputFormatter, formatEditUpdate, _inserted (+3 more)
+Cohesion: 0.08
+Nodes (22): FilteringTextInputFormatter, at, buffer, composing, formatEditUpdate, i, mapped, newlineFormatterFor (+14 more)
 
 ### Community 562 - "_CalendarWeekTimelineState"
 Cohesion: 0.17
@@ -3073,20 +3102,20 @@ Cohesion: 0.12
 Nodes (16): 1. A save whose target and payload came from different owners, 2. A wedged Firestore write queue held the window open, Fixed, Fixed: nothing resumed the drain when the gate reopened, Fixed: the default calendar could never sync, Fixed: the gate had no way back — 2026-09-16, Fixed: the stale-buffer read, Fixed: todo writes that failed in silence (+8 more)
 
 ### Community 566 - "jobs_option_list.dart"
-Cohesion: 0.08
-Nodes (25): _cardPool, cards, colors, deck, deckId, deckName, _deckTopics, now (+17 more)
+Cohesion: 0.21
+Nodes (14): dreamRepositoryProvider, dreamWriteCoordinatorProvider, journalListEntriesProvider, journalRepositoryProvider, journalWriteCoordinatorProvider, build, _changeEntryJournal, _SearchDialogSaving (+6 more)
 
 ### Community 567 - "life_tracker_models.dart"
 Cohesion: 0.08
 Nodes (23): 2, byDay, copyWith, _dateOnly, days, due, dueAt, dueLeetCodeProblems (+15 more)
 
 ### Community 568 - "ActiveWorkoutState"
-Cohesion: 0.04
-Nodes (51): classifySyncFailure, describeSyncFailure, _permanentFirestoreCodes, SyncFailureKind, toString, a, b, before (+43 more)
+Cohesion: 0.03
+Nodes (57): classifySyncFailure, describeSyncFailure, _permanentFirestoreCodes, SyncFailureKind, toString, a, b, before (+49 more)
 
 ### Community 569 - "queued,"
 Cohesion: 0.04
-Nodes (55): amountCents, _amountController, _amountText, autofocus, _close, container, createState, _date (+47 more)
+Nodes (56): amountCents, _amountController, _amountText, autofocus, _close, container, createState, _date (+48 more)
 
 ### Community 570 - "journalEntryCountsProvider"
 Cohesion: 0.12
@@ -3129,8 +3158,8 @@ Cohesion: 0.15
 Nodes (12): ADR 004: Floater Windows and the AI Companion Process, Amendment: Gaia's data lives in Voyager's DB (2026-10-24), Companion process shape, Consequences, Consequences, Context, Context, Decision (+4 more)
 
 ### Community 580 - "select_all_on_click.dart"
-Cohesion: 0.10
-Nodes (25): AutomaticKeepAliveClientMixin, ChildIndexGetter?, IndexedWidgetBuilder, build, cacheExtent, child, children, controller (+17 more)
+Cohesion: 0.14
+Nodes (13): cancelLabel, confirmed, confirmLabel, deleteAllLabel, DeleteContainerChoice, hasContents, moveLabel, result (+5 more)
 
 ### Community 581 - "gaia_usage_bar.dart"
 Cohesion: 0.05
@@ -3141,8 +3170,8 @@ Cohesion: 0.14
 Nodes (13): ADR 002: Sync Protocol Boundaries, Amendment: Jobs hard delete (2026-08-22), Amendment: Trash erase and tombstone repair (2026-09-25), Consequences, Consequences, Consequences, Context, Context (+5 more)
 
 ### Community 583 - "AuthRepository"
-Cohesion: 0.05
-Nodes (46): _all, build, _count, counts, createState, GaiaActivityChip, _GaiaActivityChipState, gaiaActivityLabel (+38 more)
+Cohesion: 0.08
+Nodes (27): _all, build, _count, counts, createState, GaiaActivityChip, _GaiaActivityChipState, gaiaActivityLabel (+19 more)
 
 ### Community 584 - "enums.dart"
 Cohesion: 0.12
@@ -3153,16 +3182,16 @@ Cohesion: 0.07
 Nodes (26): 10.1 Phase 1: btw by handoff, everywhere, 10.2 Phase 2: native, 10.3 Phase 2 as built (2026-11-09), 10. Phases, 11. Known limits, 12. Testing, 13. Files likely touched, 1. Summary (+18 more)
 
 ### Community 586 - "leetcode_page.dart"
-Cohesion: 0.07
-Nodes (28): adoptSecureVaultHeader, changed, checkIns, collection, deleted, header, images, json (+20 more)
+Cohesion: 0.04
+Nodes (55): isErasedAt, isErasedPayload, kErasedAt, kEraseVersionStep, adoptSecureVaultHeader, changed, checkIns, collection (+47 more)
 
 ### Community 587 - "dart:typed_data"
-Cohesion: 0.05
-Nodes (43): lifeTrackerStatsProvider, build, createState, DemoPage, _DemoPageState, _inkColor, _replayCount, accentColor (+35 more)
+Cohesion: 0.06
+Nodes (36): build, createState, DemoPage, _DemoPageState, _inkColor, _replayCount, accentColor, _lineWidth (+28 more)
 
 ### Community 588 - "keyboard_focus_utils.dart"
-Cohesion: 0.04
-Nodes (56): build, _CalendarManageDialog, _CalendarManageDialogState, _calendars, _counts, _createCalendar, _createdCalendarId, createdId (+48 more)
+Cohesion: 0.02
+Nodes (98): FirebaseApp, JobsActions get, devProfile, devProfileSuffix, raw, voyagerFirebaseApp, build, _CalendarManageDialog (+90 more)
 
 ### Community 589 - "build"
 Cohesion: 0.09
@@ -3173,8 +3202,8 @@ Cohesion: 0.15
 Nodes (13): 3.3 Outbox, write gate and upload paths, P1-2 — Media rows on the outbox are cleared as orphans, P1-3 — An older upload's late success clears a newer failure's outbox row, P1-4 — Upload paths that lose the failure (not routed through `_runRemoteSave`), P1-5 — Awaited pushes abort multi-step local operations after the local commit, P2-1 — A retried older snapshot regresses the server copy, P2-2 — Refusals and timeouts count toward the 7-day park; parked rows are never drained, P2-6 — A rejected `waitForPendingWrites` probe counts as "drained" (+5 more)
 
 ### Community 591 - "hotkey_parser.dart"
-Cohesion: 0.14
-Nodes (13): auroras, chats, comets, count, days, first, fromJson, GaiaSeen (+5 more)
+Cohesion: 0.15
+Nodes (11): Duration?, revealSettingsSection, shellCompactStripHeight, shellNavHoverDuration, shellNavHoverFill, shellNavItemHeight, shellNavItemWidth, shellNavSelectedFill (+3 more)
 
 ### Community 592 - "md11-state.py"
 Cohesion: 0.38
@@ -3205,8 +3234,8 @@ Cohesion: 0.67
 Nodes (3): db(), MD-5: every md5-*-<set> row on A and B: version, deleted_at (E = erased epoch),, rows()
 
 ### Community 600 - "TodoRepository"
-Cohesion: 0.06
-Nodes (31): _deviceId, _fetchForecast, _fetchForecastFromApi, fetchForecastIfNeeded, _forecastInFlight, isCacheStale, isForecastCacheStale, _lockDuration (+23 more)
+Cohesion: 0.15
+Nodes (12): assets, captions, collect, context, messenger, ordered, rankingsLightboxViewportFraction, service (+4 more)
 
 ### Community 601 - "GaiaDebugStep"
 Cohesion: 0.06
@@ -3217,8 +3246,8 @@ Cohesion: 0.50
 Nodes (3): MD9_PREFIX, MD_UID, md10-101.sh script
 
 ### Community 603 - "PhotoViewerEntry"
-Cohesion: 0.04
-Nodes (55): Exception, SecureVaultTamperedException, SecureVaultException, abortIfAlreadyRestored, floor, RestoreSuperseded, restoreVersionFrom, toString (+47 more)
+Cohesion: 0.07
+Nodes (28): Exception, SecureVaultTamperedException, abortIfAlreadyRestored, floor, RestoreSuperseded, restoreVersionFrom, toString, AbandonedWriteException (+20 more)
 
 ### Community 604 - "leetcode_type_highlight.dart"
 Cohesion: 0.03
@@ -3233,8 +3262,8 @@ Cohesion: 0.15
 Nodes (12): _SuspendingRedoAction, _SuspendingUndoAction, build, child, invoke, _RestoringRedoAction, _RestoringUndoAction, _suppressTypingRewrites (+4 more)
 
 ### Community 607 - "WeatherForecastChart"
-Cohesion: 0.06
-Nodes (34): cancelLabel, confirmed, confirmLabel, deleteAllLabel, DeleteContainerChoice, hasContents, moveLabel, result (+26 more)
+Cohesion: 0.09
+Nodes (21): all, CalendarEventDeletion, confirmed, deleteCalendarEventInteractive, deletion, events, message, _orphanedOverrideIds (+13 more)
 
 ### Community 608 - "keyboard_focus_utils.dart"
 Cohesion: 0.04
@@ -3266,21 +3295,21 @@ Nodes (10): 3.1 Character CRDT, pulls and editors, P0-1 — Pull reverts text th
 
 ### Community 617 - "LiveSyncController"
 Cohesion: 0.03
-Nodes (77): accent, _ahead, _angleId, angles, _behind, count, createState, date (+69 more)
+Nodes (76): accent, _ahead, _angleId, angles, _behind, count, createState, date (+68 more)
 
 ### Community 618 - "vim_enabled_scope.dart"
-Cohesion: 0.08
-Nodes (25): _armed, _cachedGetAsyncKeyState, _canProbe, exception, getAsyncKeyState, _GetAsyncKeyStateDart, _GetAsyncKeyStateNative, _handleKey (+17 more)
+Cohesion: 0.05
+Nodes (36): calendar, debug, journal, manage, search, VoyagerIcons, kMinTouchTarget, _armed (+28 more)
 
 ### Community 619 - "launch_at_login.dart"
-Cohesion: 0.15
-Nodes (12): _darkRestingAlpha, decoration, focusBorderColor, focusShape, hoverColor, _isDark, _restingBorderColor, restingColor (+4 more)
+Cohesion: 0.17
+Nodes (12): _ConsecutiveCalendarChart, _HeatmapDayCell, _HeatmapDayCellState, _HeatmapSquare, _HeatmapSquareState, _HeatmapWeekBlock, _HeatmapWeekBlockState, _MonthGridBox (+4 more)
 
 ### Community 620 - "cpu_probe.dart"
 Cohesion: 0.02
-Nodes (86): double? contentWidth,
+Nodes (106): double? contentWidth,
   bool, int? initialColor,
-  String, buildTextSpan, dispose, _emphasis, focusNode, _forward, _markupFor (+78 more)
+  String, buildTextSpan, dispose, _emphasis, focusNode, _forward, _markupFor (+98 more)
 
 ### Community 629 - "select_all_on_click.dart"
 Cohesion: 0.06
@@ -3296,31 +3325,31 @@ Nodes (18): addCalendarDays, ceil, day, difference, floor, isDue, isOnWeeklyTrac
 
 ### Community 632 - "gaia_command_uses.dart"
 Cohesion: 0.04
-Nodes (56): card, cardCount, childDecks, childFolders, color, confirmed, container, contents (+48 more)
+Nodes (54): card, cardCount, childDecks, childFolders, color, confirmed, container, contents (+46 more)
 
 ### Community 633 - "connectivityStatusProvider"
 Cohesion: 0.20
 Nodes (9): Calendar, FEEDBACK, Global Inbox, Job Tracker, LeetCode, Miscellaneous, Ranking, Study (+1 more)
 
 ### Community 634 - "databaseProvider"
-Cohesion: 0.50
-Nodes (4): _deleteFromManageSheet, main, Route /journal, Route /settings
+Cohesion: 0.18
+Nodes (10): enabled, _isFreeTextKeyboard, obscureText, of, readOnly, true, updateShouldNotify, VimEnabledScope (+2 more)
 
 ### Community 635 - "blossom_stat_popup.dart"
-Cohesion: 0.08
-Nodes (25): _cramSession, createState, deckId, deckNameHint, _delete, dispose, _flipped, folderStack (+17 more)
+Cohesion: 0.18
+Nodes (10): code, copyWith, expanded, fromJson, language, lastLanguage, LeetCodeScratchEntry, LeetCodeScratchSession (+2 more)
 
 ### Community 636 - "class"
 Cohesion: 0.11
 Nodes (17): i, j, kind, _kLcsLineLimit, LeetCodeDiffKind, leetCodeDiffLines, LeetCodeDiffRow, left (+9 more)
 
 ### Community 637 - "DreamRepository"
-Cohesion: 0.05
-Nodes (36): GlobalKey?, GlobalKey get, attach, ClampToTargetBounds, createRenderObject, detach, _handleScroll, _hasAttemptedScrollLookup (+28 more)
+Cohesion: 0.06
+Nodes (33): GlobalKey?, GlobalKey get, attach, ClampToTargetBounds, createRenderObject, detach, _handleScroll, _hasAttemptedScrollLookup (+25 more)
 
 ### Community 638 - "VoyagerColors"
-Cohesion: 0.12
-Nodes (15): kCycleWorkoutPlanId, kDefaultDropDecrementKg, kDefaultDropDecrementLb, kMaxDropsPerSet, kMaxReps, kMaxSets, kMaxWeightKg, kMaxWeightLb (+7 more)
+Cohesion: 0.20
+Nodes (9): flaggedWordShapeError, hits, naming, null, pairsPointingAt, pointing, validateFlagReplacement, validateFlagWord (+1 more)
 
 ### Community 705 - "lazyLoadProvider"
 Cohesion: 0.04
@@ -3335,20 +3364,20 @@ Cohesion: 0.20
 Nodes (9): 1. Basic Icon + Text Button (Toolbar / App Header), 2. Custom Size & Recolor (Primary Action), 3. Icon-Only Glass Button, API Reference, File Locations, GlassButton, Key Features, Parameters (+1 more)
 
 ### Community 708 - "debouncer.dart"
-Cohesion: 0.02
-Nodes (107): Completer, showSessionResumeToast, CalendarFloater, createState, dispose, _floaters, _keepDraft, _panel (+99 more)
+Cohesion: 0.03
+Nodes (83): devSoundGalleryPanelOpenProvider, srsMasteryColor, copyWith, fieldHintStyle, theme, build, canManage, createState (+75 more)
 
 ### Community 709 - "demo_page.dart"
-Cohesion: 0.08
-Nodes (24): build, chat, controller, createState, _delete, dispose, _editFocus, _editing (+16 more)
+Cohesion: 0.22
+Nodes (9): build, child, createState, didUpdateWidget, _entry, initState, LocalOverlayWrapper, _LocalOverlayWrapperState (+1 more)
 
 ### Community 710 - "_openInAnalytics"
-Cohesion: 0.09
-Nodes (22): _ago, build, _checkedAt, createState, dispose, initState, _maxSpikesShown, _reveal (+14 more)
+Cohesion: 0.22
+Nodes (8): StatisticTracker, build, HeatmapCalendar, month, tracker, values, package:voyager/domain/models/analytics_models.dart, package:voyager/domain/services/analytics_service.dart
 
 ### Community 711 - "time_format.dart"
 Cohesion: 0.05
-Nodes (42): SetPrescription, SetSegment, actions, _addDrop, _addSet, build, canRemoveSet, canReorder (+34 more)
+Nodes (40): SetPrescription, SetSegment, actions, _addDrop, _addSet, build, canRemoveSet, canReorder (+32 more)
 
 ### Community 712 - "_RenderRevealSliver"
 Cohesion: 0.11
@@ -3359,36 +3388,36 @@ Cohesion: 0.22
 Nodes (9): 3.4 Settings document, 3.6 Finance and other modals, 3.7 Deletes, purge and multi-step actions, 3. Findings catalog, P1-1 — Whole-document last-writer-wins carries user content, and navigation moves its clock, P2-3 — Full rows built from the snapshot captured when the sheet opened, P2-9 — `softDeleteJournal` doesn't bump version, P3-13 — Hard deletes don't propagate (+1 more)
 
 ### Community 714 - "package:voyager/domain/models/analytics_models.dart"
-Cohesion: 0.07
-Nodes (28): _Repaint, JournalDebugLogger, PerfStallLogger, begin, complete, fail, stateFor, _states (+20 more)
+Cohesion: 0.06
+Nodes (36): cacheStatusSnapshotProvider, devSettingsProvider, fpsMonitorProvider, CacheStatusSnapshot, FpsMonitorController, _scaledMorphDuration, build, _CacheStatusItemList (+28 more)
 
 ### Community 715 - "RankingsTileLayerState"
-Cohesion: 0.06
-Nodes (34): affectedEntryIds, allJournals, assigner, choice, color, container, context, created (+26 more)
+Cohesion: 0.29
+Nodes (6): BuildContext, isCompactWidth, kCompactWidthBreakpoint, WindowSizeClass, WindowSizeClassX, WindowSizeClass get
 
 ### Community 716 - "keyboard_focus_utils.dart"
-Cohesion: 0.18
-Nodes (10): DevFlags, disableCache, disablePetalField, forceOffline, showRankingsMapZoom, showTimeSelectorHitboxes, slowHeatmapPopoverAnimation, slowTodoEditPanelAnimation (+2 more)
+Cohesion: 0.29
+Nodes (6): checkFirestoreWritable, field, reason, SyncPayloadUnwritableException, toString, visit
 
 ### Community 717 - "reveal_request.dart"
-Cohesion: 0.18
-Nodes (10): barrierDismissible, before, controller, field, focusNode, _keepFieldSelection, restore, restoreSelection (+2 more)
+Cohesion: 0.17
+Nodes (11): EditableTextState, barrierDismissible, before, controller, field, focusNode, _keepFieldSelection, restore (+3 more)
 
 ### Community 718 - "CodexAccountRunners"
 Cohesion: 0.09
-Nodes (22): build, createState, didChangeDependencies, didUpdateWidget, dispose, ease, enabled, initState (+14 more)
+Nodes (23): build, createState, didChangeDependencies, didUpdateWidget, dispose, ease, enabled, initState (+15 more)
 
 ### Community 719 - "jobs_option_list.dart"
-Cohesion: 0.11
-Nodes (18): analyticsList, devList, financeInsights, financeLedgerNarrow, financeLedgerWide, journalEntryList, journalEntryListAll, journalPreview (+10 more)
+Cohesion: 0.67
+Nodes (3): VoyagerFieldScrollPhysics, _PinnedGrowthPhysics, ScrollPhysics
 
 ### Community 720 - "soft_deletable.dart"
 Cohesion: 0.22
 Nodes (8): Dashboard, Detailed View, LeetCode Tracker, Page Architecture & Layout, Review Deck, Review Sessions, The Flashcard, Tracking Flow
 
 ### Community 721 - "caps_lock_indicator_scope.dart"
-Cohesion: 0.12
-Nodes (16): after, _base, before, between, _digits, _digitsOf, _encode, first (+8 more)
+Cohesion: 0.67
+Nodes (3): initState, _reveal, revealTrackerRequestProvider
 
 ### Community 722 - "_RenderSingleChildViewport"
 Cohesion: 0.22
@@ -3467,8 +3496,8 @@ Cohesion: 0.10
 Nodes (18): dart:ui, didChangeAppLifecycleState, didChangeViewFocus, instance, _viewFocused, WindowFocusWatcher, colorForTag, extractTags (+10 more)
 
 ### Community 746 - "_PinnedNoteRowState"
-Cohesion: 0.07
-Nodes (29): active, data, disabled, enabled, expandKey, hashCode, index, of (+21 more)
+Cohesion: 0.12
+Nodes (15): active, data, disabled, enabled, expandKey, hashCode, index, of (+7 more)
 
 ### Community 749 - "mediaDiskLowProvider"
 Cohesion: 0.33
@@ -3488,7 +3517,7 @@ Nodes (15): copyWith, EventRecurrence, frequency, hashCode, interval, isCustom, 
 
 ### Community 763 - "_SliverRevealState"
 Cohesion: 0.12
-Nodes (16): bestDistance, day, false, first, label, last, null, period (+8 more)
+Nodes (15): bestDistance, day, false, first, label, last, null, period (+7 more)
 
 ### Community 764 - "studyAllDecksProvider"
 Cohesion: 0.40
@@ -3535,8 +3564,8 @@ Cohesion: 0.50
 Nodes (4): 8.1 List polish (low density), 8.2 Child context menu, 8.3 Add-child field, 8. Child rows (editor panel)
 
 ### Community 775 - "_WordEditor"
-Cohesion: 0.10
-Nodes (18): emit, ends, groups, i, _isCombiningMark, _isLowSurrogate, _latinFolds, out (+10 more)
+Cohesion: 0.13
+Nodes (14): emit, ends, groups, i, _isCombiningMark, _isLowSurrogate, _latinFolds, out (+6 more)
 
 ### Community 776 - "DreamEntry"
 Cohesion: 0.67
@@ -3555,8 +3584,8 @@ Cohesion: 0.12
 Nodes (15): a, days, disc, floor, k, knownNewMoon, max, moonHourAngle (+7 more)
 
 ### Community 783 - "_EventPanelWarmupState"
-Cohesion: 0.07
-Nodes (26): PhotoCheckInImage, atLocalMinutes, _clampedDay, created, day, fireAt, inPeriod, latestPhotoSeriesOccurrence (+18 more)
+Cohesion: 0.11
+Nodes (18): atLocalMinutes, _clampedDay, created, day, fireAt, inPeriod, latestPhotoSeriesOccurrence, length (+10 more)
 
 ### Community 784 - "_NoteSectionSlivers"
 Cohesion: 0.11
@@ -3567,12 +3596,8 @@ Cohesion: 0.12
 Nodes (17): build, createState, _done, _end, _finish, GaiaCropOverlay, _GaiaCropOverlayState, _Hint (+9 more)
 
 ### Community 786 - "RenderBox"
-Cohesion: 0.06
-Nodes (35): autoExpand, build, card, createState, dispose, error, focusReplacement, initialTrigger (+27 more)
-
-### Community 787 - "reveal_request.dart"
-Cohesion: 0.04
-Nodes (46): GaiaProposal get, GaiaCardPart, _answerable, build, card, _choice, _clip, _controller (+38 more)
+Cohesion: 0.67
+Nodes (3): _DigestSink, _CallbackSink, Sink
 
 ### Community 788 - "_TaskRowState"
 Cohesion: 0.22
@@ -3583,20 +3608,20 @@ Cohesion: 0.10
 Nodes (21): IconData? get, Iterable, buildCatalogMenu, catalogContextMenuItems, configurableManageMenuEntries, defaultCatalogMenuChild, defaultConfigurableManageMenuEntries, defaultEntityManageMenuEntries (+13 more)
 
 ### Community 796 - "launch_at_login.dart"
-Cohesion: 0.08
-Nodes (25): appDataDirectory, appDataMovePending, appSupportRoot, _database, _databaseSidecars, _deleteIfEmpty, documents, _errorNotSameDevice (+17 more)
+Cohesion: 0.05
+Nodes (40): appDataDirectory, appDataMovePending, appSupportRoot, _database, _databaseSidecars, _deleteIfEmpty, documents, _errorNotSameDevice (+32 more)
 
 ### Community 798 - "GaiaController"
 Cohesion: 0.02
-Nodes (143): GaiaCompactEnding?, _accountId, _accountItem, _ActivityDedupePreview, _ActivityDedupePreviewState, _after, _answer, _appear (+135 more)
+Nodes (141): GaiaCompactEnding?, _accountId, _accountItem, _ActivityDedupePreview, _ActivityDedupePreviewState, _after, _answer, _appear (+133 more)
 
 ### Community 799 - "confirm_dialog.dart"
 Cohesion: 0.67
 Nodes (3): GaiaOrbMotion, _Orb, _StudyMotion
 
 ### Community 801 - "life_tracker_page.dart"
-Cohesion: 0.10
-Nodes (19): _bareName, cacheSizeBytes, deleteBytes, deleteBytesForAsset, _explicitRoot, fileFor, fileForAsset, freeBytesAt (+11 more)
+Cohesion: 0.06
+Nodes (31): Directory, _bareName, cacheSizeBytes, deleteBytes, deleteBytesForAsset, _explicitRoot, fileFor, fileForAsset (+23 more)
 
 ### Community 802 - "double?"
 Cohesion: 0.15
@@ -3607,8 +3632,8 @@ Cohesion: 0.40
 Nodes (5): 28.1 What was built, 28.2 Decisions made while building, 28.3 How it was checked, 28.4 Live checks still to do for Phase 7, 28. Phase 7 build notes (2026-11-25)
 
 ### Community 804 - "String? get"
-Cohesion: 0.10
-Nodes (18): foldEntry, searchEntries, SearchService, buffer, candidates, dreamSearchCommand, _dreamSearchCommandPattern, dreamSearchCommandQuery (+10 more)
+Cohesion: 0.05
+Nodes (34): JournalEntry, foldEntry, searchEntries, SearchService, current, entry, JournalEntryDeletion, media (+26 more)
 
 ### Community 805 - "leetcode_dashboard.dart"
 Cohesion: 0.08
@@ -3616,19 +3641,15 @@ Nodes (25): build, chatId, child, color, createState, didChangeDependencies, did
 
 ### Community 806 - "RenderBox"
 Cohesion: 0.11
-Nodes (18): build, CalendarKeyboardShortcuts, _CalendarKeyboardShortcutsState, calendarNavDeltaForEvent, calendarNavShortcutsEnabled, calendarNavShortcutsEnabledForState, child, createState (+10 more)
+Nodes (19): build, CalendarKeyboardShortcuts, _CalendarKeyboardShortcutsState, calendarNavDeltaForEvent, calendarNavShortcutsEnabled, calendarNavShortcutsEnabledForState, child, createState (+11 more)
 
 ### Community 807 - "T"
 Cohesion: 0.14
 Nodes (14): 13.10 Decided, 13.11 Phase B1 results (2026-11-08), 13.12 B2 and B3 live check (2026-11-08), 13.13 Fixes and re-check (2026-11-08), 13.1 Summary, 13.2 What can run in the background, 13.3 How a direct call runs, 13.4 Steps that need the front (+6 more)
 
-### Community 808 - "workout_constants.dart"
-Cohesion: 0.25
-Nodes (7): createState, RecordingScaffoldMessenger, _RecordingScaffoldMessengerState, showSnackBar, package:voyager/core/notifications/notification_history.dart, ScaffoldMessenger, ScaffoldMessengerState
-
 ### Community 809 - "leetcode_scratch_draft.dart"
-Cohesion: 0.04
-Nodes (47): binding, data, _describe, heard, installSemanticsReparentLogger, label, _owner, _ownerOf (+39 more)
+Cohesion: 0.05
+Nodes (39): binding, data, _describe, heard, installSemanticsReparentLogger, label, _owner, _ownerOf (+31 more)
 
 ### Community 810 - "local_overlay_wrapper.dart"
 Cohesion: 0.40
@@ -3647,20 +3668,16 @@ Cohesion: 0.11
 Nodes (17): LeafDesign, _angles, color, _count, design, _LeafDesignRow, _LeafPreview, _LeafPreviewPainter (+9 more)
 
 ### Community 814 - "gaia_tool_results.dart"
-Cohesion: 0.07
-Nodes (27): Directory, _bareName, delete, _explicitRoot, _file, find, orphanedFiles, read (+19 more)
-
-### Community 815 - "gaia_tool_pipe.dart"
 Cohesion: 0.12
-Nodes (16): _answer, _channel, close, connect, connected, GaiaPipeException, message, _nextId (+8 more)
+Nodes (16): GaiaActivityPart, _chat, copy, _file, gaiaKeptCallIds, GaiaToolResultStore, has, _kept (+8 more)
 
 ### Community 816 - "firebase_auth_errors.dart"
 Cohesion: 0.14
 Nodes (13): changePasswordErrorMessage, contains, embedded, firebaseAuthErrorMessage, invalidCredentialHints, _isGenericInternalMessage, lower, _messageFromEmbeddedDetails (+5 more)
 
 ### Community 817 - "app_tray.dart"
-Cohesion: 0.12
-Nodes (14): any, decodeColorPaletteJson, encodeColorPaletteJson, formatColorHex, jsonEncode, normalizeColorValue, normalized, paletteContains (+6 more)
+Cohesion: 0.03
+Nodes (69): Client, dart:convert, _apiKey, _http, _periodFromForecastItem, refreshForecast, refreshWeather, apiKey (+61 more)
 
 ### Community 818 - "_OnThisDayOverlayState"
 Cohesion: 0.17
@@ -3672,11 +3689,7 @@ Nodes (7): 4.1 The system prompt: pins and the topic list, 4.2 Stage 1: a local 
 
 ### Community 820 - "app_router.dart"
 Cohesion: 0.04
-Nodes (52): bool picked,, double width,, ImageProvider, MediaAssetImage, _animateTo, animation, _arrow, _barHovered (+44 more)
-
-### Community 821 - "frac_test.dart"
-Cohesion: 0.07
-Nodes (30): DocumentReference, FirebaseFunctions?, _call, CloudFunctionWeatherClient, _firestore, FirestoreWeatherReader, _functions, getCurrentWeather (+22 more)
+Nodes (54): bool picked,, double width,, ImageProvider, MediaAssetImage, _animateTo, animation, _arrow, _barHovered (+46 more)
 
 ### Community 822 - "calendar_overlay_dialog.dart"
 Cohesion: 0.14
@@ -3684,11 +3697,7 @@ Nodes (13): afterIds, anchored, beforeById, i, isEmpty, j, keptInOrder, lengths 
 
 ### Community 823 - "notificationRepositoryProvider"
 Cohesion: 0.11
-Nodes (20): @immutable, ConfettiEffect, SnippetMarks, AutocorrectFlash, EmphasisSpan, ProseMarkup, ProseEmphasisTheme, VoyagerColors (+12 more)
-
-### Community 824 - "build"
-Cohesion: 0.12
-Nodes (16): JournalEntry, current, entry, JournalEntryDeletion, media, mediaDeletedAt, remoteSync, repository (+8 more)
+Nodes (19): @immutable, ConfettiEffect, NotificationRecord, SnippetMarks, AutocorrectFlash, EmphasisSpan, ProseMarkup, ProseEmphasisTheme (+11 more)
 
 ### Community 825 - "_TaskRowState"
 Cohesion: 0.33
@@ -3705,10 +3714,6 @@ Nodes (11): 12. The summary, 14. Safety, 18. Testing, 19. Decisions (2026-11-26)
 ### Community 828 - "floater_host.dart"
 Cohesion: 0.17
 Nodes (12): 8.1 One item, 8.2 What the agent gets, 8.3 Skip rules and the order of work, 8.4 `report_outcome`, 8.5 Budget, 8.6 The submit gate, 8.7 Stopping and resuming, 8.8.1 The token cap (+4 more)
-
-### Community 829 - "todoSortDebugLoggerProvider"
-Cohesion: 0.13
-Nodes (14): AppTray, _cancelPowerKey, dispose, install, onTrayIconMouseDown, onTrayIconRightMouseDown, onTrayMenuItemClick, _openGaiaKey (+6 more)
 
 ### Community 830 - "geometric_progress_ring.dart"
 Cohesion: 0.10
@@ -3740,11 +3745,11 @@ Nodes (202): acceptSuggestedTopic, active, activeMemory, addMemoryTopic, addSugg
 
 ### Community 839 - "GaiaDebug"
 Cohesion: 0.02
-Nodes (114): class CodexAccountRunners, ClaudeCodeRunner, _answer, _AppServerProcess, busy, _changes, client, _codex (+106 more)
+Nodes (108): class CodexAccountRunners, CodexProcess, CodexRunner, GaiaToolPipe?, _answer, _AppServerProcess, busy, _changes (+100 more)
 
 ### Community 840 - "journal_constants.dart"
-Cohesion: 0.13
-Nodes (14): AutocorrectEnabledScope, AutocorrectScopeData, data, disabled, enabled, hashCode, of, operator (+6 more)
+Cohesion: 0.08
+Nodes (24): int get, AutocorrectEnabledScope, AutocorrectScopeData, data, disabled, enabled, hashCode, of (+16 more)
 
 ### Community 841 - "SyncConflictRepository"
 Cohesion: 0.13
@@ -3763,29 +3768,16 @@ Cohesion: 0.25
 Nodes (8): 31.1 The first, full sweep, 31.2 A typical week, 31.3 The idle timer, 31.4 On screen, 31.5 Numbers for the default (§27.7 item 3), 31.6 Fixes, 2026-11-25, 31.7 Live recheck, 2026-11-25: Rename, bugs 4 and 5, 31. Live pass, 2026-11-25 (Phase 8)
 
 ### Community 846 - "CustomClipper"
-Cohesion: 0.02
-Nodes (93): build, child, EnterToSubmitScope, onSubmit, _textFieldHasFocus, _BudgetModal, build, _canSave (+85 more)
+Cohesion: 0.03
+Nodes (71): build, CompactBackBar, label, onBack, autofocus, _back, _busy, _cardId (+63 more)
 
 ### Community 847 - "device_registration.dart"
-Cohesion: 0.04
-Nodes (54): WeightUnit, build, controller, dispose, focusNode, formatters, hintText, normalize (+46 more)
-
-### Community 848 - "Offset?"
-Cohesion: 0.10
-Nodes (19): StudyDeckLink, createState, deckId, deckName, _flipped, link, onFork, onOpen (+11 more)
+Cohesion: 0.03
+Nodes (80): isAppSeed, seedSlug, WeightUnit, Exercise, WorkoutSetLog, _AddExerciseButton, controller, count (+72 more)
 
 ### Community 849 - "DriftCalendarRepository"
 Cohesion: 0.15
 Nodes (12): 1. How It Should Be Done (In-Memory Stack), 2. How the UI Should Be Adjusted, 3. The Edge Cases You Must Account For, Additional Notes, Cramming Mode, Deck Workbench, Global Study Hub, Multi-Select and Batch Actions (+4 more)
-
-### Community 851 - "gaia_no_ding.dart"
-Cohesion: 0.14
-Nodes (14): build, _checked, createState, _dialog, GaiaControlsShowcase, _GaiaControlsShowcaseState, _list, _lists (+6 more)
-
-### Community 852 - "RenderBox"
-Cohesion: 0.06
-Nodes (34): int? current,
-  Set, assign, nextColor, palette, PaletteAssigner, paletteFromItems, pickColorFromPalette, pickPaletteColorWithRef (+26 more)
 
 ### Community 853 - "_OnThisDayOverlayState"
 Cohesion: 0.25
@@ -3796,8 +3788,8 @@ Cohesion: 0.25
 Nodes (8): 5.1 Control session, 5.2 The pinned target, 5.3 Stopping, 5.4 Foreground without a click, 5.5 Rules that change in Auto, 5.6 Long tasks and the step limit, 5.7 CLI permissions, 5. The Auto run
 
 ### Community 855 - "dart:typed_data"
-Cohesion: 0.03
-Nodes (76): accentColor, build, maxLines, overflow, style, text, textAlign, VoyagerProseText (+68 more)
+Cohesion: 0.02
+Nodes (85): accentColor, build, maxLines, overflow, style, text, textAlign, VoyagerProseText (+77 more)
 
 ### Community 856 - "trackerCacheInvalidatorProvider"
 Cohesion: 0.12
@@ -3832,12 +3824,8 @@ Cohesion: 0.40
 Nodes (5): 6.1 Why native, 6.2 Effects, 6.3 Mechanics, 6.4 Ask's step preview, 6. Flashes
 
 ### Community 866 - "package:uuid/uuid.dart"
-Cohesion: 0.08
-Nodes (23): FirebaseFirestore, add, _backfillFirsts, _doc, firestore, _firstUnseen, GaiaStatsCounter, _plain (+15 more)
-
-### Community 867 - "reveal_request.dart"
-Cohesion: 0.08
-Nodes (24): _authorizationEndpoint, DesktopGoogleOAuth, redirectUri, _tokenEndpoint, close, _endpoint, fetchBySlug, fetchMostRecentAcceptedSubmission (+16 more)
+Cohesion: 0.18
+Nodes (10): add, _collection, firestore, GaiaTokenCounter, setUser, _subscription, totals, _uid (+2 more)
 
 ### Community 868 - "life_tracker_models.dart"
 Cohesion: 0.15
@@ -3845,24 +3833,24 @@ Nodes (12): BucketListItem, completed, completedAt, copyWith, createdAt, deleted
 
 ### Community 869 - "CodexAccountRunners"
 Cohesion: 0.03
-Nodes (72): DateTime? now,
-  bool, createOnly, currentDevicePlatform, defaultDeviceName, existing, kDeviceLastSeenRefresh, platform, _platformDeviceName (+64 more)
+Nodes (73): DateTime? now,
+  bool, createOnly, currentDevicePlatform, defaultDeviceName, existing, kDeviceLastSeenRefresh, platform, _platformDeviceName (+65 more)
 
 ### Community 870 - "package:voyager/domain/models/analytics_models.dart"
-Cohesion: 0.15
-Nodes (14): todoSortDebugLoggerProvider, build, DevTodoSortDebugSection, _logDialogOpen, _showLogDialog, _promoteSubtask, _applyOptimisticActiveOrder, _clearTaskDueDate (+6 more)
+Cohesion: 0.18
+Nodes (12): todoSortDebugLoggerProvider, build, DevTodoSortDebugSection, _logDialogOpen, _showLogDialog, _applyOptimisticActiveOrder, _clearTaskDueDate, _moveTaskToBottom (+4 more)
 
 ### Community 871 - "hotkey_parser.dart"
 Cohesion: 0.40
 Nodes (5): 30.1 What was built, 30.2 Decisions made while building, 30.3 How it was checked, 30.4 Live checks still to do for Phase 8, 30. Phase 8 build notes (2026-11-25)
 
 ### Community 872 - "gaia_usage_bar.dart"
-Cohesion: 0.15
-Nodes (12): at, build, GaiaUsageBar, gaiaUsageBars, gaiaUsageDetail, isAfter, name, resets (+4 more)
+Cohesion: 0.08
+Nodes (24): at, build, GaiaUsageBar, gaiaUsageBars, gaiaUsageDetail, isAfter, name, resets (+16 more)
 
 ### Community 873 - "todo_list_search.dart"
-Cohesion: 0.08
-Nodes (24): AnalyticsService, booleanTrueCount, completedTasks, countWords, heatmapIntensity, integerSeries, interpolateConsecutive, rollingMax (+16 more)
+Cohesion: 0.18
+Nodes (10): AnalyticsService, booleanTrueCount, completedTasks, countWords, heatmapIntensity, integerSeries, interpolateConsecutive, rollingMax (+2 more)
 
 ### Community 875 - "_RowHoverSurface"
 Cohesion: 0.18
@@ -3872,33 +3860,25 @@ Nodes (11): BinaryMessenger, _alert, createBinaryMessenger, GaiaNoDingBinding, G
 Cohesion: 0.17
 Nodes (11): charOpEncodeIsolateThreshold, charOps, CharOpsEncodeRequest, chunks, compute, encodeCharOpPayloads, encodeCharOpPayloadsSync, groupId (+3 more)
 
-### Community 877 - "newline_normalization.dart"
-Cohesion: 0.17
-Nodes (11): at, buffer, composing, formatEditUpdate, i, mapped, newlineFormatterFor, normalizeNewlines (+3 more)
-
 ### Community 878 - "blossom_stat_popup.dart"
 Cohesion: 0.17
 Nodes (11): configureDesktopWindow, desktopWindowChromeActive, _desktopWindowConfigured, desktopWindowReady, kMainWindowMinimumSize, mainContentOnScreen, mainWindowCovered, maximizeOnFirstShow (+3 more)
 
 ### Community 879 - "jobs_option_list.dart"
-Cohesion: 0.17
-Nodes (11): _apply, build, createState, emptyLabel, JobsOption, JobsOptionList, onChanged, options (+3 more)
-
-### Community 880 - "window_size_class.dart"
-Cohesion: 0.20
-Nodes (10): buildModalBarrier, createRenderObject, guardBarrier, GuardedModalBarrier, hitTest, _ModalBarrierGuard, _RenderModalBarrierGuard, route (+2 more)
+Cohesion: 0.15
+Nodes (13): _apply, build, createState, emptyLabel, JobsMultiOptionList, _JobsMultiOptionListState, JobsOption, JobsOptionList (+5 more)
 
 ### Community 881 - "SoftDeletable"
-Cohesion: 0.18
-Nodes (11): GaiaBtw, GaiaDraft, GaiaMemory, GaiaMemoryTopic, GaiaMessage, GaiaProject, GaiaQueueItem, GaiaRoutine (+3 more)
+Cohesion: 0.11
+Nodes (18): GaiaBtw, GaiaChat, GaiaDraft, GaiaMemory, GaiaMemoryTopic, GaiaMessage, GaiaProject, GaiaQueueItem (+10 more)
 
 ### Community 882 - "GaiaController"
 Cohesion: 0.18
 Nodes (10): calendarDocumentIdForFirestore, calendarDocumentIdFromFirestore, calendarReferenceIdForFirestore, calendarReferenceIdFromFirestore, firestoreCalendarId, firestoreId, legacyCalendarFirestoreId, legacyCalendarId (+2 more)
 
 ### Community 883 - "key_binding_dialog.dart"
-Cohesion: 0.06
-Nodes (32): @visibleForTesting, FirebaseApp, renderEditableOf, devProfile, devProfileForTesting, devProfileSuffix, parseDevProfile, raw (+24 more)
+Cohesion: 0.08
+Nodes (26): @visibleForTesting, renderEditableOf, devProfileForTesting, parseDevProfile, trackPull, handleCharacter, isUnconfirmedStampedWrite, nextOperationPageSize (+18 more)
 
 ### Community 884 - "26. Rare words as a second trigger, and the memory_search nudge (2026-11-17)"
 Cohesion: 0.50
@@ -3908,18 +3888,6 @@ Nodes (4): 26.1 The miss, 26.2 What changed, 26.3 How it was checked, 26. Rare w
 Cohesion: 0.25
 Nodes (7): EditableText, context, focus, focused, focusIsInPopupRoute, isTextInputFocused, subtreeIsVisible
 
-### Community 886 - "gaia_queue_tab.dart"
-Cohesion: 0.20
-Nodes (10): GaiaChat, gaiaQueueProvider, build, chat, _edit, GaiaQueueTab, items, _QueueGroup (+2 more)
-
-### Community 887 - "Offset?"
-Cohesion: 0.20
-Nodes (9): _clearHover, createState, _handleTouch, _hoverIndex, _hoverPosition, _kBottomTitleInterval, _kChartHeight, MoodTrendCard (+1 more)
-
-### Community 888 - "autofocus"
-Cohesion: 0.29
-Nodes (4): call(), Read-only Firestore view of one CRDT document (multi-device plan MD-3).      p, main(), dart:io HTTP profile of one running Voyager instance, over its VM service.    py
-
 ### Community 889 - "package:uuid/uuid.dart"
 Cohesion: 0.22
 Nodes (8): counterAdjustmentId, day, month, newId, trackerValueId, utcNow, _uuid, package:uuid/uuid.dart
@@ -3927,10 +3895,6 @@ Nodes (8): counterAdjustmentId, day, month, newId, trackerValueId, utcNow, _uuid
 ### Community 890 - "child"
 Cohesion: 0.25
 Nodes (7): bodyStyle, build, examples, labelStyle, LeetCodeExamplesView, spacing, package:voyager/core/theme/app_fonts.dart
-
-### Community 891 - "_close"
-Cohesion: 0.29
-Nodes (6): handle, _handlers, instance, register, ShellBackInterceptors, static final
 
 ### Community 892 - "color"
 Cohesion: 0.14
@@ -3948,17 +3912,9 @@ Nodes (4): GaiaGatedTools, GaiaTurnTools, _BtwTools, _NoTools
 Cohesion: 0.67
 Nodes (3): _PastEndScrollPosition, _StableViewScrollPosition, ScrollPositionWithSingleContext
 
-### Community 896 - "MultiChildRenderObjectWidget"
-Cohesion: 0.50
-Nodes (4): _CalendarToolbar, GaiaChatBody, _TagFlow, MultiChildRenderObjectWidget
-
-### Community 899 - "_RenderAboveFloat"
-Cohesion: 0.67
-Nodes (3): _RenderAboveFloat, _RenderGhost, RenderShiftedBox
-
 ### Community 904 - "DriftNotificationRepository"
-Cohesion: 0.03
-Nodes (64): dart:convert, dart:io, dart:isolate, File, _channel, SecureWindow, useNative, list (+56 more)
+Cohesion: 0.07
+Nodes (29): build, child, createRenderObject, createState, dispose, file, GaiaZoom, _GaiaZoomState (+21 more)
 
 ### Community 908 - "DriftSettingsRepository"
 Cohesion: 0.06
@@ -3980,10 +3936,6 @@ Nodes (18): _bags, draw, filled, GaiaGreeting, GaiaGreetingKind, GaiaGreetings, 
 Cohesion: 0.40
 Nodes (5): 21.1 What was built, 21.2 Decisions made while building, 21.3 How it was checked, 21.4 Live checks still to do for Phase 5, 21. Phase 5 build notes (2026-11-16)
 
-### Community 922 - "GaiaSkyClear"
-Cohesion: 0.12
-Nodes (16): AppLifecycleListener, _away, _controller, dispose, _focusedSingleLineEditable, _handleFocusChange, _handleLeaveForeground, _handleReturnToForeground (+8 more)
-
 ### Community 925 - "GaiaMemory"
 Cohesion: 0.18
 Nodes (10): firestoreId, firestoreJournalId, journalDocumentIdForFirestore, journalDocumentIdFromFirestore, journalReferenceIdForFirestore, journalReferenceIdFromFirestore, legacyJournalFirestoreId, legacyJournalId (+2 more)
@@ -3993,8 +3945,8 @@ Cohesion: 0.22
 Nodes (8): _client, GaiaPush, _listening, start, package:firebase_messaging/firebase_messaging.dart, package:voyager/features/gaia/remote/gaia_remote_client.dart, static GaiaRemoteClient?, static var
 
 ### Community 928 - "gaiaClosedProjectsProvider"
-Cohesion: 0.07
-Nodes (27): applicationUrl, company, dateApplied, fromJson, hasText, JobsTrackDraft, kJobsTrackDraftVersion, notes (+19 more)
+Cohesion: 0.09
+Nodes (20): bool get, isAndroid, isLinux, isWindows, VoyagerPlatform, applicationUrl, company, dateApplied (+12 more)
 
 ### Community 932 - "25. Stage 2 on by default, and the last live checks (2026-11-17)"
 Cohesion: 0.33
@@ -4005,8 +3957,8 @@ Cohesion: 0.60
 Nodes (5): Assert-QaPhone(), Assert-VoyagerFocus(), Get-AllowedUids(), Invoke-Adb(), Save-AdbOutput()
 
 ### Community 937 - "motion.dart"
-Cohesion: 0.03
-Nodes (101): ConsumerWidget, cacheStatusSnapshotProvider, counterAdjustmentsProvider, devLeafGalleryPanelOpenProvider, devSettingsProvider, fpsMonitorProvider, hiddenNotificationFeedProvider, jobStatusEventsProvider (+93 more)
+Cohesion: 0.04
+Nodes (62): leetcodeReviewLogProvider, _ActivityDetailCard, _ActivityDetailCardState, anchorRect, build, _close, _closing, _controller (+54 more)
 
 ### Community 939 - "GaiaCombo"
 Cohesion: 0.29
@@ -4053,19 +4005,19 @@ Cohesion: 0.67
 Nodes (3): 5.1 `GaiaRoutine` (synced, soft-deletable), 5.2 `GaiaRun` (synced, soft-deletable), 5. Data model
 
 ## Knowledge Gaps
-- **29906 isolated node(s):** `1. Goals`, `2. Glossary`, `3.1 What the ADR gets right`, `3.2 What needs amending`, `3.3 Window modes` (+29901 more)
+- **29987 isolated node(s):** `1. Summary`, `2. Where a btw lives`, `3. Asking`, `4.1 What a btw sees`, `4.2 Clearing` (+29982 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **124 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **171 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Map` connect `_WordEditor` to `remote_sync_service.dart`, `analytics_page.dart`, `firestore_document_mapper.dart`, `journal_page.dart`, `settings_models.dart`, `leetcode_cheat_sheet.dart`, `notification_inbox_popover.dart`, `vim_text_ops.dart`, `reminder_engine.dart`, `ranking_queries.dart`, `ranking_models.dart`, `selection_highlight_layer.dart`, `rankings_map_view.dart`, `search_page.dart`, `finance_goal_modal.dart`, `finance_page.dart`, `tag_suggestion_overlay.dart`, `main.dart`, `context_menu.dart`, `study_cram_page.dart`, `keyboard_focus_utils.dart`, `workout_history.dart`, `hotkey_parser.dart`, `workout_session_controller.dart`, `study_session_page.dart`, `leetcode_session_page.dart`, `vim_enabled_scope.dart`, `gaia_command_uses.dart`, `dictionary_dialog.dart`, `trash_item_detail.dart`, `outbox_sync_worker.dart`, `in_memory_sync.dart`, `leetcode_mini_flashcard.dart`, `todo_list_actions.dart`, `jobs_manage_sheet.dart`, `jobs_page.dart`, `data_import_service.dart`, `calendar_list_actions.dart`, `contribution_room_models.dart`, `package:voyager/core/soft_delete/soft_delete_toast.dart`, `leetcode_scratch_host.dart`, `voyager_spell_check_service.dart`, `package:voyager/domain/models/analytics_models.dart`, `trash_service.dart`, `journal_debug_logger.dart`, `study_deck_link_actions.dart`, `VoidCallback`, `_PinnedNoteRowState`, `character_op_session.dart`, `calendar_models.dart`, `character_operation.dart`, `session_checkpoint.dart`, `trash_kinds.dart`, `reveal_request.dart`, `date_selector_popover.dart`, `trash_dialog.dart`, `main_window_cover.dart`, `study_card_face.dart`, `keep_alive_scroll.dart`, `study_card_tile.dart`, `pending_text_merge.dart`, `GaiaAgent`, `data_export_service.dart`, `experience_snippet_text.dart`, `mood_gradient_slider.dart`, `todo_list_search.dart`, `char_ops_encoder.dart`, `todoSortDebugLoggerProvider`, `jobs_track_draft.dart`, `leetcode_cheat_providers.dart`, `GlobalKey`, `motion.dart`, `workout_constants.dart`, `SingleChildLayoutDelegate`, `journal_constants.dart`, `Offset?`, `ids.dart`, `quick_add_snippet.dart`?**
-  _High betweenness centrality (0.007) - this node is a cross-community bridge._
-- **Why does `INPUT` connect `_DictionaryDialogState` to `Timer?`, `voyager_text_field.dart`?**
+- **Why does `Map` connect `trash_service.dart` to `remote_sync_service.dart`, `analytics_page.dart`, `firestore_document_mapper.dart`, `journal_page.dart`, `settings_models.dart`, `leetcode_cheat_sheet.dart`, `notification_inbox_popover.dart`, `vim_text_ops.dart`, `reminder_engine.dart`, `rankings_count.dart`, `ranking_queries.dart`, `ranking_models.dart`, `selection_highlight_layer.dart`, `rankings_map_view.dart`, `search_page.dart`, `_CalendarMorphWarmupState`, `finance_goal_modal.dart`, `finance_page.dart`, `tag_suggestion_overlay.dart`, `main.dart`, `context_menu.dart`, `leetcode_page.dart`, `study_cram_page.dart`, `keyboard_focus_utils.dart`, `workout_history.dart`, `workout_session_controller.dart`, `study_session_page.dart`, `rankings_providers.dart`, `leetcode_session_page.dart`, `vim_enabled_scope.dart`, `leetcode_cram_page.dart`, `gaia_command_uses.dart`, `blossom_stat_popup.dart`, `dictionary_dialog.dart`, `trash_item_detail.dart`, `outbox_sync_worker.dart`, `in_memory_sync.dart`, `leetcode_mini_flashcard.dart`, `todo_list_actions.dart`, `jobs_manage_sheet.dart`, `jobs_page.dart`, `data_import_service.dart`, `contribution_room_models.dart`, `package:voyager/core/soft_delete/soft_delete_toast.dart`, `leetcode_activity_card.dart`, `voyager_spell_check_service.dart`, `leetcode_cheat_entry.dart`, `journal_debug_logger.dart`, `VoidCallback`, `character_op_session.dart`, `calendar_models.dart`, `character_operation.dart`, `session_checkpoint.dart`, `_WordEditor`, `sync_activity.dart`, `trash_kinds.dart`, `date_selector_popover.dart`, `trash_dialog.dart`, `main_window_cover.dart`, `study_card_face.dart`, `keep_alive_scroll.dart`, `study_card_tile.dart`, `pending_text_merge.dart`, `GaiaAgent`, `experience_snippet_text.dart`, `mood_gradient_slider.dart`, `char_ops_encoder.dart`, `todoSortDebugLoggerProvider`, `jobs_track_draft.dart`, `leetcode_cheat_providers.dart`, `GlobalKey`, `motion.dart`, `workout_constants.dart`, `SingleChildLayoutDelegate`, `journal_constants.dart`, `Offset?`, `ids.dart`, `quick_add_snippet.dart`?**
+  _High betweenness centrality (0.009) - this node is a cross-community bridge._
+- **Why does `INPUT` connect `_DictionaryDialogState` to `voyager_text_field.dart`, `_CalendarMorphWarmupState`?**
   _High betweenness centrality (0.005) - this node is a cross-community bridge._
-- **What connects `1. Goals`, `2. Glossary`, `3.1 What the ADR gets right` to the rest of the system?**
-  _29960 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **What connects `1. Summary`, `2. Where a btw lives`, `3. Asking` to the rest of the system?**
+  _30041 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `app_database.dart` be split into smaller, more focused modules?**
   _Cohesion score 0.0035087719298245615 - nodes in this community are weakly interconnected._
 - **Should `drift_repositories.dart` be split into smaller, more focused modules?**

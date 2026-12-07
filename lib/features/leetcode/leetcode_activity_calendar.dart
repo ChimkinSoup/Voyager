@@ -1,6 +1,8 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/widgets/chart_hover_bubble.dart';
 import 'package:voyager/core/widgets/voyager_scroll_view.dart';
 import 'package:voyager/features/calendar/calendar_day_grid.dart';
@@ -90,6 +92,20 @@ class _LeetCodeActivityCalendarState
   /// own before anything got as far as painting.
   final _hover = ValueNotifier<_CalendarHover?>(null);
 
+  /// Today's month tile, which the view opens scrolled to on a phone: in one
+  /// column there, January was six flings away from it (BUG-673).
+  final _thisMonthKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    if (!isAndroid) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final tile = _thisMonthKey.currentContext;
+      if (tile != null) Scrollable.ensureVisible(tile);
+    });
+  }
+
   @override
   void dispose() {
     _hover.dispose();
@@ -126,12 +142,23 @@ class _LeetCodeActivityCalendarState
     _hover.value = null;
   }
 
+  /// A touch has no hover, so a tap raises the day's bubble, and a second
+  /// tap on the same day puts it away (BUG-672).
+  void _onTap(DateTime date, Offset globalPosition) {
+    if (_hover.value?.date == date) {
+      _hover.value = null;
+    } else {
+      _onHover(date, globalPosition);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final weekStartsMonday =
         ref.watch(settingsProvider.settled).valueOrNull?.weekStartsOnMonday ??
         true;
+    final now = DateTime.now();
     final busiest = leetCodeBusiestDayInYear(
       widget.byDay,
       _year,
@@ -192,6 +219,12 @@ class _LeetCodeActivityCalendarState
                                   Expanded(
                                     child: row * columns + col < 12
                                         ? _MonthTile(
+                                            key:
+                                                _year == now.year &&
+                                                    row * columns + col + 1 ==
+                                                        now.month
+                                                ? _thisMonthKey
+                                                : null,
                                             month: DateTime(
                                               _year,
                                               row * columns + col + 1,
@@ -202,6 +235,7 @@ class _LeetCodeActivityCalendarState
                                             weekStartsMonday: weekStartsMonday,
                                             onHover: _onHover,
                                             onHoverEnd: _endHover,
+                                            onTap: _onTap,
                                           )
                                         // Keeps the last row's tiles the same
                                         // width as every other row's rather
@@ -248,6 +282,7 @@ class _LeetCodeActivityCalendarState
 
 class _MonthTile extends StatelessWidget {
   const _MonthTile({
+    super.key,
     required this.month,
     required this.byDay,
     required this.busiest,
@@ -255,6 +290,7 @@ class _MonthTile extends StatelessWidget {
     required this.weekStartsMonday,
     required this.onHover,
     required this.onHoverEnd,
+    required this.onTap,
   });
 
   final DateTime month;
@@ -264,6 +300,7 @@ class _MonthTile extends StatelessWidget {
   final bool weekStartsMonday;
   final void Function(DateTime date, Offset globalPosition) onHover;
   final ValueChanged<DateTime> onHoverEnd;
+  final void Function(DateTime date, Offset globalPosition) onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -315,6 +352,7 @@ class _MonthTile extends StatelessWidget {
                             series: series,
                             onHover: onHover,
                             onHoverEnd: onHoverEnd,
+                            onTap: onTap,
                           ),
                         ),
                     ],
@@ -337,6 +375,7 @@ class _DayCell extends StatelessWidget {
     required this.series,
     required this.onHover,
     required this.onHoverEnd,
+    required this.onTap,
   });
 
   final DateTime date;
@@ -346,6 +385,7 @@ class _DayCell extends StatelessWidget {
   final LeetCodeActivitySeries? series;
   final void Function(DateTime date, Offset globalPosition) onHover;
   final ValueChanged<DateTime> onHoverEnd;
+  final void Function(DateTime date, Offset globalPosition) onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -383,58 +423,68 @@ class _DayCell extends StatelessWidget {
         if (inMonth) onHover(date, event.position);
       },
       onExit: (_) => onHoverEnd(date),
-      child: Container(
-        margin: const EdgeInsets.all(1),
-        padding: const EdgeInsets.all(1),
-        decoration: BoxDecoration(
-          color: lit
-              ? accent.withValues(alpha: 0.15 + 0.85 * intensity)
-              : theme.colorScheme.onSurface.withValues(alpha: 0.05 * fade),
-          borderRadius: BorderRadius.circular(
-            MonthDayCellStyle.compact.borderRadius,
-          ),
-        ),
-        child: Stack(
-          children: [
-            Align(
-              alignment: Alignment.topLeft,
-              child: Text(
-                '${date.day}',
-                style: TextStyle(
-                  fontSize: MonthDayCellStyle.compact.fontSize,
-                  fontWeight: FontWeight.w500,
-                  color: inMonth
-                      ? theme.colorScheme.onSurfaceVariant
-                      : theme.colorScheme.onSurfaceVariant.withValues(
-                          alpha: calendarAdjacentMonthTextOpacity,
-                        ),
-                ),
-              ),
+      child: GestureDetector(
+        onTapUp: (details) {
+          // A mouse already has the bubble from hovering.
+          if (inMonth && details.kind != PointerDeviceKind.mouse) {
+            onTap(date, details.globalPosition);
+          }
+        },
+        child: Container(
+          margin: const EdgeInsets.all(1),
+          padding: const EdgeInsets.all(1),
+          decoration: BoxDecoration(
+            color: lit
+                ? accent.withValues(alpha: 0.15 + 0.85 * intensity)
+                : theme.colorScheme.onSurface.withValues(alpha: 0.05 * fade),
+            borderRadius: BorderRadius.circular(
+              MonthDayCellStyle.compact.borderRadius,
             ),
-            if (reviewed)
+          ),
+          child: Stack(
+            children: [
               Align(
-                alignment: Alignment.bottomRight,
-                child: Container(
-                  width: _reviewRingSize,
-                  height: _reviewRingSize,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      // The accent is user-chosen and can land anywhere on the
-                      // luminance range, so neither ink works on both backings:
-                      // a heavily tinted square is essentially the accent, where
-                      // onPrimary is the one colour guaranteed to read, while a
-                      // pale or empty one is essentially the card, where the
-                      // theme's own ink is.
-                      color: intensity >= 0.5 && lit
-                          ? theme.colorScheme.onPrimary.withValues(alpha: 0.7)
-                          : theme.colorScheme.onSurface.withValues(alpha: 0.45),
-                      width: 1,
-                    ),
+                alignment: Alignment.topLeft,
+                child: Text(
+                  '${date.day}',
+                  style: TextStyle(
+                    fontSize: MonthDayCellStyle.compact.fontSize,
+                    fontWeight: FontWeight.w500,
+                    color: inMonth
+                        ? theme.colorScheme.onSurfaceVariant
+                        : theme.colorScheme.onSurfaceVariant.withValues(
+                            alpha: calendarAdjacentMonthTextOpacity,
+                          ),
                   ),
                 ),
               ),
-          ],
+              if (reviewed)
+                Align(
+                  alignment: Alignment.bottomRight,
+                  child: Container(
+                    width: _reviewRingSize,
+                    height: _reviewRingSize,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        // The accent is user-chosen and can land anywhere on the
+                        // luminance range, so neither ink works on both backings:
+                        // a heavily tinted square is essentially the accent, where
+                        // onPrimary is the one colour guaranteed to read, while a
+                        // pale or empty one is essentially the card, where the
+                        // theme's own ink is.
+                        color: intensity >= 0.5 && lit
+                            ? theme.colorScheme.onPrimary.withValues(alpha: 0.7)
+                            : theme.colorScheme.onSurface.withValues(
+                                alpha: 0.45,
+                              ),
+                        width: 1,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

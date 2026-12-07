@@ -1003,6 +1003,26 @@ class GaiaDebugTool extends GaiaDebugStep {
   final String? failure;
 }
 
+/// Subagents the agent starts at once, as `Agent` calls: each plays its
+/// steps in turn, side by side with the others, and the turn goes on once
+/// all have finished.
+class GaiaDebugSubagents extends GaiaDebugStep {
+  const GaiaDebugSubagents(this.agents);
+
+  final List<GaiaDebugSubagent> agents;
+}
+
+/// One subagent: its `Agent` call's [description], then its tool calls,
+/// each a tool, what it was called with, and how long it runs. [failure]
+/// fails its call once it's done.
+class GaiaDebugSubagent {
+  const GaiaDebugSubagent(this.description, this.steps, {this.failure});
+
+  final String description;
+  final List<(String, String?, Duration)> steps;
+  final String? failure;
+}
+
 /// A permission card, raised as the CLI raises one; the tool runs once
 /// allowed.
 class GaiaDebugPermission extends GaiaDebugStep {
@@ -1178,6 +1198,41 @@ class GaiaScriptedRunner {
             if (clipped != null) onEvent(GaiaToolDetails({id: clipped}));
             if (!await wait(duration)) return;
             if (failure != null) onEvent(GaiaToolFailures({id: failure}));
+          }
+        case GaiaDebugSubagents(:final agents):
+          final ids = [for (final _ in agents) 'debug-${_calls++}'];
+          for (final id in ids) {
+            onEvent(GaiaToolUse('Agent', id: id));
+          }
+          if (!await wait(const Duration(milliseconds: 300))) return;
+          onEvent(
+            GaiaToolDetails({
+              for (final (i, agent) in agents.indexed)
+                ids[i]: agent.description,
+            }),
+          );
+          // Every subagent's steps and end, by when each comes.
+          final timeline = <(Duration, GaiaAgentEvent)>[];
+          for (final (i, agent) in agents.indexed) {
+            var at = const Duration(milliseconds: 600);
+            for (final (tool, detail, duration) in agent.steps) {
+              timeline.add((
+                at,
+                GaiaSubagentStep(ids[i], tool, detail: gaiaClipDetail(detail)),
+              ));
+              at += duration;
+            }
+            timeline.add((
+              at,
+              GaiaToolFailures({ids[i]: ?agent.failure}, finished: {ids[i]}),
+            ));
+          }
+          timeline.sort((a, b) => a.$1.compareTo(b.$1));
+          var now = Duration.zero;
+          for (final (at, event) in timeline) {
+            if (!await wait(at - now)) return;
+            now = at;
+            onEvent(event);
           }
         case GaiaDebugPermission(:final tool, :final input, :final description):
           final permission = await tools.permit(
@@ -1891,6 +1946,73 @@ const _scripts = {
       GaiaDebugRetry(1, 10, Duration(seconds: 2), status: 529),
       GaiaDebugRetry(2, 10, Duration(seconds: 3), status: 529),
       GaiaDebugText('Nothing unusual in them.'),
+    ],
+  ),
+  '/subagent': GaiaDebugScript(
+    'A subagent: its live line on the Agent chip as it searches and reads, '
+    'then the answer',
+    [
+      GaiaDebugText("I'll have a subagent look through the release notes."),
+      GaiaDebugSubagents([
+        GaiaDebugSubagent('Find what changed in Flutter 3.40', [
+          ('WebSearch', 'flutter 3.40 release notes', Duration(seconds: 2)),
+          (
+            'WebFetch',
+            'https://docs.flutter.dev/release/release-notes/release-notes-3.40.0',
+            Duration(seconds: 3),
+          ),
+          (
+            'WebFetch',
+            'https://docs.flutter.dev/release/breaking-changes',
+            Duration(seconds: 2),
+          ),
+          ('Grep', 'TextField|EditableText', Duration(milliseconds: 1500)),
+          ('Read', r'C:\Code\app\pubspec.yaml', Duration(seconds: 1)),
+        ]),
+      ]),
+      GaiaDebugText(
+        'Two changes touch you: `TextField` drops its old `selectionControls` '
+        'path, and the minimum Dart is now 3.12. Your pubspec already allows '
+        'it, so only the text field needs a look.',
+      ),
+    ],
+  ),
+  '/subagents': GaiaDebugScript(
+    'Three subagents at once: one finishes early, one fails, one runs on',
+    [
+      GaiaDebugText("I'll split this three ways."),
+      GaiaDebugSubagents([
+        GaiaDebugSubagent('Check the sync tests', [
+          ('Glob', 'test/**/sync_*_test.dart', Duration(seconds: 1)),
+          ('Read', 'test/sync_merge_test.dart', Duration(milliseconds: 1500)),
+        ]),
+        GaiaDebugSubagent('Look up the Firestore quota', [
+          (
+            'WebSearch',
+            'firestore write quota per second',
+            Duration(seconds: 2),
+          ),
+          (
+            'WebFetch',
+            'https://firebase.google.com/docs/firestore/quotas',
+            Duration(seconds: 2),
+          ),
+        ], failure: 'Request timed out'),
+        GaiaDebugSubagent('Trace where uploads retry', [
+          ('Grep', 'retryUpload', Duration(seconds: 2)),
+          ('Read', 'lib/data/storage/rest_storage.dart', Duration(seconds: 2)),
+          (
+            'Bash',
+            'git log --oneline -5 -- lib/data/storage',
+            Duration(seconds: 2),
+          ),
+          ('Read', 'lib/data/storage/upload_queue.dart', Duration(seconds: 2)),
+        ]),
+      ]),
+      GaiaDebugText(
+        'The sync tests cover merges but not retries, and uploads retry in '
+        '`UploadQueue` with no cap. The quota lookup timed out.',
+      ),
     ],
   ),
   '/compacting': GaiaDebugScript(

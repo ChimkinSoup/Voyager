@@ -523,21 +523,13 @@ class _LeetCodeCramPageState extends ConsumerState<LeetCodeCramPage>
                         padding: const EdgeInsets.all(24),
                         child: Column(
                           children: [
-                            Row(
-                              children: [
-                                IconButton(
-                                  onPressed: () => Navigator.of(context).pop(),
-                                  icon: const Icon(PhosphorIconsRegular.x),
-                                ),
-                                // Balances the three buttons on the right, so
-                                // the title stays centred.
-                                const SizedBox(width: 96),
-                                const Spacer(),
-                                Text(
-                                  'Cram mode',
-                                  style: theme.textTheme.titleMedium,
-                                ),
-                                const Spacer(),
+                            StudySessionHeader(
+                              onClose: () => Navigator.of(context).pop(),
+                              title: Text(
+                                'Cram mode',
+                                style: theme.textTheme.titleMedium,
+                              ),
+                              actions: [
                                 const LeetCodeCheatSheetIconButton(),
                                 StudyHistoryControls(
                                   onUndo: _canUndo ? _undo : null,

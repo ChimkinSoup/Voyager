@@ -10,7 +10,9 @@ import 'package:intl/intl.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/dev/dev_flags.dart';
+import 'package:voyager/core/layout/touch_target.dart';
 import 'package:voyager/core/motion/motion.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/soft_delete/soft_delete_toast.dart';
 import 'package:voyager/core/text/prose_text_span.dart';
 import 'package:voyager/core/text/styled_runs.dart';
@@ -160,7 +162,7 @@ class _FinanceViewState extends ConsumerState<_FinanceView> {
   // transactions whose _TxnRowSignature hasn't changed, so Flutter's element
   // reconciliation skips rebuilding them entirely — a single delete/edit
   // invalidates transactionsProvider wholesale (see _TransactionRow's
-  // onLongPress below), which would otherwise reconstruct, and thus rebuild,
+  // _delete below), which would otherwise reconstruct, and thus rebuild,
   // every mounted row, not just the one that changed. Keyed by transaction
   // id; pruned to the ids actually present at the end of every build.
   final _rowWidgetCache = <String, _TransactionRow>{};
@@ -170,6 +172,10 @@ class _FinanceViewState extends ConsumerState<_FinanceView> {
   // scrollers is attached at a time, depending on the split breakpoint.
   final _wideScroll = ScrollController();
   final _narrowScroll = ScrollController();
+
+  /// The Bill Radar and Budgets panels above the narrow ledger, measured to
+  /// scroll past them — see [_scrollToLedgerStart].
+  final _panelsKey = GlobalKey();
   final _headerKeys = <DateTime, GlobalKey>{};
   _LedgerModel _ledger = const _LedgerModel();
 
@@ -179,6 +185,25 @@ class _FinanceViewState extends ConsumerState<_FinanceView> {
 
   /// Bumped per jump so a slow search gives way to a newer request.
   var _jumpGeneration = 0;
+
+  /// Whether the narrow layout's Net flow card has slid away above the
+  /// tabs, while the page scrolls down (BUG-651).
+  var _heroAway = false;
+
+  /// Slides the card away as the tab's content is scrolled down, and back as
+  /// it is scrolled up.
+  bool _onUserScroll(UserScrollNotification notification) {
+    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
+    final away = switch (notification.direction) {
+      ScrollDirection.reverse => true,
+      ScrollDirection.forward => false,
+      ScrollDirection.idle => _heroAway,
+    };
+    if (away != _heroAway) setState(() => _heroAway = away);
+    return false;
+  }
 
   // The Ctrl+F search bar. [_searchTokens] is the query as the tokens every
   // shown transaction has to match; the raw text lives in the controller.
@@ -191,11 +216,37 @@ class _FinanceViewState extends ConsumerState<_FinanceView> {
   // pass over the ledger, not one per character.
   static const _searchDebounceDelay = Duration(milliseconds: 150);
 
+  /// Keeps the transaction draft on disk while the app is in the background
+  /// on Android, which may end the process there (BUG-653).
+  AppLifecycleListener? _lifecycle;
+
+  /// Whether this process has taken up the draft file yet. Once only: a
+  /// later remount would bring back a draft saved since.
+  static var _draftFileRead = false;
+
   @override
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleSearchShortcut);
     _searchFocusNode.onKeyEvent = _handleSearchKey;
+    if (isAndroid) {
+      _lifecycle = AppLifecycleListener(
+        onHide: () => unawaited(
+          saveFinanceCaptureDraftFile(ref.read(financeCaptureDraftProvider)),
+        ),
+      );
+      if (!_draftFileRead) {
+        _draftFileRead = true;
+        unawaited(_readDraftFile());
+      }
+    }
+  }
+
+  Future<void> _readDraftFile() async {
+    final draft = await loadFinanceCaptureDraftFile();
+    if (draft == null || !mounted) return;
+    final current = ref.read(financeCaptureDraftProvider.notifier);
+    current.state ??= draft;
   }
 
   @override
@@ -211,6 +262,7 @@ class _FinanceViewState extends ConsumerState<_FinanceView> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleSearchShortcut);
+    _lifecycle?.dispose();
     _searchDebounce?.cancel();
     _searchController.dispose();
     _searchFocusNode.dispose();
@@ -324,6 +376,37 @@ class _FinanceViewState extends ConsumerState<_FinanceView> {
     );
     setState(() => _emptyJumpDay = hasRows ? null : day);
     _scrollToDay(day, ++_jumpGeneration, ready: ready);
+  }
+
+  /// Scrolls the narrow ledger past the panels above it, to its first row.
+  /// A filter applied from a budget or the breakdown landed with the panels
+  /// filling the screen and the matching rows below the fold, so it looked as
+  /// if nothing had happened (BUG-645). The wide layout has no panels above.
+  Future<void> _scrollToLedgerStart() async {
+    // Frames for the Ledger tab to switch in and the filtered rows to build.
+    for (var attempt = 0; attempt < 40; attempt++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || _wideScroll.hasClients) return;
+      if (!_narrowScroll.hasClients) continue;
+      final panels = _panelsKey.currentContext?.findRenderObject();
+      if (panels is! RenderBox || !panels.hasSize) continue;
+      final position = _narrowScroll.position;
+      // The panels' top padding and the gap under them.
+      final target = (4 + panels.size.height + 24).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      if (VoyagerMotion.reduced(context)) {
+        position.jumpTo(target);
+      } else {
+        await position.animateTo(
+          target,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeInOutCubic,
+        );
+      }
+      return;
+    }
   }
 
   /// The ledger's scroller, whichever of the two is attached.
@@ -649,6 +732,9 @@ class _FinanceViewState extends ConsumerState<_FinanceView> {
     ref.watch(todayProvider(0));
     final now = DateTime.now();
 
+    ref.listen<FinanceLedgerFilter?>(financeLedgerFilterProvider, (_, filter) {
+      if (filter != null) unawaited(_scrollToLedgerStart());
+    });
     ref.listen<FinanceLedgerJump?>(financeLedgerJumpProvider, (_, jump) {
       if (jump != null) _jumpToDay(jump.day, ready: jump.ready);
     });
@@ -662,6 +748,8 @@ class _FinanceViewState extends ConsumerState<_FinanceView> {
         }
         // The search only filters the ledger, so it doesn't outlive it.
         if (next != FinanceViewMode.ledger) _closeSearch();
+        // Each tab opens with the card in view.
+        if (_heroAway) setState(() => _heroAway = false);
       },
     );
 
@@ -694,56 +782,125 @@ class _FinanceViewState extends ConsumerState<_FinanceView> {
     };
     _headerKeys.removeWhere((day, _) => !ledgerDays.contains(day));
 
-    final hero = FinanceNetFlowHero(transactions: transactions);
-
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= _kSplitBreakpoint;
         final horizontal = wide ? 20.0 : 16.0;
 
+        // On a phone the card and the tabs took over a third of the screen
+        // in portrait and most of it in landscape (BUG-651). There the card
+        // slides away while the page scrolls down and comes back on the way
+        // up, and a page too short for it gets the one-line card, as does
+        // large text, where the full card alone took a third of the screen
+        // (BUG-655). With the keyboard up in landscape not even the tabs fit,
+        // so nothing above the tab's content is drawn.
+        final squeezed =
+            !wide &&
+            (constraints.maxHeight < 480 ||
+                MediaQuery.textScalerOf(context).scale(10) > 13);
+        final headerFits = constraints.maxHeight >= 160;
+        final hero = FinanceNetFlowHero(
+          transactions: transactions,
+          compact: squeezed,
+        );
+        final heroAway = !wide && _heroAway;
         final header = Padding(
-          padding: EdgeInsets.fromLTRB(horizontal, 20, horizontal, 8),
+          padding: EdgeInsets.fromLTRB(
+            horizontal,
+            squeezed ? 8 : 20,
+            horizontal,
+            8,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              hero,
-              const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: SegmentedButton<FinanceViewMode>(
-                  showSelectedIcon: false,
-                  style: SegmentedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    visualDensity: VisualDensity.compact,
+              ClipRect(
+                child: AnimatedAlign(
+                  alignment: Alignment.bottomCenter,
+                  heightFactor: heroAway ? 0 : 1,
+                  duration: VoyagerMotion.reduced(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: squeezed ? 8 : 12),
+                    child: hero,
                   ),
-                  segments: const [
-                    ButtonSegment(
-                      value: FinanceViewMode.ledger,
-                      icon: Icon(PhosphorIconsRegular.receipt, size: 15),
-                      label: Text('Ledger'),
-                    ),
-                    ButtonSegment(
-                      value: FinanceViewMode.analytics,
-                      icon: Icon(PhosphorIconsRegular.chartLine, size: 15),
-                      label: Text('Analytics'),
-                    ),
-                    ButtonSegment(
-                      value: FinanceViewMode.goals,
-                      icon: Icon(PhosphorIconsRegular.flag, size: 15),
-                      label: Text('Goals'),
-                    ),
-                  ],
-                  selected: {mode},
-                  onSelectionChanged: (set) {
-                    if (set.isNotEmpty) {
-                      ref
-                          .read(financeUiPrefsProvider.notifier)
-                          .setViewMode(set.first);
-                    }
-                  },
                 ),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  // Without icons on a phone, and shrinking, so the search
+                  // button fits beside them (BUG-646). Scaled down rather than
+                  // wrapped when even that is too wide: a label broke
+                  // mid-word as "Analytic/s" (BUG-657).
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: SegmentedButton<FinanceViewMode>(
+                        showSelectedIcon: false,
+                        style: SegmentedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        segments: [
+                          ButtonSegment(
+                            value: FinanceViewMode.ledger,
+                            icon: isAndroid
+                                ? null
+                                : const Icon(
+                                    PhosphorIconsRegular.receipt,
+                                    size: 15,
+                                  ),
+                            label: const Text('Ledger'),
+                          ),
+                          ButtonSegment(
+                            value: FinanceViewMode.analytics,
+                            icon: isAndroid
+                                ? null
+                                : const Icon(
+                                    PhosphorIconsRegular.chartLine,
+                                    size: 15,
+                                  ),
+                            label: const Text('Analytics'),
+                          ),
+                          ButtonSegment(
+                            value: FinanceViewMode.goals,
+                            icon: isAndroid
+                                ? null
+                                : const Icon(
+                                    PhosphorIconsRegular.flag,
+                                    size: 15,
+                                  ),
+                            label: const Text('Goals'),
+                          ),
+                        ],
+                        selected: {mode},
+                        onSelectionChanged: (set) {
+                          if (set.isNotEmpty) {
+                            ref
+                                .read(financeUiPrefsProvider.notifier)
+                                .setViewMode(set.first);
+                          }
+                        },
+                      ),
+                    ),
+                  ),
+                  // Ctrl+F is no way in on a phone (BUG-646), as on To-Do
+                  // (BUG-453).
+                  if (isAndroid)
+                    IconButton(
+                      tooltip: 'Search the ledger',
+                      iconSize: 18,
+                      constraints: kMinTouchTarget,
+                      onPressed: _openSearch,
+                      icon: const Icon(PhosphorIconsRegular.magnifyingGlass),
+                    ),
+                ],
               ),
             ],
           ),
@@ -786,6 +943,7 @@ class _FinanceViewState extends ConsumerState<_FinanceView> {
                 padding: EdgeInsets.fromLTRB(horizontal, 4, horizontal, 0),
                 sliver: SliverToBoxAdapter(
                   child: Column(
+                    key: _panelsKey,
                     children: const [
                       BillRadarPanel(),
                       SizedBox(height: 12),
@@ -806,84 +964,87 @@ class _FinanceViewState extends ConsumerState<_FinanceView> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            header,
+            if (headerFits) header,
             Expanded(
-              child: VoyagerCrossfadeIndex(
-                index: mode.index,
-                children: [
-                  KeyedSubtree(
-                    key: ValueKey(wide ? 'ledger-wide' : 'ledger-narrow'),
-                    // The filter chip and the search bar live in the ledger's
-                    // own page rather than the shared header: both are opened
-                    // on the way into the ledger, and a header that grew by
-                    // one as the tab switched shoved the analytics fading out
-                    // beneath it down the screen.
-                    //
-                    // Always a Column, so opening or closing either only adds
-                    // or drops a row above the ledger instead of rebuilding
-                    // the ledger's scroll view under a new parent.
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // Keyed, so clearing the chip while the search is open
-                        // can't hand the chip's row to the search bar and
-                        // rebuild its field from scratch.
-                        if (ledgerFilter != null)
-                          Padding(
-                            key: const ValueKey('ledger-filter-chip'),
-                            padding: EdgeInsets.fromLTRB(
-                              horizontal,
-                              0,
-                              horizontal,
-                              8,
-                            ),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: _LedgerFilterChip(
-                                filter: ledgerFilter,
-                                onClear: () =>
-                                    ref
-                                            .read(
-                                              financeLedgerFilterProvider
-                                                  .notifier,
-                                            )
-                                            .state =
-                                        null,
+              child: NotificationListener<UserScrollNotification>(
+                onNotification: _onUserScroll,
+                child: VoyagerCrossfadeIndex(
+                  index: mode.index,
+                  children: [
+                    KeyedSubtree(
+                      key: ValueKey(wide ? 'ledger-wide' : 'ledger-narrow'),
+                      // The filter chip and the search bar live in the ledger's
+                      // own page rather than the shared header: both are opened
+                      // on the way into the ledger, and a header that grew by
+                      // one as the tab switched shoved the analytics fading out
+                      // beneath it down the screen.
+                      //
+                      // Always a Column, so opening or closing either only adds
+                      // or drops a row above the ledger instead of rebuilding
+                      // the ledger's scroll view under a new parent.
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Keyed, so clearing the chip while the search is open
+                          // can't hand the chip's row to the search bar and
+                          // rebuild its field from scratch.
+                          if (ledgerFilter != null)
+                            Padding(
+                              key: const ValueKey('ledger-filter-chip'),
+                              padding: EdgeInsets.fromLTRB(
+                                horizontal,
+                                0,
+                                horizontal,
+                                8,
+                              ),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: _LedgerFilterChip(
+                                  filter: ledgerFilter,
+                                  onClear: () =>
+                                      ref
+                                              .read(
+                                                financeLedgerFilterProvider
+                                                    .notifier,
+                                              )
+                                              .state =
+                                          null,
+                                ),
                               ),
                             ),
-                          ),
-                        if (_searchOpen)
-                          Padding(
-                            key: const ValueKey('ledger-search'),
-                            padding: EdgeInsets.fromLTRB(
-                              horizontal,
-                              0,
-                              horizontal,
-                              8,
+                          if (_searchOpen)
+                            Padding(
+                              key: const ValueKey('ledger-search'),
+                              padding: EdgeInsets.fromLTRB(
+                                horizontal,
+                                0,
+                                horizontal,
+                                8,
+                              ),
+                              child: TodoListSearchBar(
+                                controller: _searchController,
+                                focusNode: _searchFocusNode,
+                                accentColor: Theme.of(
+                                  context,
+                                ).colorScheme.primary,
+                                matchCount: filtered.length,
+                                showMatchCount: searchTokens.isNotEmpty,
+                                hintText: 'Search store, note, #tag or amount',
+                                onChanged: _onSearchChanged,
+                                onClose: _closeSearch,
+                              ),
                             ),
-                            child: TodoListSearchBar(
-                              controller: _searchController,
-                              focusNode: _searchFocusNode,
-                              accentColor: Theme.of(
-                                context,
-                              ).colorScheme.primary,
-                              matchCount: filtered.length,
-                              showMatchCount: searchTokens.isNotEmpty,
-                              hintText: 'Search store, note, #tag or amount',
-                              onChanged: _onSearchChanged,
-                              onClose: _closeSearch,
-                            ),
+                          Expanded(
+                            key: const ValueKey('ledger-body'),
+                            child: ledgerBody,
                           ),
-                        Expanded(
-                          key: const ValueKey('ledger-body'),
-                          child: ledgerBody,
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const FinanceAnalyticsView(),
-                  const FinanceGoalsView(),
-                ],
+                    const FinanceAnalyticsView(),
+                    const FinanceGoalsView(),
+                  ],
+                ),
               ),
             ),
           ],
@@ -1224,9 +1385,11 @@ class _TransactionRow extends ConsumerWidget {
         type: MaterialType.transparency,
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
+          // No long-press of its own: on touch the region's long press opens
+          // the menu above, Convert and Duplicate included. This one deleted
+          // the row at once and kept that menu from opening (BUG-643).
           onTap: () =>
               showFinanceTransactionModal(context, ref, existing: transaction),
-          onLongPress: () => _delete(context, ref),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
             child: Row(

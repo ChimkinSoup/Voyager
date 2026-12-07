@@ -4,7 +4,7 @@ A new kind of statistic on the analytics page. Its value carries over from day t
 
 Related: `lib/domain/models/analytics_models.dart` (`StatisticTracker`, `TrackerValue`, the derived "Streak" / "Word Count" series), `lib/features/analytics/analytics_page.dart` (`_SparklineRow`, `_StatisticDetailPopup`, `_TrackerDialog`), `lib/features/analytics/tracker_entry_row.dart`, `lib/features/notifications/notification_inbox_popover.dart`, `lib/core/sync/remote_sync_service.dart` (weekly re-anchoring), `lib/app/providers.dart` (`pendingStatEntriesProvider`, `deviceIdProvider`).
 
-Status: **design**. Decisions locked 2026-10-03. Remaining questions are in §12.
+Status: **implemented** (built as §§3–7 describe; checked on a phone in the mobile audit, M10, 2026-12-04). Decisions locked 2026-10-03; the questions that were open are answered in §12.
 
 ---
 
@@ -165,6 +165,7 @@ The sum is recomputed from all rows each time the provider rebuilds. A counter u
 - `TrackerEntryRow` gets a counter version laid out `[−] total [+]`. Each tap writes immediately (§5.1). It doesn't wait for the popover's staged `commit` / `_saveAll`, matching the card.
 - Counters are listed whatever their cadence, because for a counter cadence only sets the graph's resolution. The popover's filter at `notification_inbox_popover.dart:2243` lets counters through in addition to daily trackers.
 - `pendingStatEntriesProvider` skips counters.
+- The popover's date picker applies to counters too: − and + then change the chosen day, so a past day can be changed here as well as in the detail calendar (§7.3).
 
 ---
 
@@ -227,7 +228,7 @@ Build the model, table and repository with their tests first, then sync, then th
 
 ---
 
-## 12. Open questions
+## 12. Decided questions
 
-1. **Changing past days through the detail calendar.** You asked for − and + on past days, but not where. This design puts them in the detail popup's daily calendar (§7.3) and makes the sparkline's hover popup read-only, because at weekly or monthly resolution a point on the sparkline doesn't identify a single day. Is that where you want them?
-2. **"Show on calendar".** Nothing outside the tracker dialog seems to read `showOnCalendar` (`grep` finds it only in `analytics_page.dart` and the storage and sync code). This design applies "net change and running total" to the detail popup's calendar. If you meant the main calendar page, that's a separate feature that doesn't exist yet for any tracker.
+1. **Changing past days.** Decided as designed: − and + for a past day are in the detail popup's daily calendar (§7.3), and the sparkline's hover popup is read-only for a counter, because at weekly or monthly resolution a point on the sparkline doesn't identify a single day. The notification popover's date picker changes past days too (§7.4).
+2. **"Show on calendar".** Nothing ever read `showOnCalendar`, for any tracker, so the switch was removed from the tracker dialog (2026-12-05, BUG-642). The field stays in the model, the database and sync, unchanged, so existing data and other devices are unaffected. The detail popup's calendar shows each day's net change and running total (§7.3); no tracker is shown on the main Calendar page.

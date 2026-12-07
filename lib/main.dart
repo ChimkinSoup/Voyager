@@ -634,31 +634,36 @@ class _VoyagerBootstrapState extends ConsumerState<VoyagerBootstrap>
   }
 
   Future<void> _refreshWeatherIfStale() async {
-    if (!mounted) return;
-    if (!ref.read(authNotifierProvider).isAuthenticated) return;
-
-    final weather = ref.read(weatherServiceProvider);
-
-    // Drop forecast days that rolled past at local midnight, even when the
-    // 15-minute API cache is still fresh.
-    if (await weather.pruneCachedForecastIfNeeded()) {
+    try {
       if (!mounted) return;
-      ref.invalidate(weatherForecastProvider);
-    }
+      if (!ref.read(authNotifierProvider).isAuthenticated) return;
 
-    final weatherStale = await weather.isCacheStale();
-    final forecastStale = await weather.isForecastCacheStale();
-    if (!weatherStale && !forecastStale) return;
+      final weather = ref.read(weatherServiceProvider);
 
-    if (weatherStale) {
-      await weather.refreshIfNeeded();
-      if (!mounted) return;
-      ref.invalidate(currentWeatherProvider);
-    }
-    if (forecastStale) {
-      await weather.fetchForecastIfNeeded();
-      if (!mounted) return;
-      ref.invalidate(weatherForecastProvider);
+      // Drop forecast days that rolled past at local midnight, even when the
+      // 15-minute API cache is still fresh.
+      if (await weather.pruneCachedForecastIfNeeded()) {
+        if (!mounted) return;
+        ref.invalidate(weatherForecastProvider);
+      }
+
+      final weatherStale = await weather.isCacheStale();
+      final forecastStale = await weather.isForecastCacheStale();
+      if (!weatherStale && !forecastStale) return;
+
+      if (weatherStale) {
+        await weather.refreshIfNeeded();
+        if (!mounted) return;
+        ref.invalidate(currentWeatherProvider);
+      }
+      if (forecastStale) {
+        await weather.fetchForecastIfNeeded();
+        if (!mounted) return;
+        ref.invalidate(weatherForecastProvider);
+      }
+    } catch (error) {
+      // A dropped connection or offline tick: the next tick retries.
+      debugPrint('[weather] background refresh failed: $error');
     }
   }
 

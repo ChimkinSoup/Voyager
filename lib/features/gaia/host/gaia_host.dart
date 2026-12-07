@@ -1956,6 +1956,14 @@ class GaiaHost {
         ];
       case 'memoryTopics':
         return gaiaTopicLinesToJson(await _memoriesOrThrow().topicLines());
+      case 'pendingTopics':
+        return [
+          for (final offer in await _memoriesOrThrow().pendingTopics([
+            for (final offer in params['also'] as List? ?? const [])
+              ?gaiaSuggestedTopicFromJson(offer),
+          ]))
+            gaiaSuggestedTopicToJson(offer),
+        ];
       case 'memoryFiling':
         final filing = await _memoriesOrThrow().filing(
           params['memoryId']! as String,
@@ -2379,6 +2387,7 @@ class GaiaHost {
         return {
           'memories': [for (final m in decided.memories) gaiaMemoryToJson(m)],
           'topics': [for (final t in decided.topics) gaiaMemoryTopicToJson(t)],
+          'trashed': [...decided.trashed],
           'suggestion': gaiaMemorySuggestionToJson(decided.suggestion),
         };
       case 'restoreSuggestion':
@@ -2397,6 +2406,10 @@ class GaiaHost {
             for (final topic in params['topics'] as List? ?? const [])
               gaiaMemoryTopicFromJson(topic! as Map),
           ],
+          trashed: switch (params['trashed']) {
+            final List trashed => {...trashed.cast<String>()},
+            _ => null,
+          },
         );
         // A proposal back in the inbox: its card in its chat is open again.
         for (final memory in reverted) {

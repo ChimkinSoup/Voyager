@@ -1754,8 +1754,10 @@ class _MemoryRow extends ConsumerWidget {
                   ),
                 if (suggested != null)
                   _TopicChip(
-                    label: '+ New topic: $suggested',
-                    tooltip: 'Make this topic and file it there',
+                    label: '+ $suggested',
+                    tooltip: suggested.startsWith('Move')
+                        ? 'File it there'
+                        : 'Make this topic and file it there',
                     removeTooltip: "Don't make it",
                     onTap: () => GaiaMemories(
                       ref.read(gaiaRepositoryProvider),

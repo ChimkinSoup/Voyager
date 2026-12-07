@@ -575,6 +575,33 @@ void main() {
       });
     });
 
+    test('forked while a refresh lists it first: listed once', () {
+      run((async) {
+        runner.turns.add(reply('Hello'));
+        controller.send('Hi');
+        async.flushMicrotasks();
+        final source = controller.currentChat!;
+        runner.turns.add(reply('Because.'));
+        controller.send('/btw why?');
+        async.elapse(const Duration(seconds: 1));
+        // The main instance answers only after its change has been pushed
+        // and the companion has refreshed.
+        final handle = pipe.onRequest!;
+        pipe.onRequest = (method, params) async {
+          final result = await handle(method, params);
+          if (method == 'forkChat') {
+            await Future<void>.delayed(const Duration(seconds: 1));
+          }
+          return result;
+        };
+        controller.forkBtw(controller.btwsFor(source.id).single);
+        async.elapse(const Duration(seconds: 2));
+        final fork = controller.currentChat!;
+        expect(fork.id, isNot(source.id));
+        expect(controller.chats.where((c) => c.id == fork.id), hasLength(1));
+      });
+    });
+
     test('in dummy mode it plays the dummy script, with no provider run', () {
       run((async) {
         runner.turns.add(reply('Hello'));

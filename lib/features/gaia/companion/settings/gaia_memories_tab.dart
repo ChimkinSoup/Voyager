@@ -14,6 +14,7 @@ import 'package:voyager/features/gaia/companion/gaia_memory_review.dart';
 import 'package:voyager/features/gaia/companion/gaia_notch.dart';
 import 'package:voyager/features/gaia/companion/gaia_orb_materials.dart';
 import 'package:voyager/features/gaia/companion/gaia_settings_panel.dart';
+import 'package:voyager/features/gaia/companion/gaia_spinner.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
 import 'package:voyager/features/gaia/companion/gaia_text_field.dart';
 import 'package:voyager/features/gaia/companion/gaia_toast.dart';
@@ -76,9 +77,18 @@ class _GaiaMemoriesTabState extends State<GaiaMemoriesTab> {
   /// and in a search, folded in a topic, whose own memories it would bury.
   bool? _showInbox;
 
+  var _showPinned = true;
+  var _showRemembered = true;
+
   /// The search box, whose context reaches the tab's scroll from anywhere.
   final _searchKey = GlobalKey();
+
+  /// Where each folding section starts, scrolled back to when it's folded
+  /// from its stuck heading.
   final _inboxKey = GlobalKey();
+  final _pinnedKey = GlobalKey();
+  final _rememberedKey = GlobalKey();
+  final _archivedKey = GlobalKey();
 
   /// Set while a reveal clears the search, which happens during a build.
   var _revealing = false;
@@ -254,6 +264,13 @@ class _GaiaMemoriesTabState extends State<GaiaMemoriesTab> {
     _locating = true;
     if (memory.status == GaiaMemoryStatus.archived) _showArchived = true;
     if (memory.status == GaiaMemoryStatus.proposed) _showInbox = true;
+    if (memory.status == GaiaMemoryStatus.active) {
+      if (memory.pinned) {
+        _showPinned = true;
+      } else {
+        _showRemembered = true;
+      }
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToHighlight(0));
   }
 
@@ -323,6 +340,74 @@ class _GaiaMemoriesTabState extends State<GaiaMemoriesTab> {
       (_) => _scrollToHighlight(steps + 1),
     );
   }
+
+  /// A section that folds: its heading stays at the top while the section
+  /// scrolls under it, so it folds from anywhere in it, and folding it from
+  /// there goes back up to where it starts.
+  Widget _section(
+    GlobalKey start,
+    String heading, {
+    required bool shown,
+    required VoidCallback onFold,
+    required List<Widget> slivers,
+  }) => SliverMainAxisGroup(
+    slivers: [
+      SliverToBoxAdapter(child: SizedBox.shrink(key: start)),
+      PinnedHeaderSliver(
+        // A fade under it, over what follows and taking no room, so what
+        // scrolls under it doesn't meet a hard edge.
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            ColoredBox(
+              color: Theme.of(context).scaffoldBackgroundColor,
+              child: _FoldHeading(
+                heading,
+                shown: shown,
+                onTap: () {
+                  setState(onFold);
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    final context = start.currentContext;
+                    if (context == null) return;
+                    unawaited(
+                      Scrollable.ensureVisible(
+                        context,
+                        alignmentPolicy:
+                            ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+                      ),
+                    );
+                  });
+                },
+              ),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: -10,
+              height: 10,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Theme.of(context).scaffoldBackgroundColor,
+                        Theme.of(
+                          context,
+                        ).scaffoldBackgroundColor.withValues(alpha: 0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      if (shown) ...slivers,
+    ],
+  );
 
   /// The tab shown again once a reveal is done looking.
   void _located() {
@@ -597,73 +682,70 @@ class _GaiaMemoriesTabState extends State<GaiaMemoriesTab> {
             if (inbox.isNotEmpty ||
                 pins.isNotEmpty ||
                 merges.isNotEmpty ||
-                sweeps.isNotEmpty) ...[
-              SliverToBoxAdapter(
-                child: _FoldHeading(
-                  key: _inboxKey,
-                  'Inbox '
-                  '(${inbox.length + pins.length + merges.length + sweeps.length})',
-                  shown: showInbox,
-                  onTap: () => setState(() => _showInbox = !showInbox),
-                ),
-              ),
-              if (showInbox) ...[
-                // In the Inbox deck's order: proposed memories oldest first,
-                // then pin and merge suggestions.
-                cards(inbox),
-                SliverToBoxAdapter(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final pin in pins)
-                        _SuggestionRow(
-                          key: ValueKey('pin ${pin.memory.id}'),
-                          icon: Icons.push_pin_outlined,
-                          title: pin.memory.text,
-                          why: 'Pin this? ${pin.why}.',
-                          yes: 'Pin',
-                          no: 'Not now',
-                          onYes: () => _write('pinMemory', {
-                            'memoryId': pin.memory.id,
-                            'pinned': true,
-                          }, failed: 'Not pinned'),
-                          onNo: () =>
-                              _write('pinLater', {'memoryId': pin.memory.id}),
-                        ),
-                      for (final merge in merges)
-                        _SuggestionRow(
-                          key: ValueKey(
-                            'merge ${merge.from.id} ${merge.into.id}',
+                sweeps.isNotEmpty)
+              _section(
+                _inboxKey,
+                'Inbox '
+                '(${inbox.length + pins.length + merges.length + sweeps.length})',
+                shown: showInbox,
+                onFold: () => _showInbox = !showInbox,
+                slivers: [
+                  // In the Inbox deck's order: proposed memories oldest first,
+                  // then pin and merge suggestions.
+                  cards(inbox),
+                  SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final pin in pins)
+                          _SuggestionRow(
+                            key: ValueKey('pin ${pin.memory.id}'),
+                            icon: Icons.push_pin_outlined,
+                            title: pin.memory.text,
+                            why: 'Pin this? ${pin.why}.',
+                            yes: 'Pin',
+                            no: 'Not now',
+                            onYes: () => _write('pinMemory', {
+                              'memoryId': pin.memory.id,
+                              'pinned': true,
+                            }, failed: 'Not pinned'),
+                            onNo: () =>
+                                _write('pinLater', {'memoryId': pin.memory.id}),
                           ),
-                          icon: Icons.merge,
-                          title:
-                              'Merge "${tree.path(merge.from.id).join(' › ')}" '
-                              'into "${tree.path(merge.into.id).join(' › ')}"?',
-                          why: '${merge.why}.',
-                          yes: 'Merge',
-                          no: 'Keep both',
-                          onYes: () => _write('mergeTopic', {
-                            'topicId': merge.from.id,
-                            'intoId': merge.into.id,
-                          }, failed: "Couldn't merge"),
-                          onNo: () => _write('keepApart', {
-                            'topicId': merge.from.id,
-                            'intoId': merge.into.id,
-                          }),
-                        ),
-                      for (final suggestion in sweeps)
-                        _SweepRow(
-                          key: ValueKey('sweep ${suggestion.id}'),
-                          suggestion: suggestion,
-                          memories: byId,
-                          tree: tree,
-                          onDecide: _decideSuggestion,
-                        ),
-                    ],
+                        for (final merge in merges)
+                          _SuggestionRow(
+                            key: ValueKey(
+                              'merge ${merge.from.id} ${merge.into.id}',
+                            ),
+                            icon: Icons.merge,
+                            title:
+                                'Merge "${tree.path(merge.from.id).join(' › ')}" '
+                                'into "${tree.path(merge.into.id).join(' › ')}"?',
+                            why: '${merge.why}.',
+                            yes: 'Merge',
+                            no: 'Keep both',
+                            onYes: () => _write('mergeTopic', {
+                              'topicId': merge.from.id,
+                              'intoId': merge.into.id,
+                            }, failed: "Couldn't merge"),
+                            onNo: () => _write('keepApart', {
+                              'topicId': merge.from.id,
+                              'intoId': merge.into.id,
+                            }),
+                          ),
+                        for (final suggestion in sweeps)
+                          _SweepRow(
+                            key: ValueKey('sweep ${suggestion.id}'),
+                            suggestion: suggestion,
+                            memories: byId,
+                            tree: tree,
+                            onDecide: _decideSuggestion,
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ],
+                ],
+              ),
             if (toSort.isNotEmpty)
               SliverToBoxAdapter(
                 child: Padding(
@@ -712,38 +794,43 @@ class _GaiaMemoriesTabState extends State<GaiaMemoriesTab> {
                   ),
                 ),
               ),
-            if (pinned.isNotEmpty) ...[
-              SliverToBoxAdapter(
-                child: GaiaPanelHeading('Pinned (${pinned.length})'),
+            if (pinned.isNotEmpty)
+              _section(
+                _pinnedKey,
+                'Pinned (${pinned.length})',
+                shown: _showPinned,
+                onFold: () => _showPinned = !_showPinned,
+                slivers: [cards(pinned)],
               ),
-              cards(pinned),
-            ],
-            SliverToBoxAdapter(
-              child: GaiaPanelHeading(
-                active.isEmpty ? 'Remembered' : 'Remembered (${active.length})',
-              ),
-            ),
-            if (active.isEmpty)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-                  child: Text(
-                    query.isEmpty ? 'Nothing here yet.' : 'Nothing matches.',
-                    style: GaiaType.row.copyWith(color: GaiaInk.muted),
+            _section(
+              _rememberedKey,
+              active.isEmpty ? 'Remembered' : 'Remembered (${active.length})',
+              shown: _showRemembered,
+              onFold: () => _showRemembered = !_showRemembered,
+              slivers: [
+                if (active.isEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+                      child: Text(
+                        query.isEmpty
+                            ? 'Nothing here yet.'
+                            : 'Nothing matches.',
+                        style: GaiaType.row.copyWith(color: GaiaInk.muted),
+                      ),
+                    ),
                   ),
-                ),
+                cards(active),
+              ],
+            ),
+            if (archived.isNotEmpty)
+              _section(
+                _archivedKey,
+                'Archived (${archived.length})',
+                shown: _showArchived,
+                onFold: () => _showArchived = !_showArchived,
+                slivers: [cards(archived)],
               ),
-            cards(active),
-            if (archived.isNotEmpty) ...[
-              SliverToBoxAdapter(
-                child: _FoldHeading(
-                  'Archived (${archived.length})',
-                  shown: _showArchived,
-                  onTap: () => setState(() => _showArchived = !_showArchived),
-                ),
-              ),
-              if (_showArchived) cards(archived),
-            ],
           ],
         ),
       ),
@@ -2063,11 +2150,13 @@ class _MemoryCardState extends State<_MemoryCard> {
             ),
         if (suggested != null) ...[
           GaiaTopicChip(
-            label: 'New topic: ${gaiaSuggestedTopicLabel(suggested, tree)}',
+            label: gaiaSuggestedTopicLabel(suggested, tree),
             style: label,
             background: background,
             checked: false,
-            tooltip: 'Make this topic and file it there',
+            tooltip: gaiaSuggestedTopicLabel(suggested, tree).startsWith('Move')
+                ? 'File it there'
+                : 'Make this topic and file it there',
             onTap: () => unawaited(
               widget.write('acceptSuggestedTopic', {'memoryId': memory.id}),
             ),
@@ -2089,6 +2178,21 @@ class _MemoryCardState extends State<_MemoryCard> {
           background: background,
           onTap: () => unawaited(_addTopic()),
         ),
+        if (_suggesting)
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const GaiaSpinner(size: 12, label: 'Suggesting topics'),
+                const SizedBox(width: 6),
+                Text(
+                  'Suggesting topics…',
+                  style: GaiaType.label.copyWith(color: GaiaInk.muted),
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }
@@ -2132,7 +2236,7 @@ class _MemoryCardState extends State<_MemoryCard> {
             ),
         if (placement.suggested case final offer?)
           GaiaTopicChip(
-            label: 'New topic: ${gaiaSuggestedTopicLabel(offer, tree)}',
+            label: gaiaSuggestedTopicLabel(offer, tree),
             style: label,
             background: background,
             tooltip: "Don't make it",
@@ -2304,18 +2408,38 @@ class _MemoryCardState extends State<_MemoryCard> {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: Icon(
-              replaced != null
-                  ? Icons.update
-                  : proposed
-                  ? Icons.bookmark_add_outlined
-                  : memory.pinned
-                  ? Icons.push_pin
-                  : Icons.bookmark_outline,
-              size: 16,
-              color: proposed || memory.pinned
-                  ? gaiaAstralGoldFor(theme.brightness)
-                  : GaiaInk.faint,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(
+                  replaced != null
+                      ? Icons.update
+                      : proposed
+                      ? Icons.bookmark_add_outlined
+                      : memory.pinned
+                      ? Icons.push_pin
+                      : Icons.bookmark_outline,
+                  size: 16,
+                  color: proposed || memory.pinned
+                      ? gaiaAstralGoldFor(theme.brightness)
+                      : GaiaInk.faint,
+                ),
+                // A topic offered for one already kept, waiting on its card.
+                if (!proposed &&
+                    (memory.suggestedTopic != null || widget.sorted != null))
+                  Positioned(
+                    top: -1,
+                    right: -2,
+                    child: Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: gaiaAstralGoldFor(theme.brightness),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
           const SizedBox(width: 10),
@@ -2489,12 +2613,11 @@ class _ChatLinkState extends State<_ChatLink> {
 }
 
 /// A section's heading that folds it away: the heading, then a chevron
-/// beside it, pointing down while what's under it shows. A click on either
-/// flips it.
+/// beside it, pointing down while what's under it shows. A click anywhere
+/// on its row flips it.
 class _FoldHeading extends StatefulWidget {
   const _FoldHeading(
     this.text, {
-    super.key,
     required this.shown,
     required this.onTap,
   });
@@ -2516,26 +2639,26 @@ class _FoldHeadingState extends State<_FoldHeading> {
   @override
   Widget build(BuildContext context) {
     final color = _hovered || _focused ? GaiaInk.muted : GaiaInk.faint;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 14, 4, 6),
-      child: SizedBox(
-        height: 28,
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: FocusableActionDetector(
-            mouseCursor: SystemMouseCursors.click,
-            actions: {
-              ActivateIntent: CallbackAction<ActivateIntent>(
-                onInvoke: (_) => widget.onTap(),
-              ),
-            },
-            onShowHoverHighlight: (hovered) =>
-                setState(() => _hovered = hovered),
-            onShowFocusHighlight: (focused) =>
-                setState(() => _focused = focused),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onTap,
+    return FocusableActionDetector(
+      mouseCursor: SystemMouseCursors.click,
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) => widget.onTap(),
+        ),
+      },
+      onShowHoverHighlight: (hovered) => setState(() => _hovered = hovered),
+      onShowFocusHighlight: (focused) => setState(() => _focused = focused),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        // As much under the heading's text as above it when it's stuck at
+        // the top, before the fade.
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 6, 4, 3),
+          child: SizedBox(
+            height: 28,
+            child: Align(
+              alignment: Alignment.centerLeft,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [

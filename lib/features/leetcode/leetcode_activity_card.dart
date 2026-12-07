@@ -196,6 +196,7 @@ class _LeetCodeActivityOverlayState extends State<_LeetCodeActivityOverlay>
   Widget build(BuildContext context) {
     final targetRect = leetCodeZoomRect(
       Offset.zero & MediaQuery.sizeOf(context),
+      MediaQuery.paddingOf(context),
     );
     final reducedMotion = VoyagerMotion.reduced(context);
 
@@ -319,62 +320,57 @@ class _ActivityDetailCardState extends ConsumerState<_ActivityDetailCard> {
       elevation: 8,
       borderRadius: BorderRadius.circular(20),
       clipBehavior: Clip.antiAlias,
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Problems solved and reviewed per day',
-                      style: theme.textTheme.labelLarge,
-                    ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Problems solved and reviewed per day',
+                    style: theme.textTheme.labelLarge,
                   ),
-                  IconButton(
-                    onPressed: widget.onClose,
-                    icon: const Icon(PhosphorIconsRegular.x, size: 20),
-                    visualDensity: VisualDensity.compact,
-                    tooltip: 'Close',
-                  ),
-                ],
+                ),
+                IconButton(
+                  onPressed: widget.onClose,
+                  icon: const Icon(PhosphorIconsRegular.x, size: 20),
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Close',
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            // Its own row rather than pinned to the title's right: four
+            // full capsules and a title don't both fit across a phone-width
+            // overlay, and these are controls now, not a footnote.
+            Align(
+              alignment: Alignment.centerLeft,
+              child: LeetCodeActivityLegend(
+                window: window,
+                selected: _selected,
+                onSelect: _toggle,
               ),
-              const SizedBox(height: 4),
-              // Its own row rather than pinned to the title's right: four
-              // full capsules and a title don't both fit across a phone-width
-              // overlay, and these are controls now, not a footnote.
-              Align(
-                alignment: Alignment.centerLeft,
-                child: LeetCodeActivityLegend(
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              height: _kExpandedSparklineHeight,
+              child: Padding(
+                // Right inset so the last day's curve doesn't run into the
+                // card's edge, and the bubble it raises has somewhere to sit.
+                padding: const EdgeInsets.only(right: 8),
+                child: LeetCodeActivityChart(
                   window: window,
                   selected: _selected,
-                  onSelect: _toggle,
                 ),
               ),
-              const SizedBox(height: 10),
-              SizedBox(
-                height: _kExpandedSparklineHeight,
-                child: Padding(
-                  // Right inset so the last day's curve doesn't run into the
-                  // card's edge, and the bubble it raises has somewhere to sit.
-                  padding: const EdgeInsets.only(right: 8),
-                  child: LeetCodeActivityChart(
-                    window: window,
-                    selected: _selected,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Expanded(
-                child: LeetCodeActivityCalendar(
-                  byDay: byDay,
-                  series: _selected,
-                ),
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: LeetCodeActivityCalendar(byDay: byDay, series: _selected),
+            ),
+          ],
         ),
       ),
     );

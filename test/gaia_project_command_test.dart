@@ -164,6 +164,14 @@ void main() {
     expect(controller.currentChat!.projectId, isNull);
   });
 
+  testWidgets('Clear picks Remove from project too', (tester) async {
+    final controller = await pump(tester, chatProject: 'p1');
+    await type(tester, '/project clear');
+    expect(rows(tester), ['Remove from project']);
+    await enter(tester);
+    expect(controller.currentChat!.projectId, isNull);
+  });
+
   testWidgets('with no project matching, Enter neither moves nor sends', (
     tester,
   ) async {

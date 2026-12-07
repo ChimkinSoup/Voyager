@@ -114,6 +114,35 @@ void main() {
     expect(payloads[1], startsWith('rule:later#'));
   });
 
+  test('on a device set to UTC, an instant is scheduled under a zone name '
+      'its wall-clock alerts never have', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(zoneChannel, (call) async => 'Etc/UTC');
+    final now = DateTime.now();
+    final os = LocalNotificationsReminderOsNotifier();
+    await os.schedule([
+      PlannedReminderAlert(
+        sourceKey: 'rule:wall',
+        title: 'Wall',
+        // Days ahead: its local time is read in the mocked UTC zone.
+        fireAt: now.add(const Duration(days: 2)),
+        wallClock: true,
+      ),
+      PlannedReminderAlert(
+        sourceKey: 'todo:instant',
+        title: 'Instant',
+        fireAt: now.add(const Duration(days: 3)),
+      ),
+    ]);
+    final zones = [
+      for (final call in calls)
+        if (call.method == 'zonedSchedule')
+          (call.arguments as Map)['timeZoneName'],
+    ];
+    // VoyagerTimeZoneChangedReceiver moves the first and skips the second.
+    expect(zones, ['Etc/UTC', 'Etc/Universal']);
+  });
+
   test('once the waiting alarm is gone, the next one moves back to the first '
       'id', () async {
     final now = DateTime.now();

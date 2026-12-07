@@ -53,6 +53,48 @@ void main() {
 
   tearDown(() => db.close());
 
+  test('new topics offered and not made yet are pending, each once; once '
+      'made, the offer reads as a move into it', () async {
+    for (final text in ['I use WSL', 'I use Neovim']) {
+      await memories.save(
+        text,
+        status: GaiaMemoryStatus.active,
+        suggested: (name: 'Dev environment', parentId: null),
+      );
+    }
+    await memories.save(
+      'Old note',
+      status: GaiaMemoryStatus.archived,
+      suggested: (name: 'Archived offer', parentId: null),
+    );
+    expect(await memories.pendingTopics([(name: 'Clubs', parentId: null)]), [
+      (name: 'Dev environment', parentId: null),
+      (name: 'Clubs', parentId: null),
+    ]);
+    final offered = (await repository.listMemories()).firstWhere(
+      (memory) => memory.text == 'I use WSL',
+    );
+    GaiaTopicTree tree() => GaiaTopicTree([]);
+    expect(
+      gaiaSuggestedTopicLabel(offered.suggestedTopic!, tree()),
+      'New topic: Dev environment',
+    );
+
+    await memories.acceptSuggestedTopic(offered.id);
+    final topics = await repository.listMemoryTopics();
+    expect(topics.map((topic) => topic.name), ['Dev environment']);
+    expect(await memories.pendingTopics(), isEmpty);
+    final other = (await repository.listMemories()).firstWhere(
+      (memory) => memory.text == 'I use Neovim',
+    );
+    expect(
+      gaiaSuggestedTopicLabel(other.suggestedTopic!, GaiaTopicTree(topics)),
+      'Move into Dev environment',
+    );
+    await memories.acceptSuggestedTopic(other.id);
+    expect(await repository.listMemoryTopics(), hasLength(1));
+  });
+
   Future<String> curatorList([
     String transcript = 'metric units waiting old',
   ]) async => (await memories.curatorContext(transcript)).kept;

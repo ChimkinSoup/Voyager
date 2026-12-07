@@ -1,0 +1,6 @@
+final r = c.read(remoteSyncServiceProvider);
+final dr = c.read(dreamRepositoryProvider);
+final cur = await dr.getEntry('d954c008-9f0e-43f2-9fee-9fc089236592');
+final en = cur!.copyWith(title: 'V434 image dream', entryDate: DateTime.now().toUtc());
+await dr.upsertEntry(en); r.pushDreamEntryNow(en);
+debugPrint('V434 newest ${en.entryDate.toIso8601String()}');

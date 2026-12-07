@@ -18,10 +18,13 @@ const String _kCheatTooltip = 'Cheat sheet  (Ctrl+Shift+C)';
 /// There is deliberately no floating action button anywhere: the Track FAB
 /// already owns the bottom-right corner, and a second one would fight it.
 class LeetCodeCheatSheetButton extends ConsumerWidget {
-  const LeetCodeCheatSheetButton({super.key, this.dense = false});
+  const LeetCodeCheatSheetButton({super.key, this.dense = false, this.height});
 
   /// Matches the shape of its neighbours in the scratch editor's toolbar.
   final bool dense;
+
+  /// Overrides the dense 32 dp, for a toolbar sized for touch.
+  final double? height;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -36,7 +39,7 @@ class LeetCodeCheatSheetButton extends ConsumerWidget {
         theme.inputDecorationTheme.fillColor ?? theme.colorScheme.surface;
     return GlassButton(
       dense: dense,
-      height: dense ? 32 : null,
+      height: height ?? (dense ? 32 : null),
       color: isDark
           ? Color.alphaBlend(
               theme.colorScheme.primary.withValues(alpha: 0.22),

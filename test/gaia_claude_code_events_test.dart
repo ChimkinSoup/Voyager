@@ -148,7 +148,10 @@ void main() {
   test("a failed tool result marks its call; a succeeded one doesn't", () {
     // The recorded Bash call succeeded.
     final turn = _turns(_events('tool_call_two_turns.jsonl')).first;
-    expect(turn.whereType<ClaudeToolErrors>(), isEmpty);
+    expect(
+      turn.whereType<ClaudeToolErrors>().expand((event) => event.errors.keys),
+      isEmpty,
+    );
     expect((_build(turn).first as GaiaActivityPart).failureAt(0), isNull);
 
     final builder = GaiaTurnBuilder()
@@ -171,7 +174,7 @@ void main() {
       'File does not exist.',
       'File has not been read yet.',
     ]);
-    // A subagent's, and a result that wasn't an error, are nothing.
+    // A subagent's is nothing.
     expect(
       parseClaudeLine(
         '{"type":"user","parent_tool_use_id":"p","message":{"content":['
@@ -180,14 +183,86 @@ void main() {
       ),
       isA<ClaudeIgnored>(),
     );
+    // A result that wasn't an error only finishes its call.
+    final succeeded = parseClaudeLine(
+      '{"type":"user","parent_tool_use_id":null,"message":{"content":['
+      '{"type":"tool_result","tool_use_id":"a","is_error":false,'
+      '"content":"ok"}]}}',
+    );
+    expect(succeeded, isA<ClaudeToolErrors>());
+    expect((succeeded as ClaudeToolErrors).errors, isEmpty);
+    expect(succeeded.finished, {'a'});
+  });
+
+  test("a recorded subagent's steps come between its Agent call and its "
+      'result, and only the answer is the reply', () {
+    // Recorded on 2.1.337 with CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1, so the
+    // Agent call waits for its subagent, which reads two files.
+    final events = [
+      for (final event in _events('subagent.jsonl')) ?gaiaEventOf(event),
+    ];
+    final agent = events
+        .whereType<GaiaToolUse>()
+        .singleWhere((e) => e.name == 'Agent')
+        .id!;
+    final steps = events.whereType<GaiaSubagentStep>().toList();
+    expect([for (final s in steps) (s.parent, s.tool, s.detail)], [
+      (agent, 'Read', r'C:\gaia\ws\notes\a.txt'),
+      (agent, 'Read', r'C:\gaia\ws\notes\b.txt'),
+    ]);
+    final finished = events.indexWhere(
+      (e) => e is GaiaToolFailures && e.finished.contains(agent),
+    );
+    expect(finished, greaterThan(events.indexOf(steps.last)));
+    final builder = GaiaTurnBuilder();
+    for (final event in events) {
+      builder.apply(event);
+    }
+    final [activity, text] = builder.finished;
+    expect(activity.toJson(), {
+      'type': 'activity',
+      'tools': ['Agent'],
+      'details': ['Read the two notes'],
+    });
+    expect((text as GaiaTextPart).text, contains('Bananas are yellow'));
+  });
+
+  test("a subagent's latest call is its step, and its result ends it", () {
+    final step = gaiaEventOf(
+      parseClaudeLine(
+        '{"type":"assistant","parent_tool_use_id":"agent-1","message":'
+        '{"content":[{"type":"text","text":"Looking."},'
+        '{"type":"tool_use","id":"t1","name":"Grep","input":'
+        '{"pattern":"TODO"}},'
+        '{"type":"tool_use","id":"t2","name":"WebFetch","input":'
+        '{"url":"https://example.com","prompt":"read it"}}]}}',
+      ),
+    );
+    expect(step, isA<GaiaSubagentStep>());
+    step as GaiaSubagentStep;
+    expect(
+      (step.parent, step.tool, step.detail),
+      ('agent-1', 'WebFetch', 'https://example.com'),
+    );
+    // Text alone isn't a step.
     expect(
       parseClaudeLine(
-        '{"type":"user","parent_tool_use_id":null,"message":{"content":['
-        '{"type":"tool_result","tool_use_id":"a","is_error":false,'
-        '"content":"ok"}]}}',
+        '{"type":"assistant","parent_tool_use_id":"agent-1","message":'
+        '{"content":[{"type":"text","text":"Done."}]}}',
       ),
       isA<ClaudeIgnored>(),
     );
+    final done = gaiaEventOf(
+      parseClaudeLine(
+        '{"type":"user","parent_tool_use_id":null,"message":{"content":['
+        '{"type":"tool_result","tool_use_id":"agent-1",'
+        '"content":[{"type":"text","text":"Found it."}]}]}}',
+      ),
+    );
+    expect((done as GaiaToolFailures).finished, {'agent-1'});
+    expect(done.failures, isEmpty);
+    // Not part of the reply.
+    expect(GaiaTurnBuilder().apply(step), isFalse);
   });
 
   test('a reply cut off mid-stream gives way to the one the CLI retries', () {
@@ -264,14 +339,14 @@ void main() {
     expect(builder.finished, hasLength(2));
   });
 
-  test("a subagent's tool inputs aren't the reply's", () {
+  test("a subagent's tool inputs aren't the reply's, only its step", () {
     expect(
       parseClaudeLine(
         '{"type":"assistant","parent_tool_use_id":"toolu_p","message":'
         '{"content":[{"type":"tool_use","id":"t","name":"Bash",'
         '"input":{"command":"ls"}}]}}',
       ),
-      isA<ClaudeIgnored>(),
+      isA<ClaudeSubagentStep>(),
     );
   });
 

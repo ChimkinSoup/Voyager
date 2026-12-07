@@ -279,7 +279,11 @@ class GaiaUtility {
   /// Where memory [text] is filed (GAIA_MEMORY_TOPICS_HLD.md §5): which of
   /// [topics] it goes in, a new topic if none fits, and tags to match it by.
   /// Null when it failed, so it stays where it is.
-  Future<GaiaPlacement?> place(String text, List<GaiaTopicLine> topics) async {
+  Future<GaiaPlacement?> place(
+    String text,
+    List<GaiaTopicLine> topics, {
+    List<GaiaSuggestedTopic> pending = const [],
+  }) async {
     try {
       final answer = await _runner.generate(
         'File a fact about the user, kept by their assistant Gaia, under '
@@ -289,7 +293,7 @@ class GaiaUtility {
             'vaccine booster is due in May": vet, shots).\n\n'
             'Reply with only a JSON object: {"topics": ["<id>"], "new": null '
             'or {"name": "...", "parent": "<id>" or null}, "tags": ["..."]}.',
-        'Fact: ${_clip(text, 1000)}\n\n${_topicLines(topics)}',
+        'Fact: ${_clip(text, 1000)}\n\n${_topicLines(topics, pending)}',
         timeout: _placeTimeout,
         source: 'memory filing',
       );
@@ -313,6 +317,7 @@ class GaiaUtility {
     List<({String id, String text})> memories,
     List<GaiaTopicLine> topics, {
     String? usage,
+    List<GaiaSuggestedTopic> pending = const [],
   }) async {
     final elapsed = Stopwatch()..start();
     try {
@@ -330,7 +335,7 @@ class GaiaUtility {
             '"parent": "<id>" or null}, "tags": ["..."]}.',
         'Facts:\n'
             '${[for (final (i, memory) in memories.indexed) '${i + 1}. ${_clip(memory.text.replaceAll(RegExp(r'\s+'), ' ').trim(), 1000)}'].join('\n')}'
-            '\n\n${_topicLines(topics)}',
+            '\n\n${_topicLines(topics, pending)}',
         usage: usage,
         timeout: _sortTimeout,
         source: 'memory filing',
@@ -361,6 +366,7 @@ class GaiaUtility {
     String kept,
     List<GaiaTopicLine> topics, [
     List<String> keptIds = const [],
+    List<GaiaSuggestedTopic> pending = const [],
   ]) async {
     try {
       final answer = await _runner.generate(
@@ -393,7 +399,7 @@ class GaiaUtility {
         'Memories kept (numbered), then those waiting for the user to '
             'approve or set aside by the user (-), that may overlap:\n'
             '${kept.trim().isEmpty ? '(none)' : kept}\n\n'
-            '${_topicLines(topics)}\n\n'
+            '${_topicLines(topics, pending)}\n\n'
             // The newest kept: the chat is marked read up to its last.
             'New turns:\n${transcript.length <= 100000 ? transcript : transcript.substring(transcript.length - 100000)}',
         timeout: _curateTimeout,
@@ -415,6 +421,7 @@ class GaiaUtility {
     String text,
     List<({String id, String text})> near, {
     List<GaiaTopicLine>? topics,
+    List<GaiaSuggestedTopic> pending = const [],
   }) async {
     final elapsed = Stopwatch()..start();
     try {
@@ -433,7 +440,7 @@ class GaiaUtility {
         'New fact: ${_clip(text, 1000)}\n\n'
             'Saved memories:\n'
             '${[for (final (i, memory) in near.indexed) '${i + 1}. ${_clip(memory.text.replaceAll(RegExp(r'\s+'), ' ').trim(), 1000)}'].join('\n')}'
-            '${topics == null ? '' : '\n\n${_topicLines(topics)}'}',
+            '${topics == null ? '' : '\n\n${_topicLines(topics, pending)}'}',
         usage: 'memory save check',
         timeout: _routeTimeout,
         source: 'memory save check',
@@ -591,8 +598,17 @@ class GaiaUtility {
   static String _clip(String text, int max) =>
       text.length <= max ? text : text.substring(0, max);
 
-  static String _topicLines(List<GaiaTopicLine> topics) =>
-      'Topics (id · path):\n${topics.isEmpty ? '(none yet)' : [for (final topic in topics) '${topic.id} · ${topic.path}'].join('\n')}';
+  /// [topics], then [pending], the new topics offered for other facts and
+  /// not made yet (GAIA_MEMORY_TOPICS_HLD.md §5), so one that fits is
+  /// offered again by the same name rather than reworded.
+  static String _topicLines(
+    List<GaiaTopicLine> topics, [
+    List<GaiaSuggestedTopic> pending = const [],
+  ]) {
+    final paths = {for (final topic in topics) topic.id: topic.path};
+    return 'Topics (id · path):\n${topics.isEmpty ? '(none yet)' : [for (final topic in topics) '${topic.id} · ${topic.path}'].join('\n')}'
+        '${pending.isEmpty ? '' : '\n\nNew topics already offered for other facts, not made yet. When one fits, offer it as "new" with exactly this name and parent, not a reworded one:\n${[for (final offer in pending) '{"name": ${jsonEncode(offer.name)}, "parent": ${jsonEncode(offer.parentId)}}${paths[offer.parentId] == null ? '' : ' (under ${paths[offer.parentId]})'}'].join('\n')}'}';
+  }
 }
 
 /// What one sweep call found (GAIA_MEMORY_TOPICS_HLD.md §27.4): its kind,

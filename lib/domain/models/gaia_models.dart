@@ -3536,6 +3536,22 @@ class GaiaMemoryTopic extends SoftDeletable {
 /// cleared.
 String gaiaProjectTopicId(String projectId) => 'project-$projectId';
 
+/// Whether topic [id] holds anything: a memory filed in it or offered a new
+/// topic under it, or a subtopic. A deleted project's topic holding nothing
+/// goes with it (GAIA_MEMORY_TOPICS_HLD.md §7).
+bool gaiaTopicInUse(
+  String id,
+  Iterable<GaiaMemory> memories,
+  Iterable<GaiaMemoryTopic> topics,
+) =>
+    memories.any(
+      (memory) =>
+          !memory.isDeleted &&
+          (memory.topicIds.contains(id) ||
+              memory.suggestedTopic?.parentId == id),
+    ) ||
+    topics.any((topic) => !topic.isDeleted && topic.parentId == id);
+
 /// [GaiaMemoryStatus.proposed] for a name this build doesn't know.
 GaiaMemoryStatus gaiaMemoryStatusFromName(Object? name) =>
     GaiaMemoryStatus.values.where((s) => s.name == name).firstOrNull ??

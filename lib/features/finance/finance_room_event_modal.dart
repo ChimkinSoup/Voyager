@@ -37,14 +37,15 @@ Future<void> showRoomCashEventModal(
   final container = ProviderScope.containerOf(context, listen: false);
   await showVoyagerModal<void>(
     context: context,
-    enableDrag: false,
-    builder: (ctx) => ProviderScope(
-      parent: container,
-      child: _RoomCashEventModal(
-        container: container,
-        asset: asset,
-        kind: existing?.kind ?? kind,
-        existing: existing,
+    builder: (ctx) => withVoyagerModalHandle(
+      ProviderScope(
+        parent: container,
+        child: _RoomCashEventModal(
+          container: container,
+          asset: asset,
+          kind: existing?.kind ?? kind,
+          existing: existing,
+        ),
       ),
     ),
   );
@@ -61,13 +62,14 @@ Future<void> showRoomTransferModal(
   final container = ProviderScope.containerOf(context, listen: false);
   await showVoyagerModal<void>(
     context: context,
-    enableDrag: false,
-    builder: (ctx) => ProviderScope(
-      parent: container,
-      child: _RoomTransferModal(
-        container: container,
-        from: from,
-        existingLegs: existingLegs,
+    builder: (ctx) => withVoyagerModalHandle(
+      ProviderScope(
+        parent: container,
+        child: _RoomTransferModal(
+          container: container,
+          from: from,
+          existingLegs: existingLegs,
+        ),
       ),
     ),
   );

@@ -4550,6 +4550,7 @@ Entry format:
 - Expected: readable controls (3:1 for icons, 4.5:1 for the label), as BUG-057's fix does for the switcher with `readableInkOn`.
 - Notes: BUG-057 fixed only the scope switcher. Not fixed (audit rule).
 - Notes (2026-11-27, Mobile M6, OnePlus 12R, qa-130): the dream editor in Light has the same pale Add images icon (pale accent on cream, `qa/shots/m6-36-light-editor.png`); the Delete icon is red and fine.
+- Notes (2026-12-05, status): fixed by 2026-12-01, committed in `17c5c243`; the fix's files haven't changed since. In Light, the journal editor's Mood label, mood slider, weather and Add images icons (`journal_page.dart`) and the dream editor's Add images icon (`dream_journal_page.dart`) take the journal colour darkened by `themedLabelInk`. No test of its own. On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + uncommitted work, 2026-12-01 23:46–23:59; this run left no notes, so its screenshots `qa/shots/fix-*.png` were read on 2026-12-05): Alpha (#f2d5cf) in Light: "Mood", the slider, the weather icon and the image icon are dark and readable (`fix-09-light-editor.png`), and so is the dream editor's Add images icon (`fix-20-imagedream.png`); not measured. Found while checking: BUG-599. **Fixed and verified.**
 
 ### BUG-425 [M5] At phone width the colour grid shows two columns of large swatches, and the journal's current colour starts out of view
 - Severity: Cosmetic
@@ -4558,6 +4559,7 @@ Entry format:
 - Actual: two left-aligned columns of 64 dp swatches with the right third of the dialog empty, in a box that scrolls. The preselected colour (the 7th, green) is below the fold, so the dialog opens with no visible selection; with the keyboard up about 1½ rows show (`qa/shots/m5-05-empty-enter.png`, `m5-07-alpha-nokbd.png`, `m5-51-small-color.png`).
 - Expected: the grid uses the dialog's width, and the selected swatch is scrolled into view.
 - Notes: `create_name_color_dialog.dart` (`swatchRadius: 32`, `paletteViewportHeight(32, visibleRows: 3)`). Not fixed (audit rule).
+- Notes (2026-12-05, status): fixed by 2026-12-01, committed in `17c5c243`; the fix's files haven't changed since. The swatches shrink until one more column fills the width (`paletteSwatchRadiusToFill`, `color_picker_field.dart`), and the selected swatch scrolls into view when the picker opens. Tests: `mobile_bug424_439_test.dart` "BUG-425 colour grid at phone width" (2). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + uncommitted work, 2026-12-01 23:46–23:59; this run left no notes, so its screenshots `qa/shots/fix-*.png` were read on 2026-12-05): New journal shows three columns across the dialog, and without the keyboard the preselected 7th swatch (checked) is in view (`fix-16-newjournal-nokb.png`); with the keyboard up only its top edge shows above Cancel / Create (`fix-15-newjournal-kb.png`). Change color also shows three columns (`fix-17-changecolor.png`, scrolled `fix-18-changecolor-scrolled.png`), but neither shot shows a checked swatch, so the reveal isn't shown there. **Fixed and verified**, apart from the keyboard-up and Change color reveals.
 
 ### BUG-426 [M5] The Trash dialog's title breaks mid-word ("Tras / h") at phone width
 - Severity: Cosmetic
@@ -4567,6 +4569,7 @@ Entry format:
 - Expected: the title stays whole (the button wraps or shrinks), and the row title gets the width.
 - Notes: Not fixed (audit rule).
 - Notes (2026-11-27, Mobile M6, OnePlus 12R, qa-130): seen again from Journal → manage → Recently deleted → Dreams tab ("Tras / h" beside "Empty Dreams trash", `qa/shots/m6-51-trash-dreams.png`); on the Journal tab the title fits.
+- Notes (2026-12-05, status): fixed by 2026-12-01, committed in `17c5c243`; the fix's files haven't changed since. The dialog's title is a `Wrap`, so at phone width the Empty … trash button moves under "Trash" (`trash_dialog.dart`). No test of its own. On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + uncommitted work, 2026-12-01 23:46–23:59; this run left no notes, so its screenshots `qa/shots/fix-*.png` were read on 2026-12-05): Recently deleted → Dreams with two deleted dreams: "Trash" whole, "Empty Dreams trash" on its own row, and the rows' titles wrap rather than being cut (`fix-14-trash-dreams.png`). The Journal tab was empty, so it had no button (`fix-13-trash.png`). **Fixed and verified.**
 
 ### BUG-427 [M5] Journal settings: the On this day option "Monthly + yearly" is cut to "Monthly" at phone width
 - Severity: Cosmetic
@@ -4575,6 +4578,7 @@ Entry format:
 - Actual: the segmented control reads Off / Yearly / Monthly; "+ yearly" is clipped (`vm.ps1 find` lists the full "Monthly + yearly" label, 221 px wide in a narrower segment) (`qa/shots/m5-11-settings.png`, `m5-12-otd-monthly.png`). Picking it stores `monthlyAndYearly`, so "Monthly" on screen means both.
 - Expected: the label fits (two lines, or a shorter label).
 - Notes: Not fixed (audit rule).
+- Notes (2026-12-05, status): fixed by 2026-12-01, committed in `17c5c243`; the fix's files haven't changed since. The "Monthly + yearly" label may wrap to two centred lines (`journal_settings_dialog.dart`). No test of its own. On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + uncommitted work, 2026-12-01 23:46–23:59; this run left no notes, so its screenshots `qa/shots/fix-*.png` were read on 2026-12-05): Alpha settings at 361 dp: "Monthly + yearly" whole, on two lines (`fix-12-settings.png`). The selected segment's pale colour in that shot is BUG-599. **Fixed and verified.**
 
 ### BUG-428 [M5] Journal touch targets below 48 dp: the Move to journal flag (22 dp) and On This Day's ✕ ‹ › (28 dp)
 - Severity: Minor
@@ -4583,6 +4587,8 @@ Entry format:
 - Actual: the flag is a 22×22 dp target (77×77 px at 560 dpi, `journal_color_flag.dart`). Two of five taps on its centre focused the Title (keyboard up) instead of opening the journal menu; three slightly off-centre taps opened it. A tap 18 dp below it focuses the Title. The card's buttons are 28 dp (ON_THIS_DAY_HLD §5: "shrink-wrapped to 28 px targets"); they worked when hit, but sit close together at the card's foot.
 - Expected: `kMinTouchTarget` (48 dp, `touch_target.dart`) on Android.
 - Notes: the list's long-press menu has "Change Journal", so moving an entry still has a touch route. Not fixed (audit rule).
+- Notes (2026-12-05, status): fixed by 2026-12-01, committed in `17c5c243`; the fix's files haven't changed since. On Android the Move to journal flag's tap area grows to 48 dp, down and to the left over the Title field's trailing padding, the flag staying at the corner (`journal_color_flag.dart`), and On This Day's ✕ ‹ › are 48 dp (`on_this_day_overlay.dart`). No test of its own. Not checked on the phone: the 2026-12-01 screenshots show the flag in its old place (`fix-09-light-editor.png`), as intended, but a tap area doesn't show in a screenshot, and On This Day wasn't opened. BUG-457's 2026-12-02 note found the same flag at 48 dp in the to-do panel. Not checked in the app then; see the phone check below.
+- Notes (2026-12-05, phone check): On the phone (OnePlus 12R, Android 16, 361×794 dp, qa-130, debug build of `1fb4c06e` + uncommitted Gaia work, 2026-12-05 to 13:13): the Move to journal flag measures 168×168 px (48 dp; M5 measured 77 px). A tap 65 px right of and 62 px below the flag's centre, outside the old 22 dp area, opened the journal menu (`v428-03-flag-edge-tap.png`). On This Day, with a seeded entry "V428 OTD Dec5 2025" (`qa/steps/v428-otd.dart.txt`, `v428-04-otd.png`): the ✕ (Tuck away) measures 168×168 px, and a tap 60 px right of and 55 px below its centre, outside the old 28 dp area, tucked the card away (`v428-05-otd-tucked.png`). ‹ › only show with more than one memory and weren't seen. **Fixed and verified** (‹ › not seen).
 
 ### BUG-429 [R1] `os_pick` on a native `<select>` sets the option, then stops with "Another window is covering"
 - Severity: Major
@@ -4640,6 +4646,8 @@ Entry format:
 - Expected: a new dream shows no images, and the lightbox can only remove references of the dream on screen.
 - Cause (from the code): `_MediaFanStackState._reload` (`lib/core/media/widgets/media_fan_stack.dart`) is async and sets `_images` without checking that `widget.documentId` is still the one it loaded for. In compact, New dream calls `_revealCompactEditor()` before `_createEntry()`, so the editor is built for one frame with the old selection, the fan starts loading the old dream's references, the switch to the new id starts a second load, and the slower first load lands last. `_open`'s `onRemove` then removes the stale `reference.id`. Desktop builds the editor all the time, so the race needs a quick switch there.
 - Notes: nothing on screen says which dream the image belongs to; the removed image is only in the 30-day media trash. Not fixed (audit rule).
+- Notes (2026-12-05, status): fixed by 2026-12-01, committed in `17c5c243`; the fix's files haven't changed since. When the fan's document changes it clears its images at once, and a load for a document it has since moved off is dropped (`media_fan_stack.dart`). Test: `mobile_bug424_439_test.dart` "a stale load never shows the old document's images" (group BUG-434). On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + uncommitted work, 2026-12-01 23:46–23:59; this run left no notes, so its screenshots `qa/shots/fix-*.png` were read on 2026-12-05): a new dream showed no image fan (`fix-21-newdream.png`), but the run opened the image dream first (`fix-20-imagedream.png`), the order that didn't reproduce in M6, and the auto-selected newest dream ("M6 long paste", `fix-19-dreams.png`) had no image, so the race wasn't set up. To check: force-stop and relaunch with a dream with an image as the newest row, open Dreams, tap New dream. Not checked in the app then; see the phone check below.
+- Notes (2026-12-05, phone check): On the phone (OnePlus 12R, Android 16, 361×794 dp, qa-130, debug build of `1fb4c06e` + uncommitted Gaia work, 2026-12-05 to 13:13): the dream with an image (`d954c008…`, renamed "V434 image dream") was redated to now so it was the newest row (`qa/steps/v434-newest.dart.txt`). After a force-stop and relaunch, Dreams opened with it auto-selected and its editor never opened (`v434-01-list.png`). New dream showed a blank editor with no image fan, both after 0.7 s and after 3 s (`v434-02-new.png`, `v434-03-new-later.png`). The image dream still shows its image (`v434-04-image-dream.png`), and a DB pull afterwards shows its media reference `3c53e50a…` not deleted. **Fixed and verified.**
 
 ### BUG-435 [M6] At phone width, opening the sticky note while the body has focus hides the body, and what you type next goes into the hidden body
 - Severity: Minor
@@ -4648,6 +4656,8 @@ Entry format:
 - Actual: the note opens over most of the body (280×220 dp on a 361 dp screen), but the caret stays in the body, which can't be seen. "M6 NOTE typed" was appended to the body (`body` = "M6 TYPED BODY text #lucidM6 NOTE typed", `notes` NULL, `qa/shots/m6-11-note-typed.png`). The user has to tap inside the note to write in it.
 - Expected: at phone width the note takes the caret when it opens (it covers the body anyway), or the body stays visible.
 - Notes: BUG-062's fix keeps the caret where it was by design (Juno, 2026-10-06), which works on desktop where the body stays visible beside the note. Opening the note with nothing focused does focus the note (landscape, 360×640). Not fixed (audit rule).
+- Notes (2026-12-05, status): fixed by 2026-12-01, committed in `17c5c243`; the fix's files haven't changed since. At phone width the note takes the caret when it opens (`dream_sticky_note.dart`). Test: `mobile_bug424_439_test.dart` "BUG-435 opening the note from the body moves the caret …". On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + uncommitted work, 2026-12-01 23:46–23:59; this run left no notes, so its screenshots `qa/shots/fix-*.png` were read on 2026-12-05): the screenshots don't settle it. After typing in the body (`fix-23-body-typed.png`) the next shot has "FXNOTE typed" appended to the body with the note closed (`fix-24-note-typed.png`), so either the tap missed the note button or the fix didn't hold. The shot after has the note open with "NOTE435" typed into it (`fix-25-note-open.png`), but not where the caret was before it opened. Not checked in the app then; see the phone check below.
+- Notes (2026-12-05, phone check): On the phone (OnePlus 12R, Android 16, 361×794 dp, qa-130, debug build of `1fb4c06e` + uncommitted Gaia work, 2026-12-05 to 13:13): in a new dream "V435 dream" with the body focused and the keyboard up, a tap on the note button opened the note and moved the caret into it (`vm field` `0,0`, empty note). Typed "V435NOTE2" went into the note (`9,9|…|V435NOTE2`; the DB row's `notes` is "V435NOTE2"; `v435-07-note-typed.png`). The run's first taps put "V435NOTE" in the body because they used screenshot coordinates: Read shows phone screenshots scaled from 1264 to 1171 px wide, and that put the taps outside the note button (196×196 px at 998,1366 physical). `fix-24` on 2026-12-01 was likely the same kind of missed tap. **Fixed and verified.**
 
 ### BUG-436 [M6] With the keyboard up, the open sticky note is pushed under the top bar (360×640) or off the top of the screen (landscape)
 - Severity: Minor
@@ -4656,6 +4666,8 @@ Entry format:
 - Actual: (a) the note slides up so its header ("Dream notes" and the ✕) sits under the app's top bar; only the field shows (`qa/shots/m6-26-small-note-kb.png`). (b) the whole card moves above the top edge; only the bottom ~50 dp of the field shows, so the text being typed is out of view (`m6-20-land-note.png`). At 361×794 portrait it fits (`m6-12-note-real.png`).
 - Expected: the note stays inside the area above the keyboard, with its text and close button visible.
 - Notes: Back still hides the keyboard and the card comes back into view. Not fixed (audit rule).
+- Notes (2026-12-05, status): fixed by 2026-12-01, committed in `17c5c243`; the fix's files haven't changed since. The open card is laid out in the editor's whole height and gives up its bottom inset, then its height, to stay inside it (`dream_sticky_note.dart`). Test: `mobile_bug424_439_test.dart` "BUG-436 with little height the open note stays inside the …". On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + uncommitted work, 2026-12-01 23:46–23:59; this run left no notes, so its screenshots `qa/shots/fix-*.png` were read on 2026-12-05): at 360×640 with the keyboard up the card sits below the top bar with "Dream notes", ✕ and the text in view (`fix-28-small-note-kb.png`). In landscape with the keyboard up the card stays on screen with its header and ✕ (`fix-30-land-note-kb.png`), but the field is squeezed to one line whose text is cut off at the top, so what's typed still can't be read. Fixed at 360×640; in landscape only in part, until the phone check below.
+- Notes (2026-12-05, phone check): On the phone (OnePlus 12R, Android 16, qa-130, debug build of `1fb4c06e` + uncommitted Gaia work, 13:20–13:23), "V435 dream" (note "V435NOTE2"): in portrait the closed note's button sits at the editor's foot (`v436-01-portrait.png`). In landscape (794×361 dp, expanded shell; `v436-02-land.png`) a tap on it opened the note with the caret in it and Gboard up. The card stays on screen above the keyboard, 980×365 px (280×104 dp) at 1730,140, with "Dream notes", the ✕ and "V435NOTE2" whole (`v436-03-land-note-open.png`). Typing three more lines (Enter + "landline2" … "landline4") scrolled the field so the line being typed stays in view beside the caret (`vm field` `39,39`; `v436-04-land-note-typed.png`). The field is short, though: it shows about a line and a half, and the line above is cut in half at the field's top edge. The 2026-12-01 run's "text cut off" (`fix-30-land-note-kb.png`) didn't reproduce: the first line showed whole. **Fixed and verified**, with the field showing little more than the current line in landscape.
 
 ### BUG-437 [M6] Back with the sticky note open leaves the editor instead of closing the note first
 - Severity: Minor
@@ -4664,6 +4676,8 @@ Entry format:
 - Actual: Back 1 hides the keyboard; Back 2 goes straight to the Dreams list, with the note still open (`qa/shots/m6-13-noteback1.png` → `m6-13-noteback2.png`). The note text was saved.
 - Expected: MOBILE_TEST_PLAN.md D4: Back closes the top sheet, dialog, menu or sub-view first; here, the note.
 - Notes: the note's ✕ and tapping the note button both close it. Not fixed (audit rule).
+- Notes (2026-12-05, status): fixed by 2026-12-01, committed in `17c5c243`; the fix's files haven't changed since. While the note is open it registers a shell Back interceptor, so Back closes the note before leaving the editor (`dream_sticky_note.dart`). Test: `mobile_bug424_439_test.dart` "BUG-437 Back closes the open note before the editor". On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + uncommitted work, 2026-12-01 23:46–23:59; this run left no notes, so its screenshots `qa/shots/fix-*.png` were read on 2026-12-05): from the open note with the keyboard up (`fix-25-note-open.png`), two Backs left the editor open with the note closed (`fix-26-back2.png`); before the fix the second Back went to the Dreams list. **Fixed and verified.**
+- Notes (2026-12-05, phone check): On the phone (OnePlus 12R, Android 16, 361×794 dp, qa-130, debug build of `1fb4c06e` + uncommitted Gaia work, 2026-12-05 to 13:13): from the open note in "V435 dream" with the keyboard up, two Backs again left the editor open with the note closed (`phone.ps1 ui`). Holds.
 
 ### BUG-438 [M6] Landscape with the keyboard up: the Dreams list column overflows (RenderFlex 19–24 px on the bottom)
 - Severity: Cosmetic
@@ -4672,6 +4686,7 @@ Entry format:
 - Actual: the list column (`_buildEntryList`: 64 dp header + list + "New dream") gets about 120 dp of height and overflows by 19, 20 and 23–24 px on three runs; the debug stripe covers the clipped "New dream" button (`qa/shots/m6-65-rot-land.png`, `m6-100-land-kb.png`; `voyager_errors.log` "A RenderFlex overflowed by 19/20 pixels on the bottom").
 - Expected: no overflow; the list could hide or scroll its header and button when there's no room.
 - Notes: Not fixed (audit rule).
+- Notes (2026-12-05, status): fixed by 2026-12-01, committed in `17c5c243`; the fix's files haven't changed since. Below 240 dp of height the list column drops its heading and New dream button and gives the room to the list (`dream_journal_page.dart`). Test: `mobile_bug424_439_test.dart` "BUG-438 a landscape list with the keyboard up doesn't …". On the phone (OnePlus 12R, qa-130, debug build of `c2829928` + uncommitted work, 2026-12-01 23:46–23:59; this run left no notes, so its screenshots `qa/shots/fix-*.png` were read on 2026-12-05): landscape with the keyboard up shows only the list (the selected dream's card) in that column, with no overflow stripe (`fix-30-land-note-kb.png`); without the keyboard the heading and New dream are back (`fix-29-land.png`). `voyager_errors.log` wasn't recorded. **Fixed and verified.**
 
 ### BUG-439 [M6] Dream editor touch targets below 48 dp: Add images and Delete dream are 40 dp
 - Severity: Minor
@@ -4680,6 +4695,8 @@ Entry format:
 - Actual: "Add images" and "Delete dream" are 140×140 px = 40×40 dp at 560 dpi, side by side at the end of the date row. They worked when tapped in this session.
 - Expected: `kMinTouchTarget` (48 dp, `touch_target.dart`) on Android.
 - Notes: same family as BUG-428 (Journal). Not fixed (audit rule).
+- Notes (2026-12-05, status): fixed by 2026-12-01, committed in `17c5c243`; the fix's files haven't changed since. On Android Add images and Delete dream are 48 dp (`kMinTouchTarget`, `dream_journal_page.dart`). No test of its own. Not checked on the phone: the icons look the same in `fix-20-imagedream.png`, as intended, but a tap target's size doesn't show in a screenshot. Not checked in the app then; see the phone check below.
+- Notes (2026-12-05, phone check): On the phone (OnePlus 12R, Android 16, 361×794 dp, qa-130, debug build of `1fb4c06e` + uncommitted Gaia work, 2026-12-05 to 13:13): Add images and Delete dream measure 168×168 px each (48 dp; M6 measured 140 px), at 914,931 and 1082,931 (`vm find`, `v439-editor.png`). A tap 78 px below Delete's centre, outside the old 40 dp area, opened "Delete dream?" (cancelled; `v439-delete-edge.png`). **Fixed and verified.**
 
 ### BUG-440 [R0] A step by an inferred label matches the browser's tab strip when the label text has scrolled up behind the toolbar, and misses the field it labels
 - Severity: Major
@@ -6504,6 +6521,7 @@ Entry format:
 - Actual: heatmap squares are ~15 dp apart and ~11 dp across; the counter's − / + are 34×32 dp on the card and 32×32 dp in the inbox; the year calendar's days are ~9 dp (BUG-628).
 - Expected: 48 dp targets (`kMinTouchTarget`), or a wider hit area for the squares.
 - Notes: a tap aimed at a square's centre does hit it. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): the counter's − and + are 48 dp (`kMinTouchTarget`, compact density dropped) and the counter row is 48 dp tall. A heatmap square's tap area is its whole cell: the gap to the next square and the date label under it. Test: `mobile_bug635_645_test.dart` "BUG-635 …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass from a worktree, 2026-12-05): − and + measure 168×168 px (48 dp) and taps 75 px off their centres changed M10 Count 3 → 4 → 3 (`qa/shots/fix635-counter-plus.png`); a tap on the "Nov 25" label under M10 Pages opened Nov 25's editor (`fix635-label-tap.png`). **Fixed and verified.**
 
 ### BUG-636 [M10] After midnight the user's own heatmap rows stay on yesterday, and tapping the last square edits yesterday's value
 - Severity: Major
@@ -6512,6 +6530,7 @@ Entry format:
 - Actual: "Journal Entries" and the counter move to Dec 5, but "M10 Pages" and "M10 Feeling" still end at Dec 4, after all three steps (`m10-93-after-midnight.png`, `m10-95-after-switch.png`, `m10-96-after-home.png`). Tapping the last square opens Dec 4 with its 25.67 prefilled and selected, ready to overwrite (`m10-94-last-square.png`; only the small date says so). Reproduced twice. Android keeps the app alive overnight, so the first log of the morning can replace yesterday's.
 - Expected: every row moves to the new day, as the rest of the page does.
 - Notes: (cause corrected 2026-12-04, from the code) `_AnalyticsPageState.build` returns its cached `_page` unless `inputs` changed, and `inputs` doesn't include the day. `_buildPage` watches `todayProvider` and keys the grid on it, but a new day alone never gets that far. "Journal Entries" probably moves because its own derived values change with the day. The Dream Today / Workout Today tiles should be stale the same way (owed to M17). Not phone-specific. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): the page cache's `inputs` and the grid's cache key include today (`todayProvider(0)`, `journalTodayProvider`), so a new day rebuilds every row. Test: `mobile_bug635_645_test.dart` "BUG-636 …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass from a worktree, 2026-12-05): Analytics left open, the clock set to 23:59:40 (`cmd alarm set-time`); at 00:01 every row ended at Dec 6 (`qa/shots/fix636-before.png`, `fix636-after.png`), and M10 ctrl's last square opened Dec 6's editor (`fix636-last-square.png`). Automatic time back on after. **Fixed and verified.**
 
 ### BUG-637 [M10] A tracker name of about 20 characters or more overflows its heatmap row and pushes the star and pencil off screen
 - Severity: Minor
@@ -6520,6 +6539,7 @@ Entry format:
 - Actual: "RIGHT OVERFLOWED BY 49 PIXELS" (1398 with a 249-character name); the star sits under the stripes and the pencil is outside the row (`m10-108-26char.png`, `m10-105-long-row.png`). The detail popup cuts the name with "…" and its pencil still works.
 - Expected: the name is cut with "…" and the buttons keep their place.
 - Notes: `_HeatmapRow`'s title `Text` isn't flexible. Not fixed (audit rule).
+- Notes (2026-12-05): already fixed in `1fb4c06e` (the heatmap row's name is flexible and cut with "…"); no change in this pass. On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass from a worktree, 2026-12-05): "Minutes of guitar practice" reads "Minutes of guita…" with the star and pencil in place, and the run log has no overflow (`qa/shots/fix637-long-name.png`). **Fixed and verified.**
 
 ### BUG-638 [M10] Landscape with the keyboard up: the New tracker dialog collapses with no field visible, and the value popover's buttons are covered
 - Severity: Minor
@@ -6528,6 +6548,7 @@ Entry format:
 - Actual: the dialog shows only its title and Cancel / Create with "BOTTOM OVERFLOWED BY 14 PIXELS"; the autofocused Name field has no height, so the name is typed blind (`m10-118-land-dialog.png`). The value popover's field shows, but Delete / Save / Cancel are half under the keyboard (`m10-117-land-pop.png`); ✓ saves. Hiding the keyboard fixes both (`m10-119-land-dialog-nokbd.png`).
 - Expected: the focused field stays visible, as after BUG-613's fix in Search.
 - Notes: same pattern as BUG-613. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): as in Search's dialogs (BUG-613), the dialog takes the keyboard's inset at once and, when under 200 dp are left, ends its scroll with the buttons instead of pinning them. The title goes whenever the window is short (under 360 dp), keyboard or not: a first version dropped it only as the keyboard rose, which rebuilt the fields and closed the keyboard again on the phone. Test: `mobile_bug635_645_test.dart` "BUG-638 …" (fails without the fix, and with the title tied to the keyboard). On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass from a worktree, 2026-12-05): landscape, New tracker: the keyboard stays up with the Name field and its caret above it, typed text shows (`qa/shots/fix638-land-keyboard.png`, `fix638-land-typed.png`), and Cancel / Create end the scroll (`fix638-land-buttons.png`). **Fixed and verified.**
 
 ### BUG-639 [M10] Analytics at font scale 2.0: every tracker row overflows and the labels collide
 - Severity: Minor
@@ -6537,6 +6558,7 @@ Entry format:
 - Actual (1.3): the stat tiles' titles already break mid-word ("Entri/es", "Task/s"; at 2.0 "Ent/rie/s") and an 11-character Dropdown row overflows by 9 px (`m10-128-font13.png`, `m10-129-font13b.png`, `m10-127-font2-top.png`).
 - Expected: rows wrap or cut the name; chart labels are capped or thinned out.
 - Notes: see BUG-626 and BUG-637 for the same rows at 1.0. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): the stat chips measure their longest label word and drop to fewer per row (and lose the icon) rather than break a word; the mood chart's and the heatmaps' axis labels are capped at 1.3×. The rows themselves were fixed in `1fb4c06e` (BUG-626, 637). Test: `mobile_bug635_645_test.dart` "BUG-639 …" at 1.3 and 2.0 (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass from a worktree, 2026-12-05): at 1.3 the chips read whole words ("Best / Streak") and the chart labels fit (`qa/shots/fix639-scale13-top.png`); at 2.0 two chips a row, capped axis labels, and every heatmap row fits, names cut ("M1…") (`fix639-scale20-top.png`, `fix639-scale20-heatmap.png`); no overflow in the run log. **Fixed and verified.**
 
 ### BUG-640 [M10] Tapping a Number square in the lower half of the page opens its value popover behind the keyboard
 - Severity: Major
@@ -6545,6 +6567,7 @@ Entry format:
 - Actual: the keyboard comes up by itself and covers the whole popover: nothing shows but the page and the keypad (`m10-140-pop.png`, `m10-141-valdel.png`). What's typed goes into the hidden field. Hiding the keyboard shows the popover (`m10-138-rotback.png`). Squares in the upper half are fine (`m10-41-pages-pop.png`).
 - Expected: the popover moves above the keyboard.
 - Notes: the popover keeps the position it got from the square. Related: if the phone is rotated to landscape with the popover open, it's off-screen there and comes back, text intact, on rotating back (`m10-137-rot.png`, `m10-138-rotback.png`). Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): with the keyboard up the editor is lifted by as much as it would be covered, never past the top of the screen. Test: `mobile_bug635_645_test.dart` "BUG-640 …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass from a worktree, 2026-12-05): a square of M10 ctrl near the bottom opened its editor with Save and Cancel above the keyboard (`qa/shots/fix640-low-square.png`). **Fixed and verified.**
 
 ### BUG-641 [M10] COUNTER_STATISTIC_HLD.md still says "Status: design"
 - Severity: Cosmetic
@@ -6553,6 +6576,7 @@ Entry format:
 - Actual: "Status: **design**", with open questions in §12, though the counter is built and matches §§3–7 on the phone.
 - Expected: the status says implemented, and §12 says what was decided (past days are changed in the detail calendar; the inbox's date picker changes them too, which §7.4 doesn't mention).
 - Notes: documentation only. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): the status reads implemented, §7.4 notes the inbox date picker, and §12 ("Decided questions") records the past-days decision and the "Show on calendar" removal (BUG-642). Documentation only. **Fixed.**
 
 ### BUG-642 [M10] The tracker dialog's "Show on calendar" switch does nothing
 - Severity: Minor
@@ -6561,6 +6585,7 @@ Entry format:
 - Actual: nothing outside the dialog reads the setting: `showOnCalendar` appears only in the tracker model, the database and sync code, and `analytics_page.dart`'s dialog and delete-undo. No page can show a tracker on a calendar because of it.
 - Expected: the switch puts the tracker on the Calendar page, or is removed.
 - Notes: COUNTER_STATISTIC_HLD.md §12.2 already notes it as a feature that doesn't exist for any tracker. PLAN.md describes it as choosing what a default heatmap includes. Not phone-specific. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted; Juno chose removal): the switch is gone from the tracker dialog; the `showOnCalendar` field stays in the model, database and sync, and an edit keeps its stored value. Test: `mobile_bug635_645_test.dart` "BUG-642 …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass from a worktree, 2026-12-05): the dialog goes from Use limit to Tracker color with no switch (`qa/shots/fix642-dialog-end.png`). **Fixed and verified.**
 
 ### BUG-643 [M11] Long-press on a ledger row deletes the transaction at once, and Convert / Duplicate have no touch route
 - Severity: Major
@@ -6569,6 +6594,7 @@ Entry format:
 - Actual: the row is deleted straight away, with only the Undo toast (`m11-10-longpress.png`). Bills, budgets, breakdown rows and assets open a menu on long-press (`m11-40-radarmenu.png`, `m11-90-amenu.png`). The ledger row's own menu (Convert to deposit, Duplicate, Delete) never opens by touch, so Convert and Duplicate can't be reached on a phone. Undo and Trash both bring the row back.
 - Expected: long-press opens the row's menu, as on the rest of the page.
 - Notes: `finance_page.dart`'s row has `InkWell(onLongPress: _delete)` inside the `ContextMenuRegion`; the inner recognizer wins over the region's touch long-press (added for BUG-395). Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): the row's `onLongPress: _delete` is gone, so a long press reaches the `ContextMenuRegion` and opens the menu (Convert, Duplicate, Delete). Tests: `mobile_bug635_645_test.dart` "BUG-643 …" (fails without the fix); `finance_delete_undo_test.dart` now deletes through the menu. On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass from a worktree, 2026-12-05): a long press on "seed 15" opened Convert to deposit / Duplicate / Delete and the row stayed (`qa/shots/fix643-longpress-menu.png`). **Fixed and verified.**
 
 ### BUG-644 [M11] Spending Breakdown: after tapping a category nothing shows it is filtered, and the way back has no width
 - Severity: Minor
@@ -6577,6 +6603,7 @@ Entry format:
 - Actual: the chart narrows to that category's tags ("rent $1,850.00"), still headed "December 2026 / Category". The "Filtering: Home" text, which is also the only clear button, isn't visible (`m11-61-focus.png`). Back leaves Finance, and the filter is still on when the page is reopened (`m11-66-fin.png`). Switching to Tag or Store clears it.
 - Expected: the filter label shows and can be tapped.
 - Notes: `_BreakdownFilterText` sits in an `Expanded` between the month and the three-way selector, which leave it no usable room at 361 dp. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): on the phone shell the breakdown's selector takes its own line, and the month and the filter label share the line under it, which is always reserved so the pie doesn't jump. Desktop keeps the one row. Test: `mobile_bug635_645_test.dart` "BUG-644 …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass from a worktree, 2026-12-05): Tag mode, a tap on the long-tag row showed "Filtering: averyveryverylong…" beside "December 2026" (`qa/shots/fix644-filter-label.png`), and a tap on it cleared the focus. **Fixed and verified.**
 
 ### BUG-645 [M11] View expenses / View transactions open the ledger above the filtered rows, so nothing seems to have happened
 - Severity: Minor
@@ -6585,6 +6612,7 @@ Entry format:
 - Actual: the filter chip appears, but the screen is filled by Bill Radar and Budgets; the filtered rows start below the fold (`m11-42-filter.png`, `m11-63-viewtx.png`).
 - Expected: the list scrolls to the first matching row.
 - Notes: in the narrow layout the two panels come before the ledger (since BUG-121's fix). Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): when a ledger filter is set on the phone layout, the page scrolls the panels out of view so the ledger's first rows are at the top. Test: `mobile_bug635_645_test.dart` "BUG-645 …" (fails without the fix). On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass from a worktree, 2026-12-05): #food budget → long press → View expenses: the ledger opened on "Expenses tagged #food" and its rows, panels scrolled away (`qa/shots/fix645-panels.png`, `fix645-view-expenses.png`). **Fixed and verified.**
 
 ### BUG-646 [M11] The ledger search has no touch route
 - Severity: Minor
@@ -6593,6 +6621,7 @@ Entry format:
 - Actual: there is none. `_openSearch` is called only from the Ctrl+F handler (`finance_page.dart`), so a phone without a keyboard can't search by store, note, tag or amount.
 - Expected: a search button, as To-Do has.
 - Notes: same family as BUG-453. The search bar itself wasn't tested on the phone: `input keycombination` Ctrl+F didn't open it. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): on Android the tabs row ends in a 48 dp search button that opens the ledger search; the tabs drop their icons there so the row fits. Test: `mobile_bug646_656_test.dart` "BUG-646 …". On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05): tapped the magnifier, typed "Kiri": "4 matches" and the filtered ledger (`qa/shots/fix646-finance-top.png`, `fix646-search.png`). **Fixed and verified.**
 
 ### BUG-647 [M11] Income vs. Expense: the totals row overflows at ordinary yearly amounts and the Net figure is unreadable
 - Severity: Minor
@@ -6601,6 +6630,7 @@ Entry format:
 - Actual: "RIGHT OVERFLOWED BY 16 PIXELS" over the Net total, which also touches the Out figure (`m11-51-an-real.png`); 46 px with a seven-figure expense (`m11-48-an1.png`).
 - Expected: the three totals wrap or shrink.
 - Notes: RenderFlex error in the run log. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): the In / Out / Net totals sit in a Wrap, so Net goes to its own line rather than overflowing. Test: `mobile_bug646_656_test.dart` "BUG-647 …". On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05): Income vs. Expense with In $61,857.95 and Out $23,155.82 shows both on one line and Net +$38,702.13 below, no RenderFlex error in the run log (`qa/shots/fix647-top.png`). **Fixed and verified.**
 
 ### BUG-648 [M11] The net-flow calendar opens on January, and the current month is eleven screens down
 - Severity: Minor
@@ -6609,6 +6639,7 @@ Entry format:
 - Actual: the calendar under the chart shows January 2026; December needs four hard flings (`m11-13-net.png`, `m11-18-cal-dec.png`). On 360×640 dp only the first week of January is visible (`m11-145-s5.png`).
 - Expected: it opens on the current month.
 - Notes: at phone width the year is one column, and the calendar only gets the space the chart leaves. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): the calendar scrolls the current month's tile into view when it opens. Test: `mobile_bug646_656_test.dart` "BUG-648 …". On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05): the Net flow card opened on December 2026 with the whole month visible (`qa/shots/fix648-netflow-open.png`). The view is now full screen on a phone (see BUG-656). **Fixed and verified.**
 
 ### BUG-649 [M11] Landscape: the expanded net-flow view overflows and its calendar isn't shown at all
 - Severity: Minor
@@ -6617,6 +6648,7 @@ Entry format:
 - Actual: "BOTTOM OVERFLOWED BY 51 PIXELS" across the chart, with no calendar (`m11-156-land-net.png`).
 - Expected: the card scrolls.
 - Notes: the chart has a fixed 180 dp height and the calendar is in an `Expanded`. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): on a short screen the header stays put and the chart and calendar scroll together below it, the calendar laying out at its full height. Test: `mobile_bug646_656_test.dart` "BUG-649 …". On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05): landscape, the view opens on the chart and scrolls down to the month tiles; no overflow in the run log (`qa/shots/fix649-land-net.png`, `fix649-land-net-scrolled.png`). **Fixed and verified.**
 
 ### BUG-650 [M11] Back with the category menu open closes the whole net-flow view
 - Severity: Minor
@@ -6625,6 +6657,7 @@ Entry format:
 - Actual: the menu and the view both close (`m11-19-catmenu.png`, `m11-20-back1.png`).
 - Expected: Back closes the menu first, as it does for the menus on the Finance page itself.
 - Notes: P13 saw the same with Esc (a lead there). BUG-447 is the same kind of fault elsewhere. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): the view's Back (and Esc) first closes the category menu if it is open. Test: `mobile_bug646_656_test.dart` "BUG-650 …". On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05): opened "All categories", pressed Back: the menu closed and the view stayed (`qa/shots/fix650-menu.png`, `fix650-after-back.png`). **Fixed and verified.**
 
 ### BUG-651 [M11] The Net flow card and the tabs stay fixed and leave little room for the content
 - Severity: Minor
@@ -6633,6 +6666,7 @@ Entry format:
 - Actual: the fixed part ends at ~37% of the screen in portrait (`m11-109.png`) and ~60% in landscape, where one or two rows show (`m11-154-land.png`). With a sheet's keyboard up in landscape, overflow stripes show on the page behind it (`m11-153-land-kbd.png`).
 - Expected: the card scrolls away, or shrinks.
 - Notes: Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): on a phone the Net flow card slides away while the tab's content scrolls down and comes back on the way up; a page shorter than 480 dp (landscape, keyboard up) gets a one-line card. Test: `mobile_bug646_656_test.dart` "BUG-651 …". On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05): the card left as the ledger scrolled and returned on the way up; in landscape and with the search keyboard up it was one line (`qa/shots/fix651-scrolled.png`, `fix651-back-up.png`, `fix651-land.png`, `fix646-search.png`). **Fixed and verified.**
 
 ### BUG-652 [M11] Finance sheets have no grab handle and don't drag closed, and Back discards a typed subscription
 - Severity: Minor
@@ -6641,6 +6675,7 @@ Entry format:
 - Actual: no handle and the drag does nothing (`m11-181-subdrag.png`); Back closes it and the name is gone (`m11-182-subback.png`, `m11-183-subreopen.png`). The budget, category, goal, Add funds, asset and room sheets have no handle either and are opened with `enableDrag: false` (code; only the subscription was dragged).
 - Expected: VOYAGER_SHEET_DISMISS_HLD.md §5: subscription is an `editor` with a handle on Android; the others are `sheet`s that drag.
 - Notes: BUG-400 fixed the transaction sheet only. That sheet keeps its draft on Back. Drafts for the others are a non-goal of that HLD. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): the finance sheets (transaction, subscription, budget, goal, allocate, asset, category, contribution room, room event, category manager) show the drag handle and close on a drag down; a new subscription's typed fields are kept when Back or a drag closes it, and cleared once it is saved. Test: `mobile_bug646_656_test.dart` "BUG-652 …". On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05): Edit goal shows the handle and a drag down closed it; typed "DraftSub", Back twice (keyboard, then sheet), reopened: "DraftSub" was still there (`qa/shots/fix654-edit-goal.png`, `fix652-sub-typed.png`, `fix652-sub-reopened.png`). **Fixed and verified.**
 
 ### BUG-653 [M11] An unsaved transaction is lost on Home + process death
 - Severity: Minor
@@ -6649,6 +6684,7 @@ Entry format:
 - Actual: the sheet is empty (`m11-133-draft.png`, `m11-135-draftback.png`). Back and reopen keeps it.
 - Expected: the draft survives, as for a new calendar event since BUG-610.
 - Notes: the draft is held in memory only (`financeCaptureDraftProvider`). Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): on Android the unsaved new-transaction draft is written to `finance_capture_draft.json` when the app is hidden and read back once on the next start. Test: `mobile_bug646_656_test.dart` "BUG-653 …". On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05): typed 42.17 in New transaction, Home; the file held `"amountCents":4217`; `am kill` ended the process; relaunched, opened New transaction: $42.17 was back (`qa/shots/fix653-typed.png`, `fix653-restored.png`). **Fixed and verified.**
 
 ### BUG-654 [M11] Edit goal and Edit contribution room open with the keyboard up, over the lower half of the sheet
 - Severity: Minor
@@ -6657,6 +6693,7 @@ Entry format:
 - Actual: the name is focused and Gboard covers the colours, the allocations and Save (`m11-80-editgoal.png`; with the keyboard down, `m11-83-editgoal-nokb.png`). The sheet does scroll.
 - Expected: on touch, opening an existing item doesn't raise the keyboard (BUG-605's fix).
 - Notes: `autofocus: true` whether or not the item exists. Update asset also focuses, on Current value, which may be meant. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): on Android, Edit goal and Edit room no longer autofocus the name field (new ones still do). Test: `mobile_bug646_656_test.dart` "BUG-654 …". On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05): Edit goal opened with `mInputShown=false` (`qa/shots/fix654-edit-goal.png`). **Fixed and verified.**
 
 ### BUG-655 [M11] Finance at font scale 2.0: the goals header prints one letter per line, budget tags are blank and the rows overflow
 - Severity: Minor
@@ -6665,6 +6702,7 @@ Entry format:
 - Actual: "0 of 1 goal…" runs down the card one letter at a time with an overflow; a budget's tag chip is empty; the totals row overflows by 267 px; the fixed card and tabs take ~55% of the screen; chart axis labels are cut (`m11-161-f2.png` … `m11-167-f2net.png`). At 1.3 the goals header already breaks as "reac/hed" (`m11-170-f13go.png`).
 - Expected: text wraps between words and rows fit.
 - Notes: Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): the goals summary and the Bill Radar footer wrap; the budget amount gives way to the tag chip; the cash-flow, net-worth and net-flow charts cap their text at 1.3×; at large text the phone gets the one-line Net flow card. Test: `mobile_bug646_656_test.dart` "BUG-655 …" (its footer and card checks fail without those two fixes). On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05) at `font_scale 2.0`: "0 of 1 goal reached" wraps between words, #food is visible, the footer wraps, the axis labels are whole, the card is one line, and no RenderFlex error across Ledger, Analytics, Goals and the net-flow view (`qa/shots/fix655-ledger-2x.png`, `fix655-radar-2x.png`, `fix655-analytics-2x.png`, `fix655-goalcard-2x.png`). Tab and range labels still break mid-word at 2.0 ("Ledg/er", "Mo/nth"): that is BUG-657. Font scale set back to 1.0. **Fixed and verified.**
 
 ### BUG-656 [M11] Finance touch targets are under 48 dp
 - Severity: Minor
@@ -6673,6 +6711,7 @@ Entry format:
 - Actual: breakdown legend rows are 23 dp apart, the + buttons and Manage categories 36×28 dp, net-flow calendar days 39 dp.
 - Expected: 48 dp (`kMinTouchTarget`).
 - Notes: the sheets' Close and Delete buttons and the history rows' bins are 48 dp. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): on Android the panel + buttons, Manage categories, Add asset and New goal are 48 dp, legend rows are at least 48 dp, Add funds is 48 dp tall, and the net-flow view is full screen with tighter padding so calendar days reach 48 dp. Test: `mobile_bug646_656_test.dart` "BUG-656 …". On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05), `vm.ps1 find`: Search, Add subscription, Add budget, Add asset, Manage categories, New goal and Edit goal 168×168 px (48 dp); legend rows 168 px apart; calendar days 168 px (`qa/shots/fix648-netflow-open.png`). **Fixed and verified.**
 
 ### BUG-657 [M11] Finance labels break or are cut at phone width: "Analytic/s", "Mont/h", "vs last…"
 - Severity: Cosmetic
@@ -6681,6 +6720,7 @@ Entry format:
 - Actual: the middle tab reads "Analytic/s", the range picker "Mont/h", and the card's comparison ends "-$779.63 vs last…" (`m11-13-net.png`, `m11-137-afterdouble.png`).
 - Expected: whole words.
 - Notes: as BUG-633. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): the Finance tabs and the net-flow view's range picker scale down to fit instead of wrapping, and the card's "vs last month" wraps between words instead of being cut. Test: `mobile_bug657_666_test.dart` "BUG-657 …" (text scale 1.0 and 2.0). On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05): "Ledger | Analytics | Goals" and "Month" whole, the card reads "-$785.48 vs last / month" (`qa/shots/fix657-finance-loaded.png`, `fix657-netflow-view.png`). Scale 2.0 checked by the test only. **Fixed and verified.**
 
 ### BUG-658 [M11] Goal cards are 220 dp wide and leave a third of the phone screen empty
 - Severity: Cosmetic
@@ -6689,6 +6729,7 @@ Entry format:
 - Actual: the card sits at the left with blank space beside it, one card a row (`m11-74-goalcard.png`).
 - Expected: full width on a phone.
 - Notes: fixed `width: 220` in `finance_goals_view.dart`. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): at compact width a goal card takes the full width; wider windows keep 220 dp cards. Test: "BUG-658 …". On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05): "Japan trip M11" spans the screen (`qa/shots/fix658-goals.png`). **Fixed and verified.**
 
 ### BUG-659 [M11] Track contribution room: the hint under "Room remaining right now" is cut before the part that matters
 - Severity: Cosmetic
@@ -6697,6 +6738,7 @@ Entry format:
 - Actual: "What your tax account shows today, carry-…"; the full text ends "carry-forward included" (`m11-86-room3.png`).
 - Expected: the hint wraps.
 - Notes: Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): the hint wraps (up to three lines). Test: "BUG-659 …". On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05): checked through Edit contribution room…, the same form (qa-130's assets are all in a room): "What your tax account shows today, carry- / forward included" (`qa/shots/fix659-room.png`). **Fixed and verified.**
 
 ### BUG-660 [M11] Update asset: the text cursor's handle stays on screen, over the status bar, after its field scrolls away
 - Severity: Cosmetic
@@ -6705,6 +6747,7 @@ Entry format:
 - Actual: the blue drop handle floats over the status bar (`m11-101-hist.png`).
 - Expected: it hides with its field.
 - Notes: Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): a drag on the asset sheet hides the focused field's selection handles (they come back on the next tap). Asset sheet only; other sheets weren't checked for the same thing. Test: "BUG-660 …". On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05): tapped Current value (handle shown, `qa/shots/fix660-tapped.png`), Back, swiped the sheet up: no handle anywhere (`fix660-scrolled.png`). **Fixed and verified.**
 
 ### BUG-661 [M12] The bucket list opens only from the tree trunk, about 16 dp wide on the phone, and nothing marks it
 - Severity: Minor
@@ -6713,6 +6756,7 @@ Entry format:
 - Actual: the only way in is a tap inside the trunk's outline, which has no label, icon or cue. Its path is 28×99 dp overall and 16 dp wide on average (12–13 dp in its upper half; read from `weepingTrunkPath` for a 361×642 dp page). At 360×640 a tap 16 dp right of the trunk's centre did nothing.
 - Expected: a visible way in, with a 48 dp target.
 - Notes: the touch side of BUG-138 (skipped on desktop, where the pointer at least turns into a hand). Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): on Android a 48 dp-wide strip over the trunk opens the list, and a "[ BUCKET LIST ]" label in the stat labels' style sits at the trunk's foot as a 48 dp target. Test: "BUG-661 …". On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05): a tap ~15 dp right of the trunk's centre opened the list, and so did the label (`qa/shots/fix661-life.png`, `fix661-label-open.png`). **Fixed and verified.**
 
 ### BUG-662 [M12] The stat labels break mid-word and the long values shrink until they can't be read
 - Severity: Minor
@@ -6721,6 +6765,7 @@ Entry format:
 - Actual: names wrap inside words and leave brackets on their own line: "[ KILOM / ETRES ]", "[ HEART / BEATS ]", "[ TASKS / ]", "[ SLEEP / ]", "[ MOOD / ]" (`m12-12-birth.png`). The values that don't fit the ~61 dp column are scaled down: "34,276,816,927 km" is drawn at about 6 sp, "1,342,834,780" and "12 yrs, 57 days" a little larger, over the blossom.
 - Expected: whole words and a readable figure (a shorter form such as "34.3 B km", or a different layout for phones).
 - Notes: the shrinking is BUG-142's fix doing its job at a width it wasn't meant for. A tap on the label opens a popup with the full value, which fits. Same at 360×640; landscape and the 800 dp tablet are fine. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): without leaders (a phone) the label columns run in from the page's edges, min(120 dp, 32%) wide, instead of sitting at the leaders' fractions (~61 dp). Test: "BUG-662 …" (whole words, figures drawn at ≥ 80% size; Courier New stands in for the phone's monospace). On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05): every name on one line, "1,342,933,410" and "34,279,334,528 km" readable, landscape unchanged (`qa/shots/fix661-life.png`). **Fixed and verified.**
 
 ### BUG-663 [M12] The bucket list has an empty band above its first row; on a small phone with the keyboard up no item is visible
 - Severity: Minor
@@ -6729,6 +6774,7 @@ Entry format:
 - Actual: about 45 dp of blank space sits between "Bucket List" and the first row (`m12-25-kbddown.png`). At 360×640 with the keyboard up (which is how it opens, BUG-671) the band takes the whole list area: "4 of 6 done" over nothing, and adding an item only changes the count (`m12-61-small-b.png`, `m12-62-small-add.png`).
 - Expected: the first row directly under the heading.
 - Notes: the band scrolls with the list, and it isn't there in the expanded shell (landscape, tablet). Likely cause: the `ListView.builder` in `bucket_list_popup.dart` sets no `padding`, so it takes the status-bar inset from `MediaQuery`. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): the list has no padding of its own, so the status-bar inset no longer opens a band. Test: "BUG-663 …". On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05): the first row starts 14 dp under "Bucket List" (`qa/shots/fix661-label-open.png`). **Fixed and verified.**
 
 ### BUG-664 [M12] Back on "Add a note?" throws the typed note away and still marks the item done
 - Severity: Minor
@@ -6737,6 +6783,7 @@ Entry format:
 - Actual: the dialog closes, the item is completed and `note` is null ("M12 plus button"; `m12-32-back1.png`, `m12-33-back2.png`). Hardware Esc does the same ("small add"). Two quick taps on a circle complete the item too: the second tap closes the dialog before it is seen ("M12 learn to sail").
 - Expected: Back keeps the note or asks, or cancels the completion; a double tap still leaves the dialog open.
 - Notes: `_toggle` treats a dismissed dialog as Skip. P16 noted the Esc half as a lead. A lost note can only be written again by un-completing and completing the item. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): Back or Esc on "Add a note?" cancels the completion (the item stays open, nothing is written); Skip still completes with the old note. A tap outside no longer closes the dialog, so the second tap of a double tap does nothing; this applies on desktop too. Test: "BUG-664 …". On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05): a tap outside left it open, Back (keyboard) + Back closed it with the item still open, "6 of 10 done" (`qa/shots/fix665-prefilled.png`); the item was then completed again with Save, so its completion time is now 2026-12-05. **Fixed and verified.**
 
 ### BUG-665 [M12] Completing an item again opens an empty note field although the item still has its note
 - Severity: Minor
@@ -6745,6 +6792,7 @@ Entry format:
 - Actual: "Add a note?" opens blank (`m12-45-recheck.png`). Skip keeps the old note. There is no other way to edit a note.
 - Expected: the field holds the existing note, so it can be corrected.
 - Notes: from the code, not run: Save on the blank field removes the old note (`clearNote`), and any new text replaces it. Not phone-specific. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): the note field opens holding the item's existing note. Test: "BUG-665 …". On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05): "M12 skydive over the lake" reopened with "Jumped *high* over the lake / second line" (`qa/shots/fix665-prefilled.png`). **Fixed and verified.**
 
 ### BUG-666 [M12] Landscape: with the keyboard up the bucket list's add field and the note field disappear
 - Severity: Minor
@@ -6753,6 +6801,7 @@ Entry format:
 - Actual: the list is squeezed to its heading, with "BOTTOM OVERFLOWED BY 40 PIXELS" over a sliver of the add field and no rows (`m12-52-land-bucket.png`); renaming a row hides that row too (`m12-54-land-rename.png`). "Add a note?" shows its title and buttons with no text field at all (`m12-55-land-note.png`), so the note is typed blind.
 - Expected: the field being typed into stays visible.
 - Notes: both are fine once the keyboard is closed. Same family as BUG-613 and BUG-638. RenderFlex errors in the run log (15, 8.6 and 0.5 px). Text typed blind survived the rotation back to portrait. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): the tree popover lays out above the keyboard; under 240 dp the whole bucket list scrolls, so the field being typed in stays in view. The note dialog always scrolls, takes the keyboard's inset at once, drops its title when the window is under 360 dp, and under 200 dp gives the field the room left with Skip / Save at the end of the scroll (as BUG-613 and BUG-638). **Found live, fixed before the write-up:** the first version switched the popup's layout as the keyboard rose, which rebuilt the add field and closed the keyboard again (`qa/shots/fix666-land-kbd.png`); the content is now keyed so the field survives, and the test raises the keyboard after the field has focus (it fails without the key). On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05), landscape: the keyboard stays up with the caret in the add field, typed "abc" shows, the rows scroll above it; "Add a note?" shows its field with typed text above the keyboard (`fix666-land-open.png`, `fix666-land-typed.png`, `fix666-land-row.png`, `fix666-land-note-typed.png`). In portrait the first build's note dialog overflowed by 24 px with the keyboard up (run log); the rebuilt one scrolls and logged no error. **Fixed and verified.**
 
 ### BUG-667 [M12] A bucket-list rename is lost on Home + process death, and an unsent new item is lost when the list closes
 - Severity: Minor
@@ -6761,6 +6810,7 @@ Entry format:
 - Actual: (a) SQLite still has the old title after Home, and after the relaunch. (b) the text is gone and no row was added.
 - Expected: the rename is saved on Home, as Back and a tap outside already do; the unsent item is kept.
 - Notes: without process death both texts are still there after coming back. Same family as BUG-653. The note dialog under process death wasn't run. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): (a) on Android an open rename is saved when the app is hidden, and its editor stays open (`AppLifecycleListener` in `bucket_list_popup.dart`); (b) the add field's unsent text is kept for the session and is back when the list opens again (a process kill still drops it). Tests: `mobile_bug667_677_test.dart` "BUG-667 …" (2). On the phone (OnePlus 12R, qa-130, debug build of `1fb4c06e` + this pass, 2026-12-05): renamed "M12 added at 69" to "Fix667 renamed home", Home: SQLite had the new title, and still did after `am kill`; typed "Fix667 unsent", Back twice, reopened: the text was back (`qa/shots/fix667-unsent-kept.png`). **Fixed and verified.**
 
 ### BUG-668 [M12] Life at larger font sizes: the stat labels overlap each other and the bucket list's heading overflows
 - Severity: Minor
@@ -6769,6 +6819,7 @@ Entry format:
 - Actual: at 1.3 each label runs into the next ("451" over "[ MOOD", "7" over "[ WEEK / S LEFT", `m12-67-f13-page.png`); at 2.0 both columns are an unreadable pile (`m12-67-f20-page.png`). At 2.0 the bucket list's "Bucket List" and "5 of 7 done" touch and overflow on the right (`m12-67-f20-b2.png`).
 - Expected: labels keep clear of each other.
 - Notes: the stat popups and the list rows are fine at both sizes. The labels' positions are fractions of the tree, so they don't grow with the text. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): each stat label is laid out at its own width (a name stays on one line) and shrinks to the gap to its nearest neighbour on its side and to the page; the trunk's "[ BUCKET LIST ]" shrinks instead of wrapping under the nav bar; the bucket list's heading wraps, the count going under the title. Tests: `mobile_bug667_677_test.dart` "BUG-668 …" (3). On the phone (as above) at font 1.3 and 2.0: no label touches another and every name is whole (`qa/shots/fix668-life-f13-final.png`, `fix668-life-f20-final.png`); the heading on two lines, no overflow (`fix668-bucket-f20.png`). At 2.0 the stat labels come out smaller than the rest of the text, since they shrink to fit. **Fixed and verified.**
 
 ### BUG-669 [M12] Bucket list touch targets are under 48 dp: the completion circle is 20 dp
 - Severity: Minor
@@ -6777,6 +6828,7 @@ Entry format:
 - Actual: nothing happens: only the 20 dp circle itself takes the tap. The ✕ is 36 dp, and Skip / Save in the note dialog are about 28 dp high.
 - Expected: 48 dp (`kMinTouchTarget`).
 - Notes: the space around the circle is free, so the target can grow without moving anything. Same family as BUG-656. The circle, ✕ and + also have no label in UI Automator (for M24). Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): the circle's target is 48×48 dp (14 dp of the popup's side padding moved into the rows, so the circle stays put and the title moves 4 dp right), the ✕ is 48 dp, and Skip/Save are 96×48 dp on Android. UI Automator labels (M24) not added. Test: `mobile_bug667_677_test.dart` "BUG-669 …". On the phone (as above): a tap 13 dp right of a circle's centre opened the note dialog (`qa/shots/fix669-offcentre-tap.png`); Skip and Save side by side, 48 dp tall (`fix669-note-buttons.png`). **Fixed and verified.**
 
 ### BUG-670 [M12] Adding to a long bucket list doesn't scroll to the new item
 - Severity: Cosmetic
@@ -6785,6 +6837,7 @@ Entry format:
 - Actual: the field clears and only the count changes ("5 of 70 done"); the new row is below the visible part (`m12-73-add69.png`). With the keyboard up that already happens at the fifth item.
 - Expected: the list scrolls to the new row.
 - Notes: a P16 lead on desktop; the phone shows 3–4 rows with the keyboard up. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): once the list shows the item just added it scrolls to its end and stays pinned there while its size changes, until the user scrolls it. Both were needed on the phone: the lazy list's estimate stopped short, and Gboard drops and comes back up after ✓, shrinking the list under the new row. Test: `mobile_bug667_677_test.dart` "BUG-670 …" (keyboard dropped and raised again). On the phone (as above), keyboard up, 14 items: "Fix670 fourth" was the visible last row (`qa/shots/fix670-added4.png`); the first two builds of this pass stopped one and two rows short. **Fixed and verified.**
 
 ### BUG-671 [M12] Opening the bucket list raises the keyboard over half of it
 - Severity: Cosmetic
@@ -6793,6 +6846,7 @@ Entry format:
 - Actual: the add field takes focus and the keyboard opens every time; the list shows 3–4 rows until it is closed with Back.
 - Expected: on touch the list opens without the keyboard.
 - Notes: the autofocus is BUG-136's fix, right on desktop. Same family as BUG-606 and BUG-654. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): on Android the add field isn't autofocused; desktop keeps BUG-136's focus. Tests: `mobile_bug667_677_test.dart` "BUG-671 …" (Android and Windows). `life_bucket_list_fixes_test.dart` "BUG-136 …" now runs on Windows, and `mobile_bug657_666_test.dart` "BUG-666 …" taps the field first. On the phone (as above): `mInputShown=false` with the list open (`qa/shots/fix671-open.png`). **Fixed and verified.**
 
 ### BUG-672 [M13] LeetCode activity calendar: the per-day bubble only appears on mouse hover, so a phone can't show a day's problems
 - Severity: Minor
@@ -6801,6 +6855,7 @@ Entry format:
 - Actual: nothing appears (`m13-008-day-tap.png`, `m13-010-day-long.png`). The bubble with the day's count and problem names is built in a `MouseRegion` only (`leetcode_activity_calendar.dart:376`).
 - Expected: a tap (or long-press) shows the same bubble.
 - Notes: The touch route is the only way to read a single day on the phone. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): a tap (not a mouse click) on a day raises its bubble, and a second tap on the same day puts it away (`leetcode_activity_calendar.dart`). Test: `mobile_bug667_677_test.dart` "BUG-672 …". On the phone (as above): a tap on Dec 4 showed "Dec 4, 2026" with its counts (`qa/shots/fix672-day-tap.png`); a second tap hid it. **Fixed and verified.**
 
 ### BUG-673 [M13] The expanded LeetCode activity view opens the year at January, so today's month is six flings down on a phone
 - Severity: Cosmetic
@@ -6809,6 +6864,7 @@ Entry format:
 - Actual: at 361 dp the months stack in one column starting at January; December (today) is at the bottom, six long flings away.
 - Expected: it opens scrolled to the current month, or at least shows the recent months first.
 - Notes: The scroll controller has no initial offset. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): on Android the year opens scrolled to the current month's tile. Desktop is unchanged (its hover tests rely on January being in view; they now run on Windows). Test: `mobile_bug667_677_test.dart` "BUG-673 …". On the phone (as above): the view opened on December (`qa/shots/fix673-674-open.png`). **Fixed and verified.**
 
 ### BUG-674 [M13] LeetCode's centred dialogs run under the status bar on the phone
 - Severity: Cosmetic
@@ -6817,6 +6873,7 @@ Entry format:
 - Actual: the dialog's top edge sits at about y=60 px, behind the clock and status icons (`m13-006`, `m13-007`).
 - Expected: the dialog stays inside the safe area.
 - Notes: Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): the activity view and the problem detail view come to rest inside the system insets (`leetCodeZoomRect` takes them; Finance's net-flow view passes none and is unchanged), and their cards' own `SafeArea`, now redundant, is gone. Test: `mobile_bug667_677_test.dart` "BUG-674 …". On the phone (as above): both cards' top edge at about y=203 px, below the status bar (`qa/shots/fix673-674-open.png`, `fix674-detail.png`). **Fixed and verified.**
 
 ### BUG-675 [M13] Track form: the "Picked up your draft" toast covers the sheet's Cheat sheet and Close buttons
 - Severity: Cosmetic
@@ -6825,6 +6882,7 @@ Entry format:
 - Actual: the toast is drawn across the top of the sheet for its whole dwell, over the Cheat sheet and Close buttons (`m13-020`, `m13-022`). A tap there hits the toast.
 - Expected: the toast sits clear of the sheet's controls.
 - Notes: Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): on Android, while a Track sheet is open it raises `topChromeInset`, so toasts start below its Cheat sheet and Close buttons; the old value comes back when it closes. Test: `mobile_bug667_677_test.dart` "BUG-675 …". On the phone (as above): "Picked up your draft" sat under the buttons (`qa/shots/fix675-toast.png`). For its dwell it now covers the lower edge of the name field and the difficulty row instead. **Fixed and verified.**
 
 ### BUG-676 [M13] The new-problem Track sheet shows a drag handle but can't be dragged shut
 - Severity: Minor
@@ -6833,6 +6891,7 @@ Entry format:
 - Actual: nothing moves. Swipes at (632,250), (585,200) and (300,170) px over 0.9–1.2 s all did nothing; one started at y=212 opened the system shade instead. Back closes the sheet (draft kept).
 - Expected: a create sheet that shows a handle can be dragged shut, as `voyagerSheetDrags` intends on Android.
 - Notes: `enableDrag` resolves to true for a create on Android (`leetcode_track_modal.dart:78`, `glass_surface.dart`), but the handle is a `Positioned` overlay above a full-height scroll view (`leetcode_track_modal.dart` ~1226), which takes the drag. The edit sheet correctly has no handle (BUG-144's follow-up holds). Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): a 40 dp strip across the create sheet's top, under the handle, takes the touch, so a drag there moves the sheet rather than scrolling the form. Test: `mobile_bug667_677_test.dart` "BUG-676 …". On the phone (as above): a swipe down from the handle closed the sheet (`qa/shots/fix676-dragged.png`). **Fixed and verified.**
 
 ### BUG-677 [M13] Study and Cram on the phone: the session header overflows, pushing the cheat-sheet and Undo/Redo buttons off-screen, so a grade can't be undone by touch
 - Severity: Major
@@ -6841,6 +6900,7 @@ Entry format:
 - Actual: the header Row overflows by 168 px in Study and 65 px in Cram (yellow-black stripe in `m13-038`, `m13-051`). The cheat-sheet button and the history buttons (Previous card / Redo) are cut off or off-screen; `vm find` puts Redo at x=1324 on a 1264 px screen. The only remaining undo is "Previous card" on the Session complete screen. At font 2.0 the Study header overflows by 321 px.
 - Expected: every keyboard action (U, R, Ctrl+Shift+C) has a visible touch route in the header.
 - Notes: `leetcode_session_page.dart:524`: close + `SizedBox(96)` + Spacer + `_SessionCounter` + Spacer + cheat-sheet button + `StudyHistoryControls`. Landscape fits (`m13-056`). Same family as BUG-390. Not fixed (audit rule).
+- Notes (fixed 2026-12-05, uncommitted): new `StudySessionHeader` (`study_history_controls.dart`), used by LeetCode's Study and Cram: narrower than 600 dp, the counter (or "Cram mode") goes on its own row under the buttons, scaled down if need be. The flashcard Study/Cram pages in `features/study` have their own header and weren't changed. Tests: `mobile_bug667_677_test.dart` "BUG-677 …" (1.0 and 2.0). On the phone (as above): Study and Cram show Cheat sheet, Previous card and Redo on-screen (`qa/shots/fix677-study.png`, `fix677-cram.png`); graded Good, then Previous card brought the card back with Redo enabled (`fix677-after-undo.png`); the same at font 2.0 (`fix677-study-f20b.png`); no header overflow in the run log. **Fixed and verified.**
 
 ### BUG-678 [M13] Study with scratch code on: the pad sits below a card that fills the screen, with nothing to show it's there
 - Severity: Minor
@@ -6849,6 +6909,7 @@ Entry format:
 - Actual: the card fills the space above the grade buttons and the pad is below it; only a swipe on the card reveals "Scratch python … Expand" (`m13-038` vs `m13-039`).
 - Expected: the pad, or a cue to it, is visible on the first screen (desktop splits the space).
 - Notes: Not fixed (audit rule).
+- Notes (fixed 2026-12-06, uncommitted): `leetcode_scratch_host.dart`: in the stacked (phone) layout the card stops 120 dp short of the bottom, so the pad's header and first lines show under it; when that would leave the card under 200 dp (landscape) the card keeps the full height, as before. Tests: `mobile_bug678_686_test.dart` "BUG-678 …" (2). On the phone (debug build of `1fb4c06e` + this pass, qa-130, font 1.0 unless said): Study shows the card, then "Scratch python … Expand" and three code lines above the grade buttons (`qa/shots/fix678-study.png`). **Fixed and verified.**
 
 ### BUG-679 [M13] Expanded scratch editor: the toolbar buttons are about 32 dp tall, under the 48 dp touch target
 - Severity: Minor
@@ -6857,6 +6918,7 @@ Entry format:
 - Actual: Cheat sheet, Copy, Open, Clear, Strip and Compare are 251–413 × 112 px at 560 dpi (about 32 dp high), packed edge to edge (`m13-043`).
 - Expected: 48 dp (`kMinTouchTarget`).
 - Notes: Same family as BUG-669. Not fixed (audit rule).
+- Notes (fixed 2026-12-06, uncommitted): `leetcode_scratch_pad.dart` `_ExpandedCard`: on Android the toolbar is close + title on one row, then the six tools in a Wrap at 48 dp (`kMinTouchTarget`), each its own label's width; `LeetCodeCheatSheetButton` takes a `height`. Desktop keeps its 32 dp row. Tests: "BUG-679 …". On the phone (debug build of `1fb4c06e` + this pass, qa-130, font 1.0 unless said): two rows, Cheat sheet / Copy / Open and Clear / Strip / Compare, 168 px (48 dp) tall (`fix679-expanded.png`). **Fixed and verified.**
 
 ### BUG-680 [M13] Scratch Compare on the phone clips every line at about 13 characters, and neither column scrolls sideways
 - Severity: Minor
@@ -6865,6 +6927,7 @@ Entry format:
 - Actual: the "Your scratch" and "Saved solution" columns are each half of 361 dp; lines are cut at about 13 characters ("class Solutio", "def solve") and a sideways swipe moves nothing (`m13-045`, `m13-046`).
 - Expected: the diff can be read on a phone: stacked panes, wrapping or horizontal scroll.
 - Notes: Not fixed (audit rule).
+- Notes (fixed 2026-12-06, uncommitted): `LeetCodeScratchCompare`: narrower than 600 dp the two panes stack (Your scratch over Saved solution), and each pane scrolls sideways, its rows widened to the longest line so the tints run the full width. Tests: "BUG-680 …". On the phone (debug build of `1fb4c06e` + this pass, qa-130, font 1.0 unless said): a 55-character line shows whole after a sideways swipe in the scratch pane (`fix680-compare.png`, `fix680-compare-swiped.png`). **Fixed and verified.**
 
 ### BUG-681 [M13] Scratch pad Clear wipes typed code at once, with no confirm or Undo, and a phone has no Ctrl+Z
 - Severity: Minor
@@ -6873,6 +6936,7 @@ Entry format:
 - Actual: the pad goes straight back to the starter template; nothing offers to undo it (`m13-047` → `m13-048`).
 - Expected: an Undo toast, or a confirm, as other destructive actions in the app have.
 - Notes: `leetcode_scratch_pad.dart:668`. On desktop Ctrl+Z through the undo controller covers it. Not fixed (audit rule).
+- Notes (fixed 2026-12-06, uncommitted): `_ScratchOverlayState._clear`: Clear now shows a "Scratch pad cleared" toast with Undo, which puts the code back (caret at the end) and saves it again. On every platform, desktop included. Tests: "BUG-681 …". On the phone (debug build of `1fb4c06e` + this pass, qa-130, font 1.0 unless said): typed a line, Clear went back to the template with the toast, Undo brought the line back (`fix681-cleared.png`, `fix681-undone.png`). **Fixed and verified.**
 
 ### BUG-682 [M13] Cheat sheet on the phone: the header overflows by 183 px, hiding Edit, Copy and Close, so a sheet can't be started or edited
 - Severity: Major
@@ -6881,6 +6945,7 @@ Entry format:
 - Actual: the header Row shows the search box and "Collapse all", then a 183 px overflow stripe; Copy-as-markdown, Edit and Close are off-screen and the tab strip gets no width. The empty sheet says "Nothing here yet. Press Edit to start your sheet." but there is no Edit button to press (`m13-050`). Back closes it.
 - Expected: the header fits 361 dp (e.g. the search on its own row), so Edit and the tabs are reachable.
 - Notes: `leetcode_cheat_sheet.dart:847`: `Expanded(tabStrip)` + fixed 200 dp search + Collapse all + export + Edit + Close. Because of this, tabs, sections and entries CRUD, search with data, export and collapsed state couldn't be run on the phone. Not fixed (audit rule).
+- Notes (fixed 2026-12-06, uncommitted): `leetcode_cheat_sheet.dart` `_Header`: narrower than 560 dp it takes two rows: tab strip + export + Edit/Done + Close, then the search (full width) + Collapse all. In edit mode the search row keeps Collapse all on the right. Tests: "BUG-682 …". On the phone (debug build of `1fb4c06e` + this pass, qa-130, font 1.0 unless said): Export, Edit and Close show on the empty sheet; Edit turns to Done with "+ Tab" in the strip (`fix682-cheat.png`, `fix682-cheat-edit.png`). Tabs, sections and entries CRUD weren't run in this pass. **Fixed and verified.**
 
 ### BUG-683 [M13] LeetCode page at large font: the header and filter row overflow, and deck cards split words
 - Severity: Minor
@@ -6889,6 +6954,7 @@ Entry format:
 - Actual: at 1.3 the header overflows by 12 px and covers the cheat-sheet icon (`m13-054`). At 2.0 the Dashboard/Review Deck switch overflows by 102 px ("Review Deck" cut), the filter row by 14 px (the display gear is off-screen), deck cards break titles mid-word ("Valid Pali / ndrome") and clip tags and descriptions (`m13-052`); the resume toast splits words mid-word (`m13-053`).
 - Expected: the header and filters wrap or shrink, and titles wrap at word breaks.
 - Notes: Same family as BUG-668. Not fixed (audit rule).
+- Notes (fixed 2026-12-06, uncommitted): Header (`leetcode_page.dart`): the Dashboard/Review Deck switch scales down to fit only when it must. Deck (`leetcode_review_deck.dart`): the tile width grows with the text scale (220 dp × the factor at 16 px), so a large font gives fewer, wider tiles and whole words; on a compact width the search goes on its own row and the filters wrap. Tiles (`leetcode_mini_flashcard.dart`): the tags strip grows with the font, and a long title with no description shows as many whole lines as fit, then an ellipsis. Resume toast (`voyager_toast.dart`): when the longest word plus the buttons wouldn't fit one line, the buttons go under the message. This applies to every toast in the app. Tests: "BUG-683 …" (3). On the phone (debug build of `1fb4c06e` + this pass, qa-130, font 1.0 unless said): at 1.0 the header and the deck look as before (`fix683-page-f10.png`, `fix683-deck-f10.png`); at 1.3 no overflow, tags whole, the long title ends in "…" (`fix683-deck-f13.png`); at 2.0 the switch fits, one tile per row with whole words (`fix683-deck-f20.png`, `fix683-deck-f20-scrolled.png`), the resume toast breaks between words with Start over below (`fix683-toast-f20.png`). No overflow in the run log. **Fixed and verified.**
 
 ### BUG-684 [M13] Study session in landscape: the card is too short, cutting the title in half and hiding the description
 - Severity: Minor
@@ -6897,6 +6963,7 @@ Entry format:
 - Actual: the card is about 120 dp tall: the title's lower half is clipped, the description doesn't show and the card doesn't scroll (`m13-055`, `m13-056`). The header fits in landscape.
 - Expected: the card scrolls, or the layout gives it the room (the grade buttons could be shorter).
 - Notes: Not fixed (audit rule).
+- Notes (fixed 2026-12-06, uncommitted): `leetcode_flashcard.dart`: when the front face is under 200 dp tall, the whole face (difficulty, title, description, tags) scrolls as one instead of pinning the title; `leetcode_session_page.dart` uses 12 dp instead of 24 dp of padding when the screen is under 480 dp tall (Cram's page wasn't changed). With BUG-678's change the card keeps the full height in landscape. Tests: "BUG-684 …", "BUG-678: a short session area …". On the phone (debug build of `1fb4c06e` + this pass, qa-130, font 1.0 unless said), landscape: the title is whole and the description shows; a swipe on the card brings up the tags (`fix684-land-study.png`, `fix684-land-scrolled.png`). **Fixed and verified.**
 
 ### BUG-685 [M13] Track a problem: Save with no name gives no visible feedback from the bottom of the form
 - Severity: Minor
@@ -6905,6 +6972,7 @@ Entry format:
 - Actual: nothing visible happens: "A problem name is required" is set under the name field, off-screen at the top; the form doesn't scroll there and the keyboard doesn't open (`m13-063`; the error is only seen after scrolling up, `m13-064`).
 - Expected: the form scrolls to the name field and focuses it.
 - Notes: Desktop's form is short enough for the error to be in view. Not fixed (audit rule).
+- Notes (fixed 2026-12-06, uncommitted): `leetcode_track_modal.dart` `_flagMissingTitle`: Save (and the fetch by typed title) with no name scrolls the form to the name field and focuses it, opening the keyboard even when it already had focus. Tests: "BUG-685 …". On the phone (debug build of `1fb4c06e` + this pass, qa-130, font 1.0 unless said): scrolled to the bottom, Save: the form scrolled up to "A problem name is required" with the keyboard open (`fix685-save-empty.png`). **Fixed and verified.**
 
 ### BUG-686 [M13] Track form Code row: the Strip button covers the language pills
 - Severity: Cosmetic
@@ -6913,3 +6981,12 @@ Entry format:
 - Actual: the Strip button sits over the pill row: "C++" is cut to "C+" and "javascript" is hidden under it (`m13-063`).
 - Expected: the pills scroll or wrap clear of the button.
 - Notes: Not fixed (audit rule).
+- Notes (fixed 2026-12-06, uncommitted): `leetcode_code_field.dart` `LeetCodeCodeInput`: narrower than 480 dp the language pills are their labels' width and wrap, with Strip after them; wide layouts keep the scrolling 84 dp pills. Tests: "BUG-686 …". On the phone (debug build of `1fb4c06e` + this pass, qa-130, font 1.0 unless said): python … typescript on one row, go / rust / C# / Strip on the next, nothing covered (`fix686-code-row.png`). **Fixed and verified.**
+
+### BUG-687 [GAIA] A Gaia summon over a window with a huge list freezes that app (Everything)
+- Severity: Major
+- Found: 2026-12-05, by Juno: Everything 1.4.1.1032 with an empty search (about 1.4M results), exclude list changed and applied, then a Gaia screenshot; Everything stopped responding (AppHangB1), one core busy, private memory 900 MB → 1.5 GB.
+- Steps: summon Gaia (any hotkey, the screenshot ones included) with the cursor over a window holding a list of a million items.
+- Actual: every summon reads the control under the cursor and crops it for `/this` (`_sendPointedControl` → `gaiaCaptureElement` → `_printWindow`), which checks the window for sensitive fields with `gaiaSettleScan` → `gaiaScanWindow`: one UI Automation request for the window's whole tree (`TreeScope_Subtree`). comctl32's list view answers it inside the app, building every item first. Repro on a portable Everything copy (`-instance gaiaqa -filelist` of a 1.4M-line EFU): one scan hung it within 2 s, its memory climbing about 10 MB/s while Voyager's stayed flat, and it stayed hung after the scanning process exited. `PrintWindow` alone (as Win+Shift+S, no UI Automation) took 30 ms with Everything responding. `os_read_screen`, `os_screenshot` and the other `gaiaScanWindow` callers have the same problem.
+- Expected: the app keeps responding; a part of the window that can't be checked isn't sent unredacted.
+- Notes (fixed 2026-12-05, uncommitted): `gaiaLongListWindows` asks each list view, tree view, list box and combo box child window for its item count (LVM_GETITEMCOUNT and the like: free in the app, `SMTO_ABORTIFHUNG`). A window with one over 1000 items is walked a control at a time (`getFirstChild/NextSiblingElementBuildCache`) instead of in one request: that list isn't walked, its bounds are blacked out in a shot, a read shows `List (too many items to read)` and says it's cut short; any other control with over 1000 children is blacked out the same way, and a walk past 5000 controls makes the window unreadable, so a shot is refused. Other windows keep the single request (a walk is about 7× slower: 6.2 s against 0.9 s for a 15k-node page). The selection read's whole-window search for the focus (`_selectedText`, window not in front) is skipped for such a window. On the Everything copy: a scan in 58 ms, a settled scan in 333 ms, `os_screenshot` with the list blacked out, Everything responding throughout. A 15k-node Chrome page still takes the single request, with its password field found. Test: `test/tool/gaia_long_list_live_test.dart` (manual; a WinForms window with a million-item virtual list; times out without the fix). Not covered: a custom-drawn list with its own UI Automation provider and no list-view window; not run against Juno's own Everything.

@@ -402,6 +402,72 @@ void main() {
       expect((await repository.getMemoryTopic('project-p1'))!.projectId, 'p1');
     });
 
+    test("a deleted project with nothing in its topic takes it along; one "
+        'with a subtopic or a new topic offered under it keeps it; a restore '
+        'brings an empty one back', () async {
+      await repository.upsertProject(_project('p3', 'New project'));
+      await repository.upsertProject(_project('p4', 'New project'));
+      await repository.upsertProject(_project('p5', 'Garden'));
+      await memories.syncProjectTopics();
+      await repository.upsertMemoryTopic(
+        _topic('beds', 'Beds', parentId: 'project-p4'),
+      );
+      await repository.upsertMemory(
+        (await repository.getMemory(
+          'g',
+        ))!.copyWith(suggestedTopic: (name: 'Roses', parentId: 'project-p5')),
+      );
+      for (final id in ['p3', 'p4', 'p5']) {
+        await gaiaDeleteProject(repository, id, withChats: true);
+      }
+      await memories.syncProjectTopics();
+      expect(
+        (await repository.getMemoryTopic('project-p3'))!.isDeleted,
+        isTrue,
+      );
+      for (final id in ['project-p4', 'project-p5']) {
+        final topic = (await repository.getMemoryTopic(id))!;
+        expect(topic.isDeleted, isFalse);
+        expect(topic.projectId, isNull);
+      }
+      // No second "New project" is left to suggest merging with.
+      expect((await memories.list()).merges, isEmpty);
+
+      // One an older build let go empty goes at the next upkeep, unless it
+      // was renamed since.
+      await repository.upsertProject(_project('p6', 'Old'));
+      await repository.upsertProject(_project('p7', 'Old too'));
+      await memories.syncProjectTopics();
+      for (final id in ['p6', 'p7']) {
+        final project = (await repository.getProject(id))!;
+        await repository.upsertProject(project.copyWith(deletedAt: _at));
+        final topic = (await repository.getMemoryTopic('project-$id'))!;
+        await repository.upsertMemoryTopic(
+          topic.copyWith(
+            clearProjectId: true,
+            name: id == 'p7' ? 'Kept on purpose' : null,
+          ),
+        );
+      }
+      await memories.syncProjectTopics();
+      expect(
+        (await repository.getMemoryTopic('project-p6'))!.isDeleted,
+        isTrue,
+      );
+      expect(
+        (await repository.getMemoryTopic('project-p7'))!.isDeleted,
+        isFalse,
+      );
+
+      await repository.upsertProject(
+        (await repository.getProject('p3'))!.copyWith(clearDeletedAt: true),
+      );
+      await memories.syncProjectTopics();
+      final back = (await repository.getMemoryTopic('project-p3'))!;
+      expect(back.isDeleted, isFalse);
+      expect(back.projectId, 'p3');
+    });
+
     test("a project deleted elsewhere has its topic let go here", () async {
       await memories.syncProjectTopics();
       await repository.upsertProject(

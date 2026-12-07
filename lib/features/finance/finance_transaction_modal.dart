@@ -56,6 +56,30 @@ class FinanceTransactionDraft {
   final String? note;
   final DateTime? occurredAt;
   final List<String> tags;
+
+  Map<String, dynamic> toJson() => {
+    'type': type.name,
+    'amountCents': amountCents,
+    'origin': origin,
+    'note': note,
+    'occurredAt': occurredAt?.toIso8601String(),
+    'tags': tags,
+  };
+
+  factory FinanceTransactionDraft.fromJson(Map<String, dynamic> json) {
+    final occurredAt = json['occurredAt'];
+    return FinanceTransactionDraft(
+      type: TransactionType.values.firstWhere(
+        (t) => t.name == json['type'],
+        orElse: () => TransactionType.expense,
+      ),
+      amountCents: json['amountCents'] as int?,
+      origin: json['origin'] as String?,
+      note: json['note'] as String?,
+      occurredAt: occurredAt is String ? DateTime.tryParse(occurredAt) : null,
+      tags: [...?(json['tags'] as List?)?.whereType<String>()],
+    );
+  }
 }
 
 /// Opens the animated "log a transaction" modal. When [existing] is provided

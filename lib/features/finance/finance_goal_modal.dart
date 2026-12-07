@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/theme/palette_color.dart';
 import 'package:voyager/core/utils/ids.dart';
@@ -36,10 +37,11 @@ Future<void> showGoalModal(
   final container = ProviderScope.containerOf(context, listen: false);
   await showVoyagerModal<void>(
     context: context,
-    enableDrag: false,
-    builder: (ctx) => ProviderScope(
-      parent: container,
-      child: _GoalModal(container: container, existing: existing),
+    builder: (ctx) => withVoyagerModalHandle(
+      ProviderScope(
+        parent: container,
+        child: _GoalModal(container: container, existing: existing),
+      ),
     ),
   );
 }
@@ -284,7 +286,10 @@ class _GoalModalState extends ConsumerState<_GoalModal> {
               // nothing focused, so typing went nowhere (BUG-117).
               VoyagerTextField(
                 controller: _nameController,
-                autofocus: true,
+                // Not for an edit on a phone, where the keyboard it raises
+                // covers the sheet's lower half and Save (BUG-654, as
+                // BUG-605).
+                autofocus: widget.existing == null || !isAndroid,
                 accentColor: accent,
                 decoration: const InputDecoration(
                   labelText: 'Goal',

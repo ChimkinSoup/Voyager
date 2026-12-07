@@ -43,41 +43,55 @@ class LeetCodePage extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
               child: Row(
                 children: [
-                  SegmentedButton<_LeetCodeViewMode>(
-                    showSelectedIcon: false,
-                    style: SegmentedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.compact,
+                  // Shrinks rather than pushing the cheat-sheet button off
+                  // the row at a large font (BUG-683).
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: SegmentedButton<_LeetCodeViewMode>(
+                          showSelectedIcon: false,
+                          style: SegmentedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          segments: [
+                            ButtonSegment(
+                              value: _LeetCodeViewMode.dashboard,
+                              icon: compact
+                                  ? null
+                                  : const Icon(
+                                      PhosphorIconsRegular.gridFour,
+                                      size: 15,
+                                    ),
+                              label: const Text('Dashboard'),
+                            ),
+                            ButtonSegment(
+                              value: _LeetCodeViewMode.reviewDeck,
+                              icon: compact
+                                  ? null
+                                  : const Icon(
+                                      PhosphorIconsRegular.cards,
+                                      size: 15,
+                                    ),
+                              label: const Text('Review Deck'),
+                            ),
+                          ],
+                          selected: {mode},
+                          onSelectionChanged: (set) {
+                            if (set.isNotEmpty) {
+                              ref
+                                      .read(_leetCodeViewModeProvider.notifier)
+                                      .state =
+                                  set.first;
+                            }
+                          },
+                        ),
+                      ),
                     ),
-                    segments: [
-                      ButtonSegment(
-                        value: _LeetCodeViewMode.dashboard,
-                        icon: compact
-                            ? null
-                            : const Icon(
-                                PhosphorIconsRegular.gridFour,
-                                size: 15,
-                              ),
-                        label: const Text('Dashboard'),
-                      ),
-                      ButtonSegment(
-                        value: _LeetCodeViewMode.reviewDeck,
-                        icon: compact
-                            ? null
-                            : const Icon(PhosphorIconsRegular.cards, size: 15),
-                        label: const Text('Review Deck'),
-                      ),
-                    ],
-                    selected: {mode},
-                    onSelectionChanged: (set) {
-                      if (set.isNotEmpty) {
-                        ref.read(_leetCodeViewModeProvider.notifier).state =
-                            set.first;
-                      }
-                    },
                   ),
-                  const Spacer(),
                   // Right-aligned opposite the segmented control, and nowhere
                   // near the Track FAB in the bottom-right corner.
                   if (compact)

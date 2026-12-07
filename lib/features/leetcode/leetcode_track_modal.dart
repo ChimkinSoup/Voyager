@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/sound/app_sounds.dart';
+import 'package:voyager/core/motion/motion.dart';
 import 'package:voyager/core/constants/leetcode_constants.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/sync/pending_flush_registry.dart';
 import 'package:voyager/core/tags/tag_suggestions.dart';
 import 'package:voyager/core/theme/app_fonts.dart';
@@ -16,6 +18,7 @@ import 'package:voyager/core/widgets/ctrl_enter_to_submit_scope.dart';
 import 'package:voyager/core/widgets/glass_button.dart';
 import 'package:voyager/core/widgets/glass_surface.dart';
 import 'package:voyager/core/widgets/selector_pill.dart';
+import 'package:voyager/core/widgets/top_chrome_inset.dart';
 import 'package:voyager/core/widgets/voyager_scroll_view.dart';
 import 'package:voyager/core/widgets/voyager_text_field.dart';
 import 'package:voyager/core/widgets/voyager_toast.dart';
@@ -47,6 +50,9 @@ enum LeetCodeTrackDraftOutcome {
   /// The lookup couldn't answer, so the draft was opened in its place.
   resumedAfterFetchFailure,
 }
+
+/// The share of the screen's height the sheet takes.
+const _kSheetHeightFactor = 0.94;
 
 /// Opens the "track a problem" modal. When [prefill] is given, the form
 /// starts populated with that API result (e.g. the user's most recently
@@ -124,6 +130,10 @@ class _TrackModalState extends ConsumerState<_TrackModal> {
 
   late TextEditingController _titleController;
   final _titleFocusNode = FocusNode();
+
+  /// The form under the pinned close, scrolled back to its top when Save
+  /// finds no name.
+  final _formKey = GlobalKey();
   String? _titleError;
   late TextEditingController _questionFrontendIdController;
   late TextEditingController _tagsController;
@@ -178,6 +188,10 @@ class _TrackModalState extends ConsumerState<_TrackModal> {
   Timer? _draftTimer;
   VoyagerToast? _dismissDraftToast;
 
+  /// [topChromeInset] as it was before this sheet raised it, or null when it
+  /// didn't. See [_holdToastsBelowControls].
+  double? _previousToastInset;
+
   bool get _isCreate => widget.existing == null;
 
   @override
@@ -198,6 +212,12 @@ class _TrackModalState extends ConsumerState<_TrackModal> {
       if (draft != null) _lastWritten = draft;
     }
 
+    if (isAndroid) {
+      // Before the draft toast below, which is laid out against it.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _holdToastsBelowControls();
+      });
+    }
     if (_isCreate) {
       _draftStore = ref.read(leetCodeTrackDraftStoreProvider);
       _lifecycleFlushCallback = _flushDraft;
@@ -289,8 +309,30 @@ class _TrackModalState extends ConsumerState<_TrackModal> {
     _questionId = draft.questionId;
   }
 
+  /// On a phone the sheet reaches nearly to the status bar, and a toast
+  /// ("Picked up your draft") lay over its Cheat sheet and Close buttons for
+  /// its whole dwell (BUG-675). While the sheet is up, toasts start below
+  /// those buttons instead.
+  void _holdToastsBelowControls() {
+    final media = MediaQuery.of(context);
+    final sheetTop = media.size.height * (1 - _kSheetHeightFactor);
+    // The buttons sit 4 below the sheet's top; a toast starts 8 below the
+    // status bar.
+    final inset =
+        sheetTop + 4 + kMinInteractiveDimension - (media.padding.top + 8);
+    if (inset <= topChromeInset.value) return;
+    _previousToastInset = topChromeInset.value;
+    topChromeInset.value = inset;
+  }
+
   @override
   void dispose() {
+    final previousToastInset = _previousToastInset;
+    if (previousToastInset != null) {
+      // Deferred: a standing toast listens to it, and the tree is locked
+      // mid teardown.
+      scheduleMicrotask(() => topChromeInset.value = previousToastInset);
+    }
     _draftTimer?.cancel();
     if (_isCreate) {
       PendingFlushRegistry.instance.unregister(_lifecycleFlushCallback);
@@ -743,8 +785,7 @@ class _TrackModalState extends ConsumerState<_TrackModal> {
   Future<LeetCodeApiQuestion?> _fetchByTypedTitle() async {
     final title = _titleController.text.trim();
     if (title.isEmpty) {
-      setState(() => _titleError = 'A problem name is required');
-      _titleFocusNode.requestFocus();
+      _flagMissingTitle();
       return null;
     }
 
@@ -886,14 +927,30 @@ class _TrackModalState extends ConsumerState<_TrackModal> {
     if (discard && mounted) Navigator.of(context).pop();
   }
 
+  /// Says the name is missing where the user can see it. On a phone Save is
+  /// at the foot of a long form with the name field scrolled off the top,
+  /// and the field usually still has the focus with the keyboard put away,
+  /// so focusing it again did nothing (BUG-685).
+  void _flagMissingTitle() {
+    setState(() => _titleError = 'A problem name is required');
+    final form = _formKey.currentContext;
+    if (form != null) {
+      Scrollable.ensureVisible(form, duration: VoyagerMotion.crossfade);
+    }
+    if (_titleFocusNode.hasFocus) {
+      SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+    } else {
+      _titleFocusNode.requestFocus();
+    }
+  }
+
   Future<void> _save() async {
     if (_saving) return;
     final title = _titleController.text.trim();
     // Save stays enabled so pressing it can say *why* nothing happened —
     // a greyed-out button on its own left the missing field unnamed.
     if (title.isEmpty) {
-      setState(() => _titleError = 'A problem name is required');
-      _titleFocusNode.requestFocus();
+      _flagMissingTitle();
       return;
     }
     setState(() => _saving = true);
@@ -985,7 +1042,7 @@ class _TrackModalState extends ConsumerState<_TrackModal> {
     final screenHeight = MediaQuery.sizeOf(context).height;
 
     final sheet = SizedBox(
-      height: screenHeight * 0.94,
+      height: screenHeight * _kSheetHeightFactor,
       child: Padding(
         padding: EdgeInsets.only(bottom: viewInsets),
         // No reserved header strip — form scrolls to the sheet edge. Close
@@ -996,6 +1053,7 @@ class _TrackModalState extends ConsumerState<_TrackModal> {
             Positioned.fill(
               child: VoyagerScrollView(
                 child: Padding(
+                  key: _formKey,
                   // Top inset clears the overlaid close on first paint; once
                   // the user scrolls, content runs under it to the top edge.
                   padding: const EdgeInsets.fromLTRB(20, 40, 20, 24),
@@ -1223,12 +1281,25 @@ class _TrackModalState extends ConsumerState<_TrackModal> {
             ),
             // Pinned beside the close for the same reason: the form scrolls
             // to the sheet edge, and a handle inside it would scroll away.
+            // A strip across the sheet's top, so a drag there reaches the
+            // sheet: on the handle alone it went to the form under it, which
+            // scrolled instead (BUG-676).
             if (_isCreate && voyagerSheetDrags(VoyagerSheetKind.editor))
-              const Positioned(
-                top: 10,
+              Positioned(
+                top: 0,
                 left: 0,
                 right: 0,
-                child: VoyagerSheetHandle(),
+                height: 40,
+                child: Listener(
+                  behavior: HitTestBehavior.opaque,
+                  child: const Padding(
+                    padding: EdgeInsets.only(top: 10),
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: VoyagerSheetHandle(),
+                    ),
+                  ),
+                ),
               ),
             Positioned(
               top: 4,

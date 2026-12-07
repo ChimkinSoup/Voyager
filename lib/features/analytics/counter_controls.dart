@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/layout/touch_target.dart';
 
 /// Changes a counter by ±1 on a day — `(trackerId, day, delta)` — or null
 /// while this device's id is still unresolved.
@@ -57,7 +58,9 @@ class CounterStepper extends StatelessWidget {
       icon: Icon(icon, size: iconSize),
       tooltip: tooltip,
       color: color,
-      visualDensity: VisualDensity.compact,
+      // A fingertip's target, however small the glyph (BUG-635). Not compact
+      // density, which takes 8 dp back off it.
+      constraints: kMinTouchTarget,
       onPressed: onStep == null ? null : () => onStep(delta),
     );
     return Row(

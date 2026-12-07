@@ -19,6 +19,14 @@ import 'package:voyager/features/leetcode/leetcode_scratch_session.dart';
 /// card and it goes underneath instead.
 const double _kStackedPadHeight = 300;
 
+/// How much of the stacked pad shows under the card before any scrolling:
+/// the gap, the pad's header and its first few lines, so a phone shows that
+/// the pad is there (BUG-678).
+const double _kStackedPadPeek = 120;
+
+/// The card doesn't give up height for the peek below this.
+const double _kMinPeekedCardHeight = 200;
+
 /// Everything a Study or Cram session needs to carry a scratch code pad:
 /// the session controller, the split layout, and the fullscreen editor.
 ///
@@ -234,16 +242,19 @@ mixin LeetCodeScratchHost<T extends ConsumerStatefulWidget>
 
         if (constraints.maxWidth < kLeetCodeScratchStackBreakpoint) {
           // Too narrow for two columns: stack them and let the user scroll to
-          // whichever they are working in.
+          // whichever they are working in. The card stops short of the bottom
+          // so the top of the pad is in view, unless that would leave the card
+          // too short to read (a phone in landscape).
+          final peeked = constraints.maxHeight - _kStackedPadPeek;
+          final cardHeight = math.min(
+            peeked >= _kMinPeekedCardHeight ? peeked : constraints.maxHeight,
+            720.0,
+          );
           return VoyagerScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SizedBox(
-                  key: cardKey,
-                  height: math.min(constraints.maxHeight, 720),
-                  child: card,
-                ),
+                SizedBox(key: cardKey, height: cardHeight, child: card),
                 const SizedBox(height: 12),
                 SizedBox(height: _kStackedPadHeight, child: pad),
               ],

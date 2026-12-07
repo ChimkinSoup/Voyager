@@ -197,15 +197,21 @@ void _layoutCluster(List<_OverlapItem> cluster, int columnLimit) {
     item.clusterColumns = maxColumns.clamp(1, columnLimit);
   }
   if (maxColumns <= columnLimit) return;
-  // On the longest block of the last column, where the "+N" at its foot is
-  // furthest from a title.
-  cluster
-      .where((item) => item.column == columnLimit - 1)
-      .reduce((a, b) => b.minutes > a.minutes ? b : a)
-      .overflow = [
+  // Each on a block of the last column it overlaps, so its "+N" is beside
+  // it: the longest, where the "+N" at its foot is furthest from a title.
+  // There is always one: a later column is only opened while every earlier
+  // one is still running.
+  final last = [
     for (final item in cluster)
-      if (item.column >= columnLimit) item.entry,
+      if (item.column == columnLimit - 1) item,
   ];
+  for (final item in cluster) {
+    if (item.column < columnLimit) continue;
+    final host = last
+        .where((block) => _itemsOverlap(block, item))
+        .reduce((a, b) => b.minutes > a.minutes ? b : a);
+    host.overflow = [...host.overflow, item.entry];
+  }
 }
 
 /// Assigns side-by-side columns for overlapping timed events and tasks, as

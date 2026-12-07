@@ -126,6 +126,10 @@ typedef GaiaAccountCheck = ({
 /// the backend didn't say.
 typedef GaiaRetry = ({GaiaRetrying retry, DateTime? due});
 
+/// A running subagent: the place in its reply of the activity part its
+/// `Agent` call is in, and what it's doing.
+typedef _SubagentRun = ({int part, GaiaSubagentStatus status});
+
 /// The companion's state: chats read from and written to the main instance,
 /// runs on each tier's agent, the window mode, Abort, and the drain before
 /// an update (GAIA_HLD.md §3, §7, §14, §15.7).
@@ -867,6 +871,9 @@ class GaiaController extends ChangeNotifier {
         images: [...draftImages],
         files: [...draftFiles],
       );
+    } else if (currentChatId == null) {
+      // An empty new chat keeps no project to come back to.
+      newChatProject = null;
     }
     final next = _drafts.remove(_keyOf(chatId));
     draftImages
@@ -1017,6 +1024,20 @@ class GaiaController extends ChangeNotifier {
   GaiaDraft _keptDraft(String key, DateTime at) {
     final held = _draftAt(key);
     final selection = held.text.selection;
+    final images = [
+      for (final image in held.images)
+        if (image.mediaId case final mediaId?)
+          GaiaDraftImageRecord(
+            mediaId: mediaId,
+            label: image.label,
+            edits: image.edits.isEmpty ? null : image.edits.toJson(),
+          ),
+      ...?_arriving[key],
+      ...?_unfetched[key],
+    ]..sort((a, b) => a.label.compareTo(b.label));
+    // An empty new chat's project isn't kept, as leaving it forgets it.
+    final empty =
+        held.text.text.isEmpty && images.isEmpty && held.files.isEmpty;
     return GaiaDraft(
       id: key,
       text: held.text.text,
@@ -1025,19 +1046,9 @@ class GaiaController extends ChangeNotifier {
       caret: selection.isValid && held.text.text.isNotEmpty
           ? selection.extentOffset
           : -1,
-      images: [
-        for (final image in held.images)
-          if (image.mediaId case final mediaId?)
-            GaiaDraftImageRecord(
-              mediaId: mediaId,
-              label: image.label,
-              edits: image.edits.isEmpty ? null : image.edits.toJson(),
-            ),
-        ...?_arriving[key],
-        ...?_unfetched[key],
-      ]..sort((a, b) => a.label.compareTo(b.label)),
+      images: images,
       files: [...held.files],
-      projectId: key == GaiaDraft.newChatId ? newChatProject : null,
+      projectId: key == GaiaDraft.newChatId && !empty ? newChatProject : null,
       temporary: key == GaiaDraft.newChatId && newChatTemporary,
       tier: _pickAt(key),
       createdAt: at,
@@ -1672,6 +1683,57 @@ class GaiaController extends ChangeNotifier {
 
   bool compacting(String messageId) => _compacting.containsKey(messageId);
 
+  /// Subagents running in a reply, by message id, then by their `Agent`
+  /// call's id: the place in the reply of the activity part that call is
+  /// in, and what the subagent is doing. Shown on that part's chip until
+  /// the call's result comes. Not saved.
+  final _subagents = <String, Map<String, _SubagentRun>>{};
+
+  /// The subagents running from calls in [messageId]'s part [part].
+  List<GaiaSubagentStatus> subagentsIn(String messageId, int part) => [
+    for (final run in _subagents[messageId]?.values ?? const <_SubagentRun>[])
+      if (run.part == part) run.status,
+  ];
+
+  /// Applies [event] to [messageId]'s running subagents: a step of one, a
+  /// call's description, or results that end them. True when they changed.
+  bool _subagentEvent(String messageId, GaiaAgentEvent event) {
+    final runs = _subagents[messageId];
+    if (runs == null) return false;
+    switch (event) {
+      case GaiaSubagentStep(:final parent, :final tool, :final detail):
+        final run = runs[parent];
+        if (run == null) return false;
+        runs[parent] = (
+          part: run.part,
+          status: (task: run.status.task, tool: tool, detail: detail),
+        );
+        return true;
+      case GaiaToolDetails(:final details):
+        var changed = false;
+        for (final MapEntry(key: id, value: task) in details.entries) {
+          final run = runs[id];
+          if (run == null) continue;
+          runs[id] = (
+            part: run.part,
+            status: (
+              task: task,
+              tool: run.status.tool,
+              detail: run.status.detail,
+            ),
+          );
+          changed = true;
+        }
+        return changed;
+      case GaiaToolFailures(:final finished):
+        final before = runs.length;
+        runs.removeWhere((id, _) => finished.contains(id));
+        return runs.length != before;
+      default:
+        return false;
+    }
+  }
+
   /// For a reply whose compaction just ended, the index of the part that
   /// took its place, for its arrival to play as it first shows
   /// ([GaiaCompactArrival]). Kept a moment, not saved.
@@ -1992,6 +2054,7 @@ class GaiaController extends ChangeNotifier {
     final placements = await utility.placeMany(
       memories,
       gaiaTopicLinesFromJson(await _pipe.request('memoryTopics')),
+      pending: await _pendingTopics(),
     );
     return placements == null
         ? null
@@ -2000,6 +2063,22 @@ class GaiaController extends ChangeNotifier {
               key: gaiaPlacementToJson(value),
           };
   }
+
+  /// The new topics offered and not made yet, Sort these' own with them,
+  /// for the utility model to offer again (GAIA_MEMORY_TOPICS_HLD.md §5).
+  Future<List<GaiaSuggestedTopic>> _pendingTopics() async => [
+    for (final offer
+        in await _pipe.request('pendingTopics', {
+                  'also': [
+                    for (final placement in memorySorted.values)
+                      if (placement.suggested case final offer?)
+                        gaiaSuggestedTopicToJson(offer),
+                  ],
+                })
+                as List? ??
+            const [])
+      ?gaiaSuggestedTopicFromJson(offer),
+  ];
 
   /// Memory [memoryId], saying [text], filed by the utility model
   /// (GAIA_MEMORY_TOPICS_HLD.md §5): `/remember`, `memory_propose` with no
@@ -2018,6 +2097,7 @@ class GaiaController extends ChangeNotifier {
       final placement = await utility.place(
         text,
         gaiaTopicLinesFromJson(await _pipe.request('memoryTopics')),
+        pending: await _pendingTopics(),
       );
       if (placement == null) return null;
       return await _placed(memoryId, placement, proposal: proposal);
@@ -2099,6 +2179,7 @@ class GaiaController extends ChangeNotifier {
         topics: place
             ? gaiaTopicLinesFromJson(await _pipe.request('memoryTopics'))
             : null,
+        pending: place ? await _pendingTopics() : const [],
       );
     } on GaiaPipeException catch (error) {
       debugPrint('[gaia] memory save check: $error');
@@ -4091,13 +4172,16 @@ class GaiaController extends ChangeNotifier {
   void noteRefusal(String title, String body) =>
       _note(title, body, error: true);
 
-  /// [memories] and [topics] put back as they were, for the review's undo.
+  /// [memories] and [topics] put back as they were, for the review's undo;
+  /// with [trashed], only those ids come out of the trash.
   Future<void> revertMemories({
     List<GaiaMemory> memories = const [],
     List<GaiaMemoryTopic> topics = const [],
+    Set<String>? trashed,
   }) => writeMemories('revertMemories', {
     'memories': [for (final memory in memories) gaiaMemoryToJson(memory)],
     'topics': [for (final topic in topics) gaiaMemoryTopicToJson(topic)],
+    if (trashed != null) 'trashed': [...trashed],
   });
 
   /// The Memories tab's Suggest topics: [memory] filed by the utility model
@@ -4295,6 +4379,7 @@ class GaiaController extends ChangeNotifier {
         await _pipe.request('revertMemories', {
           'memories': [for (final memory in memories) gaiaMemoryToJson(memory)],
           'topics': [for (final topic in topics) gaiaMemoryTopicToJson(topic)],
+          'trashed': decided['trashed'],
         });
       }
       await writeMemories('restoreSuggestion', {
@@ -4424,6 +4509,8 @@ class GaiaController extends ChangeNotifier {
             unsorted.sublist(from, min(from + kGaiaSortBatch, unsorted.length)),
             topics,
             usage: 'memory sweep sort',
+            // Asked each batch: the last batch's offers are standing now.
+            pending: await _pendingTopics(),
           );
           if (placements == null) {
             failed++;
@@ -5132,7 +5219,13 @@ class GaiaController extends ChangeNotifier {
     } on GaiaPipeException catch (error) {
       return _note("Couldn't fork the chat", error.message, error: true);
     }
-    chats = [fork, ...chats]..sort(gaiaChatListed);
+    // A refresh while the main instance was still answering may have
+    // listed it already.
+    chats = [
+      fork,
+      for (final c in chats)
+        if (c.id != forkId) c,
+    ]..sort(gaiaChatListed);
     _messages[forkId] = copies;
     try {
       await _toolResults?.copy(at.chatId, forkId, gaiaKeptCallIds(copies));
@@ -5320,14 +5413,16 @@ class GaiaController extends ChangeNotifier {
     chats = [
       fork,
       for (final c in chats)
-        c.id == chatId
-            ? c.copyWith(
-                agentSessions: const {},
-                fork: record,
-                clearFork: record == null,
-                rewinds: [...c.rewinds, rewind],
-              )
-            : c,
+        // Listed already by a refresh while the rewind was saved.
+        if (c.id != forkId)
+          c.id == chatId
+              ? c.copyWith(
+                  agentSessions: const {},
+                  fork: record,
+                  clearFork: record == null,
+                  rewinds: [...c.rewinds, rewind],
+                )
+              : c,
     ]..sort(gaiaChatListed);
     _messages[chatId] = [
       for (final message in list)
@@ -6191,7 +6286,7 @@ class GaiaController extends ChangeNotifier {
   ({GaiaRoutine routine, String? chatId, String? runId})? routineLaunch;
 
   /// Runs this device's routine runs, one at a time (§8).
-  late final routineRunner = GaiaRoutineRunner(
+  late final GaiaRoutineRunner routineRunner = GaiaRoutineRunner(
     save: (run) async {
       routineRuns = [
         for (final kept in routineRuns)
@@ -6199,6 +6294,16 @@ class GaiaController extends ChangeNotifier {
         run,
       ];
       notifyListeners();
+      // The debug menu's made-up run is never written. Its Pause or End
+      // lets go of its made-up handoff, which no item turn waits on.
+      if (routinePreview) {
+        if (run.state != GaiaRunState.running &&
+            routineRunner.handoff != null) {
+          routineRunner.handoff = null;
+          _routineChanged();
+        }
+        return;
+      }
       try {
         await _pipe.request('putRun', {'run': run.toJson()});
       } on GaiaPipeException catch (error) {
@@ -6304,6 +6409,8 @@ class GaiaController extends ChangeNotifier {
     GaiaRoutineRun run,
     GaiaRunItem item,
   ) async {
+    // The debug menu's made-up run is shown, never acted on.
+    if (routinePreview) return 'Not in the preview.';
     // A run is written only by the device that ran it.
     if (run.deviceId != _deviceId) return 'That run was on another device.';
     final next = await routineRunner.submittedByYou(run, item);
@@ -6327,6 +6434,8 @@ class GaiaController extends ChangeNotifier {
   /// window, a floater being typed in, a crop or pick-up), nor over another
   /// routine's launch card.
   Future<void> _runFinished(GaiaRoutine routine, GaiaRoutineRun run) async {
+    // The debug menu's made-up run has no summary to write.
+    if (routinePreview) return;
     final launch = routineLaunch;
     final shown = _window.shown;
     if (!(shown != null && shown != GaiaMode.panel && _window.foreground) &&
@@ -6388,6 +6497,8 @@ class GaiaController extends ChangeNotifier {
   /// the questions its items met that the answer bank doesn't answer yet,
   /// then appends the answers to `answers.md`. Why it can't, when it can't.
   Future<String?> answerRoutineQuestions(GaiaRoutineRun run) async {
+    // The debug menu's made-up run is shown, never acted on.
+    if (routinePreview) return 'Not in the preview.';
     final routine = routines.firstWhereOrNull((r) => r.id == run.routineId);
     if (routine == null) return 'Its routine is gone.';
     final asked = gaiaRunQuestions(run);
@@ -6494,6 +6605,11 @@ class GaiaController extends ChangeNotifier {
     int? tokenCap,
     bool toBank = false,
   }) async {
+    // The debug menu's made-up run goes on as shown, with no item to run.
+    if (routinePreview) {
+      previewRoutine(state: GaiaRunState.running);
+      return;
+    }
     // A second click while the first still writes the bank would add its
     // note twice.
     if (_resuming) return;
@@ -6546,6 +6662,8 @@ class GaiaController extends ChangeNotifier {
     String note, {
     required bool toBank,
   }) async {
+    // The debug menu's made-up run is shown, never acted on.
+    if (routinePreview) return 'Not in the preview.';
     final routine = routines.firstWhereOrNull((r) => r.id == run.routineId);
     if (routine == null) return 'Its routine is gone.';
     // Refused before the bank is written, or each try adds the note again.
@@ -6641,6 +6759,8 @@ class GaiaController extends ChangeNotifier {
     GaiaRunItem item, {
     String? note,
   }) async {
+    // The debug menu's made-up run is shown, never acted on.
+    if (routinePreview) return 'Not in the preview.';
     // Its tab is on the device that ran it.
     if (run.deviceId != _deviceId) return 'That run was on another device.';
     final routine = routines.firstWhereOrNull((r) => r.id == run.routineId);
@@ -6711,6 +6831,8 @@ class GaiaController extends ChangeNotifier {
   /// An item's chat, opened in the Gaia window, where an attended
   /// `ask_user` waits for its answer (§9.1).
   Future<void> openRoutineItemChat(String chatId) async {
+    // The debug menu's made-up items have no chats, but for its question's.
+    if (routinePreview && chatId != routineRunner.itemChat) return;
     await selectChat(chatId);
     await _show(GaiaMode.window);
   }
@@ -6730,6 +6852,19 @@ class GaiaController extends ChangeNotifier {
   /// one's title and address. Reading one that isn't in front selects it,
   /// and the tab that was is selected again after.
   Future<List<({String title, String url})>> browserTabs() async {
+    // The debug menu's launch card lists made-up tabs, leaving Chrome alone.
+    if (routinePreview) {
+      return const [
+        (
+          title: 'Platform Engineer - Orbit',
+          url: 'https://boards.greenhouse.io/orbit/jobs/4417',
+        ),
+        (
+          title: 'Software Engineer, Tools - Quill',
+          url: 'https://jobs.lever.co/quill/9f2c',
+        ),
+      ];
+    }
     final listed = await _pipe.request('browserTabs') as List? ?? const [];
     return [
       for (final tab in listed)
@@ -6852,6 +6987,296 @@ class GaiaController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Debug menu: a made-up routine run on the routine's card, side panel,
+  /// lit edge and Resume hotkey, as a real run shows them, with nothing run.
+  /// Held in memory only: never saved or synced. Its Pause, Resume and End
+  /// change only what's shown; a note, Retry, "I submitted it" and Answer
+  /// these are refused. Not while a real run is on this device.
+  bool routinePreview = false;
+
+  static const _previewRunId = 'routine-preview-run';
+  static const _previewItemChat = 'routine-preview-item';
+
+  /// Scripts the next turn of a chat plays, by chat id, whether or not
+  /// scripted replies are on: the preview's question.
+  final _previewScripts = <String, GaiaDebugScript>{};
+
+  /// Whether a real run on this device keeps the preview off.
+  bool get routinePreviewBlocked =>
+      !routinePreview && routineRunner.run != null;
+
+  /// The preview's launch card in the chat in view, or its run as [state]
+  /// with its card, waiting on the user for [waiting] when given.
+  void previewRoutine({GaiaRunState? state, String? waiting}) {
+    if (routinePreviewBlocked) return;
+    routinePreview = true;
+    final run = state == null
+        ? null
+        : _previewRun(_previewRunId, state, chatId: currentChatId);
+    final live = state == GaiaRunState.running || state == GaiaRunState.paused;
+    routineRunner
+      ..routine = _previewRoutine
+      ..gate = null
+      ..itemChat = null
+      ..run = live ? run : null
+      ..handoff = live && waiting != null
+          ? (chatId: _previewItemChat, reason: waiting)
+          : null;
+    routineRuns = [
+      for (final kept in routineRuns)
+        if (kept.id != _previewRunId) kept,
+      if (run != null && !live) run,
+    ];
+    routineLaunch = (
+      routine: _previewRoutine,
+      chatId: currentChatId,
+      runId: run?.id,
+    );
+    _routineChanged();
+  }
+
+  /// Ends the preview: its card, panel, lit edge and hotkey go.
+  void endRoutinePreview() {
+    if (!routinePreview) return;
+    routinePreview = false;
+    routineRunner
+      ..run = null
+      ..routine = null
+      ..handoff = null
+      ..gate = null
+      ..itemChat = null;
+    routineRuns = [
+      for (final kept in routineRuns)
+        if (kept.id != _previewRunId) kept,
+    ];
+    if (routineLaunch?.routine.id == _previewRoutine.id) routineLaunch = null;
+    unawaited(closeRoutinePanel());
+    _routineChanged();
+  }
+
+  /// The preview's run waiting on an item's `ask_user` (§9.1): a new
+  /// temporary chat stands in for the item's, where a scripted turn asks the
+  /// question, then gives one fixed reply whatever the answer. Answer in
+  /// chat opens it; the run goes back to running once the turn ends.
+  Future<void> previewRoutineQuestion() async {
+    if (routinePreviewBlocked) return;
+    previewRoutine(state: GaiaRunState.running);
+    const question = 'Which start date should I give?';
+    final now = utcNow();
+    final chat = GaiaChat(
+      id: _uuid.v4(),
+      title: 'Routine preview: Kestrel Systems',
+      createdAt: now,
+      updatedAt: now,
+      lastMessageAt: now,
+      temporaryAt: now,
+      tier: GaiaTier.standard,
+    );
+    await _pipe.request('putChat', {'chat': chat.toJson()});
+    chats = [chat, ...chats]..sort(gaiaChatListed);
+    final gate = GaiaRoutineGate(
+      routine: _previewRoutine,
+      mode: GaiaRunMode.attended,
+      itemUrl: 'https://jobs.ashbyhq.com/kestrel/5be0',
+      uploadPaths: const [],
+      isDuplicate: (_) => false,
+      focused: () async => null,
+      stopTurn: (_) {},
+    )..asking = question;
+    routineRunner
+      ..gate = gate
+      ..itemChat = chat.id;
+    _routineChanged();
+    _previewScripts[chat.id] = const GaiaDebugScript('A routine question', [
+      GaiaDebugQuestion({
+        'question': question,
+        'options': [
+          {'label': 'As soon as possible', 'description': ''},
+          {'label': 'In two weeks', 'description': 'After notice at work'},
+        ],
+      }),
+      GaiaDebugText(
+        "Thanks, I've put that in and I'm carrying on with the form.",
+      ),
+    ]);
+    unawaited(
+      send(
+        'Apply to Kestrel Systems — Full Stack Engineer: '
+        'https://jobs.ashbyhq.com/kestrel/5be0',
+        remote: (chatId: chat.id, tier: GaiaTier.standard, projectId: null),
+      ).whenComplete(() {
+        _previewScripts.remove(chat.id);
+        // Not if the preview moved on meanwhile.
+        if (!routinePreview || !identical(routineRunner.gate, gate)) return;
+        routineRunner
+          ..gate = null
+          ..itemChat = null;
+        _routineChanged();
+      }),
+    );
+  }
+
+  /// The summary a done run posts (§12), for the preview's run, in a new
+  /// temporary chat, shown. Like [previewRoutineQuestion]'s, the chat is a
+  /// real one, and stays behind.
+  Future<void> postRoutinePreviewSummary() async {
+    final now = utcNow();
+    final chat = GaiaChat(
+      id: _uuid.v4(),
+      title: 'Routine preview',
+      createdAt: now,
+      updatedAt: now,
+      lastMessageAt: now,
+      temporaryAt: now,
+    );
+    await _pipe.request('putChat', {'chat': chat.toJson()});
+    chats = [chat, ...chats]..sort(gaiaChatListed);
+    await selectChat(chat.id);
+    // Its own id: the message's id is the run's.
+    final run = _previewRun(_uuid.v4(), GaiaRunState.done, chatId: chat.id);
+    await _putRunMessage(
+      run,
+      summary: {
+        'routine': _previewRoutine.toJson(),
+        'questions': gaiaRunQuestions(run),
+        'narrative':
+            'Two applications went in, both for backend roles that matched '
+            'your materials closely. Brightpath stopped at a portfolio link '
+            "the materials don't have, and Halcyon was skipped for asking "
+            'eight years of SRE work.',
+      },
+    );
+  }
+
+  static final _previewRoutine = GaiaRoutine(
+    id: 'routine-preview',
+    createdAt: DateTime.utc(2026),
+    updatedAt: DateTime.utc(2026),
+    name: 'Job applications',
+    instructions: '',
+    projectId: '',
+  );
+
+  /// The preview's nine items, as a run in [state] has them: one of each
+  /// way an item ends, one running while the run is live, and three
+  /// waiting until it's done.
+  GaiaRoutineRun _previewRun(String id, GaiaRunState state, {String? chatId}) {
+    Map<String, Object?> job(String company, String role, [String? asked]) => {
+      'company': company,
+      'role': role,
+      'new_questions': [?asked],
+    };
+    final now = utcNow();
+    final finished = state == GaiaRunState.done;
+    final current = switch (state) {
+      GaiaRunState.running => (GaiaRunItemStatus.running, null),
+      GaiaRunState.paused => (GaiaRunItemStatus.needsYou, 'stopped by you'),
+      GaiaRunState.ended => (GaiaRunItemStatus.needsYou, 'ended by you'),
+      GaiaRunState.done => (GaiaRunItemStatus.submitted, 'submitted'),
+    };
+    return GaiaRoutineRun(
+      id: id,
+      createdAt: now,
+      updatedAt: now,
+      routineId: _previewRoutine.id,
+      deviceId: _deviceId,
+      chatId: chatId,
+      mode: GaiaRunMode.attended,
+      state: state,
+      startedAt: now.subtract(const Duration(minutes: 47)),
+      endedAt: state == GaiaRunState.done || state == GaiaRunState.ended
+          ? now
+          : null,
+      stopReason: switch (state) {
+        GaiaRunState.paused => 'stopped by you',
+        GaiaRunState.ended => 'ended by you',
+        _ => null,
+      },
+      usage: const GaiaRunUsage(
+        input: 286000,
+        output: 41000,
+        cacheWrite: 85000,
+        cacheRead: 1900000,
+        planStart: {
+          'claude': {'5-hour': 0.12, 'weekly': 0.31},
+        },
+        planEnd: {
+          'claude': {'5-hour': 0.58, 'weekly': 0.37},
+        },
+      ),
+      items: [
+        GaiaRunItem(
+          url: 'https://boards.greenhouse.io/northwind/jobs/101',
+          status: GaiaRunItemStatus.submitted,
+          reason: 'submitted',
+          outcome: job(
+            'Northwind',
+            'Software Engineer',
+            'Are you willing to relocate to Austin?',
+          ),
+        ),
+        GaiaRunItem(
+          url: 'https://jobs.lever.co/lumen/7a1d',
+          status: GaiaRunItemStatus.ready,
+          reason: 'filled in, waiting for you to submit',
+          outcome: job('Lumen Labs', 'Backend Engineer'),
+        ),
+        GaiaRunItem(
+          url: 'https://brightpath.wd5.myworkdayjobs.com/careers/job/221',
+          status: GaiaRunItemStatus.needsYou,
+          reason: "asks for a portfolio link the materials don't have",
+          outcome: job(
+            'Brightpath',
+            'Platform Engineer',
+            'A link to a portfolio or personal site?',
+          ),
+        ),
+        GaiaRunItem(
+          url: 'https://boards.greenhouse.io/halcyon/jobs/88',
+          status: GaiaRunItemStatus.skipped,
+          reason: 'skip rule: 8+ years of SRE work',
+          posting: job('Halcyon', 'Senior SRE'),
+        ),
+        GaiaRunItem(
+          url: 'https://apply.workable.com/tidewater/j/3C9E',
+          status: GaiaRunItemStatus.failed,
+          reason: "the page didn't load",
+        ),
+        GaiaRunItem(
+          url: 'https://jobs.ashbyhq.com/kestrel/5be0',
+          status: current.$1,
+          reason: current.$2,
+          chatId: _previewItemChat,
+          posting: job('Kestrel Systems', 'Full Stack Engineer'),
+        ),
+        GaiaRunItem(
+          url: 'https://boards.greenhouse.io/orbit/jobs/4417',
+          status: finished
+              ? GaiaRunItemStatus.submitted
+              : GaiaRunItemStatus.waiting,
+          reason: finished ? 'submitted' : null,
+          outcome: finished ? job('Orbit', 'Platform Engineer') : null,
+        ),
+        GaiaRunItem(
+          url: 'https://jobs.lever.co/quill/9f2c',
+          status: finished
+              ? GaiaRunItemStatus.skipped
+              : GaiaRunItemStatus.waiting,
+          reason: finished ? 'skip rule: on-site in Toronto' : null,
+          posting: finished ? job('Quill', 'Software Engineer, Tools') : null,
+        ),
+        GaiaRunItem(
+          url: 'https://apply.workable.com/fernway/j/8B1C',
+          status: finished
+              ? GaiaRunItemStatus.ready
+              : GaiaRunItemStatus.waiting,
+          reason: finished ? 'filled in, waiting for you to submit' : null,
+          outcome: finished ? job('Fernway', 'Developer Experience') : null,
+        ),
+      ],
+    );
+  }
+
   /// Starts the launch card's run over [urls] (§7.1); why it can't, when it
   /// can't.
   Future<String?> startRoutine(
@@ -6862,6 +7287,11 @@ class GaiaController extends ChangeNotifier {
     final launch = routineLaunch;
     if (launch == null) return null;
     if (urls.isEmpty) return 'Paste at least one link.';
+    // The debug menu's launch card starts its made-up run.
+    if (routinePreview) {
+      previewRoutine(state: GaiaRunState.running);
+      return null;
+    }
     if (routineRunner.run != null) {
       return 'Another run is running or paused on this device. Resume or '
           'end it first.';
@@ -7794,7 +8224,13 @@ class GaiaController extends ChangeNotifier {
         error: true,
       );
     }
-    chats = [fork, ...chats]..sort(gaiaChatListed);
+    // A refresh while the main instance was still answering may have
+    // listed it already.
+    chats = [
+      fork,
+      for (final c in chats)
+        if (c.id != forkId) c,
+    ]..sort(gaiaChatListed);
     _messages[forkId] = messages;
     try {
       await _toolResults?.copy(source.id, forkId, gaiaKeptCallIds(messages));
@@ -9028,7 +9464,7 @@ class GaiaController extends ChangeNotifier {
       lastTier = tier;
       unawaited(_request('setLastTier', {'tier': tier.name}));
     }
-    final script = debug.scriptFor(prompt);
+    final script = _previewScripts.remove(chatId) ?? debug.scriptFor(prompt);
     final runner = agent == null ? null : _runners[agent.adapter];
     // Fixed for the run: a switch while it goes applies to the next message.
     final account = agent == null ? null : currentAccount(agent.adapter);
@@ -9334,6 +9770,7 @@ class GaiaController extends ChangeNotifier {
         _compacting[reply.id] = reply.parts.length;
         notifyListeners();
       }
+      if (_subagentEvent(reply.id, event)) notifyListeners();
       if (!builder.apply(event)) return;
       if (_compacting.remove(reply.id) case final at?) {
         _compactEnded(reply.id, at);
@@ -9344,7 +9781,21 @@ class GaiaController extends ChangeNotifier {
         reply.copyWith(parts: _keepChecks(reply, withRecall(builder.parts))),
         textOnly: event is GaiaTextDelta,
       );
+      if (event case GaiaToolUse(
+        name: 'Agent' || 'Task',
+        :final id?,
+        :final detail,
+      )) {
+        final part = reply.parts.lastIndexWhere((p) => p is GaiaActivityPart);
+        (_subagents[reply.id] ??= {})[id] = (
+          part: part,
+          status: (task: detail, tool: null, detail: null),
+        );
+        notifyListeners();
+      }
       if (event is GaiaBlocksAbandoned) {
+        // Its calls were taken back before any ran.
+        _subagents.remove(reply.id);
         _cutOff.add(reply.id);
         notifyListeners();
       } else if (_cutOff.remove(reply.id)) {
@@ -9930,6 +10381,7 @@ class GaiaController extends ChangeNotifier {
       if (_compacting.remove(reply.id) case final at?) {
         _compactEnded(reply.id, at);
       }
+      _subagents.remove(reply.id);
       _cutOff.remove(reply.id);
       _liveContext.remove(chatId);
       _reportRuns();
@@ -10327,11 +10779,13 @@ class GaiaController extends ChangeNotifier {
     if (turns.every((message) => message.origin != null)) return;
     final transcript = gaiaTranscriptText(turns);
     final Map<Object?, Object?> context;
+    final List<GaiaSuggestedTopic> pending;
     try {
       // The memories nearest these turns, so none is offered again, and the
       // topics to file what it finds in (GAIA_MEMORY_TOPICS_HLD.md §5).
       context =
           (await _pipe.request('curatorContext', {'text': transcript}))! as Map;
+      pending = await _pendingTopics();
     } on GaiaPipeException catch (error) {
       debugPrint('[gaia] curator: $error');
       return;
@@ -10341,6 +10795,7 @@ class GaiaController extends ChangeNotifier {
       context['kept'] as String? ?? '',
       gaiaTopicLinesFromJson(context['topics']),
       [...?(context['ids'] as List?)?.cast<String>()],
+      pending,
     );
     // Sent again meanwhile: its next idle reads these turns too.
     if (found == null || _running.contains(chatId)) return;

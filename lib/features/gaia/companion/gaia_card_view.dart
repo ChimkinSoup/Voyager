@@ -25,6 +25,7 @@ class GaiaCardView extends StatelessWidget {
     this.fields,
     this.sendKey,
     this.onPick,
+    this.onAnswer,
     this.onAllow,
     this.onReject,
     this.onEdit,
@@ -54,6 +55,10 @@ class GaiaCardView extends StatelessWidget {
   /// null.
   final Map<String, Object?>? fields;
   final void Function(int index)? onPick;
+
+  /// Answers a question with its picks: those its digits made, on a
+  /// single-select one, whose click [onPick] answers it already.
+  final VoidCallback? onAnswer;
   final VoidCallback? onAllow;
   final VoidCallback? onReject;
   final void Function(String key, Object? value)? onEdit;
@@ -182,8 +187,9 @@ class GaiaCardView extends StatelessWidget {
                         ? [
                             if (card.options.isNotEmpty)
                               card.multiSelect
-                                  ? 'Pick any'
-                                  : 'Pick 1–${card.options.length}',
+                                  ? 'Pick any, then Enter'
+                                  : 'Click to answer, or 1–${card.options.length} '
+                                        'then Enter',
                             'or type an answer',
                             if (sendKey != null) '$sendKey sends',
                             if (!waiting) 'it goes as your next message',
@@ -204,6 +210,16 @@ class GaiaCardView extends StatelessWidget {
                     size: 28,
                     color: theme.colorScheme.error,
                   ),
+                if (question &&
+                    card.options.isNotEmpty &&
+                    onAnswer != null) ...[
+                  const SizedBox(width: 8),
+                  GaiaButton(
+                    label: 'Answer',
+                    onPressed: picks.isEmpty ? null : onAnswer,
+                    size: 28,
+                  ),
+                ],
                 if (!question && onAllow != null) ...[
                   const SizedBox(width: 8),
                   GaiaButton(label: 'Allow', onPressed: onAllow, size: 28),

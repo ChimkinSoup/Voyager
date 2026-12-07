@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/theme/palette_color.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/utils/journal_tags.dart';
 import 'package:voyager/core/widgets/chart_hover_bubble.dart';
 import 'package:voyager/core/widgets/context_menu.dart';
@@ -188,29 +190,35 @@ class _AnalyticsCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
-              if (titleWidget case final titleWidget?)
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: titleWidget,
-                  ),
-                )
-              else ...[
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
+          // As tall as a phone's 48 dp header buttons (BUG-656) whether or
+          // not the card has one, so switching the breakdown between charts
+          // doesn't move the pie.
+          ConstrainedBox(
+            constraints: BoxConstraints(minHeight: isAndroid ? 48 : 0),
+            child: Row(
+              children: [
+                Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
+                if (titleWidget case final titleWidget?)
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: titleWidget,
+                    ),
+                  )
+                else ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
+                ],
+                if (trailing != null) trailing!,
               ],
-              if (trailing != null) trailing!,
-            ],
+            ),
           ),
           const SizedBox(height: 12),
           child,
@@ -312,26 +320,47 @@ class _CashFlowCard extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          // Wraps rather than overflows: a year of ordinary amounts ran the Net
+          // figure off a phone's card and over the Out total (BUG-647).
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 16,
+            runSpacing: 4,
             children: [
-              _LegendDot(color: kIncomeGreen, label: 'In'),
-              const SizedBox(width: 6),
-              Text(
-                formatCents(totalIncome),
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 16,
+                runSpacing: 4,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _LegendDot(color: kIncomeGreen, label: 'In'),
+                      const SizedBox(width: 6),
+                      Text(
+                        formatCents(totalIncome),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _LegendDot(color: accent, label: 'Out'),
+                      const SizedBox(width: 6),
+                      Text(
+                        formatCents(totalExpense),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-              const SizedBox(width: 16),
-              _LegendDot(color: accent, label: 'Out'),
-              const SizedBox(width: 6),
-              Text(
-                formatCents(totalExpense),
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const Spacer(),
               Text(
                 'Net ${formatCents(totalIncome - totalExpense, signed: true)}',
                 style: theme.textTheme.labelMedium?.copyWith(
@@ -355,11 +384,16 @@ class _CashFlowCard extends ConsumerWidget {
                       ),
                     ),
                   )
-                : _CashFlowChart(
-                    series: series,
-                    granularity: granularity,
-                    maxY: maxY,
-                    accent: accent,
+                // Axis labels capped, as on Analytics (BUG-639): at 2.0 they were cut
+                // by the axes' fixed room (BUG-655).
+                : MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: 1.3,
+                    child: _CashFlowChart(
+                      series: series,
+                      granularity: granularity,
+                      maxY: maxY,
+                      accent: accent,
+                    ),
                   ),
           ),
         ],
@@ -839,41 +873,41 @@ class _BreakdownCard extends ConsumerWidget {
       trailing: GlassButton(
         icon: const Icon(PhosphorIconsRegular.folderSimple, size: 16),
         dense: true,
+        // A fingertip's 48 on a phone (BUG-656).
+        width: isAndroid ? 48 : null,
+        height: isAndroid ? 48 : null,
         tooltip: 'Manage categories',
         onPressed: () => _showCategoryManager(context, ref),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // A SizedBox first, as in the income chart, so switching charts
+          // keeps the pie's state and morphs it.
           SizedBox(
-            height: _monthRowHeight,
-            child: Row(
-              children: [
-                Text(
+            child: Builder(
+              builder: (context) {
+                final month = Text(
                   DateFormat.yMMMM().format(now),
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
-                ),
-                // In the month row rather than a line of its own: a line
-                // between here and the pie pushed the pie down on every
-                // focus and pulled it back up on every clear.
-                if (focused)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: _BreakdownFilterText(
-                          label: _focusLabel(focus),
-                          onClear: () => _clearFocus(ref),
+                );
+                final filter = focused
+                    ? Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: _BreakdownFilterText(
+                              label: _focusLabel(focus),
+                              onClear: () => _clearFocus(ref),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                  )
-                else
-                  const Spacer(),
-                SegmentedButton<FinanceBreakdownMode>(
+                      )
+                    : null;
+                final selector = SegmentedButton<FinanceBreakdownMode>(
                   showSelectedIcon: false,
                   style: SegmentedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -907,8 +941,47 @@ class _BreakdownCard extends ConsumerWidget {
                         .read(financeUiPrefsProvider.notifier)
                         .setBreakdownMode(set.first);
                   },
-                ),
-              ],
+                );
+                // On a phone the selector alone takes nearly the whole width,
+                // which left the filter none, so nothing showed the chart was
+                // filtered or how to clear it (BUG-644). There the selector has
+                // a line of its own, and the month and the filter share the
+                // next one, kept whether or not a filter is on so the pie
+                // doesn't jump. Judged by the phone shell rather than a
+                // LayoutBuilder: on desktop this card is measured by an
+                // IntrinsicHeight, which a LayoutBuilder can't answer.
+                if (context.isCompactWidth) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        height: _monthRowHeight,
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: selector,
+                        ),
+                      ),
+                      SizedBox(
+                        height: 24,
+                        child: Row(children: [month, ?filter]),
+                      ),
+                    ],
+                  );
+                }
+                return SizedBox(
+                  height: _monthRowHeight,
+                  child: Row(
+                    children: [
+                      month,
+                      // In the month row rather than a line of its own: a line
+                      // between here and the pie pushed the pie down on every
+                      // focus and pulled it back up on every clear.
+                      filter ?? const Spacer(),
+                      selector,
+                    ],
+                  ),
+                );
+              },
             ),
           ),
           const SizedBox(height: 12),
@@ -1142,10 +1215,11 @@ class _BreakdownCard extends ConsumerWidget {
   Future<void> _showCategoryManager(BuildContext context, WidgetRef ref) async {
     await showVoyagerModal<void>(
       context: context,
-      enableDrag: false,
-      builder: (ctx) => ProviderScope(
-        parent: ProviderScope.containerOf(context),
-        child: const _CategoryManager(),
+      builder: (ctx) => withVoyagerModalHandle(
+        ProviderScope(
+          parent: ProviderScope.containerOf(context),
+          child: const _CategoryManager(),
+        ),
       ),
     );
   }
@@ -1207,8 +1281,10 @@ class _BreakdownLegendRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final row = Padding(
+    final row = Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      // Rows 23 dp apart were too tight to tap apart on a phone (BUG-656).
+      constraints: BoxConstraints(minHeight: isAndroid ? 48 : 0),
       child: Row(
         children: [
           Container(
@@ -1654,6 +1730,9 @@ class _NetWorthCard extends ConsumerWidget {
       trailing: GlassButton(
         icon: const Icon(PhosphorIconsRegular.plus, size: 16),
         dense: true,
+        // A fingertip's 48 on a phone (BUG-656).
+        width: isAndroid ? 48 : null,
+        height: isAndroid ? 48 : null,
         tooltip: 'Add asset',
         onPressed: () => showAssetModal(context, ref),
       ),
@@ -1692,10 +1771,15 @@ class _NetWorthCard extends ConsumerWidget {
                       ),
                     ),
                   )
-                : _NetWorthChart(
-                    series: series,
-                    color: accent,
-                    negativeColor: theme.colorScheme.error,
+                // Axis labels capped, as on Analytics (BUG-639): at 2.0 they were cut
+                // by the axes' fixed room (BUG-655).
+                : MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: 1.3,
+                    child: _NetWorthChart(
+                      series: series,
+                      color: accent,
+                      negativeColor: theme.colorScheme.error,
+                    ),
                   ),
           ),
           if (assets.isNotEmpty) ...[

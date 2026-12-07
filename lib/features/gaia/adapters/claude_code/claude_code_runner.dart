@@ -1156,6 +1156,12 @@ class _ClaudeProcess {
           // nearly every session a round-trip before its first one (checked
           // on 2.1.330: -p honours it).
           'ENABLE_TOOL_SEARCH': 'false',
+          // Subagents and shell commands run in the turn, not in the
+          // background: on 2.1.337 an Agent call returned at once and its
+          // answer came in a turn the CLI started itself, which Gaia never
+          // shows. With this its steps stream inside the call and the answer
+          // is the turn's (subagent.jsonl; gaia_cli_contract_test.dart).
+          'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS': '1',
         },
         includeParentEnvironment: false,
       ),

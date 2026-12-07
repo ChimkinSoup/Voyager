@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/layout/touch_target.dart';
 import 'package:voyager/core/theme/palette_color.dart';
@@ -28,10 +29,11 @@ Future<void> showContributionRoomModal(
   final container = ProviderScope.containerOf(context, listen: false);
   await showVoyagerModal<void>(
     context: context,
-    enableDrag: false,
-    builder: (ctx) => ProviderScope(
-      parent: container,
-      child: _ContributionRoomModal(container: container, asset: asset),
+    builder: (ctx) => withVoyagerModalHandle(
+      ProviderScope(
+        parent: container,
+        child: _ContributionRoomModal(container: container, asset: asset),
+      ),
     ),
   );
 }
@@ -365,7 +367,10 @@ class _ContributionRoomModalState
                 // Focused when editing too, so the keys work (BUG-117).
                 VoyagerTextField(
                   controller: _nameController,
-                  autofocus: true,
+                  // Not for an edit on a phone, where the keyboard it raises
+                  // covers the sheet's lower half and Save (BUG-654, as
+                  // BUG-605).
+                  autofocus: !_editing || !isAndroid,
                   accentColor: accent,
                   decoration: const InputDecoration(
                     labelText: 'Room name',
@@ -422,6 +427,8 @@ class _ContributionRoomModalState
                       helperText:
                           'What your tax account shows today, carry-forward '
                           'included',
+                      // Cut at "carry-…" on a phone (BUG-659).
+                      helperMaxLines: 3,
                       errorText: _remainingError,
                     ),
                     onSubmitted: (_) => _save(),

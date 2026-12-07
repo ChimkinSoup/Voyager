@@ -316,6 +316,10 @@ Every new memory gets topics when it's saved:
   shown on the memory's card and inbox row as a chip ("+ New topic: Assignments under CS246").
   Accepting it creates the topic. Until then, the memory sits in its best existing topic, or in
   Unsorted.
+- **One offer, one topic (§34).** Every placement call lists the new topics already offered and
+  not made yet, so memories filed in separate calls get the same name. Accepting files into a
+  topic of that name under the same parent if there is one, and the chip says "Move into X"
+  once there is.
 - **Merge suggestions:** two topics with near-identical names, or most memories in common, show
   as "Merge X into Y?" in the inbox. This comes in a later phase (§10).
 - **Duplicate checks** stay as they are (`gaiaMemoryKey`), but with no project walls: a memory
@@ -2759,3 +2763,41 @@ prompts. In `gaiaqa`, with 332 memories and many about CS246, the one wanted was
 call `memory_search` before writing a command, message or form got Haiku to search on 14 of 20
 replays of these chats, with recall giving nothing. As a sentence in the existing paragraph it did
 nothing (0 of 6). Left out by Juno to keep the system prompt short; worth adding if misses recur.
+
+## 34. One offer, one topic (2026-12-06)
+
+Asked for by Juno after several Unsorted memories were each offered a new "Dev environment" topic.
+
+**The gap:** the utility model only ever saw topics that exist. Two memories placed in separate
+calls (more than 30 Unsorted memories, the weekly sweep and the Unsorted deck, or Suggest and
+`/remember` on single memories) could come back with differently worded names for the same group,
+and accepting both made two topics. Accepting two offers of the same name already filed both in one
+topic (`_filed` matches a topic of that name, case aside, under the same parent), but the second
+chip still said "New topic: …".
+
+**What changed:**
+- **Every placement call lists the offers still waiting** (`GaiaMemories.pendingTopics`, the pipe's
+  `pendingTopics`): the new topic on each memory not archived, the sweep's standing placements
+  (not for memories left unsorted), and Sort these' own, each once, none that's been made since.
+  Place, Sort these, the sweep's sort, the save check and the curator all get it, under the topic
+  list: "New topics already offered for other facts, not made yet. When one fits, offer it as
+  "new" with exactly this name and parent, not a reworded one", one `{"name", "parent"}` per line.
+  The model reuses one by giving it as `new`, so nothing new is stored: the name match does the
+  rest. The sweep and Sort these ask for it again for each batch of 30, so a batch sees what the
+  one before it offered.
+- **The chip says "Move into X"** once a topic of that name is under its parent
+  (`gaiaSuggestedTopicLabel`), on the memory card in a chat, the Memories tab, the review deck and
+  the Gaia page; its tooltip is "File it there".
+- A ✕ on an offer drops it from the list once no memory carries it. A weak name can still spread
+  while it's waiting; if that becomes a problem, list a name only once two memories carry it.
+
+**Checked:**
+- Tests: the prompt lists the waiting offers and a reused one parses back; `pendingTopics` lists
+  each once, leaves out archived memories and made topics; the chip turns into "Move into"; a
+  second accept makes no second topic.
+- Live in `gaiaqa` on Haiku. "My home server runs Proxmox with three VMs" went into Hobbies with
+  nothing waiting. With "Home lab" offered on "My NAS runs TrueNAS…", Suggest offered "Home lab"
+  for it instead, and Sort these offered "Home lab" for a Pi-hole memory. All three showed "New
+  topic: Home lab"; accepting the NAS one turned the other two into "Move into Home lab", and
+  accepting those filed all three in one topic, with nothing left waiting. The test memories and
+  topic were deleted afterwards.

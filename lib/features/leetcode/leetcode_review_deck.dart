@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/constants/leetcode_constants.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/motion/motion.dart';
 import 'package:voyager/core/widgets/contextual_popover.dart';
 import 'package:voyager/core/widgets/glass_button.dart';
@@ -18,12 +19,17 @@ import 'package:voyager/features/leetcode/leetcode_mini_flashcard.dart';
 import 'package:voyager/features/leetcode/leetcode_providers.dart';
 import 'package:voyager/features/leetcode/leetcode_session_page.dart';
 
-const _kDeckGrid = SliverGridDelegateWithMaxCrossAxisExtent(
-  maxCrossAxisExtent: 220,
-  mainAxisSpacing: 12,
-  crossAxisSpacing: 12,
-  childAspectRatio: 0.95,
-);
+/// The tiles grow with the font, so a large text size gets fewer, wider
+/// tiles instead of titles split mid-word (BUG-683).
+SliverGridDelegate _deckGrid(BuildContext context) =>
+    SliverGridDelegateWithMaxCrossAxisExtent(
+      // The factor at the titles' size: Android scales large sizes less, so
+      // scaling 220 itself as a font size would barely move it.
+      maxCrossAxisExtent: 220 * MediaQuery.textScalerOf(context).scale(16) / 16,
+      mainAxisSpacing: 12,
+      crossAxisSpacing: 12,
+      childAspectRatio: 0.95,
+    );
 
 /// The Review Deck: the administrative view over every tracked problem —
 /// counts, Study/Cram entry points, a search + filter control bar, and the
@@ -172,7 +178,7 @@ class _LeetCodeReviewDeckState extends ConsumerState<LeetCodeReviewDeck> {
                   )
                 : GridView.builder(
                     padding: const EdgeInsets.only(top: 8, bottom: 96),
-                    gridDelegate: _kDeckGrid,
+                    gridDelegate: _deckGrid(context),
                     itemCount: ordered.length,
                     itemBuilder: (context, index) {
                       final problem = ordered[index];
@@ -228,7 +234,7 @@ class _DeckSkeleton extends StatelessWidget {
     return IgnorePointer(
       child: GridView.builder(
         padding: const EdgeInsets.only(top: 8, bottom: 96),
-        gridDelegate: _kDeckGrid,
+        gridDelegate: _deckGrid(context),
         itemCount: 6,
         itemBuilder: (context, index) => Card(
           margin: EdgeInsets.zero,
@@ -353,44 +359,62 @@ class _ControlBarState extends ConsumerState<_ControlBar> {
       ref.read(leetCodeDeckDifficultyFilterProvider.notifier).state = next;
     }
 
-    return Row(
-      children: [
-        Expanded(
-          child: VoyagerTextField(
-            controller: _search,
-            onChanged: (v) =>
-                ref.read(leetCodeDeckSearchQueryProvider.notifier).state = v,
-            decoration: const InputDecoration(
-              hintText: 'Search problems',
-              prefixIcon: Icon(PhosphorIconsRegular.magnifyingGlass, size: 18),
-              isDense: true,
-            ),
+    final search = VoyagerTextField(
+      controller: _search,
+      onChanged: (v) =>
+          ref.read(leetCodeDeckSearchQueryProvider.notifier).state = v,
+      decoration: const InputDecoration(
+        hintText: 'Search problems',
+        prefixIcon: Icon(PhosphorIconsRegular.magnifyingGlass, size: 18),
+        isDense: true,
+      ),
+    );
+    final filters = [
+      for (final difficulty in LeetCodeDifficulty.values)
+        SelectorPill(
+          dense: true,
+          label: labelForLeetCodeDifficulty(difficulty),
+          isActive: difficulties.contains(difficulty),
+          accentColor: colorForLeetCodeDifficulty(difficulty),
+          fillWhenActive: true,
+          onTap: () => toggleDifficulty(difficulty),
+        ),
+      _TagFilterButton(problems: widget.problems, selected: tagFilter),
+      if (tagFilter.isNotEmpty)
+        Text(
+          '${tagFilter.length}',
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: theme.colorScheme.primary,
           ),
         ),
+      const _SessionDisplayButton(),
+    ];
+
+    // A phone has no room for the search beside the filters: it was squeezed
+    // to its icon, and at a large font the gear went off the row (BUG-683).
+    if (context.isCompactWidth) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          search,
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: filters,
+          ),
+        ],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: search),
         const SizedBox(width: 8),
-        for (final difficulty in LeetCodeDifficulty.values) ...[
-          SelectorPill(
-            dense: true,
-            label: labelForLeetCodeDifficulty(difficulty),
-            isActive: difficulties.contains(difficulty),
-            accentColor: colorForLeetCodeDifficulty(difficulty),
-            fillWhenActive: true,
-            onTap: () => toggleDifficulty(difficulty),
-          ),
-          const SizedBox(width: 6),
+        for (final (i, filter) in filters.indexed) ...[
+          if (i > 0) const SizedBox(width: 6),
+          filter,
         ],
-        _TagFilterButton(problems: widget.problems, selected: tagFilter),
-        if (tagFilter.isNotEmpty) ...[
-          const SizedBox(width: 6),
-          Text(
-            '${tagFilter.length}',
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: theme.colorScheme.primary,
-            ),
-          ),
-        ],
-        const SizedBox(width: 6),
-        const _SessionDisplayButton(),
       ],
     );
   }
