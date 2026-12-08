@@ -35,6 +35,7 @@ class RankingsStatsBand extends StatelessWidget {
     required this.onSelectCategory,
     required this.onManage,
     this.offerAllCategories = false,
+    this.slim = false,
   });
 
   /// Null on the All categories map, which belongs to no one category.
@@ -53,58 +54,146 @@ class RankingsStatsBand extends StatelessWidget {
   final ValueChanged<String> onSelectCategory;
   final VoidCallback onManage;
 
+  /// One low row for a short window (a phone in landscape), so the list or
+  /// map under the band keeps most of the height (BUG-698).
+  final bool slim;
+
+  /// About what the one-line band needs at the default text size with a
+  /// short category name; below it (a phone in portrait) the band takes two
+  /// lines rather than squeezing the name to nothing (BUG-688).
+  static const _oneLineMinWidth = 540.0;
+
   @override
   Widget build(BuildContext context) {
     final accent = _accentOf(category, context);
+    // Android grows large text less than linearly, so the factor is read off
+    // a real size rather than taken as the setting.
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+
+    final trigger = _CategoryTrigger(
+      category: category,
+      categories: categories,
+      offerAllCategories: offerAllCategories,
+      onSelect: onSelectCategory,
+    );
+    final heroStats = _HeroStats(stats: stats, category: category);
+    final chips = _StatusChips(
+      accent: accent,
+      inProgress: stats.inProgress,
+      queued: stats.queued,
+      activeStatuses: activeStatuses,
+      onStatusTapped: onStatusTapped,
+    );
+    final manage = IconButton(
+      tooltip: 'Manage categories and templates',
+      iconSize: 16,
+      visualDensity: VisualDensity.compact,
+      onPressed: onManage,
+      icon: const Icon(PhosphorIconsRegular.slidersHorizontal),
+    );
+
+    if (slim) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+        child: SizedBox(
+          height: 36,
+          child: Row(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(child: trigger),
+                    const SizedBox(width: 16),
+                    // The numbers and chips at the row's height rather than
+                    // their own.
+                    Flexible(
+                      flex: 2,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            heroStats,
+                            const SizedBox(width: 22),
+                            chips,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              manage,
+            ],
+          ),
+        ),
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-      child: SizedBox(
-        height: 76,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            // Only the category's name gives way when the band runs short;
-            // the numbers and the chips keep their width, and Manage keeps
-            // the corner.
-            Flexible(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: _CategoryTrigger(
-                      category: category,
-                      categories: categories,
-                      offerAllCategories: offerAllCategories,
-                      onSelect: onSelectCategory,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < _oneLineMinWidth * textScale) {
+            // The name and Manage on top, the numbers and chips under them,
+            // shrunk to fit rather than run off the edge at a large font.
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: trigger,
+                      ),
+                    ),
+                    manage,
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [heroStats, const SizedBox(width: 22), chips],
                     ),
                   ),
-                  const SizedBox(width: 22),
-                  _HeroStats(stats: stats, category: category),
-                  const SizedBox(width: 22),
-                  _StatusChips(
-                    accent: accent,
-                    inProgress: stats.inProgress,
-                    queued: stats.queued,
-                    activeStatuses: activeStatuses,
-                    onStatusTapped: onStatusTapped,
+                ),
+              ],
+            );
+          }
+          return SizedBox(
+            height: 76,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                // Only the category's name gives way when the band runs
+                // short; the numbers and the chips keep their width, and
+                // Manage keeps the corner.
+                Flexible(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(child: trigger),
+                      const SizedBox(width: 22),
+                      heroStats,
+                      const SizedBox(width: 22),
+                      chips,
+                    ],
                   ),
-                ],
-              ),
+                ),
+                Align(alignment: Alignment.topRight, child: manage),
+              ],
             ),
-            Align(
-              alignment: Alignment.topRight,
-              child: IconButton(
-                tooltip: 'Manage categories and templates',
-                iconSize: 16,
-                visualDensity: VisualDensity.compact,
-                onPressed: onManage,
-                icon: const Icon(PhosphorIconsRegular.slidersHorizontal),
-              ),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

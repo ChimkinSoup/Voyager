@@ -33,6 +33,9 @@ void main() {
     sidebar.setOpen(false);
     await tester.pump();
     await tester.pump();
+    // Past its slide, and the frame the toast reads where it ended.
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
     expect(tester.takeException(), isNull);
     expect(tester.getCenter(find.text('T')).dx, lessThan(beside - 100));
 

@@ -132,8 +132,11 @@ class _GaiaActivityChipState extends State<GaiaActivityChip> {
         ...live,
         // A framed panel in neutral colours, not the reply's prose: the
         // calls as a log, each with its kind's icon and its input as code.
-        if (_open)
-          Container(
+        // Opens down from the chip, the chat holding it in place.
+        GaiaExpand(
+          open: _open,
+          hold: true,
+          child: Container(
             margin: const EdgeInsets.only(top: 6),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
@@ -188,6 +191,7 @@ class _GaiaActivityChipState extends State<GaiaActivityChip> {
               ),
             ),
           ),
+        ),
       ],
     );
   }
@@ -255,8 +259,11 @@ class _GaiaRecallChipState extends State<GaiaRecallChip> {
             child: Semantics(button: true, expanded: _open, child: row),
           ),
         ),
-        if (_open)
-          Container(
+        // Opens down from the chip, the chat holding it in place.
+        GaiaExpand(
+          open: _open,
+          hold: true,
+          child: Container(
             margin: const EdgeInsets.only(top: 6),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
@@ -314,6 +321,7 @@ class _GaiaRecallChipState extends State<GaiaRecallChip> {
               ],
             ),
           ),
+        ),
       ],
     );
   }

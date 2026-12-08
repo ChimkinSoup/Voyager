@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:voyager/features/gaia/companion/gaia_style.dart';
 
 /// Sent as something in the chat opens or closes, so the chat keeps it where
 /// it is on screen: what opens pushes what's below it down, rather than what's
@@ -10,6 +11,80 @@ class GaiaHoldInPlace extends Notification {
   GaiaHoldInPlace(this.context);
 
   final BuildContext context;
+}
+
+/// [child] opening and closing in a chat by its height, its top first,
+/// fading as it goes; closing, it's what it was until it's gone. With
+/// [hold], what it's in keeps its place on screen all the way, as
+/// [GaiaHoldInPlace] does for a frame, so it opens downward.
+class GaiaExpand extends StatefulWidget {
+  const GaiaExpand({
+    super.key,
+    required this.open,
+    required this.child,
+    this.hold = false,
+  });
+
+  final bool open;
+  final Widget child;
+  final bool hold;
+
+  @override
+  State<GaiaExpand> createState() => _GaiaExpandState();
+}
+
+class _GaiaExpandState extends State<GaiaExpand>
+    with SingleTickerProviderStateMixin {
+  late final _open =
+      AnimationController(
+          vsync: this,
+          duration: GaiaMotion.move,
+          value: widget.open ? 1 : 0,
+        )
+        ..addListener(() {
+          if (widget.hold && mounted) {
+            GaiaHoldInPlace(context).dispatch(context);
+          }
+        })
+        ..addStatusListener((status) {
+          if (status == AnimationStatus.dismissed && mounted) setState(() {});
+        });
+  late final _size = CurvedAnimation(parent: _open, curve: GaiaMotion.curve);
+  Widget? _last;
+
+  @override
+  void didUpdateWidget(GaiaExpand oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.open == oldWidget.open) return;
+    if (widget.open) {
+      _open.forward();
+    } else {
+      _open.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _size.dispose();
+    _open.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.open) {
+      _last = widget.child;
+    } else if (_open.isDismissed) {
+      _last = null;
+    }
+    final last = _last;
+    if (last == null) return const SizedBox.shrink();
+    return SizeTransition(
+      sizeFactor: _size,
+      alignment: Alignment.topCenter,
+      child: FadeTransition(opacity: _size, child: last),
+    );
+  }
 }
 
 /// A chat's reversed list, which holds a message in place as something in it

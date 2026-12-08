@@ -153,12 +153,15 @@ String gaiaHandoffPreamble({
 /// cleared, oldest first, as many of the newest as fit in
 /// [kGaiaBtwHistoryChars], each whole; then, asked mid-reply, the message
 /// [asking] being answered and the reply [answering] so far; then
-/// [question].
+/// [question]. [inside]: the btw's session has [asking] and [answering]
+/// up to its last finished tool call (§5.1), so only the reply's text is
+/// told.
 String gaiaBtwPrompt(
   String question, {
   List<GaiaBtw> earlier = const [],
   GaiaMessage? asking,
   GaiaMessage? answering,
+  bool inside = false,
 }) {
   final kept = <String>[];
   var budget = kGaiaBtwHistoryChars;
@@ -184,7 +187,25 @@ String gaiaBtwPrompt(
       ..writeln(kept.join('\n\n'))
       ..writeln();
   }
-  if (asking != null) {
+  if (asking != null && inside) {
+    final sofar = answering == null ? '' : _said(answering);
+    buffer.writeln(
+      sofar.isEmpty
+          ? 'The conversation is in progress: your reply to the last message '
+                'above is still being written. Above, it goes as far as its '
+                'last finished tool call, and it has written no text yet.'
+          : 'The conversation is in progress: your reply to the last message '
+                'above is still being written. Above, it goes as far as its '
+                'last finished tool call. All the text it has written so far '
+                'is below, including any already above.',
+    );
+    if (sofar.isNotEmpty) {
+      buffer
+        ..writeln('Assistant (in progress):')
+        ..writeln(sofar);
+    }
+    buffer.writeln();
+  } else if (asking != null) {
     final sofar = answering == null ? '' : _said(answering);
     buffer
       ..writeln(

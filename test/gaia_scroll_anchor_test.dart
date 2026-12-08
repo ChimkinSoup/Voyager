@@ -578,11 +578,18 @@ void main() {
 
     await tester.tap(chip);
     await tester.pump();
+    // Held all the way as it opens, not just on its first frame.
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getTopLeft(chip).dy, moreOrLessEquals(before));
+    await tester.pump(const Duration(milliseconds: 300));
     expect(tester.getTopLeft(chip).dy, moreOrLessEquals(before));
     expect(scroll.offset, greaterThan(0));
 
     await tester.tap(chip);
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getTopLeft(chip).dy, moreOrLessEquals(before));
+    await tester.pump(const Duration(milliseconds: 300));
     expect(tester.getTopLeft(chip).dy, moreOrLessEquals(before));
     expect(scroll.offset, moreOrLessEquals(0));
   });
@@ -623,6 +630,9 @@ void main() {
 
     await tester.tap(chip);
     await tester.pump();
+    expect(tester.getTopLeft(chip).dy, moreOrLessEquals(before));
+    // Opened all the way, so Show all takes the click.
+    await tester.pump(const Duration(milliseconds: 300));
     expect(tester.getTopLeft(chip).dy, moreOrLessEquals(before));
 
     result.complete(

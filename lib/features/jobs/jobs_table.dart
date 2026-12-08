@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import 'package:voyager/core/layout/touch_target.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/widgets/context_menu.dart';
 import 'package:voyager/core/widgets/voyager_prose_text.dart';
 import 'package:voyager/domain/jobs/job_queries.dart';
@@ -255,6 +257,46 @@ Map<JobColumn, double> jobColumnWidths(
   }
 }
 
+/// The least each free-text column gets on a phone, at the default text
+/// size: enough for a company or a role to read (BUG-699).
+const _compactColumnMinWidth = <JobColumn, double>{
+  JobColumn.company: 110,
+  JobColumn.title: 150,
+  JobColumn.season: 90,
+  JobColumn.notes: 120,
+};
+
+/// Each shown column's width on a phone (BUG-699): Date applied and Status
+/// sized to what they show, as in [jobColumnWidths], and each free-text column
+/// at a readable width rather than a share of a screen too narrow for all
+/// seven. The table scrolls sideways when that is wider than the screen.
+Map<JobColumn, double> jobCompactColumnWidths(
+  JobColumnMeasures measures, {
+  required List<JobColumn> columns,
+  required TextScaler textScaler,
+}) {
+  // Android grows large text less than linearly, so the factor is read off a
+  // real size rather than taken as the setting.
+  final textScale = textScaler.scale(12) / 12;
+  final widths = Map.of(measures.content);
+  for (final column in columns) {
+    if (column == JobColumn.color || widths.containsKey(column)) continue;
+    widths[column] = math.max(
+      measures.floors[column]!,
+      _compactColumnMinWidth[column]! * textScale,
+    );
+  }
+  return widths;
+}
+
+/// How wide a table laid out at [widths] is, its gutters and padding included.
+double jobTableExtent(Map<JobColumn, double> widths, List<JobColumn> columns) =>
+    _rowHorizontalPadding * 2 +
+    _warningColumnWidth +
+    (columns.contains(JobColumn.color) ? _colorColumnWidth : 0) +
+    _archiveColumnWidth +
+    widths.values.fold<double>(0, (sum, width) => sum + width);
+
 class JobsTableHeader extends StatelessWidget {
   const JobsTableHeader({
     super.key,
@@ -454,9 +496,14 @@ class JobsTableRow extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Container(
-            padding: const EdgeInsets.symmetric(
+            // 48 dp tall on a phone, with the status capsule's tap area the
+            // row's full height (BUG-709).
+            constraints: isAndroid
+                ? BoxConstraints(minHeight: kMinTouchTarget.minHeight)
+                : null,
+            padding: EdgeInsets.symmetric(
               horizontal: _rowHorizontalPadding,
-              vertical: 9,
+              vertical: isAndroid ? 0 : 9,
             ),
             decoration: BoxDecoration(
               color: isSelected
@@ -535,6 +582,14 @@ class JobsTableRow extends StatelessWidget {
     );
   }
 
+  /// [child] centred in a 48 dp tall tap area on a phone, as is elsewhere.
+  static Widget _touchHeight(Widget child) => isAndroid
+      ? SizedBox(
+          height: kMinTouchTarget.minHeight,
+          child: Center(widthFactor: 1, child: child),
+        )
+      : child;
+
   Widget _cell(BuildContext context, JobColumn column) {
     final theme = Theme.of(context);
     final muted = theme.textTheme.bodySmall?.copyWith(
@@ -570,24 +625,26 @@ class JobsTableRow extends StatelessWidget {
               builder: (pillContext) => InkWell(
                 onTap: () => onStatusTap(pillContext),
                 borderRadius: BorderRadius.circular(VoyagerTheme.fieldRadius),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: statusColor.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(
-                      VoyagerTheme.fieldRadius,
+                child: _touchHeight(
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
                     ),
-                    border: Border.all(
-                      color: statusColor.withValues(alpha: 0.45),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(
+                        VoyagerTheme.fieldRadius,
+                      ),
+                      border: Border.all(
+                        color: statusColor.withValues(alpha: 0.45),
+                      ),
                     ),
-                  ),
-                  child: Text(
-                    _statusLabel(application),
-                    style: theme.textTheme.labelSmall,
-                    overflow: TextOverflow.ellipsis,
+                    child: Text(
+                      _statusLabel(application),
+                      style: theme.textTheme.labelSmall,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
               ),

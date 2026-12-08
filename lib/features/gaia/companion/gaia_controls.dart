@@ -1,9 +1,63 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
+import 'package:voyager/features/gaia/companion/gaia_debug.dart';
 import 'package:voyager/features/gaia/companion/gaia_notch.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
 import 'package:voyager/features/gaia/companion/gaia_text_field.dart';
+
+/// Opens [builder]'s dialog as [showDialog] does; with [gaiaLiftMotion] on
+/// [GaiaLiftMotion.lift], without its route's fade, so a [GaiaDialog] in it
+/// lifts in on the route itself, fading its frosting by its backdrop: a fade
+/// over the frosting would leave it nothing behind it to blur till it ended.
+Future<T?> showGaiaDialog<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool barrierDismissible = true,
+}) {
+  if (gaiaLiftMotion != GaiaLiftMotion.lift) {
+    return showDialog<T>(
+      context: context,
+      barrierDismissible: barrierDismissible,
+      builder: builder,
+    );
+  }
+  // As showDialog does: the theme where it was opened, not the navigator's.
+  final themes = InheritedTheme.capture(
+    from: context,
+    to: Navigator.of(context).context,
+  );
+  return showGeneralDialog<T>(
+    context: context,
+    barrierDismissible: barrierDismissible,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    barrierColor: Colors.black54,
+    transitionDuration: GaiaMotion.liftIn,
+    transitionBuilder: (context, animation, _, child) => child,
+    pageBuilder: (context, animation, _) => themes.wrap(
+      SafeArea(
+        child: _GaiaLifting(
+          animation: animation,
+          child: Builder(builder: builder),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The route a [GaiaDialog] lifts in on, from [showGaiaDialog].
+class _GaiaLifting extends InheritedWidget {
+  const _GaiaLifting({required this.animation, required super.child});
+
+  final Animation<double> animation;
+
+  static Animation<double>? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_GaiaLifting>()?.animation;
+
+  @override
+  bool updateShouldNotify(_GaiaLifting oldWidget) =>
+      animation != oldWidget.animation;
+}
 
 /// Gaia's dialog: the frosted shell its menus and date picker float in,
 /// centred over the chat. With a [title] or [actions], it lays them out as
@@ -79,26 +133,47 @@ class GaiaDialog extends StatelessWidget {
             ),
           )
         : content;
-    const shadow = BoxShadow(
-      color: Color(0x8C000000),
-      offset: Offset(0, 12),
-      blurRadius: 40,
-      spreadRadius: -8,
+    final lift = _GaiaLifting.maybeOf(context);
+    // Lifted (1), or rising into place from [showGaiaDialog]'s route. Always
+    // in its Opacity then, so its contents keep their state as it lands.
+    Widget shell(double lifted) => CustomPaint(
+      // The shell is see-through: its shadow skips what's under it.
+      painter: GaiaShadowAround(
+        BoxShadow(
+          color: const Color(0x8C000000).withValues(alpha: 0.55 * lifted),
+          offset: const Offset(0, 12),
+          blurRadius: 40,
+          spreadRadius: -8,
+        ),
+        radius: GaiaRadius.panel,
+      ),
+      child: GaiaGlowRing(
+        radius: GaiaRadius.panel,
+        hovered: false,
+        backdrop: lifted,
+        child: Material(
+          type: MaterialType.transparency,
+          child: lift == null ? body : Opacity(opacity: lifted, child: body),
+        ),
+      ),
     );
     return Center(
       child: Padding(
         padding: insetPadding + MediaQuery.viewInsetsOf(context),
         child: ConstrainedBox(
           constraints: BoxConstraints(minWidth: 280, maxWidth: maxWidth),
-          child: CustomPaint(
-            // The shell is see-through: its shadow skips what's under it.
-            painter: const GaiaShadowAround(shadow, radius: GaiaRadius.panel),
-            child: GaiaGlowRing(
-              radius: GaiaRadius.panel,
-              hovered: false,
-              child: Material(type: MaterialType.transparency, child: body),
-            ),
-          ),
+          child: lift == null
+              ? shell(1)
+              : AnimatedBuilder(
+                  animation: lift,
+                  builder: (context, _) {
+                    final lifted = gaiaLifted(lift);
+                    return Transform.translate(
+                      offset: Offset(0, GaiaMotion.lift * (1 - lifted)),
+                      child: shell(lifted),
+                    );
+                  },
+                ),
         ),
       ),
     );

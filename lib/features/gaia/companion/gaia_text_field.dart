@@ -15,6 +15,7 @@ import 'package:voyager/core/widgets/selection_highlight_layer.dart';
 import 'package:voyager/core/widgets/spell_check_field_support.dart';
 import 'package:voyager/core/widgets/spell_check_squiggle_layer.dart';
 import 'package:voyager/features/gaia/companion/gaia_aurora_edge.dart';
+import 'package:voyager/features/gaia/companion/gaia_composer_box.dart';
 import 'package:voyager/features/gaia/companion/gaia_notch.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
 import 'package:voyager/features/gaia/companion/gaia_vanish.dart';
@@ -382,7 +383,14 @@ class _GaiaTextFieldState extends State<GaiaTextField>
       ],
     );
     // The one clip for the text and every layer: they don't clip themselves.
-    Widget clipped = ClipRect(child: field);
+    Widget clipped = ClipRect(
+      child: _GlideOnLines(
+        glide: GaiaComposerGlide.maybeOf(context),
+        // Not as sent text sweeps away.
+        enabled: !widget.expands,
+        child: field,
+      ),
+    );
     if (widget.undoController case final undo?) {
       clipped = MergeAwareUndoScope(controller: undo, child: clipped);
     } else if (widget.lists) {
@@ -458,6 +466,51 @@ class _GaiaTextFieldState extends State<GaiaTextField>
         child: GaiaAuroraEdge(focusNode: widget.focusNode, child: row),
       ),
     );
+  }
+}
+
+/// Has the composer box's content glide with its top edge as the text's
+/// line count changes; see [GaiaComposerGlide].
+class _GlideOnLines extends SingleChildRenderObjectWidget {
+  const _GlideOnLines({
+    required this.glide,
+    required this.enabled,
+    required super.child,
+  });
+
+  /// Null outside a composer box, which eases nothing.
+  final GaiaComposerGlide? glide;
+  final bool enabled;
+
+  @override
+  _RenderGlideOnLines createRenderObject(BuildContext context) =>
+      _RenderGlideOnLines()
+        ..glide = glide
+        ..enabled = enabled;
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderGlideOnLines renderObject,
+  ) => renderObject
+    ..glide = glide
+    ..enabled = enabled;
+}
+
+class _RenderGlideOnLines extends RenderProxyBox {
+  GaiaComposerGlide? glide;
+  bool enabled = true;
+
+  /// The height as of the last layout; null while it doesn't glide.
+  double? _height;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final was = _height;
+    _height = enabled && glide != null ? size.height : null;
+    if (was == null || _height == null || was == size.height) return;
+    glide!.shift(size.height - was);
   }
 }
 

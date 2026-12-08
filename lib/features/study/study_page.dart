@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/motion/motion.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
+import 'package:voyager/core/utils/keyboard_focus_utils.dart';
 import 'package:voyager/core/utils/ids.dart';
 import 'package:voyager/core/widgets/context_menu.dart';
 import 'package:voyager/core/widgets/contextual_popover.dart';
@@ -16,6 +18,7 @@ import 'package:voyager/features/study/study_debug_generator.dart';
 import 'package:voyager/features/study/study_deck_workbench_page.dart';
 import 'package:voyager/features/study/study_name_modal.dart';
 import 'package:voyager/features/study/study_providers.dart';
+import 'package:voyager/features/shell/shell_back_interceptor.dart';
 import 'package:voyager/features/study/study_session_page.dart';
 
 /// Global Study Hub: a centered dashboard of review stats above a library
@@ -37,10 +40,41 @@ class _StudyPageState extends ConsumerState<StudyPage>
   String? _openDeckId;
   String? _openDeckName;
 
+  late final VoidCallback _removeBackInterceptor;
+
+  @override
+  void initState() {
+    super.initState();
+    _removeBackInterceptor = ShellBackInterceptors.instance.register(
+      _handleSystemBack,
+    );
+  }
+
   @override
   void dispose() {
+    _removeBackInterceptor();
     _zoom.dispose();
     super.dispose();
+  }
+
+  /// Android Back goes up one level — the deck to its folder, a folder to its
+  /// parent — before it leaves Study (BUG-712).
+  bool _handleSystemBack() {
+    if (!mounted) return false;
+    // The page stays mounted while other sections show, and under a session.
+    if (!subtreeIsVisible(context)) return false;
+    if (ModalRoute.of(context)?.isCurrent == false) return false;
+    if (_openDeckId != null && !_closing) {
+      _closeDeck();
+      return true;
+    }
+    final stack = ref.read(studyBreadcrumbStackProvider);
+    if (stack.isEmpty) return false;
+    ref.read(studyBreadcrumbStackProvider.notifier).state = stack.sublist(
+      0,
+      stack.length - 1,
+    );
+    return true;
   }
 
   /// True while the Workbench is fading back to the Hub. The Hub stays live
@@ -634,13 +668,6 @@ class _StudyLibraryGrid extends StatelessWidget {
   final VoidCallback onNewFolder;
   final VoidCallback onNewDeck;
 
-  static const _gridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
-    maxCrossAxisExtent: 220,
-    mainAxisSpacing: 16,
-    crossAxisSpacing: 16,
-    childAspectRatio: 1.15,
-  );
-
   /// The grid's viewport ends above the floating "+" (56 px, 16 px off the
   /// page's bottom edge, which is 24 px below the grid) with a 16 px gap,
   /// rather than scrolling tiles underneath it: padding inside the scroll
@@ -650,6 +677,18 @@ class _StudyLibraryGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A tile's 16 px padding either side, its 32 px icon, a gap and a
+    // two-line name at the current text size.
+    final name = TextPainter(
+      text: TextSpan(
+        text: 'Ag\nAg',
+        style: Theme.of(context).textTheme.titleSmall,
+      ),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final gridDelegate = _LibraryGridDelegate(32 + 32 + 8 + name.height);
+    name.dispose();
     if (loading && folders.isEmpty && decks.isEmpty) {
       // Placeholder tiles rather than a blank region: the library's shape is
       // known before its contents are, and showing it stops the grid from
@@ -658,7 +697,7 @@ class _StudyLibraryGrid extends StatelessWidget {
         child: Padding(
           padding: _fabClearance,
           child: GridView.builder(
-            gridDelegate: _gridDelegate,
+            gridDelegate: gridDelegate,
             itemCount: 6,
             itemBuilder: (context, index) => const _SkeletonTile(),
           ),
@@ -679,7 +718,7 @@ class _StudyLibraryGrid extends StatelessWidget {
       padding: _fabClearance,
       child: GridView.builder(
         key: storageKey,
-        gridDelegate: _gridDelegate,
+        gridDelegate: gridDelegate,
         itemCount: sortedFolders.length + sortedDecks.length,
         itemBuilder: (context, index) {
           if (index < sortedFolders.length) {
@@ -770,15 +809,17 @@ class _EmptyLibrary extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          // Side by side while they fit, else one under the other (BUG-721).
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 12,
+            runSpacing: 12,
             children: [
               GlassButton(
                 onPressed: onNewFolder,
                 icon: const Icon(PhosphorIconsRegular.folderPlus),
                 label: 'New folder',
               ),
-              const SizedBox(width: 12),
               GlassButton(
                 onPressed: onNewDeck,
                 icon: const Icon(PhosphorIconsRegular.stackPlus),
@@ -942,6 +983,36 @@ class _PressableTileState extends State<_PressableTile>
       side: color == null ? BorderSide.none : BorderSide(color: color),
     );
   }
+}
+
+/// The library's grid: tiles up to 220 px wide at a 1.15 aspect, made
+/// taller only when the text size needs more than that for the icon and a
+/// two-line name (BUG-720).
+class _LibraryGridDelegate extends SliverGridDelegate {
+  const _LibraryGridDelegate(this.minTileHeight);
+
+  final double minTileHeight;
+
+  SliverGridDelegateWithMaxCrossAxisExtent _delegate({double? height}) =>
+      SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 220,
+        mainAxisSpacing: 16,
+        crossAxisSpacing: 16,
+        childAspectRatio: 1.15,
+        mainAxisExtent: height,
+      );
+
+  @override
+  SliverGridLayout getLayout(SliverConstraints constraints) {
+    final layout =
+        _delegate().getLayout(constraints) as SliverGridRegularTileLayout;
+    if (layout.childMainAxisExtent >= minTileHeight) return layout;
+    return _delegate(height: minTileHeight).getLayout(constraints);
+  }
+
+  @override
+  bool shouldRelayout(_LibraryGridDelegate oldDelegate) =>
+      oldDelegate.minTileHeight != minTileHeight;
 }
 
 class _FolderTile extends ConsumerStatefulWidget {

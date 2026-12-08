@@ -120,7 +120,22 @@ void main() {
       focus.requestFocus();
       await settle(tester);
       expect((await brightest(tester)).$2, greaterThan(40));
-      expect(tester.binding.hasScheduledFrame, isTrue);
+      // It steps about 30 times a second, not on every frame.
+      final aurora = tester.renderObject<RenderRepaintBoundary>(
+        find
+            .descendant(
+              of: find.byType(GaiaAuroraEdge),
+              matching: find.byType(RepaintBoundary),
+            )
+            .first,
+      );
+      int paints() =>
+          aurora.debugSymmetricPaintCount + aurora.debugAsymmetricPaintCount;
+      final before = paints();
+      for (var i = 0; i < 250; i++) {
+        await tester.pump(const Duration(milliseconds: 4));
+      }
+      expect(paints() - before, inInclusiveRange(28, 32));
 
       focus.unfocus();
       await settle(tester);

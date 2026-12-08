@@ -117,6 +117,10 @@ class _PromptNameDialogState extends State<_PromptNameDialog> {
         : SizedBox(width: widget.contentWidth, child: field);
 
     final dialog = AlertDialog(
+      // A phone in landscape with the keyboard up has room for little more
+      // than the buttons: the title and field scroll, so the focused field
+      // is brought into view rather than left under the keyboard (BUG-708).
+      scrollable: true,
       title: Text(widget.title),
       content: content,
       actions: [

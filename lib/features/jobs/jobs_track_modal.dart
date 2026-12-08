@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -180,6 +181,13 @@ class _TrackModalState extends ConsumerState<_TrackModal> {
   bool _draftClosed = false;
 
   Timer? _draftTimer;
+
+  late final _titleFillWatcher = _FillWatcher(
+    (text) => unawaited(_smartPasteTyped(_PasteTarget.title, text)),
+  );
+  late final _urlFillWatcher = _FillWatcher(
+    (text) => unawaited(_smartPasteTyped(_PasteTarget.url, text)),
+  );
 
   Iterable<TextEditingController> get _draftControllers => [
     _companyController,
@@ -463,6 +471,22 @@ class _TrackModalState extends ConsumerState<_TrackModal> {
       return;
     }
 
+    if (!_splitPaste(target, raw, editable)) {
+      await editable.pasteText(SelectionChangedCause.keyboard);
+    }
+  }
+
+  /// Splits [raw] between Title and URL as a paste into [target]'s box that
+  /// replaces it (§8). False when it should paste as it is instead.
+  ///
+  /// [typed] is a paste the keyboard has already put into the box whole (see
+  /// [_smartPasteTyped]): when none of it belongs there, the box is emptied.
+  bool _splitPaste(
+    _PasteTarget target,
+    String raw,
+    EditableTextState editable, {
+    bool typed = false,
+  }) {
     final parsed = parseJobClipboard(raw);
     final mine = target == _PasteTarget.title ? parsed.title : parsed.url;
     final otherTarget = target == _PasteTarget.title
@@ -476,17 +500,53 @@ class _TrackModalState extends ConsumerState<_TrackModal> {
     // literal there rather than moving the user's text to another field. Only
     // a URL ever leaves the box it was pasted into.
     final literal = target == _PasteTarget.url && parsed.url == null;
-    if (literal || (mine == null && !movesOther)) {
-      await editable.pasteText(SelectionChangedCause.keyboard);
-      return;
-    }
+    if (literal || (mine == null && !movesOther)) return false;
 
-    if (mine != null) _writeFromClipboard(target, mine, editable: editable);
+    if (mine != null) {
+      _writeFromClipboard(target, mine, editable: editable);
+    } else if (typed) {
+      editable.userUpdateTextEditingValue(
+        TextEditingValue.empty,
+        SelectionChangedCause.keyboard,
+      );
+    }
     if (movesOther) _writeFromClipboard(otherTarget, otherValue);
     editable.hideToolbar();
     setState(() {
       if (_titleController.text.trim().isNotEmpty) _titleError = null;
     });
+    return true;
+  }
+
+  /// Smart paste for a paste that arrives as typed text. Gboard's clipboard
+  /// suggestion, the usual way to paste on a phone, is committed through the
+  /// keyboard rather than as a paste, so [_SmartPasteScope] never sees it
+  /// (BUG-705). Text that fills an empty box at once and is exactly what the
+  /// clipboard holds is taken as that paste.
+  Future<void> _smartPasteTyped(_PasteTarget target, String inserted) async {
+    String? raw;
+    try {
+      raw = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    } catch (error) {
+      debugPrint('Jobs clipboard could not be read: $error');
+      return;
+    }
+    if (!mounted || raw == null || raw.trim() != inserted.trim()) return;
+    // Typed past since, or written there by the clipboard features themselves.
+    if (_controllerFor(target).text != inserted) return;
+    final filledFromClipboard = switch (target) {
+      _PasteTarget.title => _clipboardTitle,
+      _PasteTarget.url => _clipboardUrl,
+    };
+    if (filledFromClipboard == inserted) return;
+    final focusNode = switch (target) {
+      _PasteTarget.title => _titleFocusNode,
+      _PasteTarget.url => _urlFocusNode,
+    };
+    final editable = focusNode.context
+        ?.findAncestorStateOfType<EditableTextState>();
+    if (editable == null) return;
+    _splitPaste(target, raw, editable, typed: true);
   }
 
   Future<void> _save(List<JobStage> stages) async {
@@ -647,13 +707,15 @@ class _TrackModalState extends ConsumerState<_TrackModal> {
                     // pills in between are picked, not typed, and stopping
                     // on one would break the run of keystrokes.
                     onSubmitted: (_) => _titleFocusNode.requestFocus(),
+                    // Under the field itself, so the suggestion list opens
+                    // below it rather than over it (BUG-706).
+                    errorText: _companyError,
                     onChanged: (_) {
                       if (_companyError != null) {
                         setState(() => _companyError = null);
                       }
                     },
                   ),
-                  if (_companyError case final error?) _FieldError(error),
                   const SizedBox(height: 12),
                   _SmartPasteScope(
                     onPaste: (editable) =>
@@ -662,6 +724,7 @@ class _TrackModalState extends ConsumerState<_TrackModal> {
                       label: 'Role title',
                       controller: _titleController,
                       focusNode: _titleFocusNode,
+                      inputFormatters: [_titleFillWatcher],
                       accentColor: accent,
                       dense: true,
                       contentPadding: jobsFieldContentPadding,
@@ -728,6 +791,7 @@ class _TrackModalState extends ConsumerState<_TrackModal> {
                       label: 'Application URL',
                       controller: _urlController,
                       focusNode: _urlFocusNode,
+                      inputFormatters: [_urlFillWatcher],
                       accentColor: accent,
                       dense: true,
                       contentPadding: jobsFieldContentPadding,
@@ -814,11 +878,23 @@ class _TrackModalState extends ConsumerState<_TrackModal> {
     };
   }
 
+  /// Run before a picker opens: closing one hands focus back to the field
+  /// that had it, which on a touch device brought the keyboard back up and
+  /// scrolled the form to that field (BUG-704).
+  void _dropTouchFocus() {
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.android || TargetPlatform.iOS:
+        FocusManager.instance.primaryFocus?.unfocus();
+      default:
+    }
+  }
+
   Future<void> _pickStatus(
     BuildContext pillContext,
     List<JobStage> stages,
     String current,
   ) async {
+    _dropTouchFocus();
     final picked = await showContextualPopover<String>(
       context: context,
       buttonContext: pillContext,
@@ -838,6 +914,7 @@ class _TrackModalState extends ConsumerState<_TrackModal> {
   }
 
   Future<void> _pickDate(BuildContext pillContext) async {
+    _dropTouchFocus();
     final initial = jobDayKey(_dateApplied ?? DateTime.now());
     final picked = await showContextualPopover<DateTime>(
       context: context,
@@ -878,6 +955,7 @@ class _TrackModalState extends ConsumerState<_TrackModal> {
     // makes that click land: pressing Save with the menu open saves, rather
     // than being spent on dismissing the menu first. Every pick is already
     // applied on the spot, so there is nothing left to confirm.
+    _dropTouchFocus();
     await showContextualPopover<void>(
       context: context,
       buttonContext: pillContext,
@@ -967,6 +1045,34 @@ class _DuplicateUrlHint extends StatelessWidget {
         );
       },
     );
+  }
+}
+
+/// Hands [onFill] an edit that takes an empty box to text that reads as a
+/// paste, the way a paste from the keyboard's clipboard arrives (BUG-705): a
+/// line break, a link, or more than a word or two. A swiped or autocorrected
+/// word fills an empty box at once too, and reading the clipboard for it
+/// would have Android say the app pasted from it. The edit itself goes
+/// through as it is.
+class _FillWatcher extends TextInputFormatter {
+  _FillWatcher(this.onFill);
+
+  final ValueChanged<String> onFill;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = newValue.text;
+    if (oldValue.text.isEmpty &&
+        (text.contains('\n') ||
+            text.contains('://') ||
+            text.contains('www.') ||
+            text.length > 30)) {
+      onFill(text);
+    }
+    return newValue;
   }
 }
 
@@ -1060,29 +1166,52 @@ class _DraftBanner extends StatelessWidget {
         color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Row(
-        children: [
-          Icon(
-            PhosphorIconsRegular.arrowCounterClockwise,
-            size: 14,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Picked up where you left off',
-              style: theme.textTheme.labelSmall?.copyWith(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final message = Row(
+            children: [
+              Icon(
+                PhosphorIconsRegular.arrowCounterClockwise,
+                size: 14,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
-            ),
-          ),
-          GlassButton(
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Picked up where you left off',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          );
+          final button = GlassButton(
             dense: true,
             label: 'Start over',
             tooltip: 'Throw the saved draft away and start from a blank form',
             onPressed: onDiscard,
-          ),
-        ],
+          );
+          // At a large text size beside the button the message went one word
+          // a line (BUG-707); there the button goes under it.
+          final textScale = MediaQuery.textScalerOf(context).scale(12) / 12;
+          if (constraints.maxWidth < 260 * textScale) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                message,
+                const SizedBox(height: 6),
+                Align(alignment: Alignment.centerRight, child: button),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: message),
+              button,
+            ],
+          );
+        },
       ),
     );
   }

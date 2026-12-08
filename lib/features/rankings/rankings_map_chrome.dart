@@ -8,11 +8,15 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:vector_map_tiles/vector_map_tiles.dart';
 import 'package:vector_tile_renderer/vector_tile_renderer.dart' as vtr;
 import 'package:voyager/core/theme/app_fonts.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
+import 'package:voyager/core/widgets/voyager_toast.dart';
 import 'package:voyager/features/rankings/rankings_map_style.dart';
 import 'package:voyager/features/rankings/rankings_offline_maps.dart';
 import 'package:voyager/features/rankings/rankings_providers.dart';
@@ -833,6 +837,35 @@ class _NamesPainter extends CustomPainter {
       old.origin != origin;
 }
 
+/// The last [showRankingsLocateProblem] toast, taken down when the next goes
+/// up: one with a button never joins its twin, and each tap of Locate stacked
+/// another copy (BUG-695).
+VoyagerToast? _locateProblemToast;
+
+/// Says why Locate could not find the device. Once the permission is denied
+/// for good ([deniedForever]) the system asks no more, so the toast offers
+/// the app's settings, the only place left to allow it.
+void showRankingsLocateProblem(
+  OverlayState overlay, {
+  required String message,
+  required bool deniedForever,
+}) {
+  _locateProblemToast?.dismiss();
+  _locateProblemToast = showVoyagerToastIn(
+    overlay,
+    message: message,
+    icon: PhosphorIconsRegular.warningCircle,
+    dwell: const Duration(seconds: 4),
+    actions: [
+      if (deniedForever)
+        VoyagerToastAction(
+          label: 'Open settings',
+          onPressed: () => unawaited(Geolocator.openAppSettings()),
+        ),
+    ],
+  );
+}
+
 /// The credit the tile and data providers require, always on the map.
 class RankingsMapAttribution extends StatelessWidget {
   const RankingsMapAttribution({super.key});
@@ -990,7 +1023,8 @@ class RankingsMapButton extends StatelessWidget {
           onTap: onPressed,
           borderRadius: BorderRadius.circular(8),
           child: Padding(
-            padding: const EdgeInsets.all(7),
+            // A fingertip's 48px on Android (BUG-697), 28 elsewhere.
+            padding: EdgeInsets.all(isAndroid ? 17 : 7),
             child: Icon(icon, size: 14),
           ),
         ),

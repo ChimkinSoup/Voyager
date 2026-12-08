@@ -96,6 +96,9 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
     await tester.pump(const Duration(seconds: 1));
+    // Past the menu's fade.
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
     expect(controller.currentChatId, 'c2');
     expect(find.text('Search chats'), findsNothing);
   });

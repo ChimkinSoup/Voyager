@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +8,9 @@ import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/caps_lock/caps_lock_caret_indicator.dart';
+import 'package:voyager/core/layout/touch_target.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/soft_delete/soft_delete_toast.dart';
 import 'package:voyager/core/theme/palette_color.dart';
 import 'package:voyager/core/widgets/confirm_dialog.dart';
@@ -35,6 +39,10 @@ class JobsPage extends ConsumerStatefulWidget {
 
 class _JobsPageState extends ConsumerState<JobsPage>
     with SingleTickerProviderStateMixin {
+  /// The header, the toolbar and a few rows: what the page keeps under a
+  /// keyboard, scrolling rather than squeezing below it.
+  static const _minPageHeight = 300.0;
+
   late final AnimationController _panelController;
   late final Animation<double> _panelAnimation;
   final _searchController = TextEditingController();
@@ -116,12 +124,16 @@ class _JobsPageState extends ConsumerState<JobsPage>
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      floatingActionButton: GlassButton(
-        tooltip: 'Add an application',
-        label: 'Add',
-        icon: const Icon(PhosphorIconsRegular.plus),
-        onPressed: _createApplication,
-      ),
+      // On a phone the open panel is the whole view, and the button sat over
+      // its History (BUG-703).
+      floatingActionButton: context.isCompactWidth && selectedId != null
+          ? null
+          : GlassButton(
+              tooltip: 'Add an application',
+              label: 'Add',
+              icon: const Icon(PhosphorIconsRegular.plus),
+              onPressed: _createApplication,
+            ),
       body: SafeArea(
         child: applicationsAsync.when(
           skipLoadingOnReload: true,
@@ -167,7 +179,7 @@ class _JobsPageState extends ConsumerState<JobsPage>
                     orElse: () => null,
                   );
 
-            return Column(
+            final page = Column(
               children: [
                 JobsHeader(
                   lifetimeTotal: applications.length,
@@ -242,12 +254,32 @@ class _JobsPageState extends ConsumerState<JobsPage>
                         );
                         return LayoutBuilder(
                           builder: (context, constraints) {
-                            final widths = jobColumnWidths(
-                              measures,
-                              tableWidth: constraints.maxWidth,
-                              columns: columns,
-                            );
-                            return Column(
+                            // On a phone the columns can't share the width
+                            // out readably: each keeps a readable width and
+                            // the table scrolls sideways (BUG-699).
+                            final compactWidths = context.isCompactWidth
+                                ? jobCompactColumnWidths(
+                                    measures,
+                                    columns: columns,
+                                    textScaler: MediaQuery.textScalerOf(
+                                      context,
+                                    ),
+                                  )
+                                : null;
+                            final compactExtent = compactWidths == null
+                                ? null
+                                : jobTableExtent(compactWidths, columns);
+                            final scrolls =
+                                compactExtent != null &&
+                                compactExtent > constraints.maxWidth;
+                            final widths = scrolls
+                                ? compactWidths!
+                                : jobColumnWidths(
+                                    measures,
+                                    tableWidth: constraints.maxWidth,
+                                    columns: columns,
+                                  );
+                            final table = Column(
                               children: [
                                 JobsTableHeader(
                                   columns: columns,
@@ -315,6 +347,14 @@ class _JobsPageState extends ConsumerState<JobsPage>
                                 ),
                               ],
                             );
+                            if (!scrolls) return table;
+                            return SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: SizedBox(
+                                width: compactExtent,
+                                child: table,
+                              ),
+                            );
                           },
                         );
                       },
@@ -337,6 +377,18 @@ class _JobsPageState extends ConsumerState<JobsPage>
                   ),
                 ),
               ],
+            );
+            // A landscape phone keyboard leaves the page about 100 dp, less
+            // than the header and toolbar alone: below [_minPageHeight] the
+            // page scrolls instead of overflowing. Always wrapped, so the
+            // search field isn't remounted (and closed) as the keyboard opens.
+            return LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                child: SizedBox(
+                  height: math.max(constraints.maxHeight, _minPageHeight),
+                  child: page,
+                ),
+              ),
             );
           },
         ),
@@ -607,7 +659,12 @@ class _Toolbar extends StatelessWidget {
             builder: (buttonContext) => IconButton(
               tooltip: 'Columns',
               iconSize: 16,
-              visualDensity: VisualDensity.compact,
+              visualDensity: isAndroid
+                  ? VisualDensity.standard
+                  : VisualDensity.compact,
+              // A fingertip's 48 on a phone (BUG-709); compact density takes
+              // 8 off it.
+              constraints: isAndroid ? kMinTouchTarget : null,
               onPressed: () => showContextualPopover<void>(
                 context: context,
                 buttonContext: buttonContext,
@@ -622,7 +679,10 @@ class _Toolbar extends StatelessWidget {
           IconButton(
             tooltip: 'Manage stages, categories and seasons',
             iconSize: 16,
-            visualDensity: VisualDensity.compact,
+            visualDensity: isAndroid
+                ? VisualDensity.standard
+                : VisualDensity.compact,
+            constraints: isAndroid ? kMinTouchTarget : null,
             onPressed: onManage,
             icon: const Icon(PhosphorIconsRegular.slidersHorizontal),
           ),

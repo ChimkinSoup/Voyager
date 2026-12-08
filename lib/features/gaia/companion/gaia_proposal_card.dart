@@ -6,6 +6,7 @@ import 'package:voyager/features/gaia/companion/gaia_controls.dart';
 import 'package:voyager/features/gaia/companion/gaia_date_picker.dart';
 import 'package:voyager/features/gaia/companion/gaia_orb_materials.dart';
 import 'package:voyager/features/gaia/companion/gaia_settings_panel.dart';
+import 'package:voyager/features/gaia/companion/gaia_style.dart';
 import 'package:voyager/features/gaia/tools/gaia_proposals.dart';
 
 /// A proposal card (GAIA_HLD.md §10): what a `propose_*` tool would write.
@@ -114,12 +115,23 @@ class _GaiaProposalCardState extends State<GaiaProposalCard> {
             ],
           ),
           const SizedBox(height: 6),
-          if (_editing) ...[
-            for (final key in gaiaProposalFieldKeys(_proposal.entity))
-              if (_shown(key)) _field(context, key, fields),
-          ] else
-            for (final key in gaiaProposalChanged(_proposal, fields))
-              _summary(context, key, fields),
+          // Its height eases between the fields and the summary.
+          AnimatedSize(
+            duration: GaiaMotion.move,
+            curve: GaiaMotion.curve,
+            alignment: Alignment.topCenter,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_editing) ...[
+                  for (final key in gaiaProposalFieldKeys(_proposal.entity))
+                    if (_shown(key)) _field(context, key, fields),
+                ] else
+                  for (final key in gaiaProposalChanged(_proposal, fields))
+                    _summary(context, key, fields),
+              ],
+            ),
+          ),
           const SizedBox(height: 8),
           if (_answerable) ...[
             if (problem != null)

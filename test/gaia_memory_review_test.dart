@@ -979,6 +979,9 @@ void main() {
     expect(askChat(), findsOneWidget);
     controller.closePanel();
     await settle(tester);
+    // Past its fade, as it leaves the chat it was over.
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
     expect(controller.asking, isNull);
     expect(controller.currentChatId, before);
     expect(find.byType(GaiaChatBody), findsOneWidget);
@@ -1101,6 +1104,51 @@ void main() {
     expect(sent('reopenRevision'), hasLength(1));
     expect(find.text('Apply'), findsOneWidget, reason: 'the card open again');
     expect(hint("R apply Gaia's change"), findsOneWidget);
+    runner.finish(controller.currentChatId!);
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets("the send keybind in the Ask Gaia composer, its draft empty, "
+      "applies the latest open change as its card's editor has it", (
+    tester,
+  ) async {
+    memories = [
+      memory('a1', 'I really do like to drink tea a lot', topicIds: ['t1']),
+    ];
+    final controller = await pump(tester);
+    controller.startReview(GaiaMemoryReview.memory(controller, stored('a1')!));
+    await settle(tester);
+
+    runner.turns.add([const ClaudeTextStart(), const ClaudeTextDelta('Sure')]);
+    await tester.runAsync(() async {
+      unawaited(controller.send('Shorter, and file it under Drinks'));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await settle(tester);
+    await tester.runAsync(
+      () => runner.sent.last.tools!.call('memory_revise', {
+        'id': 'a1',
+        'text': 'I like tea',
+        'addTopics': ['Drinks'],
+        'removeTopics': ['School'],
+      }),
+    );
+    await settle(tester);
+    expect(find.textContaining('applies'), findsOneWidget);
+    // Its removal left out: only Drinks is added.
+    await tester.tap(find.textContaining('− School'));
+    await settle(tester);
+
+    controller.focusComposer();
+    await settle(tester);
+    await key(tester, LogicalKeyboardKey.enter, control: true);
+    await settle(tester);
+    expect(stored('a1')!.text, 'I like tea');
+    final drinks = topics.singleWhere((topic) => topic.name == 'Drinks');
+    expect(stored('a1')!.topicIds, unorderedEquals(['t1', drinks.id]));
+    expect(find.text('Applied'), findsOneWidget);
+    expect(find.textContaining('applies'), findsNothing);
     runner.finish(controller.currentChatId!);
     await settle(tester);
     await tester.pump(const Duration(seconds: 2));

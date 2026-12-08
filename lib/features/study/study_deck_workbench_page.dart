@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/media/widgets/media_lightbox.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/soft_delete/soft_delete_toast.dart';
 import 'package:voyager/core/sync/firestore_collections.dart';
 import 'package:voyager/core/widgets/confirm_dialog.dart';
@@ -68,6 +70,13 @@ class _StudyDeckWorkbenchPageState
   /// closes, since this state lives and dies with the page.
   final Set<String> _flipped = {};
 
+  /// The search field's text, here rather than in the field: the compact and
+  /// wide layouts nest it differently, so crossing between them builds it
+  /// again, which would show it empty over cards still filtered.
+  late final _search = TextEditingController(
+    text: ref.read(studySearchQueryProvider),
+  );
+
   @override
   void initState() {
     super.initState();
@@ -77,6 +86,7 @@ class _StudyDeckWorkbenchPageState
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleKey);
+    _search.dispose();
     super.dispose();
   }
 
@@ -135,6 +145,9 @@ class _StudyDeckWorkbenchPageState
     final multiSelect = ref.watch(studyMultiSelectEnabledProvider);
     final selected = ref.watch(studySelectedCardIdsProvider);
     final query = ref.watch(studySearchQueryProvider);
+    ref.listen(studySearchQueryProvider, (_, next) {
+      if (_search.text != next) _search.text = next;
+    });
     final cardImages =
         ref.watch(studyCardImagesProvider.settled).valueOrNull ?? const {};
 
@@ -178,6 +191,144 @@ class _StudyDeckWorkbenchPageState
     final due = stats?.due ?? 0;
     final linkedCount = stats == null ? 0 : stats.total - stats.own;
 
+    final header = <Widget>[
+      StudyBreadcrumbRow(
+        folderStack: widget.folderStack,
+        onTapRoot: widget.onJumpToRoot,
+        onTapFolder: widget.onJumpToFolder,
+        trailingLabel: deckName,
+      ),
+      const SizedBox(height: 16),
+      // Capped like the library tiles: a long name filled the page
+      // and pushed Study, the toolbar and the cards off it
+      // (BUG-714).
+      Text(
+        deckName,
+        style: theme.textTheme.headlineMedium,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      const SizedBox(height: 4),
+      Text(
+        '${cards.length} card${cards.length == 1 ? '' : 's'}'
+        '${linkedCount > 0 ? ' · $linkedCount linked' : ''}'
+        ' · $due due',
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+        ),
+      ),
+      if (parents.isNotEmpty) ...[
+        const SizedBox(height: 2),
+        _IncludedIn(parents: parents, onOpenDeck: widget.onOpenDeck),
+      ],
+      const SizedBox(height: 16),
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final studyLabel = due == 0 ? 'Nothing due' : 'Study $due due';
+          // Gated on the due count, not on the roster. The
+          // session's queue is due-only, so a deck whose cards
+          // are all scheduled into the future opened straight
+          // onto "Session complete" — tap Study on 40 cards, be
+          // told you have finished. Matches the Hub's button,
+          // which already disables and relabels itself at zero.
+          final study = GlassButton(
+            onPressed: due == 0 ? null : () => _studySession(effectiveIds),
+            icon: const Icon(PhosphorIconsRegular.playCircle),
+            label: studyLabel,
+          );
+          final cram = GlassButton(
+            onPressed: effectiveIds.isEmpty
+                ? null
+                : () => _cramSession(effectiveIds),
+            icon: const Icon(PhosphorIconsRegular.lightning),
+            label: 'Cram',
+          );
+          // Side by side while Study's label fits half the row.
+          // Past that the button shrank its label to fit, smaller
+          // than Cram's (BUG-715), so they stack instead.
+          if (_glassButtonWidth(context, studyLabel) <=
+              (constraints.maxWidth - 12) / 2) {
+            return Row(
+              children: [
+                Expanded(child: study),
+                const SizedBox(width: 12),
+                Expanded(child: cram),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [study, const SizedBox(height: 8), cram],
+          );
+        },
+      ),
+      const SizedBox(height: 16),
+      _toolbar(context, deckId: deckId, multiSelect: multiSelect),
+      const SizedBox(height: 8),
+    ];
+    final emptyText = Text(
+      cards.isEmpty && links.isEmpty
+          ? 'No cards yet — tap "Add card" to create one.'
+          : 'No cards match "$query".',
+      style: theme.textTheme.bodyMedium?.copyWith(
+        color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+      ),
+    );
+    final empty = ordered.isEmpty && shownLinks.isEmpty;
+    final grid = SliverPadding(
+      padding: const EdgeInsets.only(top: 8, bottom: 96),
+      sliver: SliverGrid(
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 180,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+        ),
+        delegate: SliverChildBuilderDelegate((context, index) {
+          if (index < shownLinks.length) {
+            return _linkTile(shownLinks[index], graph, deckName);
+          }
+          final card = ordered[index - shownLinks.length];
+          // A back-only search hit turns its tile around,
+          // so _flipped records the difference from that
+          // baseline rather than the face itself —
+          // otherwise flipping such a tile to the front
+          // would immediately snap it back.
+          final backOnly = studyCardMatchesBackOnly(card, keywords);
+          return StudyCardTile(
+            key: ValueKey(card.id),
+            card: card,
+            frontImages: cardImages[card.id]?.front ?? const [],
+            backImages: cardImages[card.id]?.back ?? const [],
+            keywords: keywords,
+            showBack: backOnly != _flipped.contains(card.id),
+            onFlipped: (showingBack) => setState(() {
+              if (showingBack == backOnly) {
+                _flipped.remove(card.id);
+              } else {
+                _flipped.add(card.id);
+              }
+            }),
+            multiSelectEnabled: multiSelect,
+            selected: selected.contains(card.id),
+            onToggleSelected: (v) => _toggleSelected(card.id, v),
+            onSelect: () {
+              ref.read(studyMultiSelectEnabledProvider.notifier).state = true;
+              _toggleSelected(card.id, true);
+            },
+            onEdit: () => showStudyCardEditorModal(
+              context,
+              ref,
+              deckId: deckId,
+              existing: card,
+            ),
+            onReverse: () => reverseStudyCard(ref, card),
+            onResetProgress: () => resetStudyCardProgress(ref, card),
+            onDelete: () => deleteStudyCard(context, ref, card),
+          );
+        }, childCount: shownLinks.length + ordered.length),
+      ),
+    );
+
     return Material(
       color: Colors.transparent,
       child: SafeArea(
@@ -185,228 +336,37 @@ class _StudyDeckWorkbenchPageState
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  StudyBreadcrumbRow(
-                    folderStack: widget.folderStack,
-                    onTapRoot: widget.onJumpToRoot,
-                    onTapFolder: widget.onJumpToFolder,
-                    trailingLabel: deckName,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(deckName, style: theme.textTheme.headlineMedium),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${cards.length} card${cards.length == 1 ? '' : 's'}'
-                    '${linkedCount > 0 ? ' · $linkedCount linked' : ''}'
-                    ' · $due due',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                    ),
-                  ),
-                  if (parents.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    _IncludedIn(
-                      parents: parents,
-                      onOpenDeck: widget.onOpenDeck,
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        // Gated on the due count, not on the roster. The
-                        // session's queue is due-only, so a deck whose cards
-                        // are all scheduled into the future opened straight
-                        // onto "Session complete" — tap Study on 40 cards, be
-                        // told you have finished. Matches the Hub's button,
-                        // which already disables and relabels itself at zero.
-                        child: GlassButton(
-                          onPressed: due == 0
-                              ? null
-                              : () => _studySession(effectiveIds),
-                          icon: const Icon(PhosphorIconsRegular.playCircle),
-                          label: due == 0 ? 'Nothing due' : 'Study $due due',
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: GlassButton(
-                          onPressed: effectiveIds.isEmpty
-                              ? null
-                              : () => _cramSession(effectiveIds),
-                          icon: const Icon(PhosphorIconsRegular.lightning),
-                          label: 'Cram',
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: VoyagerTextField(
-                          onChanged: (v) =>
-                              ref
-                                      .read(studySearchQueryProvider.notifier)
-                                      .state =
-                                  v,
-                          decoration: const InputDecoration(
-                            hintText: 'Search cards',
-                            prefixIcon: Icon(
-                              PhosphorIconsRegular.magnifyingGlass,
-                              size: 18,
-                            ),
-                            isDense: true,
+              // On a phone the header scrolls away with the cards: pinned, a
+              // large font left the grid less than one tile tall (BUG-715).
+              child: context.isCompactWidth
+                  ? CustomScrollView(
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: header,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      GlassButton(
-                        dense: true,
-                        tooltip: 'Import cards',
-                        icon: const Icon(PhosphorIconsRegular.uploadSimple),
-                        onPressed: () =>
-                            showStudyImportTextModal(context, ref, deckId),
-                      ),
-                      const SizedBox(width: 8),
-                      GlassButton(
-                        dense: true,
-                        tooltip: multiSelect
-                            ? 'Exit selection'
-                            : 'Select cards',
-                        icon: const Icon(PhosphorIconsRegular.checkSquare),
-                        color: multiSelect ? theme.colorScheme.primary : null,
-                        onPressed: () {
-                          final next = !multiSelect;
-                          ref
-                                  .read(
-                                    studyMultiSelectEnabledProvider.notifier,
-                                  )
-                                  .state =
-                              next;
-                          if (!next) {
-                            ref
-                                    .read(studySelectedCardIdsProvider.notifier)
-                                    .state =
-                                {};
-                          }
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      GlassButton(
-                        dense: true,
-                        tooltip: 'Link deck…',
-                        icon: const Icon(PhosphorIconsRegular.link),
-                        onPressed: () => showStudyLinkDeckModal(
-                          context,
-                          parentDeckId: deckId,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      GlassButton(
-                        dense: true,
-                        label: 'Add card',
-                        icon: const Icon(PhosphorIconsRegular.plus),
-                        onPressed: () => showStudyCardEditorModal(
-                          context,
-                          ref,
-                          deckId: deckId,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: ordered.isEmpty && shownLinks.isEmpty
-                        ? Center(
-                            child: Text(
-                              cards.isEmpty && links.isEmpty
-                                  ? 'No cards yet — tap "Add card" to create one.'
-                                  : 'No cards match "$query".',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.colorScheme.onSurface.withValues(
-                                  alpha: 0.5,
-                                ),
-                              ),
-                            ),
+                        if (empty)
+                          SliverFillRemaining(
+                            hasScrollBody: false,
+                            child: Center(child: emptyText),
                           )
-                        : GridView.builder(
-                            padding: const EdgeInsets.only(top: 8, bottom: 96),
-                            gridDelegate:
-                                const SliverGridDelegateWithMaxCrossAxisExtent(
-                                  maxCrossAxisExtent: 180,
-                                  mainAxisSpacing: 12,
-                                  crossAxisSpacing: 12,
-                                ),
-                            itemCount: shownLinks.length + ordered.length,
-                            itemBuilder: (context, index) {
-                              if (index < shownLinks.length) {
-                                return _linkTile(
-                                  shownLinks[index],
-                                  graph,
-                                  deckName,
-                                );
-                              }
-                              final card = ordered[index - shownLinks.length];
-                              // A back-only search hit turns its tile around,
-                              // so _flipped records the difference from that
-                              // baseline rather than the face itself —
-                              // otherwise flipping such a tile to the front
-                              // would immediately snap it back.
-                              final backOnly = studyCardMatchesBackOnly(
-                                card,
-                                keywords,
-                              );
-                              return StudyCardTile(
-                                key: ValueKey(card.id),
-                                card: card,
-                                frontImages:
-                                    cardImages[card.id]?.front ?? const [],
-                                backImages:
-                                    cardImages[card.id]?.back ?? const [],
-                                keywords: keywords,
-                                showBack:
-                                    backOnly != _flipped.contains(card.id),
-                                onFlipped: (showingBack) => setState(() {
-                                  if (showingBack == backOnly) {
-                                    _flipped.remove(card.id);
-                                  } else {
-                                    _flipped.add(card.id);
-                                  }
-                                }),
-                                multiSelectEnabled: multiSelect,
-                                selected: selected.contains(card.id),
-                                onToggleSelected: (v) =>
-                                    _toggleSelected(card.id, v),
-                                onLongPress: () {
-                                  ref
-                                          .read(
-                                            studyMultiSelectEnabledProvider
-                                                .notifier,
-                                          )
-                                          .state =
-                                      true;
-                                  _toggleSelected(card.id, true);
-                                },
-                                onEdit: () => showStudyCardEditorModal(
-                                  context,
-                                  ref,
-                                  deckId: deckId,
-                                  existing: card,
-                                ),
-                                onReverse: () => reverseStudyCard(ref, card),
-                                onResetProgress: () =>
-                                    resetStudyCardProgress(ref, card),
-                                onDelete: () =>
-                                    deleteStudyCard(context, ref, card),
-                              );
-                            },
-                          ),
-                  ),
-                ],
-              ),
+                        else
+                          grid,
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ...header,
+                        Expanded(
+                          child: empty
+                              ? Center(child: emptyText)
+                              : CustomScrollView(slivers: [grid]),
+                        ),
+                      ],
+                    ),
             ),
             if (multiSelect && selected.isNotEmpty)
               Positioned(
@@ -420,6 +380,95 @@ class _StudyDeckWorkbenchPageState
           ],
         ),
       ),
+    );
+  }
+
+  /// Search, Import, Select, Link and Add card. On a phone the field gets a
+  /// row of its own: beside four buttons it was a sliver, and at a large font
+  /// nothing at all (BUG-715). There the icon buttons are 48 dp (BUG-716).
+  Widget _toolbar(
+    BuildContext context, {
+    required String deckId,
+    required bool multiSelect,
+  }) {
+    final theme = Theme.of(context);
+    final touch = isAndroid ? 48.0 : null;
+    final search = VoyagerTextField(
+      controller: _search,
+      onChanged: (v) => ref.read(studySearchQueryProvider.notifier).state = v,
+      decoration: const InputDecoration(
+        hintText: 'Search cards',
+        prefixIcon: Icon(PhosphorIconsRegular.magnifyingGlass, size: 18),
+        isDense: true,
+      ),
+    );
+    final icons = [
+      GlassButton(
+        dense: true,
+        width: touch,
+        height: touch,
+        tooltip: 'Import cards',
+        icon: const Icon(PhosphorIconsRegular.uploadSimple),
+        onPressed: () => showStudyImportTextModal(context, ref, deckId),
+      ),
+      const SizedBox(width: 8),
+      GlassButton(
+        dense: true,
+        width: touch,
+        height: touch,
+        tooltip: multiSelect ? 'Exit selection' : 'Select cards',
+        icon: const Icon(PhosphorIconsRegular.checkSquare),
+        color: multiSelect ? theme.colorScheme.primary : null,
+        onPressed: () {
+          final next = !multiSelect;
+          ref.read(studyMultiSelectEnabledProvider.notifier).state = next;
+          if (!next) {
+            ref.read(studySelectedCardIdsProvider.notifier).state = {};
+          }
+        },
+      ),
+      const SizedBox(width: 8),
+      GlassButton(
+        dense: true,
+        width: touch,
+        height: touch,
+        tooltip: 'Link deck…',
+        icon: const Icon(PhosphorIconsRegular.link),
+        onPressed: () => showStudyLinkDeckModal(context, parentDeckId: deckId),
+      ),
+      const SizedBox(width: 8),
+    ];
+    final addCard = GlassButton(
+      dense: true,
+      height: touch,
+      label: 'Add card',
+      icon: const Icon(PhosphorIconsRegular.plus),
+      onPressed: () => showStudyCardEditorModal(context, ref, deckId: deckId),
+    );
+    if (!context.isCompactWidth) {
+      return Row(
+        children: [
+          Expanded(child: search),
+          const SizedBox(width: 8),
+          ...icons,
+          addCard,
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        search,
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            ...icons,
+            Expanded(
+              child: Align(alignment: Alignment.centerRight, child: addCard),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -536,6 +585,26 @@ class _StudyDeckWorkbenchPageState
       ref.read(studyMultiSelectEnabledProvider.notifier).state = false;
     }
   }
+}
+
+/// A [GlassButton]'s natural width with a leading icon and [label], at the
+/// current text size.
+double _glassButtonWidth(BuildContext context, String label) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: label,
+      style: Theme.of(
+        context,
+      ).textTheme.labelLarge?.copyWith(letterSpacing: 0.2),
+    ),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  // Padding 16 a side, the 18 dp icon and the 8 dp gap after it.
+  return 16 * 2 + 18 + 8 + width;
 }
 
 /// Quiet "Included in: A, B" under the header — the decks that link this one
@@ -700,6 +769,11 @@ class _StudySelectionBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final vc = VoyagerColors.of(context);
+    // Icons only on a phone, where the three labels ran the bar past the
+    // edge and cut Delete off (BUG-713); 48 dp under a fingertip.
+    final compact = context.isCompactWidth;
+    final width = compact && isAndroid ? 48.0 : null;
+    final height = isAndroid ? 48.0 : null;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
@@ -721,7 +795,10 @@ class _StudySelectionBar extends ConsumerWidget {
             ),
             GlassButton(
               dense: true,
-              label: 'Move',
+              width: width,
+              height: height,
+              label: compact ? null : 'Move',
+              tooltip: compact ? 'Move' : null,
               icon: const Icon(PhosphorIconsRegular.arrowsOutSimple),
               onPressed: () =>
                   showStudyMoveModal(context, ref, cardIds: selected.toList()),
@@ -729,14 +806,20 @@ class _StudySelectionBar extends ConsumerWidget {
             const SizedBox(width: 8),
             GlassButton(
               dense: true,
-              label: 'Duplicate',
+              width: width,
+              height: height,
+              label: compact ? null : 'Duplicate',
+              tooltip: compact ? 'Duplicate' : null,
               icon: const Icon(PhosphorIconsRegular.copySimple),
               onPressed: () => _duplicate(context, ref),
             ),
             const SizedBox(width: 8),
             GlassButton(
               dense: true,
-              label: 'Delete',
+              width: width,
+              height: height,
+              label: compact ? null : 'Delete',
+              tooltip: compact ? 'Delete' : null,
               icon: const Icon(PhosphorIconsRegular.trash),
               color: theme.colorScheme.error,
               onPressed: () => _delete(context, ref),

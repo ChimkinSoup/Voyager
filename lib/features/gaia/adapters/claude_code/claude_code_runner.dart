@@ -915,6 +915,7 @@ class ClaudeCodeRunner
     required List<String> next,
     String? awaiting,
     String? endAt,
+    String? into,
   }) async {
     // A prompt just sent can be a moment from the file (§5.2).
     final until = DateTime.now().add(_forkWait);
@@ -932,6 +933,7 @@ class ClaudeCodeRunner
         if (entry['uuid'] case final String uuid) uuid: entry,
     };
     if (!byUuid.containsKey(after)) return null;
+    if (into != null) return _lastAnswered(entries, into);
     for (final id in next) {
       if (byUuid[id] case final entry?) {
         return switch (entry['parentUuid']) {
@@ -954,6 +956,60 @@ class ClaudeCodeRunner
               (e['type'] == 'user' || e['type'] == 'assistant'),
         )?['uuid']
         as String?;
+  }
+
+  /// The entry of [prompt]'s turn in [entries] after which every tool call
+  /// the turn made so far has its result: its last such `tool_result`.
+  /// The CLI writes each block as an entry of its own, a call's result as a
+  /// user entry after it. Null when no call has finished.
+  static String? _lastAnswered(
+    List<Map<String, Object?>> entries,
+    String prompt,
+  ) {
+    final byUuid = {
+      for (final entry in entries)
+        if (entry['uuid'] case final String uuid) uuid: entry,
+    };
+    // The turn as it stands: back from its newest entry to the prompt. Where
+    // the file branches (a retry, a hook's entry, a rewind's leftover), a
+    // child per entry would follow whichever came last.
+    final start = entries.indexWhere((e) => e['uuid'] == prompt);
+    var path = const <Map<String, Object?>>[];
+    for (var i = entries.length - 1; i > start && start >= 0; i--) {
+      if (entries[i]['isSidechain'] == true) continue;
+      final back = <Map<String, Object?>>[];
+      Map<String, Object?>? entry = entries[i];
+      while (entry != null &&
+          entry['uuid'] != prompt &&
+          back.length < entries.length) {
+        back.add(entry);
+        entry = byUuid[entry['parentUuid']];
+      }
+      if (entry?['uuid'] == prompt) {
+        path = back.reversed.toList();
+        break;
+      }
+    }
+    final unanswered = <String>{};
+    String? cut;
+    for (final entry in path) {
+      final content = switch (entry['message']) {
+        {'content': final List<Object?> content} => content,
+        _ => const <Object?>[],
+      };
+      var answers = false;
+      for (final block in content) {
+        switch (block) {
+          case {'type': 'tool_use', 'id': final String id}:
+            unanswered.add(id);
+          case {'type': 'tool_result', 'tool_use_id': final String id}:
+            unanswered.remove(id);
+            answers = true;
+        }
+      }
+      if (answers && unanswered.isEmpty) cut = entry['uuid'] as String;
+    }
+    return cut;
   }
 
   /// [sessionId]'s JSONL entries under [configDir], unreadable lines

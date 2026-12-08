@@ -50,7 +50,8 @@ void main() {
       }
     }
     await gesture.up();
-    await tester.pump();
+    // Past a close's slide.
+    await tester.pumpAndSettle();
   }
 
   setUp(() => sidebar = GaiaSidebar());
@@ -60,14 +61,46 @@ void main() {
     expect(sideWidth(tester), 260);
 
     toggle();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(sideWidth(tester), isNull);
     expect(chatWidth(tester), 1200);
     expect(sidebar.open, isFalse);
 
     toggle();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(sideWidth(tester), 260);
+  });
+
+  testWidgets('its slide builds the chat once, not on each frame', (
+    tester,
+  ) async {
+    var builds = 0;
+    tester.view.physicalSize = const Size(1200, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GaiaSidebarLayout(
+          sidebar: sidebar,
+          side: const SizedBox.expand(),
+          chat: (shown, onToggle) {
+            toggle = onToggle;
+            return Builder(
+              builder: (_) {
+                builds++;
+                return const SizedBox.expand();
+              },
+            );
+          },
+        ),
+      ),
+    );
+    builds = 0;
+    toggle();
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(builds, 1);
   });
 
   testWidgets('hides when the window narrows, and comes back', (tester) async {
@@ -94,7 +127,7 @@ void main() {
     sidebar.width = 420;
     await pumpLayout(tester, 560);
     toggle();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(sideWidth(tester), isNotNull);
     expect(chatWidth(tester), greaterThanOrEqualTo(300));
 
@@ -109,9 +142,9 @@ void main() {
   ) async {
     await pumpLayout(tester, 560);
     toggle();
-    await tester.pump();
+    await tester.pumpAndSettle();
     toggle();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(sidebar.open, isFalse);
     await pumpLayout(tester, 1200);
     expect(sideWidth(tester), isNull);
@@ -136,7 +169,7 @@ void main() {
 
     // And reopens at the width it had before that drag.
     toggle();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(sideWidth(tester), 260);
   });
 
@@ -151,7 +184,7 @@ void main() {
 
     await pumpLayout(tester, 1200);
     toggle();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(sideWidth(tester), 400);
   });
 
@@ -170,9 +203,9 @@ void main() {
     await pumpLayout(tester, 1200);
     final before = tester.element(find.byKey(const Key('chat body')));
     toggle();
-    await tester.pump();
+    await tester.pumpAndSettle();
     toggle();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(tester.element(find.byKey(const Key('chat body'))), same(before));
   });
 

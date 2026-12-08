@@ -146,6 +146,89 @@ void main() {
     );
   });
 
+  group('into a turn still running', () {
+    Map<String, Object?> blocks(
+      String uuid,
+      String parent,
+      String type,
+      List<Map<String, Object?>> content,
+    ) => {
+      ...entry(uuid, parent, type),
+      'message': {'content': content},
+    };
+    Map<String, Object?> use(String id) => {'type': 'tool_use', 'id': id};
+    Map<String, Object?> result(String id) => {
+      'type': 'tool_result',
+      'tool_use_id': id,
+    };
+
+    Future<String?> into(String prompt) => runner.forkCut(
+      chatId: 'c1',
+      sessionId: 's1',
+      account: account,
+      after: 'p0',
+      next: [prompt],
+      into: prompt,
+    );
+
+    test('after its last tool result', () async {
+      twoTurns();
+      write([
+        entry('p2', 'r1', 'user'),
+        blocks('a1', 'p2', 'assistant', [use('x')]),
+        blocks('x1', 'a1', 'user', [result('x')]),
+        entry('at', 'x1', 'attachment'),
+        blocks('a2', 'at', 'assistant', [
+          {'type': 'text', 'text': 'Now y'},
+        ]),
+        blocks('a3', 'a2', 'assistant', [use('y')]),
+        blocks('y1', 'a3', 'user', [result('y')]),
+        blocks('a4', 'y1', 'assistant', [
+          {'type': 'text', 'text': 'Done'},
+        ]),
+      ]);
+      expect(await into('p2'), 'y1');
+    });
+
+    test('not while a call is still unanswered: the last result before '
+        'it', () async {
+      twoTurns();
+      write([
+        entry('p2', 'r1', 'user'),
+        blocks('a1', 'p2', 'assistant', [use('x')]),
+        blocks('x1', 'a1', 'user', [result('x')]),
+        // Two at once: one answered, one still running.
+        blocks('a2', 'x1', 'assistant', [use('y')]),
+        blocks('a3', 'a2', 'assistant', [use('z')]),
+        blocks('y1', 'a3', 'user', [result('y')]),
+      ]);
+      expect(await into('p2'), 'x1');
+    });
+
+    test("a subagent's own entries aren't the turn's", () async {
+      twoTurns();
+      write([
+        entry('p2', 'r1', 'user'),
+        blocks('a1', 'p2', 'assistant', [use('x')]),
+        blocks('x1', 'a1', 'user', [result('x')]),
+        {
+          ...blocks('s1', 'x1', 'user', [result('sub')]),
+          'isSidechain': true,
+        },
+      ]);
+      expect(await into('p2'), 'x1');
+    });
+
+    test('none finished: none', () async {
+      twoTurns();
+      write([
+        entry('p2', 'r1', 'user'),
+        blocks('a1', 'p2', 'assistant', [use('x')]),
+      ]);
+      expect(await into('p2'), isNull);
+    });
+  });
+
   test('a line cut off mid-write is skipped', () async {
     twoTurns();
     session.writeAsStringSync(

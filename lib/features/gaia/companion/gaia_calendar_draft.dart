@@ -18,7 +18,7 @@ Future<DateTimePick?> showGaiaCalendar(
   required bool timed,
   bool optionalTime = false,
   bool initialHasTime = true,
-}) => showDialog<DateTimePick>(
+}) => showGaiaDialog<DateTimePick>(
   context: context,
   builder: (context) => GaiaDialog(
     // Its edge is a pixel each side.

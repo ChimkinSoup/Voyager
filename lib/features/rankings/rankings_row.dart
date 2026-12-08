@@ -23,7 +23,7 @@ const rankingsRowTagCap = 2;
 /// starts at the same x whether or not its row prints a number (§6.3).
 const _rankSlotWidth = 30.0;
 
-/// Below this the row drops its image fan and status chip.
+/// Below this the row drops its image fan, status chip and star strip.
 const _roomyRowWidth = 320.0;
 
 /// One entry in either section of the list.
@@ -106,7 +106,8 @@ class _RankingsRowState extends ConsumerState<RankingsRow> {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       // Squeezed beside the open edit panel in a narrow window, the row keeps
       // the star, title and score and lets the image fan and status chip go:
-      // with them it overflowed.
+      // with them it overflowed. The score's stars go too, as on a phone they
+      // cut the title to two letters (BUG-694).
       child: LayoutBuilder(
         builder: (context, constraints) {
           final roomy = constraints.maxWidth >= _roomyRowWidth;
@@ -198,6 +199,7 @@ class _RankingsRowState extends ConsumerState<RankingsRow> {
                 label: parent.title.isEmpty ? 'Entry' : parent.title,
                 accentColor: accent,
                 onChanged: widget.readOnly ? null : widget.onScoreChanged,
+                showStars: roomy,
               ),
               if (roomy && !parent.isRanked) ...[
                 const SizedBox(width: 8),

@@ -29,6 +29,7 @@ import 'package:voyager/features/rankings/rankings_locations_section.dart';
 import 'package:voyager/features/rankings/rankings_providers.dart';
 import 'package:voyager/features/rankings/rankings_score_stars.dart';
 import 'package:voyager/features/rankings/rankings_tags_field.dart';
+import 'package:voyager/features/shell/shell_back_interceptor.dart';
 
 /// Default editor panel width — see [EditSidePanelMetrics.defaultWidth].
 const rankingsEditPanelWidth = EditSidePanelMetrics.defaultWidth;
@@ -104,6 +105,17 @@ class _RankingsEditPanelState extends ConsumerState<RankingsEditPanel> {
 
   late final ProviderContainer _container;
 
+  /// Lets Android Back close the panel before it leaves the page (BUG-693).
+  late final VoidCallback _removeBackInterceptor;
+
+  bool _handleSystemBack() {
+    if (!mounted) return false;
+    // The page stays mounted while other sections show.
+    if (!TickerMode.getValuesNotifier(context).value.enabled) return false;
+    widget.onClose();
+    return true;
+  }
+
   /// The version of the entry and of each child as the panel first saw it,
   /// so closing it can tell whether anything was changed. A child is taken
   /// as it first appears — loaded after the panel opened, or created in it —
@@ -139,6 +151,9 @@ class _RankingsEditPanelState extends ConsumerState<RankingsEditPanel> {
   void initState() {
     super.initState();
     _container = ProviderScope.containerOf(context, listen: false);
+    _removeBackInterceptor = ShellBackInterceptors.instance.register(
+      _handleSystemBack,
+    );
     _actions = RankingsActions.detached(_container);
     _current = widget.parent;
     _titleController = TextEditingController(text: _current.title);
@@ -201,6 +216,7 @@ class _RankingsEditPanelState extends ConsumerState<RankingsEditPanel> {
 
   @override
   void dispose() {
+    _removeBackInterceptor();
     _saveTimer?.cancel();
     // Closing after a change, not after only opening or creating the
     // entry. Text still on its debounce is about to be written below, except

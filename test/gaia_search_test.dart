@@ -442,6 +442,8 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
+      // Past its slide.
+      await tester.pump(const Duration(milliseconds: 300));
     }
 
     expect(controller.sidebar.edge.value, greaterThan(0));

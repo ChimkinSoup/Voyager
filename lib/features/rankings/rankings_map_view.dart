@@ -49,7 +49,14 @@ class RankingsMapView extends ConsumerStatefulWidget {
     required this.onOpen,
     this.onShowList,
     this.loading = false,
+    this.cornerButtonClearance = 0,
   });
+
+  /// How far in from the right edge the attribution must stop, for a button
+  /// the page floats over the map's bottom-right corner. On a phone the line
+  /// is wider than the map, and ran under the page's Add (BUG-697): it wraps
+  /// short of it instead.
+  final double cornerButtonClearance;
 
   /// Whether [entries] is still being read. A map opened before its entries
   /// arrive has nothing to fit yet, and fits once when they do.
@@ -234,6 +241,7 @@ class _RankingsMapViewState extends ConsumerState<RankingsMapView>
     // The button's own press is not the user moving away from its answer.
     if (ask) _touched = false;
     String problem;
+    var deniedForever = false;
     try {
       var permission = await Geolocator.checkPermission();
       if (ask && permission == LocationPermission.denied) {
@@ -244,6 +252,8 @@ class _RankingsMapViewState extends ConsumerState<RankingsMapView>
       } else if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
         problem = "Voyager isn't allowed to use your location";
+        deniedForever = permission == LocationPermission.deniedForever;
+        _forgetDevice();
       } else {
         // Windows answers this only from a fix under an hour old, and throws
         // rather than return null when it has none.
@@ -262,7 +272,28 @@ class _RankingsMapViewState extends ConsumerState<RankingsMapView>
     } catch (_) {
       problem = "Couldn't find your location";
     }
-    if (ask && !found) showVoyagerToastIn(overlay, message: problem);
+    if (ask && !found) {
+      showRankingsLocateProblem(
+        overlay,
+        message: problem,
+        deniedForever: deniedForever,
+      );
+    }
+  }
+
+  /// The permission is gone: no dot, and a map that opened on the forgotten
+  /// fix shows the pins instead (BUG-696).
+  void _forgetDevice() {
+    if (!mounted) return;
+    forgetRankingDevice(_container.read);
+    if (_devicePoint == null) return;
+    setState(() => _devicePoint = null);
+    if (_savedDevice == null || _touched) return;
+    if (_points.isEmpty) {
+      _map.move(const LatLng(20, 0), 2);
+    } else {
+      _fit();
+    }
   }
 
   /// Marks the device at [point] and moves there, unless the map has been
@@ -920,7 +951,15 @@ class _RankingsMapViewState extends ConsumerState<RankingsMapView>
               ),
             ),
           ),
-        const Positioned(left: 8, bottom: 8, child: RankingsMapAttribution()),
+        Positioned(
+          left: 8,
+          right: 8 + widget.cornerButtonClearance,
+          bottom: 8,
+          child: const Align(
+            alignment: Alignment.bottomLeft,
+            child: RankingsMapAttribution(),
+          ),
+        ),
         Positioned(
           // Top rather than bottom: the page's Add button sits bottom right.
           right: 12,

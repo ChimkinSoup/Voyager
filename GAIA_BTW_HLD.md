@@ -132,7 +132,9 @@ and what's in this conversation. It won't be added to the conversation.
   read as the user's. Going further would mean moving the history out of that turn.
 - **Mid-reply, the reply so far** follows P_live as "Assistant (in progress)". With
   nothing streamed yet, the prompt says the reply has only just started, rather than
-  pointing at a reply below that isn't there.
+  pointing at a reply below that isn't there. Cut inside the reply (§5.1), P_live
+  isn't told again: the prompt says the conversation above reaches the reply's last
+  finished tool call, then gives all of the reply's text so far.
 - **While the chat stays put, btws chain instead (Claude Code).** Claude Code's own
   `/btw` sends its earlier btws as real user and assistant turns, so the model owns its
   answers and corrects them ("a correction to my previous answer…"). Gaia gets the same
@@ -182,12 +184,29 @@ claude --resume <chat's session> --fork-session --resume-session-at <keepAt> …
 |---|---|---|---|
 | Idle | the session's last entry with a `uuid` | the chat's last message | nothing |
 | Mid-reply, prompt P_live | `parentUuid` of P_live's entry | the message before P_live | P_live, and the reply streamed so far, marked as in progress |
+| Mid-reply, a tool call finished (Claude Code) | the turn's last `tool_result` entry that leaves no call unanswered | the message before P_live | the reply's text so far |
 
 - **Mid-reply, the cut goes before P_live** as forking at P_live does
   (GAIA_FORKING_HLD.md §3), not at the live tail. The tail can end between a `tool_use`
   and its result. P_live and the text so far go in the preamble instead, so the btw can
   answer about what Gaia is doing right now. If P_live hasn't reached the session file
   yet, the same few-second wait applies, then handoff.
+- **Unless a tool call has finished (Claude Code): then the cut goes inside the
+  reply**, at its last `tool_result` entry after which no call is unanswered
+  (`forkCut(into: P_live)`). Cut before P_live, a btw saw only the reply's text, never
+  what its tools got, so "what did that file say?" mid-turn had no answer. The fork is
+  of the turn's own session, which the turn names in its `init`
+  (`GaiaSessionStarted`), so it works on a chat's first turn too, before the chat has
+  a session recorded. The CLI writes each block as an entry, a call's result as a
+  user entry after it, so the btw's prompt goes on after that result. Parallel calls
+  with one still running cut at the result before them. A turn on another account
+  than the btw's, a call not yet finished, or Codex (whose fork keeps whole turns)
+  cut before P_live as above. Such a btw doesn't chain (§4.1): an earlier btw's
+  session has only the calls that had finished when it was asked. Checked live
+  (2026-12-06, 2.1.337, Haiku, `gaiaqa`): asked while `sleep 120` ran after a
+  `Read`, on a chat's first turn and on a later one, the btw named the file's secret
+  word, its prompt hung off the `Read`'s result, and it read ~63k from the chat's
+  prompt cache.
 - **The source session is never touched.** `--fork-session` writes a new file, and the
   btw's run is its own process (§5.3).
 - **Same model as the chat's tier.** A fork of the same prefix on the same model should
@@ -282,7 +301,8 @@ own.
 - `forkOf` is the source chat (or its root), so it's listed under it like any fork.
   Title: "<source title> (btw)". It opens straight away, and the panel closes.
 - Mid-reply btws: the fork's messages stop at `anchorSeq`, before P_live. P_live was in
-  the btw's preamble, so the session knows of it but the fork doesn't show it. That's
+  the btw's preamble, or with its finished tool calls in its session when cut inside
+  the reply (§5.1), so the session knows of it but the fork doesn't show it. That's
   acceptable: the fork is about the side question.
 - Forking a btw that's `streaming` isn't offered. A failed or stopped one forks as a
   handoff, never on its own session, its reply carrying the partial answer and its error,

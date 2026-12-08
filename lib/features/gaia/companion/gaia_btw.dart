@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
+import 'package:voyager/features/gaia/companion/gaia_debug.dart';
 import 'package:voyager/features/gaia/companion/gaia_markdown.dart';
 import 'package:voyager/features/gaia/companion/gaia_notch.dart';
 import 'package:voyager/features/gaia/companion/gaia_scroll_fade.dart';
@@ -42,9 +43,14 @@ class GaiaBtwDock extends StatefulWidget {
     super.key,
     required this.controller,
     required this.maxHeight,
+    this.covered = false,
   });
 
   final GaiaController controller;
+
+  /// Hidden under the palette, which stands in for it: closing then, it
+  /// goes at once, so it never comes back out from under it to leave.
+  final bool covered;
 
   /// The chat's height over the field, which it may fill before its answer
   /// scrolls.
@@ -62,6 +68,14 @@ const _listPad = EdgeInsets.fromLTRB(6, 6, 6, 4);
 class GaiaBtwDockState extends State<GaiaBtwDock> {
   /// The chat it was opened on; null while closed.
   String? _openOn;
+
+  /// Sliding away, closed already as far as anything else knows.
+  var _leaving = false;
+
+  /// Bumped as it opens again while still leaving, so it rises afresh.
+  var _rise = 0;
+
+  bool get _shown => _openOn != null && !_leaving;
   String? _selected;
   final _focus = FocusNode(debugLabel: 'Side questions');
   final _list = ScrollController();
@@ -95,9 +109,19 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(GaiaBtwDock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.covered && _leaving) _left();
+  }
+
   void _open(String? at) {
     if (!mounted) return;
     setState(() {
+      if (_leaving) {
+        _leaving = false;
+        _rise++;
+      }
       _openOn = _controller.currentChatId;
       _selected = at ?? _lastViewed[_openOn];
     });
@@ -112,7 +136,7 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
   /// Selects the btw [by] rows down the list, or up for negative; false
   /// while closed, or with none to move along.
   bool move(int by) {
-    if (_openOn == null) return false;
+    if (!_shown) return false;
     final btws = _btws;
     final current = _current(btws);
     if (current == null) return false;
@@ -156,14 +180,32 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
     });
   }
 
-  /// Closes it; false when it wasn't open.
-  bool close() {
-    if (_openOn == null) return false;
-    setState(() => _openOn = null);
+  /// Closes it, sliding it away unless [animate] is false or it's under
+  /// the palette; false when it wasn't open.
+  bool close({bool animate = true}) {
+    if (!_shown) {
+      // Asked again to go at once, it stops leaving.
+      if (_leaving && !animate) _left();
+      return false;
+    }
+    if (animate && !widget.covered) {
+      setState(() => _leaving = true);
+    } else {
+      _left();
+    }
     _focus.unfocus();
     _controller.btwPanelOpen = false;
     _controller.btwShown = null;
     return true;
+  }
+
+  /// Gone, once it's slid away or at once.
+  void _left() {
+    if (!mounted) return;
+    setState(() {
+      _openOn = null;
+      _leaving = false;
+    });
   }
 
   /// Newest first.
@@ -179,7 +221,7 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
   /// False when [event] is none of them, or it's closed.
   bool shortcut(KeyEvent event) {
     final keyboard = HardwareKeyboard.instance;
-    if (_openOn == null ||
+    if (!_shown ||
         event is! KeyDownEvent ||
         !keyboard.isAltPressed ||
         keyboard.isControlPressed ||
@@ -239,7 +281,8 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
   }
 
   void _fork(GaiaBtw btw) {
-    close();
+    // At once: the chat it's in is about to change under it.
+    close(animate: false);
     unawaited(_controller.forkBtw(btw));
   }
 
@@ -261,85 +304,110 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
   Widget build(BuildContext context) {
     if (_openOn == null) return const SizedBox.shrink();
     final accent = Theme.of(context).colorScheme.primary;
+    // The chat under it fades into the surface over its top edge, rather
+    // than its lines being cut through at it. In full however far the
+    // chat's scrolled: it lies over the chat rather than lifting it, so even
+    // at its newest the chat runs on under it.
+    final above = IgnorePointer(
+      child: SizedBox(
+        height: kGaiaChatFade,
+        child: Builder(
+          builder: (context) {
+            final (:colors, :stops) = gaiaFade(
+              Theme.of(context).scaffoldBackgroundColor,
+              clear: 0,
+              full: 1,
+            );
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: colors,
+                  stops: stops,
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    // Squared off at the bottom, where it meets the composer.
+    final decoration = BoxDecoration(
+      // Opaque, as the field it sits on.
+      color: gaiaFieldFill,
+      borderRadius: const BorderRadius.vertical(
+        top: Radius.circular(GaiaRadius.row),
+      ),
+      border: Border(top: BorderSide(color: accent, width: 2)),
+    );
+    final panel = ConstrainedBox(
+      // Less the accent's edge.
+      constraints: BoxConstraints(maxHeight: max(160, widget.maxHeight) - 2),
+      child: ListenableBuilder(
+        listenable: Listenable.merge([_controller, _controller.btwStreamed]),
+        builder: (context, _) {
+          if (_controller.currentChatId != _openOn) {
+            // Another chat in view: they're that chat's no longer.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) close(animate: false);
+            });
+            return const SizedBox.shrink();
+          }
+          return _body(context, accent);
+        },
+      ),
+    );
     // A click outside both it and the composer closes it.
     return TapRegion(
       groupId: gaiaBtwTapGroup,
       onTapOutside: (_) => close(),
-      child: TapRegion(
-        // A click elsewhere gives up its keys, so the composer can take them.
-        onTapOutside: (_) {
-          if (_focus.hasFocus) _focus.unfocus();
-        },
-        onTapInside: (_) {
-          if (!_focus.hasFocus) _focus.requestFocus();
-        },
-        child: Focus(
-          focusNode: _focus,
-          onKeyEvent: (_, event) => _key(event),
-          // Comes in as the palette does, as it opens. Only then: hidden
-          // under the palette and back, it keeps its state, so it's simply
-          // there again.
-          child: GaiaGrowIn(
-            // The chat under it fades into the surface over its top edge,
-            // rather than its lines being cut through at it.
-            // In full however far the chat's scrolled: it lies over the
-            // chat rather than lifting it, so even at its newest the chat
-            // runs on under it.
-            above: IgnorePointer(
-              child: SizedBox(
-                height: kGaiaChatFade,
-                child: Builder(
-                  builder: (context) {
-                    final (:colors, :stops) = gaiaFade(
-                      Theme.of(context).scaffoldBackgroundColor,
-                      clear: 0,
-                      full: 1,
-                    );
-                    return DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: colors,
-                          stops: stops,
-                        ),
+      child: IgnorePointer(
+        ignoring: _leaving,
+        child: TapRegion(
+          // A click elsewhere gives up its keys, so the composer can take them.
+          onTapOutside: (_) {
+            if (_focus.hasFocus) _focus.unfocus();
+          },
+          onTapInside: (_) {
+            if (!_focus.hasFocus) _focus.requestFocus();
+          },
+          child: Focus(
+            focusNode: _focus,
+            onKeyEvent: (_, event) => _key(event),
+            // Comes in as it opens. Only then: hidden under the palette and
+            // back, it keeps its state, so it's simply there again.
+            child: switch (_controller.debug.liftMotion) {
+              GaiaLiftMotion.lift => GaiaLiftIn(
+                key: ValueKey(_rise),
+                leaving: _leaving,
+                onLeft: _left,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  fit: StackFit.passthrough,
+                  children: [
+                    Container(decoration: decoration, child: panel),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      child: FractionalTranslation(
+                        translation: const Offset(0, -1),
+                        child: above,
                       ),
-                    );
-                  },
+                    ),
+                  ],
                 ),
               ),
-            ),
-            // Squared off at the bottom, where it meets the composer.
-            decoration: BoxDecoration(
-              // Opaque, as the field it sits on.
-              color: gaiaFieldFill,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(GaiaRadius.row),
+              GaiaLiftMotion.slide => GaiaGrowIn(
+                key: ValueKey(_rise),
+                leaving: _leaving,
+                onLeft: _left,
+                above: above,
+                decoration: decoration,
+                child: panel,
               ),
-              border: Border(top: BorderSide(color: accent, width: 2)),
-            ),
-            child: ConstrainedBox(
-              // Less the accent's edge.
-              constraints: BoxConstraints(
-                maxHeight: max(160, widget.maxHeight) - 2,
-              ),
-              child: ListenableBuilder(
-                listenable: Listenable.merge([
-                  _controller,
-                  _controller.btwStreamed,
-                ]),
-                builder: (context, _) {
-                  if (_controller.currentChatId != _openOn) {
-                    // Another chat in view: they're that chat's no longer.
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted) close();
-                    });
-                    return const SizedBox.shrink();
-                  }
-                  return _body(context, accent);
-                },
-              ),
-            ),
+            },
           ),
         ),
       ),
@@ -370,7 +438,10 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
         ),
       );
     }
-    _lastViewed[_openOn!] = _controller.btwShown = current.id;
+    _lastViewed[_openOn!] = current.id;
+    // Not while it slides away: close() has said it's gone, and its toast
+    // should come.
+    if (!_leaving) _controller.btwShown = current.id;
     final ours = _controller.btwRunning(current.id);
     final picker = btws.length > 1 ? _rows(context, btws, current) : null;
     final answer = Column(

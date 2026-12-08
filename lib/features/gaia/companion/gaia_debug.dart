@@ -27,6 +27,23 @@ const kGaiaDebugSkyRestRates = [30, 60, 0];
 /// The streaming speeds the debug menu offers, in characters a second.
 const kGaiaDebugStreamSpeeds = [25, 50, 100, 200, 400, 800, 1600, 6400];
 
+/// How the side questions' dock, the `/` palette, Gaia's dialogs and its
+/// search come and go.
+enum GaiaLiftMotion {
+  /// At its size, the dock flush on the field: it rises a few pixels as it
+  /// fades in.
+  lift,
+
+  /// The originals: the dock and palette drawers sliding up out of the
+  /// field's edge, the palette's rows one by one; dialogs fading; search
+  /// growing out of its middle.
+  slide,
+}
+
+/// [GaiaDebug.liftMotion], for what opens with no controller at hand, as a
+/// dialog does.
+var gaiaLiftMotion = GaiaLiftMotion.lift;
+
 /// The Gaia debug menu's toggles. Local to this desktop and never synced:
 /// kept in a JSON [file] beside Gaia's other files. Null in tests, which
 /// keep nothing.
@@ -84,6 +101,13 @@ class GaiaDebug extends ChangeNotifier {
 
   /// The sky debug panel shows over Gaia's chat.
   var skyPanel = false;
+
+  /// The animation debug panel shows over Gaia's chat.
+  var animPanel = false;
+
+  /// How the side questions' dock, the `/` palette, dialogs and search
+  /// come and go.
+  var liftMotion = GaiaLiftMotion.lift;
 
   /// Degrees a minute the empty chat's sky turns.
   var skyRotation = 45.0;
@@ -239,6 +263,9 @@ class GaiaDebug extends ChangeNotifier {
       allowScreenshots = json['allowScreenshots'] == true;
       recallPick = json['recallPickOff'] != true;
       skyPanel = json['skyPanel'] == true;
+      animPanel = json['animPanel'] == true;
+      liftMotion =
+          GaiaLiftMotion.values.asNameMap()[json['liftMotion']] ?? liftMotion;
       // Within the sky panel's sliders: a time of 0 or less never ends.
       double number(String key, double value, double min, double max) =>
           ((json[key] as num?)?.toDouble() ?? value).clamp(min, max);
@@ -353,6 +380,11 @@ class GaiaDebug extends ChangeNotifier {
   Future<void> setRecallPick(bool value) => _set(() => recallPick = value);
 
   Future<void> setSkyPanel(bool value) => _set(() => skyPanel = value);
+
+  Future<void> setAnimPanel(bool value) => _set(() => animPanel = value);
+
+  Future<void> setLiftMotion(GaiaLiftMotion value) =>
+      _set(() => liftMotion = value);
 
   Future<void> setSkyRotation(double value, {bool save = true}) =>
       _set(() => skyRotation = value, save: save);
@@ -524,6 +556,7 @@ class GaiaDebug extends ChangeNotifier {
 
   void _apply() {
     timeDilation = slowAnimations ? 10 : 1;
+    gaiaLiftMotion = liftMotion;
     if (showFps || fpsAlert) {
       fps.start();
     } else {
@@ -550,6 +583,8 @@ class GaiaDebug extends ChangeNotifier {
           'allowScreenshots': allowScreenshots,
           'recallPickOff': !recallPick,
           'skyPanel': skyPanel,
+          'animPanel': animPanel,
+          'liftMotion': liftMotion.name,
           'skyRotation': skyRotation,
           'starStep': starStep,
           'skyRestRate': skyRestRate,

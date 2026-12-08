@@ -139,6 +139,9 @@ void main() {
   ) async {
     final controller = await pump(tester, 'Asking', 'Answer');
     for (final word in ['Answer', 'Asking']) {
+      // Past the last menu's fade.
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
       final at = word == 'Answer'
           ? tester.getCenter(text(word))
           : tester.getCenter(

@@ -42,13 +42,18 @@ class StudySessionHeader extends StatelessWidget {
     required this.onClose,
     required this.title,
     required this.actions,
+    this.actionsWidth = 144,
   });
 
   final VoidCallback onClose;
   final Widget title;
 
-  /// The three buttons on the right.
+  /// The buttons on the right.
   final List<Widget> actions;
+
+  /// How wide [actions] are, so the title can be centred between them and the
+  /// close button.
+  final double actionsWidth;
 
   /// Below this the row can't hold a counter between the buttons.
   static const _oneRowWidth = 600.0;
@@ -65,9 +70,8 @@ class StudySessionHeader extends StatelessWidget {
           return Row(
             children: [
               close,
-              // Balances the three buttons on the right, so the title stays
-              // centred.
-              const SizedBox(width: 96),
+              // Balances the buttons on the right, so the title stays centred.
+              SizedBox(width: actionsWidth - 48),
               const Spacer(),
               title,
               const Spacer(),

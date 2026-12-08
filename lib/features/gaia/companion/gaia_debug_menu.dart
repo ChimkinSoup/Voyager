@@ -680,6 +680,14 @@ class _DebugMenuState extends State<_DebugMenu> {
         onChanged: debug.setSkyPanel,
       ),
       GaiaPanelSwitch(
+        title: 'Animation debug',
+        subtitle:
+            "A panel over the chat to compare Gaia's own animations, such as "
+            "the side questions' dock: each new one beside the one before it.",
+        value: debug.animPanel,
+        onChanged: debug.setAnimPanel,
+      ),
+      GaiaPanelSwitch(
         title: 'Constellation figures (experimental)',
         subtitle:
             "Once the sky traces a constellation, a sketch of what it's named "

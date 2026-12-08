@@ -1703,7 +1703,8 @@ class CodexAccountRunners
 
   /// The turn of [after], which a fork keeps up to: the thread's turns are
   /// whole, so [next], [awaiting] and [endAt] aren't needed. A later turn,
-  /// or one a pending fork record cuts at, comes after [after]'s.
+  /// or one a pending fork record cuts at, comes after [after]'s. None
+  /// [into] a turn, which a fork keeps whole or not at all.
   @override
   Future<String?> forkCut({
     required String chatId,
@@ -1713,7 +1714,9 @@ class CodexAccountRunners
     required List<String> next,
     String? awaiting,
     String? endAt,
+    String? into,
   }) async {
+    if (into != null) return null;
     try {
       return await (await _runner(account)).forkCut(sessionId, after);
     } finally {

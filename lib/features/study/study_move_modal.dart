@@ -151,7 +151,11 @@ class _StudyMoveModalState extends ConsumerState<_StudyMoveModal> {
                       PhosphorIconsRegular.folder,
                       color: theme.colorScheme.primary,
                     ),
-                    title: Text(folder.name),
+                    title: Text(
+                      folder.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                     trailing: const Icon(
                       PhosphorIconsRegular.caretRight,
                       size: 16,
@@ -166,7 +170,12 @@ class _StudyMoveModalState extends ConsumerState<_StudyMoveModal> {
                       PhosphorIconsRegular.cardsThree,
                       color: theme.colorScheme.secondary,
                     ),
-                    title: Text(deck.name),
+                    // Capped: a long name filled the sheet (BUG-714).
+                    title: Text(
+                      deck.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                     onTap: () => _selectDeck(deck),
                   ),
                 if (folders.isEmpty && decks.isEmpty)

@@ -46,6 +46,7 @@ class JobsCompanyField extends StatefulWidget {
     this.focusNode,
     this.label = 'Company',
     this.contentPadding,
+    this.errorText,
   });
 
   final TextEditingController controller;
@@ -74,6 +75,10 @@ class JobsCompanyField extends StatefulWidget {
   /// same height as the plain fields it sits above.
   final EdgeInsetsGeometry? contentPadding;
 
+  /// Shown under the field, above where the suggestion list hangs, so an
+  /// open list never covers it (BUG-706).
+  final String? errorText;
+
   @override
   State<JobsCompanyField> createState() => _JobsCompanyFieldState();
 }
@@ -86,6 +91,9 @@ class _JobsCompanyFieldState extends State<JobsCompanyField> {
   OverlayEntry? _overlay;
   List<JobCompany> _matches = const [];
   int _selected = 0;
+
+  /// Whether the soft keyboard was up at the last build.
+  bool _keyboardWasUp = false;
 
   @override
   void initState() {
@@ -260,24 +268,72 @@ class _JobsCompanyFieldState extends State<JobsCompanyField> {
     return KeyEventResult.ignored;
   }
 
+  /// On a touch device the list goes with the soft keyboard: Back lowers the
+  /// keyboard and leaves the field focused, and the list stayed open over the
+  /// fields below (BUG-706). Raising the keyboard again, by tapping the
+  /// field, brings it back.
+  void _followKeyboard(BuildContext context) {
+    final keyboardUp = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final wasUp = _keyboardWasUp;
+    _keyboardWasUp = keyboardUp;
+    if (keyboardUp == wasUp) return;
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.android || TargetPlatform.iOS:
+        break;
+      default:
+        return;
+    }
+    // After the frame: this runs during build, and both rebuild the overlay.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!keyboardUp) {
+        _removeOverlay();
+      } else if (_focusNode.hasFocus && _overlay == null) {
+        _refreshMatches();
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    _followKeyboard(context);
+    final theme = Theme.of(context);
+    final errorText = widget.errorText;
+    final field = LabeledTextField(
+      key: _fieldKey,
+      label: widget.label,
+      controller: widget.controller,
+      focusNode: _focusNode,
+      autofocus: widget.autofocus,
+      accentColor: widget.accentColor,
+      dense: true,
+      contentPadding: widget.contentPadding,
+      onSubmitted: widget.onSubmitted,
+      onChanged: (value) {
+        widget.onChanged(value);
+        _refreshMatches();
+      },
+    );
     return CompositedTransformTarget(
       link: _layerLink,
-      child: LabeledTextField(
-        key: _fieldKey,
-        label: widget.label,
-        controller: widget.controller,
-        focusNode: _focusNode,
-        autofocus: widget.autofocus,
-        accentColor: widget.accentColor,
-        dense: true,
-        contentPadding: widget.contentPadding,
-        onSubmitted: widget.onSubmitted,
-        onChanged: (value) {
-          widget.onChanged(value);
-          _refreshMatches();
-        },
+      // One shape with or without the message: swapping the field in and out
+      // of a Column would remount it and lose its text input connection.
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          field,
+          if (errorText != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                errorText,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

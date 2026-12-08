@@ -119,7 +119,21 @@ abstract final class GaiaMotion {
 
   /// Travelling from one place to another, as a scroll does.
   static const travel = Curves.easeInOutCubic;
+
+  /// What lifts in rises this far into place as it fades in, and sinks back
+  /// as it fades out, quicker.
+  static const lift = 24.0;
+  static const liftIn = Duration(milliseconds: 280);
+  static const liftOut = Duration(milliseconds: 160);
 }
+
+/// How far in [animation] has lifted what it brings in, 0 to 1: easing out
+/// as it comes, in as it goes.
+double gaiaLifted(Animation<double> animation) =>
+    (animation.status == AnimationStatus.reverse
+            ? Curves.easeInCubic
+            : Curves.easeOutCubic)
+        .transform(animation.value);
 
 /// Gaia's chrome text: everything that isn't a message. Sizes only, so the
 /// family and spacing come from the theme's text around it.

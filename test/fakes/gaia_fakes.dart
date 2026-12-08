@@ -276,9 +276,13 @@ class FakeClaudeRunner
           List<String> next,
           String? awaiting,
           String? endAt,
+          String? into,
         })
       >[];
   String? cutAt;
+
+  /// [forkCut]'s answer for a cut [into] a running turn; null for none.
+  String? cutInto;
 
   /// [forkCut]'s answer by session, where it says; else [cutAt].
   String? Function(String sessionId)? cutFor;
@@ -292,6 +296,7 @@ class FakeClaudeRunner
     required List<String> next,
     String? awaiting,
     String? endAt,
+    String? into,
   }) async {
     cutsAsked.add((
       chatId: chatId,
@@ -301,7 +306,9 @@ class FakeClaudeRunner
       next: next,
       awaiting: awaiting,
       endAt: endAt,
+      into: into,
     ));
+    if (into != null) return cutInto;
     return cutFor?.call(sessionId) ?? cutAt;
   }
 

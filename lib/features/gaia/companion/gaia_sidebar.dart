@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:voyager/features/gaia/companion/gaia_style.dart';
 
 const kGaiaSidebarMinWidth = 200.0;
 const kGaiaSidebarMaxWidth = 420.0;
@@ -17,7 +18,8 @@ const _squeezedChatRoom = 300.0;
 const _closeDrag = 48.0;
 
 /// The Gaia window's sidebar: whether the user has it open, how wide,
-/// which chats have their forks folded away, and which projects are open.
+/// which chats have their forks folded away, which projects are open, and
+/// which of its sections are folded to their headings.
 /// Local to this desktop and never synced, like `GaiaDebug`: kept in a JSON
 /// [file] beside Gaia's other files. Null in tests, which keep nothing.
 class GaiaSidebar extends ChangeNotifier {
@@ -33,6 +35,10 @@ class GaiaSidebar extends ChangeNotifier {
 
   /// The projects folded open to their chats (GAIA_PROJECTS_HLD.md §7.1).
   var openProjects = <String>{};
+
+  /// The sections, by heading (`Pinned`, `Projects`, `Chats`), folded to
+  /// their headings.
+  var foldedSections = <String>{};
 
   /// Scrolls the sidebar's list to a chat, for one opened from search: set
   /// by the sidebar while it's built.
@@ -66,6 +72,9 @@ class GaiaSidebar extends ChangeNotifier {
       if (json['openProjects'] case final List ids) {
         openProjects = {for (final id in ids) id as String};
       }
+      if (json['foldedSections'] case final List names) {
+        foldedSections = {for (final name in names) name as String};
+      }
     } catch (error) {
       debugPrint('[gaia] sidebar unreadable, using defaults: $error');
     }
@@ -91,6 +100,12 @@ class GaiaSidebar extends ChangeNotifier {
       ..addAll([if (value) projectId]),
   );
 
+  Future<void> setSectionFolded(String section, bool value) => _set(
+    () => foldedSections = {...foldedSections}
+      ..remove(section)
+      ..addAll([if (value) section]),
+  );
+
   Future<void> _set(void Function() change, {bool save = true}) {
     change();
     notifyListeners();
@@ -112,6 +127,7 @@ class GaiaSidebar extends ChangeNotifier {
           'width': width,
           'collapsed': collapsed.toList(),
           'openProjects': openProjects.toList(),
+          'foldedSections': foldedSections.toList(),
         }),
       );
     } catch (error) {
@@ -154,6 +170,11 @@ class _GaiaSidebarLayoutState extends State<GaiaSidebarLayout> {
   /// the window lets it show.
   var _keptWidth = 0.0;
 
+  /// Whether the window had room for it at the last build: hidden or back
+  /// as the window's size changes, it's there or gone at once, as the
+  /// chat it would squeeze can't lay out meanwhile.
+  bool? _fitted;
+
   @override
   Widget build(BuildContext context) {
     final sidebar = widget.sidebar;
@@ -165,6 +186,8 @@ class _GaiaSidebarLayoutState extends State<GaiaSidebarLayout> {
           final room = constraints.maxWidth - 1;
           final fits = room - kGaiaSidebarMinWidth >= _chatRoom;
           if (fits) _squeezed = false;
+          final resized = _fitted != null && _fitted != fits;
+          _fitted = fits;
           final shown = sidebar.open && (fits || _squeezed);
           final maxWidth = max(
             kGaiaSidebarMinWidth,
@@ -174,8 +197,6 @@ class _GaiaSidebarLayoutState extends State<GaiaSidebarLayout> {
             ),
           );
           final width = sidebar.width.clamp(kGaiaSidebarMinWidth, maxWidth);
-          // Past its divider.
-          sidebar.edge.value = shown ? width + 1 : 0;
           void toggle() {
             setState(() => _squeezed = !shown && !fits);
             sidebar.setOpen(!shown);
@@ -210,45 +231,66 @@ class _GaiaSidebarLayoutState extends State<GaiaSidebarLayout> {
             sidebar.setWidth(sidebar.width);
           }
 
-          return Stack(
-            children: [
-              Row(
+          // Slides in and out as it opens and closes, the chat giving way;
+          // a drag's resizing follows the pointer. The chat's built once
+          // for it, not again on each of its frames.
+          return TweenAnimationBuilder<double>(
+            tween: Tween(end: shown ? 1 : 0),
+            duration: resized ? Duration.zero : GaiaMotion.move,
+            curve: GaiaMotion.curve,
+            child: widget.chat(shown, toggle),
+            builder: (context, open, chat) {
+              // Past its divider.
+              sidebar.edge.value = open > 0 ? width * open + 1 : 0;
+              return Stack(
                 children: [
-                  if (shown) ...[
-                    SizedBox(width: width, child: widget.side),
-                    const VerticalDivider(width: 1),
-                  ],
-                  // Keyed, so the chat keeps its state as the sidebar comes
-                  // and goes.
-                  Expanded(
-                    key: const ValueKey('chat'),
-                    child: widget.chat(shown, toggle),
+                  Row(
+                    children: [
+                      if (open > 0) ...[
+                        SizedBox(
+                          width: width * open,
+                          // At its full width, its edge coming out first.
+                          child: ClipRect(
+                            child: OverflowBox(
+                              alignment: Alignment.centerRight,
+                              minWidth: width,
+                              maxWidth: width,
+                              child: widget.side,
+                            ),
+                          ),
+                        ),
+                        const VerticalDivider(width: 1),
+                      ],
+                      // Keyed, so the chat keeps its state as the sidebar comes
+                      // and goes.
+                      Expanded(key: const ValueKey('chat'), child: chat!),
+                    ],
                   ),
-                ],
-              ),
-              if (shown || _dragFrom != null)
-                Positioned(
-                  left: shown ? width - 4 : 0,
-                  width: 9,
-                  top: 0,
-                  bottom: 0,
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.resizeColumn,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      onHorizontalDragStart: (_) {
-                        _dragFrom = width;
-                        _keptWidth = sidebar.width;
-                        _dragged = 0;
-                      },
-                      onHorizontalDragUpdate: (details) =>
-                          dragged(details.delta.dx),
-                      onHorizontalDragEnd: (_) => dragEnded(),
-                      onHorizontalDragCancel: dragEnded,
+                  if (shown || _dragFrom != null)
+                    Positioned(
+                      left: shown ? width * open - 4 : 0,
+                      width: 9,
+                      top: 0,
+                      bottom: 0,
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.resizeColumn,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onHorizontalDragStart: (_) {
+                            _dragFrom = width;
+                            _keptWidth = sidebar.width;
+                            _dragged = 0;
+                          },
+                          onHorizontalDragUpdate: (details) =>
+                              dragged(details.delta.dx),
+                          onHorizontalDragEnd: (_) => dragEnded(),
+                          onHorizontalDragCancel: dragEnded,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-            ],
+                ],
+              );
+            },
           );
         },
       ),

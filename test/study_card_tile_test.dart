@@ -9,6 +9,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:voyager/domain/models/study_models.dart';
 import 'package:voyager/features/study/study_card_tile.dart';
@@ -59,7 +60,6 @@ Future<void> _pumpTile(
             multiSelectEnabled: multiSelectEnabled,
             selected: false,
             onToggleSelected: onToggleSelected ?? (_) {},
-            onLongPress: () {},
             onEdit: () {},
             onReverse: () {},
             onResetProgress: () {},
@@ -183,7 +183,11 @@ void main() {
         ),
       );
 
-      final fitted = tester.renderObject<RenderBox>(find.byType(FittedBox));
+      final fitted = tester.renderObject<RenderBox>(
+        find
+            .ancestor(of: find.byType(Math), matching: find.byType(FittedBox))
+            .first,
+      );
       final natural = (fitted as RenderProxyBox).child!.size;
       expect(natural.width, greaterThan(fitted.size.width));
       // 180 tile, less the face's 10pt padding on each side.

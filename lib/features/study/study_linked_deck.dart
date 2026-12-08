@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
@@ -131,16 +133,26 @@ class StudyLinkedDeckTile extends ConsumerWidget {
                   ),
                 ),
                 SizedBox(
-                  height: 14,
+                  // Grown with the text size, or a large font clips the count
+                  // (BUG-715).
+                  height: math.max(
+                    14,
+                    MediaQuery.textScalerOf(context).scale(10) * 1.2,
+                  ),
                   child: stats == null
                       ? null
-                      : Text(
-                          '${stats.total} card${stats.total == 1 ? '' : 's'}'
-                          '${due > 0 ? ' · $due due' : ''}',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontSize: 10,
-                            height: 1.2,
-                            color: muted,
+                      // Shrunk rather than wrapped onto a line the slot
+                      // hides, at a large font (BUG-715).
+                      : FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            '${stats.total} card${stats.total == 1 ? '' : 's'}'
+                            '${due > 0 ? ' · $due due' : ''}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 10,
+                              height: 1.2,
+                              color: muted,
+                            ),
                           ),
                         ),
                 ),
@@ -349,7 +361,6 @@ class _StudyLinkedDeckSheetState extends ConsumerState<_StudyLinkedDeckSheet> {
                         multiSelectEnabled: false,
                         selected: false,
                         onToggleSelected: (_) {},
-                        onLongPress: () {},
                         onEdit: () => showStudyCardEditorModal(
                           context,
                           ref,

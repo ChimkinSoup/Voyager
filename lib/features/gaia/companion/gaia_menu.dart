@@ -35,8 +35,9 @@ class GaiaMenuItem {
 ContextMenuController showGaiaMenu(
   BuildContext context,
   Offset position,
-  List<GaiaMenuItem> items,
-) {
+  List<GaiaMenuItem> items, {
+  bool drops = false,
+}) {
   final menu = ContextMenuController();
   menu.show(
     context: context,
@@ -45,6 +46,7 @@ ContextMenuController showGaiaMenu(
       items: items,
       onClose: menu.remove,
       autofocus: true,
+      drops: drops,
     ),
   );
   return menu;
@@ -135,6 +137,7 @@ class GaiaMenu extends StatefulWidget {
     required this.items,
     required this.onClose,
     this.autofocus = false,
+    this.drops = false,
   });
 
   /// Where it opens, in global coordinates; pushed back in from the
@@ -147,6 +150,11 @@ class GaiaMenu extends StatefulWidget {
   /// Off for a text field's, which keeps the focus.
   final bool autofocus;
 
+  /// Hung under something, such as a title: with [gaiaLiftMotion] on
+  /// [GaiaLiftMotion.lift], it drops into place at its size, whole, rather
+  /// than growing out of its corner, and rises back as it closes.
+  final bool drops;
+
   @override
   State<GaiaMenu> createState() => _GaiaMenuState();
 }
@@ -154,16 +162,44 @@ class GaiaMenu extends StatefulWidget {
 /// Between the menu and the window's edges.
 const _menuMargin = 8.0;
 
-class _GaiaMenuState extends State<GaiaMenu>
-    with SingleTickerProviderStateMixin {
-  /// Runs, linearly, until the last row has settled.
+/// How far behind the row above each of a menu's rows starts in: close
+/// enough that they come in with the shell rather than after it.
+const _menuStagger = Duration(milliseconds: 20);
+
+class _GaiaMenuState extends State<GaiaMenu> with TickerProviderStateMixin {
+  /// Fixed as it opens, as its look is.
+  late final _drops = widget.drops && gaiaLiftMotion == GaiaLiftMotion.lift;
+
+  /// Runs, linearly, until the last row has settled. Dropping, they're in.
   late final _entrance = AnimationController(
     vsync: this,
-    duration:
-        _optionsDelay +
-        _optionsStagger * (widget.items.length - 1) +
-        _springTime,
+    duration: _menuStagger * (widget.items.length - 1) + _springTime,
+    value: _drops ? 1 : 0,
   )..forward();
+
+  /// Drops it in, and back up as it closes, from its first measured frame.
+  late final _dropping = AnimationController(
+    vsync: this,
+    duration: GaiaMotion.liftIn,
+    reverseDuration: GaiaMotion.liftOut,
+  );
+
+  /// Fades it out as it closes.
+  late final _shown = AnimationController(
+    vsync: this,
+    duration: GaiaMotion.quick,
+    value: 1,
+  );
+  var _leaving = false;
+
+  /// Its full size, from its first frame's layout, unseen: its rows are laid
+  /// out whole however far it's grown. Placed by that rather than by its
+  /// size as it grows, it doesn't shift as it grows into an edge, and it
+  /// grows out of the side it's held to.
+  Size? _size;
+  final _shell = GlobalKey();
+  final _grownPart = GlobalKey();
+  final _rowsWhole = GlobalKey();
 
   /// What had the focus when it opened, which gets it back on close.
   FocusNode? _returnFocus;
@@ -173,17 +209,32 @@ class _GaiaMenuState extends State<GaiaMenu>
     super.initState();
     // Now, before the menu's own autofocus takes it.
     if (widget.autofocus) _returnFocus = FocusManager.instance.primaryFocus;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final shell = _shell.currentContext?.size;
+      final grown = _grownPart.currentContext?.size;
+      final rows = _rowsWhole.currentContext?.size;
+      if (!mounted || shell == null || grown == null || rows == null) return;
+      // The rows whole, in the shell's ring.
+      setState(() => _size = rows + (shell - grown as Offset));
+      if (_drops) unawaited(_dropping.forward());
+    });
   }
 
   @override
   void dispose() {
+    _dropping.dispose();
+    _shown.dispose();
     _entrance.dispose();
     super.dispose();
   }
 
   void _close() {
-    widget.onClose();
+    if (_leaving) return;
+    _leaving = true;
     _returnFocus?.requestFocus();
+    (_drops ? _dropping : _shown).reverse().whenCompleteOrCancel(() {
+      if (mounted) widget.onClose();
+    });
   }
 
   @override
@@ -200,18 +251,54 @@ class _GaiaMenuState extends State<GaiaMenu>
           _menuMargin,
           _menuMargin,
         ),
-        child: CustomSingleChildLayout(
-          delegate: DesktopTextSelectionToolbarLayoutDelegate(
-            anchor: widget.anchor - Offset(_menuMargin, top),
-          ),
-          child: TapRegion(
-            onTapOutside: (_) => _close(),
-            // Out of the corner at the cursor.
-            child: _MenuShell(
-              growFrom: Alignment.topLeft,
-              child: _rows(context),
-            ),
-          ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final size = _size;
+            final area = constraints.biggest;
+            final anchor = widget.anchor - Offset(_menuMargin, top);
+            // Down and right of the anchor, as a desktop menu opens; pushed
+            // back in from an edge it would cross, and held to that edge.
+            // Unmeasured, on its first frame, it's unseen.
+            final right = size != null && anchor.dx + size.width > area.width;
+            final up = size != null && anchor.dy + size.height > area.height;
+            return Stack(
+              children: [
+                Positioned(
+                  left: right ? null : anchor.dx,
+                  right: right ? 0 : null,
+                  top: up ? null : anchor.dy,
+                  bottom: up ? 0 : null,
+                  // No bigger than the window, as a menu always was.
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints.loose(area),
+                    child: Opacity(
+                      opacity: size == null ? 0 : 1,
+                      child: IgnorePointer(
+                        ignoring: size == null || _leaving,
+                        child: TapRegion(
+                          onTapOutside: (_) => _close(),
+                          // Out of the side it's held to, nearest the cursor.
+                          child: _MenuShell(
+                            key: _shell,
+                            growFrom: Alignment(right ? 1 : -1, up ? 1 : -1),
+                            grownKey: _grownPart,
+                            animate: !_drops,
+                            lift: _drops ? _dropping : null,
+                            drops: true,
+                            fade: _shown,
+                            child: KeyedSubtree(
+                              key: _rowsWhole,
+                              child: _rows(context),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -246,7 +333,7 @@ class _GaiaMenuState extends State<GaiaMenu>
                       if (index > 0) const SizedBox(height: 2),
                       _Entering(
                         entrance: _entrance,
-                        delay: _optionsDelay + _optionsStagger * index,
+                        delay: _menuStagger * index,
                         leaving: null,
                         leaveDelay: Duration.zero,
                         child: _Pressable(
@@ -270,7 +357,7 @@ class _GaiaMenuState extends State<GaiaMenu>
 }
 
 /// The composer's `/` palette in a [GaiaMenu]'s look, [width] wide and
-/// growing up out of its bottom left corner. The focus stays in the
+/// sliding up out of the composer, its top first. The focus stays in the
 /// composer, whose keys move [highlight] and pick.
 class GaiaPalette extends StatefulWidget {
   const GaiaPalette({
@@ -279,6 +366,7 @@ class GaiaPalette extends StatefulWidget {
     required this.highlight,
     required this.width,
     this.animate = true,
+    this.lifts = false,
   });
 
   final List<GaiaMenuItem> items;
@@ -291,18 +379,28 @@ class GaiaPalette extends StatefulWidget {
   /// when it takes the side questions' place.
   final bool animate;
 
+  /// Lifts in, whole, rather than growing with its rows one by one.
+  final bool lifts;
+
   @override
   State<GaiaPalette> createState() => _GaiaPaletteState();
 }
 
 class _GaiaPaletteState extends State<GaiaPalette>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   /// The rows it opened with come in one by one; any more, as the query
   /// is backspaced, come in with the last of them.
   late final _rowsAtOpen = widget.items.length;
   late final _entrance = AnimationController(
     vsync: this,
-    duration: _optionsDelay + _optionsStagger * (_rowsAtOpen - 1) + _springTime,
+    duration: _menuStagger * (_rowsAtOpen - 1) + _springTime,
+    value: widget.animate && !widget.lifts ? 0 : 1,
+  )..forward();
+
+  /// Lifting in, whole, rather than growing with its rows one by one.
+  late final _lifting = AnimationController(
+    vsync: this,
+    duration: GaiaMotion.liftIn,
     value: widget.animate ? 0 : 1,
   )..forward();
 
@@ -357,6 +455,7 @@ class _GaiaPaletteState extends State<GaiaPalette>
 
   @override
   void dispose() {
+    _lifting.dispose();
     _entrance.dispose();
     super.dispose();
   }
@@ -379,8 +478,10 @@ class _GaiaPaletteState extends State<GaiaPalette>
     final ids = _ids();
     _rows.removeWhere((id, _) => !ids.contains(id));
     return _MenuShell(
-      growFrom: Alignment.bottomLeft,
-      animate: widget.animate,
+      growFrom: Alignment.bottomCenter,
+      slides: true,
+      animate: widget.animate && !widget.lifts,
+      lift: widget.lifts ? _lifting : null,
       // Less the ring's edge.
       child: SizedBox(
         width: widget.width - 2,
@@ -414,9 +515,7 @@ class _GaiaPaletteState extends State<GaiaPalette>
                 key: ValueKey(ids[index]),
                 child: _Entering(
                   entrance: _entrance,
-                  delay:
-                      _optionsDelay +
-                      _optionsStagger * index.clamp(0, _rowsAtOpen - 1),
+                  delay: _menuStagger * index.clamp(0, _rowsAtOpen - 1),
                   leaving: null,
                   leaveDelay: Duration.zero,
                   child: KeyedSubtree(
@@ -439,9 +538,9 @@ class _GaiaPaletteState extends State<GaiaPalette>
       );
 }
 
-/// [child] in [decoration], coming in as the palette does: growing on the
-/// shell's spring out of its bottom left corner, its contents drifting in
-/// behind. It comes in once, when first built; it takes the full width it's
+/// [child] in [decoration], sliding up on the shell's spring from its bottom
+/// edge, as a drawer out of what's under it, its contents fading in as it
+/// rises. It comes in once, when first built; it takes the full width it's
 /// given.
 class GaiaGrowIn extends StatefulWidget {
   const GaiaGrowIn({
@@ -449,6 +548,8 @@ class GaiaGrowIn extends StatefulWidget {
     required this.decoration,
     required this.child,
     this.above,
+    this.leaving = false,
+    this.onLeft,
   });
 
   final BoxDecoration decoration;
@@ -457,27 +558,41 @@ class GaiaGrowIn extends StatefulWidget {
   /// Painted on its top edge, outside it, as wide as it is as it grows.
   final Widget? above;
 
+  /// Slides back down, quicker than it came, then calls [onLeft].
+  final bool leaving;
+  final VoidCallback? onLeft;
+
   @override
   State<GaiaGrowIn> createState() => _GaiaGrowInState();
 }
 
-class _GaiaGrowInState extends State<GaiaGrowIn>
-    with SingleTickerProviderStateMixin {
-  late final _entrance = AnimationController(
-    vsync: this,
-    duration: _optionsDelay + _springTime,
-  )..forward();
+class _GaiaGrowInState extends State<GaiaGrowIn> with TickerProviderStateMixin {
+  late final _entrance = AnimationController(vsync: this, duration: _springTime)
+    ..forward();
   late final _grown = CurvedAnimation(
     parent: _entrance,
-    curve: Interval(
-      0,
-      _springTime.inMicroseconds / _entrance.duration!.inMicroseconds,
-      curve: const _SpringCurve(_shellSpring),
-    ),
+    curve: const _SpringCurve(_shellSpring),
   );
+  late final _leave = AnimationController(
+    vsync: this,
+    duration: GaiaMotion.quick,
+  );
+  late final _left = CurvedAnimation(parent: _leave, curve: Curves.easeInCubic);
+
+  @override
+  void didUpdateWidget(GaiaGrowIn oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.leaving && !oldWidget.leaving) {
+      _leave.forward().whenCompleteOrCancel(() {
+        if (mounted && widget.leaving) widget.onLeft?.call();
+      });
+    }
+  }
 
   @override
   void dispose() {
+    _left.dispose();
+    _leave.dispose();
     _grown.dispose();
     _entrance.dispose();
     super.dispose();
@@ -485,12 +600,12 @@ class _GaiaGrowInState extends State<GaiaGrowIn>
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    // Loose, so it can be narrower than it's given while it grows.
+    // Loose, so it can be shorter than it's given while it grows.
     builder: (context, constraints) => Align(
       alignment: Alignment.bottomLeft,
       heightFactor: 1,
       child: AnimatedBuilder(
-        animation: _grown,
+        animation: Listenable.merge([_grown, _left]),
         builder: (context, contents) => Stack(
           clipBehavior: Clip.none,
           children: [
@@ -498,10 +613,15 @@ class _GaiaGrowInState extends State<GaiaGrowIn>
               decoration: widget.decoration,
               child: ClipRect(
                 child: Align(
-                  alignment: Alignment.bottomLeft,
-                  widthFactor: lerpDouble(0.5, 1, _grown.value),
-                  heightFactor: lerpDouble(0.15, 1, _grown.value),
-                  child: contents,
+                  // Its top first, as though it rose from under its bottom.
+                  alignment: Alignment.topCenter,
+                  heightFactor:
+                      lerpDouble(0.15, 1, _grown.value)! * (1 - _left.value),
+                  // Never an empty shell: what it holds shows as it rises.
+                  child: Opacity(
+                    opacity: (_grown.value * 2).clamp(0.0, 1 - _left.value),
+                    child: contents,
+                  ),
                 ),
               ),
             ),
@@ -519,29 +639,106 @@ class _GaiaGrowInState extends State<GaiaGrowIn>
         ),
         child: SizedBox(
           width: constraints.maxWidth - widget.decoration.padding.horizontal,
-          child: _Entering(
-            entrance: _entrance,
-            delay: _optionsDelay,
-            leaving: null,
-            leaveDelay: Duration.zero,
-            child: widget.child,
-          ),
+          child: widget.child,
         ),
       ),
     ),
   );
 }
 
-/// A [GaiaMenu]'s panel for a panel of Gaia's own, such as the search's:
-/// [child] in its ring, growing out of its middle.
-class GaiaPanel extends StatelessWidget {
-  const GaiaPanel({super.key, required this.child});
+/// [child] at its full size, rising [GaiaMotion.lift] into place as it fades in, and
+/// sinking back as it fades out, quicker, before [onLeft]. What sinks below
+/// its foot is cut, so it never covers what it sits on. It comes in once,
+/// when first built.
+class GaiaLiftIn extends StatefulWidget {
+  const GaiaLiftIn({
+    super.key,
+    required this.child,
+    this.leaving = false,
+    this.onLeft,
+  });
 
   final Widget child;
+  final bool leaving;
+  final VoidCallback? onLeft;
 
   @override
-  Widget build(BuildContext context) =>
-      _MenuShell(growFrom: Alignment.center, scales: true, child: child);
+  State<GaiaLiftIn> createState() => _GaiaLiftInState();
+}
+
+class _GaiaLiftInState extends State<GaiaLiftIn>
+    with SingleTickerProviderStateMixin {
+  late final _shown = AnimationController(
+    vsync: this,
+    duration: GaiaMotion.liftIn,
+    reverseDuration: GaiaMotion.liftOut,
+  )..forward();
+
+  @override
+  void didUpdateWidget(GaiaLiftIn oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.leaving && !oldWidget.leaving) {
+      _shown.reverse().whenCompleteOrCancel(() {
+        if (mounted && widget.leaving) widget.onLeft?.call();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _shown.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRect(
+      clipper: const _AboveFoot(),
+      child: AnimatedBuilder(
+        animation: _shown,
+        builder: (context, child) {
+          final lifted = gaiaLifted(_shown);
+          return Transform.translate(
+            offset: Offset(0, GaiaMotion.lift * (1 - lifted)),
+            child: Opacity(opacity: lifted, child: child),
+          );
+        },
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// Everything over its foot: what lies under it is cut, what rises above
+/// it isn't.
+class _AboveFoot extends CustomClipper<Rect> {
+  const _AboveFoot();
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(-size.width, -size.height, size.width * 2, size.height);
+
+  @override
+  bool shouldReclip(_AboveFoot oldClipper) => false;
+}
+
+/// A [GaiaMenu]'s panel for a panel of Gaia's own, such as the search's:
+/// [child] in its ring, growing out of its middle, or with [lift], lifting
+/// in on it as a [_MenuShell] does.
+class GaiaPanel extends StatelessWidget {
+  const GaiaPanel({super.key, required this.child, this.lift});
+
+  final Widget child;
+  final Animation<double>? lift;
+
+  @override
+  Widget build(BuildContext context) => _MenuShell(
+    growFrom: Alignment.center,
+    scales: lift == null,
+    animate: lift == null,
+    lift: lift,
+    child: child,
+  );
 }
 
 /// A [GaiaMenu]'s panel: [child] in a [GaiaGlowRing] with its shadow,
@@ -549,14 +746,24 @@ class GaiaPanel extends StatelessWidget {
 /// notch grows out of its bar.
 class _MenuShell extends StatefulWidget {
   const _MenuShell({
+    super.key,
     required this.growFrom,
     required this.child,
     this.scales = false,
+    this.slides = false,
     this.animate = true,
+    this.grownKey,
+    this.lift,
+    this.drops = false,
+    this.fade,
   });
 
   final Alignment growFrom;
   final Widget child;
+
+  /// Opens at its full width, only its height growing, with its contents'
+  /// top first, as a drawer out of what's at its [growFrom] edge.
+  final bool slides;
 
   /// Grows as a whole, its contents with it, rather than its ring opening
   /// over contents already their size.
@@ -564,6 +771,23 @@ class _MenuShell extends StatefulWidget {
 
   /// Grows in; false, already grown.
   final bool animate;
+
+  /// On what of [child] shows as it grows, to measure it by.
+  final Key? grownKey;
+
+  /// Rather than growing, it rises [GaiaMotion.lift] into place at its size
+  /// as this runs from 0 to 1, eased by [gaiaLifted], its frosting, shadow and contents fading in with it.
+  /// The frosting fades by its backdrop, as a fade over it would leave
+  /// nothing behind it to blur until it ended.
+  final Animation<double>? lift;
+
+  /// With [lift], it drops into place from above instead, as from what it
+  /// hangs under.
+  final bool drops;
+
+  /// Fades it, from 1 to 0, as its frosting, shadow and contents together,
+  /// as [lift] does; the frosting by its backdrop.
+  final Animation<double>? fade;
 
   @override
   State<_MenuShell> createState() => _MenuShellState();
@@ -592,41 +816,85 @@ class _MenuShellState extends State<_MenuShell>
 
   @override
   Widget build(BuildContext context) {
+    // The shell is see-through: its shadow skips what's under it, or it
+    // would show through.
+    GaiaShadowAround shadow(double shown) => GaiaShadowAround(
+      BoxShadow(
+        color: Colors.black.withValues(alpha: 0.55 * shown),
+        offset: const Offset(0, 12),
+        blurRadius: 40,
+        spreadRadius: -8,
+      ),
+      radius: _radius,
+    );
+    if (widget.lift case final lift?) {
+      return MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: AnimatedBuilder(
+          animation: lift,
+          builder: (context, rows) {
+            final lifted = gaiaLifted(lift);
+            return Transform.translate(
+              offset: Offset(
+                0,
+                (widget.drops ? -1 : 1) * GaiaMotion.lift * (1 - lifted),
+              ),
+              child: CustomPaint(
+                painter: shadow(lifted),
+                child: GaiaGlowRing(
+                  radius: _radius,
+                  hovered: _hovered,
+                  backdrop: lifted,
+                  child: Opacity(
+                    opacity: lifted,
+                    // All of it shows: what's grown is the whole.
+                    child: KeyedSubtree(key: widget.grownKey, child: rows!),
+                  ),
+                ),
+              ),
+            );
+          },
+          child: widget.child,
+        ),
+      );
+    }
     final shell = MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: AnimatedBuilder(
-        animation: _grow,
-        builder: (context, ring) {
-          final shadow = BoxShadow(
-            color: Colors.black.withValues(alpha: 0.55 * _grow.value),
-            offset: const Offset(0, 12),
-            blurRadius: 40,
-            spreadRadius: -8,
-          );
-          // The shell is see-through: its shadow skips what's under it,
-          // or it would show through.
+        animation: Listenable.merge([_grow, widget.fade]),
+        builder: (context, contents) {
+          final shown = widget.fade?.value ?? 1;
           return CustomPaint(
-            painter: GaiaShadowAround(shadow, radius: _radius),
-            child: ring,
+            painter: shadow(_grow.value * shown),
+            child: GaiaGlowRing(
+              radius: _radius,
+              hovered: _hovered,
+              backdrop: shown,
+              child: widget.fade == null
+                  ? contents!
+                  : Opacity(opacity: shown, child: contents),
+            ),
           );
         },
-        child: GaiaGlowRing(
-          radius: _radius,
-          hovered: _hovered,
-          child: widget.scales
-              ? widget.child
-              : AnimatedBuilder(
-                  animation: _grown,
-                  builder: (context, rows) => Align(
-                    alignment: widget.growFrom,
-                    widthFactor: lerpDouble(0.5, 1, _grown.value),
-                    heightFactor: lerpDouble(0.15, 1, _grown.value),
-                    child: rows,
-                  ),
-                  child: widget.child,
+        child: widget.scales
+            ? widget.child
+            : AnimatedBuilder(
+                animation: _grown,
+                builder: (context, rows) => Align(
+                  key: widget.grownKey,
+                  alignment: widget.slides
+                      ? Alignment.topCenter
+                      : widget.growFrom,
+                  widthFactor: widget.slides
+                      ? 1
+                      : lerpDouble(0.5, 1, _grown.value),
+                  heightFactor: lerpDouble(0.15, 1, _grown.value),
+                  child: rows,
                 ),
-        ),
+                child: widget.child,
+              ),
       ),
     );
     if (!widget.scales) return shell;

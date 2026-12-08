@@ -356,17 +356,17 @@ class GaiaAuroraLine extends StatefulWidget {
   State<GaiaAuroraLine> createState() => _GaiaAuroraLineState();
 }
 
-class _GaiaAuroraLineState extends State<GaiaAuroraLine>
-    with SingleTickerProviderStateMixin {
-  /// The aurora's loop, as long as the field's.
-  late final _spin = AnimationController(
-    vsync: this,
-    duration: const Duration(minutes: 2),
-  );
+class _GaiaAuroraLineState extends State<GaiaAuroraLine> {
+  /// The aurora's loop, as the field's.
+  final _spin = GaiaAuroraClock();
+
+  /// Off while Gaia is off screen, as a ticker would be.
+  var _tickers = true;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickers = TickerMode.valuesOf(context).enabled;
     _sync();
   }
 
@@ -376,15 +376,7 @@ class _GaiaAuroraLineState extends State<GaiaAuroraLine>
     _sync();
   }
 
-  void _sync() {
-    final run = widget.t > 0;
-    if (run == _spin.isAnimating) return;
-    if (run) {
-      _spin.repeat();
-    } else {
-      _spin.stop();
-    }
-  }
+  void _sync() => _spin.running = widget.t > 0 && _tickers;
 
   @override
   void dispose() {
@@ -407,7 +399,8 @@ class _GaiaAuroraLineState extends State<GaiaAuroraLine>
       ),
       child: child,
     ),
-    child: widget.child,
+    // Its own layer, so the aurora's steps don't paint the shell again.
+    child: RepaintBoundary(child: widget.child),
   );
 }
 

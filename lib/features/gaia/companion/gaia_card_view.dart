@@ -8,6 +8,7 @@ import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_markdown.dart';
 import 'package:voyager/features/gaia/companion/gaia_orb_materials.dart';
 import 'package:voyager/features/gaia/companion/gaia_proposal_card.dart';
+import 'package:voyager/features/gaia/companion/gaia_steady_list.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
 import 'package:voyager/features/gaia/host/gaia_flash.dart';
 
@@ -564,8 +565,9 @@ class _ActivityCardState extends State<_ActivityCard> {
               ),
             ),
           ),
-          if (_open)
-            Padding(
+          GaiaExpand(
+            open: _open,
+            child: Padding(
               padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
               child: GaiaSelectableLines(
                 child: Column(
@@ -597,6 +599,7 @@ class _ActivityCardState extends State<_ActivityCard> {
                 ),
               ),
             ),
+          ),
         ],
       ),
     );

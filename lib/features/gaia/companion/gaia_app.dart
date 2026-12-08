@@ -41,6 +41,8 @@ import 'package:voyager/features/gaia/companion/gaia_commands.dart';
 import 'package:voyager/features/gaia/companion/gaia_composer_text.dart';
 import 'package:voyager/features/dev/dev_fps_counter_tile.dart';
 import 'package:voyager/features/gaia/companion/gaia_composer_box.dart';
+import 'package:voyager/features/gaia/companion/gaia_anim_panel.dart';
+import 'package:voyager/features/gaia/companion/gaia_debug.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
 import 'package:voyager/features/gaia/usage/gaia_usage.dart';
 import 'package:voyager/features/gaia/usage/gaia_usage_bar.dart';
@@ -120,9 +122,23 @@ class _GaiaAppState extends State<GaiaApp> {
     // A right-click menu is always in the app's overlay, so it would stay on
     // top of the settings panel as it opens, or of the chat as it closes.
     controller.panel.addListener(ContextMenuController.removeAny);
+    controller.addListener(_onLayout);
     unawaited(loadDictionaryFromAssets().then(_spelling.updateDictionary));
     controller.textSettings.addListener(_onTextSettings);
     _onTextSettings();
+  }
+
+  /// The layout last seen, for [_onLayout].
+  late var _layout = controller.layout;
+
+  /// A dialog or menu opened in the Gaia window, from the settings panel say,
+  /// is the window's: a floater summoned in its place would show it on top.
+  void _onLayout() {
+    final was = _layout;
+    _layout = controller.layout;
+    if (was == GaiaMode.window && _layout != GaiaMode.window) {
+      _popups.dismiss();
+    }
   }
 
   /// The words and snippets as they now stand; the toggles are read where
@@ -143,6 +159,7 @@ class _GaiaAppState extends State<GaiaApp> {
   void dispose() {
     unawaited(_captures.cancel());
     controller.panel.removeListener(ContextMenuController.removeAny);
+    controller.removeListener(_onLayout);
     controller.textSettings.removeListener(_onTextSettings);
     super.dispose();
   }
@@ -597,10 +614,12 @@ class _GaiaShell extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (panelShown)
-                  Positioned.fill(
-                    child: _PanelCard(
+                Positioned.fill(
+                  child: _PanelReveal(
+                    shown: panelShown,
+                    builder: (shown) => _PanelCard(
                       controller: controller,
+                      shown: shown,
                       askChat: asking
                           ? _ChatColumn(
                               controller: controller,
@@ -608,6 +627,14 @@ class _GaiaShell extends StatelessWidget {
                             )
                           : null,
                     ),
+                  ),
+                ),
+                if (controller.debug.animPanel)
+                  Positioned(
+                    top: kGaiaHeaderHeight + 12,
+                    // Beside the sky panel, 328 wide, which may be open too.
+                    right: controller.debug.skyPanel ? 12 + 328 + 12 : 12,
+                    child: GaiaAnimPanel(debug: controller.debug),
                   ),
                 if (controller.debug.skyPanel)
                   Positioned(
@@ -669,73 +696,160 @@ class _GaiaShell extends StatelessWidget {
 /// The settings panel (GAIA_SETTINGS_HLD.md §2.2), floating over the dimmed
 /// Gaia window: its tabs and its own ×, so the window's × above it isn't
 /// taken for the panel's. A click on the dimmed window around it closes it.
+/// The settings panel while [shown], coming in over the chat and going: what
+/// [builder] makes of how far in it is. Going, it's what it was as it left,
+/// and clicks go through it.
+class _PanelReveal extends StatefulWidget {
+  const _PanelReveal({required this.shown, required this.builder});
+
+  final bool shown;
+  final Widget Function(Animation<double> shown) builder;
+
+  @override
+  State<_PanelReveal> createState() => _PanelRevealState();
+}
+
+class _PanelRevealState extends State<_PanelReveal>
+    with SingleTickerProviderStateMixin {
+  late final _shown =
+      AnimationController(
+        vsync: this,
+        duration: GaiaMotion.move,
+        reverseDuration: GaiaMotion.quick,
+        value: widget.shown ? 1 : 0,
+      )..addStatusListener((status) {
+        if (status == AnimationStatus.dismissed && mounted) setState(() {});
+      });
+  late final _curve = CurvedAnimation(
+    parent: _shown,
+    curve: GaiaMotion.curve,
+    reverseCurve: Curves.easeInCubic,
+  );
+  Widget? _last;
+
+  @override
+  void didUpdateWidget(_PanelReveal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.shown == oldWidget.shown) return;
+    if (widget.shown) {
+      _shown.forward();
+    } else {
+      _shown.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _shown.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.shown) {
+      _last = widget.builder(_curve);
+    } else if (_shown.isDismissed) {
+      _last = null;
+    }
+    final last = _last;
+    if (last == null) return const SizedBox.shrink();
+    return IgnorePointer(ignoring: !widget.shown, child: last);
+  }
+}
+
 class _PanelCard extends StatelessWidget {
-  const _PanelCard({required this.controller, required this.askChat});
+  const _PanelCard({
+    required this.controller,
+    required this.shown,
+    required this.askChat,
+  });
 
   final GaiaController controller;
+
+  /// How far in it is: the backdrop fades, the panel fades as it grows a
+  /// little to its size.
+  final Animation<double> shown;
   final Widget? askChat;
 
   @override
   Widget build(BuildContext context) => Stack(
     children: [
       Positioned.fill(
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: controller.closePanel,
-          child: const ColoredBox(color: Color(0x99000000)),
+        child: FadeTransition(
+          opacity: shown,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: controller.closePanel,
+            child: const ColoredBox(color: Color(0x99000000)),
+          ),
         ),
       ),
       Positioned.fill(
-        child: Padding(
-          // Below the window's header, dimmed with the rest.
-          padding: const EdgeInsets.fromLTRB(40, kGaiaHeaderHeight + 9, 40, 16),
-          child: Container(
-            // The tabs' row in the body's colour, not the rim's darker one.
-            decoration: gaiaFloating(
-              Theme.of(context).colorScheme,
-              radius: GaiaRadius.panel,
-            ).copyWith(color: Theme.of(context).scaffoldBackgroundColor),
-            clipBehavior: Clip.antiAlias,
-            child: LayoutBuilder(
-              builder: (context, constraints) => Column(
-                children: [
-                  // The window still moves by its top edge.
-                  _DragArea(
-                    floater: false,
-                    fullScreen: controller.fullScreen,
-                    child: SizedBox(
-                      height: kGaiaHeaderHeight,
-                      child: Row(
-                        children: [
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: GaiaPanelTabs(
-                              controller: controller,
-                              width: constraints.maxWidth,
-                              start: 12,
+        child: FadeTransition(
+          opacity: shown,
+          child: ScaleTransition(
+            scale: Tween(begin: 0.97, end: 1.0).animate(shown),
+            // Its own layer, so it isn't painted again at each new scale.
+            child: RepaintBoundary(
+              child: Padding(
+                // Below the window's header, dimmed with the rest.
+                padding: const EdgeInsets.fromLTRB(
+                  40,
+                  kGaiaHeaderHeight + 9,
+                  40,
+                  16,
+                ),
+                child: Container(
+                  // The tabs' row in the body's colour, not the rim's darker one.
+                  decoration: gaiaFloating(
+                    Theme.of(context).colorScheme,
+                    radius: GaiaRadius.panel,
+                  ).copyWith(color: Theme.of(context).scaffoldBackgroundColor),
+                  clipBehavior: Clip.antiAlias,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => Column(
+                      children: [
+                        // The window still moves by its top edge.
+                        _DragArea(
+                          floater: false,
+                          fullScreen: controller.fullScreen,
+                          child: SizedBox(
+                            height: kGaiaHeaderHeight,
+                            child: Row(
+                              children: [
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: GaiaPanelTabs(
+                                    controller: controller,
+                                    width: constraints.maxWidth,
+                                    start: 12,
+                                  ),
+                                ),
+                                Tooltip(
+                                  message: 'Close settings (Esc)',
+                                  child: GaiaButton(
+                                    icon: Icons.close,
+                                    size: 34,
+                                    onPressed: controller.closePanel,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                              ],
                             ),
                           ),
-                          Tooltip(
-                            message: 'Close settings (Esc)',
-                            child: GaiaButton(
-                              icon: Icons.close,
-                              size: 34,
-                              onPressed: controller.closePanel,
-                            ),
+                        ),
+                        const Divider(height: 1),
+                        Expanded(
+                          child: GaiaSettingsPanelView(
+                            controller: controller,
+                            askChat: askChat,
                           ),
-                          const SizedBox(width: 12),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
-                  const Divider(height: 1),
-                  Expanded(
-                    child: GaiaSettingsPanelView(
-                      controller: controller,
-                      askChat: askChat,
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -822,6 +936,10 @@ class _ClickToComposerState extends State<_ClickToComposer> {
   @override
   void dispose() {
     _pending?.cancel();
+    // A click still in progress lets the composer's edge go; not while the
+    // tree is torn down, which the edge's rebuild would be.
+    final clickPending = widget.controller.clickPending;
+    if (clickPending.value) scheduleMicrotask(() => clickPending.value = false);
     super.dispose();
   }
 
@@ -838,7 +956,10 @@ class _ClickToComposerState extends State<_ClickToComposer> {
             !HardwareKeyboard.instance.isShiftPressed
         ? event.position
         : null;
+    widget.controller.clickPending.value = _down != null;
   }
+
+  void _release() => widget.controller.clickPending.value = false;
 
   void _onUp(PointerUpEvent event) {
     final down = _down;
@@ -846,11 +967,17 @@ class _ClickToComposerState extends State<_ClickToComposer> {
     _lastUp = (at: event.timeStamp, where: event.position);
     if (down == null ||
         (event.position - down).distance > computeHitSlop(event.kind, null)) {
+      _release();
       return;
     }
+    // A click into another text box keeps the focus it took.
+    if (_inTextField()) _release();
     // After the click's own tap, which may open a menu or focus a field, and
     // after the time a second click would have come in.
     _pending = Timer(kDoubleTapTimeout, () {
+      // Once the focus is back, if it comes: the summon, and the focus it
+      // asks for, each land a microtask later.
+      Timer.run(_release);
       if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
       // The settings panel keeps its own focus; the composer's under it.
       if (widget.controller.panel.open &&
@@ -867,6 +994,10 @@ class _ClickToComposerState extends State<_ClickToComposer> {
     behavior: HitTestBehavior.translucent,
     onPointerDown: _onDown,
     onPointerUp: _onUp,
+    onPointerCancel: (_) {
+      _down = null;
+      _release();
+    },
     child: widget.child,
   );
 }
@@ -1300,6 +1431,7 @@ class _ProjectCrumbState extends State<_ProjectCrumb> {
             _menu = showGaiaMenu(
               context,
               crumb.localToGlobal(Offset(0, crumb.size.height + _titleMenuGap)),
+              drops: true,
               [
                 for (final other in gaiaProjectsListed(
                   controller.chats,
@@ -1429,15 +1561,13 @@ class _ChatSwitcherState extends State<_ChatSwitcher> {
           _menu = showGaiaMenu(
             context,
             title.localToGlobal(Offset(0, title.size.height + _titleMenuGap)),
+            drops: true,
             [
               for (final chat in recent.take(_shown))
                 GaiaMenuItem(
                   label: chat.title,
                   icon: Icons.chat_bubble_outline,
-                  onPressed: () {
-                    unawaited(controller.selectChat(chat.id));
-                    controller.focusComposer();
-                  },
+                  onPressed: () => unawaited(controller.selectChat(chat.id)),
                 ),
               GaiaMenuItem(
                 label: 'Search chats',
@@ -1668,6 +1798,39 @@ class _SidebarState extends State<_Sidebar> {
     super.dispose();
   }
 
+  void _unfold(String section) {
+    final sidebar = widget.controller.sidebar;
+    if (sidebar.foldedSections.contains(section)) {
+      unawaited(sidebar.setSectionFolded(section, false));
+      setState(() {});
+    }
+  }
+
+  /// [section]'s heading, with a chevron folding it to the heading; folded,
+  /// it says how many [count] it holds.
+  Widget _sectionLabel(String section, int count, {Widget? action}) {
+    final sidebar = widget.controller.sidebar;
+    final folded = sidebar.foldedSections.contains(section);
+    final fold = GaiaButton(
+      semanticLabel: folded ? 'Show $section' : 'Hide $section',
+      icon: folded ? Icons.expand_more : Icons.expand_less,
+      size: 24,
+      iconSize: 16,
+      onPressed: () {
+        unawaited(sidebar.setSectionFolded(section, !folded));
+        setState(() {});
+      },
+    );
+    return SliverToBoxAdapter(
+      child: _SidebarLabel(
+        folded ? '$section · $count' : section,
+        trailing: action == null
+            ? fold
+            : Row(mainAxisSize: MainAxisSize.min, children: [action, fold]),
+      ),
+    );
+  }
+
   /// [chatId]'s row scrolled to the middle of the list unless it's in view,
   /// the project, fork fold or Archived hiding it opened first: a chat
   /// opened from search.
@@ -1680,15 +1843,18 @@ class _SidebarState extends State<_Sidebar> {
         inView: controller.currentChatId,
       );
       final lists = <(List<GaiaForkGroup>, VoidCallback?)>[
-        (sections.pinned, null),
+        (sections.pinned, () => _unfold('Pinned')),
         for (final section in sections.projects)
           (
             section.groups,
-            () => unawaited(
-              controller.sidebar.setProjectOpen(section.project.id, true),
-            ),
+            () {
+              _unfold('Projects');
+              unawaited(
+                controller.sidebar.setProjectOpen(section.project.id, true),
+              );
+            },
           ),
-        (sections.chats, null),
+        (sections.chats, () => _unfold('Chats')),
         (sections.archived, () => setState(() => _archivedOpen = true)),
       ];
       for (final (groups, open) in lists) {
@@ -1729,12 +1895,11 @@ class _SidebarState extends State<_Sidebar> {
           );
         }
 
-        RenderBox? row(String id) => switch (_rowKeys['chat $id']
-            ?.currentContext
-            ?.findRenderObject()) {
-          final RenderBox box when box.attached => box,
-          _ => null,
-        };
+        RenderBox? row(String id) =>
+            switch (_rowKeys['chat $id']?.currentContext?.findRenderObject()) {
+              final RenderBox box when box.attached => box,
+              _ => null,
+            };
         if (row(chatId) case final box?) {
           final viewport = RenderAbstractViewport.of(box);
           // The offsets that put it at the top, and at the bottom.
@@ -2016,6 +2181,7 @@ class _SidebarState extends State<_Sidebar> {
       'New project',
       unnamed: moving.isEmpty,
     );
+    if (mounted) _unfold('Projects');
     unawaited(controller.sidebar.setProjectOpen(project.id, true));
     for (final chat in moving) {
       await controller.moveChat(chat.id, project.id);
@@ -2103,7 +2269,7 @@ class _SidebarState extends State<_Sidebar> {
     final running = chats.any((chat) => controller.isRunning(chat.id));
     final its = chats.length == 1 ? 'its chat' : 'its ${chats.length} chats';
     var withChats = false;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGaiaDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setState) => GaiaDialog(
@@ -2441,7 +2607,7 @@ class _SidebarState extends State<_Sidebar> {
     final running = ids.where(controller.isRunning).length;
     if (running > 0) {
       final them = ids.length == 1 ? 'it' : 'them';
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showGaiaDialog<bool>(
         context: context,
         builder: (context) => GaiaDialog(
           title: Text(
@@ -2618,12 +2784,14 @@ class _SidebarState extends State<_Sidebar> {
       }
     }
 
+    final folded = controller.sidebar.foldedSections;
     _shown = [
-      ...shownIn(sections.pinned),
-      for (final section in sections.projects)
-        if (controller.sidebar.openProjects.contains(section.project.id))
-          ...shownIn(section.groups),
-      ...shownIn(sections.chats),
+      if (!folded.contains('Pinned')) ...shownIn(sections.pinned),
+      if (!folded.contains('Projects'))
+        for (final section in sections.projects)
+          if (controller.sidebar.openProjects.contains(section.project.id))
+            ...shownIn(section.groups),
+      if (!folded.contains('Chats')) ...shownIn(sections.chats),
       if (_archivedOpen) ...shownIn(sections.archived),
     ];
     // One folded away or deleted is let go.
@@ -2734,81 +2902,79 @@ class _SidebarState extends State<_Sidebar> {
                     sliver: SliverMainAxisGroup(
                       slivers: [
                         if (sections.pinned.isNotEmpty) ...[
-                          const SliverToBoxAdapter(
-                            child: _SidebarLabel('Pinned'),
-                          ),
-                          _chatList(sections.pinned),
+                          _sectionLabel('Pinned', sections.pinned.length),
+                          if (!folded.contains('Pinned'))
+                            _chatList(sections.pinned),
                         ],
-                        SliverToBoxAdapter(
-                          child: _SidebarLabel(
-                            'Projects',
-                            trailing: GaiaButton(
-                              semanticLabel: 'New project',
-                              icon: Icons.add,
-                              size: 24,
-                              iconSize: 16,
-                              onPressed: _newProject,
-                            ),
+                        _sectionLabel(
+                          'Projects',
+                          sections.projects.length,
+                          action: GaiaButton(
+                            semanticLabel: 'New project',
+                            icon: Icons.add,
+                            size: 24,
+                            iconSize: 16,
+                            onPressed: _newProject,
                           ),
                         ),
-                        SliverReorderableList(
-                          itemCount: sections.projects.length,
-                          itemBuilder: (context, index) {
-                            final section = sections.projects[index];
-                            final id = section.project.id;
-                            return Column(
-                              key: ValueKey('section $id'),
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                ReorderableDragStartListener(
-                                  index: index,
-                                  enabled: _renaming == null,
-                                  child: _projectRow(section),
-                                ),
-                                if (controller.sidebar.openProjects.contains(
-                                  id,
-                                ))
-                                  // A line down their left, in the fork
-                                  // bracket's look, ties them to the project.
-                                  Stack(
-                                    key: ValueKey('chats of $id'),
-                                    children: [
-                                      Padding(
-                                        padding: const EdgeInsets.only(
-                                          left: _projectIndent,
-                                        ),
-                                        child: _chatList(
-                                          section.groups,
-                                          nested: true,
-                                        ),
-                                      ),
-                                      // Ending at the last chat, not its 2
-                                      // of margin below.
-                                      Positioned(
-                                        left: 7,
-                                        top: 0,
-                                        bottom: 2,
-                                        width: 1,
-                                        child: ColoredBox(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.2,
+                        if (!folded.contains('Projects'))
+                          SliverReorderableList(
+                            itemCount: sections.projects.length,
+                            itemBuilder: (context, index) {
+                              final section = sections.projects[index];
+                              final id = section.project.id;
+                              return Column(
+                                key: ValueKey('section $id'),
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  ReorderableDragStartListener(
+                                    index: index,
+                                    enabled: _renaming == null,
+                                    child: _projectRow(section),
+                                  ),
+                                  if (controller.sidebar.openProjects.contains(
+                                    id,
+                                  ))
+                                    // A line down their left, in the fork
+                                    // bracket's look, ties them to the project.
+                                    Stack(
+                                      key: ValueKey('chats of $id'),
+                                      children: [
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            left: _projectIndent,
+                                          ),
+                                          child: _chatList(
+                                            section.groups,
+                                            nested: true,
                                           ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                              ],
-                            );
-                          },
-                          onReorderItem: (from, to) =>
-                              _dropProject(sections.projects, from, to),
-                          proxyDecorator: _lifted,
-                        ),
-                        if (sections.chats.isNotEmpty) ...[
-                          const SliverToBoxAdapter(
-                            child: _SidebarLabel('Chats'),
+                                        // Ending at the last chat, not its 2
+                                        // of margin below.
+                                        Positioned(
+                                          left: 7,
+                                          top: 0,
+                                          bottom: 2,
+                                          width: 1,
+                                          child: ColoredBox(
+                                            color: Colors.white.withValues(
+                                              alpha: 0.2,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                ],
+                              );
+                            },
+                            onReorderItem: (from, to) =>
+                                _dropProject(sections.projects, from, to),
+                            proxyDecorator: _lifted,
                           ),
-                          _chatList(sections.chats),
+                        if (sections.chats.isNotEmpty) ...[
+                          _sectionLabel('Chats', sections.chats.length),
+                          if (!folded.contains('Chats'))
+                            _chatList(sections.chats),
                         ],
                         if (sections.archived.isNotEmpty) ...[
                           SliverToBoxAdapter(
@@ -4275,7 +4441,6 @@ class _Enter extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: animation,
-    child: child,
     builder: (context, child) {
       final slot = this.slot;
       // Past the eighth, they all come with it.
@@ -4293,6 +4458,8 @@ class _Enter extends StatelessWidget {
         ),
       );
     },
+    // Its own layer, so the message isn't painted again on each frame of it.
+    child: RepaintBoundary(child: child),
   );
 }
 
@@ -5431,6 +5598,15 @@ class _MessageView extends StatelessWidget {
                 GaiaRevisionPart() => GaiaRevisionCard(
                   key: ValueKey(part.id),
                   revision: part,
+                  sendKey:
+                      controller.asking == part.memoryId &&
+                          controller.openRevision(part.memoryId)?.$2.id ==
+                              part.id
+                      ? '${_sendCombo(controller)}'
+                      : null,
+                  onEdit: (text, topics) =>
+                      controller.editRevision(part, text, topics),
+                  onGone: () => controller.forgetRevisionEdit(part),
                   onApply: (text, topics) => unawaited(
                     controller.decideRevision(
                       message,
@@ -6947,9 +7123,10 @@ class _ComposerState extends State<_Composer> {
   /// turned down.
   Future<bool> _runBuiltin(GaiaBuiltin builtin) async {
     final controller = widget.controller;
-    // `/btw` again, with the side questions open, closes them.
+    // `/btw` again, with the side questions open, closes them: at once, as
+    // the palette it was picked from goes.
     if (builtin == GaiaBuiltin.btw &&
-        (_btwDock.currentState?.close() ?? false)) {
+        (_btwDock.currentState?.close(animate: false) ?? false)) {
       return true;
     }
     if (builtin == GaiaBuiltin.project) {
@@ -7230,8 +7407,44 @@ class _ComposerState extends State<_Composer> {
     if (mounted) _focus.requestFocus();
   }
 
+  /// What showed last: the composer, or which card stood in for it.
+  String? _showing;
+
   @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
+    final showing = controller.draining != null
+        ? 'draining'
+        : controller.aborted
+        ? 'aborted'
+        : controller.limitCard != null
+        ? 'limit'
+        : 'composer';
+    // Not as the window first opens: only as one stands in for another.
+    final swapped = _showing != null && _showing != showing;
+    _showing = showing;
+    // The chat over it gives way smoothly as its height changes: the chips
+    // over the field coming or going, the box growing, or a card standing
+    // in for it. Unclipped, so what's in it is where it'll be at once; it's
+    // the room it takes that eases.
+    return AnimatedSize(
+      duration: GaiaMotion.quick,
+      curve: GaiaMotion.curve,
+      alignment: Alignment.bottomCenter,
+      clipBehavior: Clip.none,
+      child: TweenAnimationBuilder<double>(
+        key: ValueKey(showing),
+        tween: Tween(begin: swapped ? 0 : 1, end: 1),
+        duration: GaiaMotion.quick,
+        curve: GaiaMotion.curve,
+        builder: (context, shown, child) =>
+            Opacity(opacity: shown, child: child),
+        child: _composerOrCard(context),
+      ),
+    );
+  }
+
+  Widget _composerOrCard(BuildContext context) {
     final controller = widget.controller;
     if (controller.draining != null) {
       return _Draining(controller: controller);
@@ -7290,6 +7503,11 @@ class _ComposerState extends State<_Composer> {
                 ),
     ];
     final send = _sendCombo(controller);
+    // Lifting, the side questions sit on the field's box itself, inside the
+    // room its glow takes; sliding, as they were, on that room's edge.
+    final dockInset = controller.debug.liftMotion == GaiaLiftMotion.lift
+        ? kGaiaFieldGlow
+        : 0.0;
     final card = controller.openCard;
     // A question's options by number, while there's nothing typed to put
     // the digit in. Every digit, so a miss does nothing rather than typing
@@ -7355,11 +7573,11 @@ class _ComposerState extends State<_Composer> {
                 return Stack(
                   children: [
                     Positioned(
-                      left: at.dx,
-                      bottom: info.overlaySize.height - at.dy,
+                      left: at.dx + dockInset,
+                      bottom: info.overlaySize.height - at.dy - dockInset,
                       // The composer's full width, so nothing under it peeks
                       // out at the sides.
-                      width: constraints.maxWidth - 2 * side,
+                      width: constraints.maxWidth - 2 * side - 2 * dockInset,
                       // Hidden while the palette shows, which would sit under
                       // it, and back as it was once the palette goes.
                       child: Visibility(
@@ -7371,6 +7589,7 @@ class _ComposerState extends State<_Composer> {
                             key: _btwDock,
                             controller: controller,
                             maxHeight: _roomOverField(),
+                            covered: rows.isNotEmpty,
                           ),
                         ),
                       ),
@@ -7391,19 +7610,36 @@ class _ComposerState extends State<_Composer> {
                           showWhenUnlinked: false,
                           targetAnchor: Alignment.topLeft,
                           followerAnchor: Alignment.bottomLeft,
+                          offset: controller.btwPanelOpen
+                              ? Offset(dockInset, dockInset)
+                              : Offset.zero,
                           child: TapRegion(
                             groupId: gaiaBtwTapGroup,
                             child: Padding(
                               padding: EdgeInsets.only(
                                 bottom: controller.btwPanelOpen ? 0 : 8,
                               ),
-                              child: GaiaPalette(
-                                width: constraints.maxWidth - 2 * side,
-                                // Already open over the side questions it
-                                // takes the place of.
-                                animate: !controller.btwPanelOpen,
-                                highlight: _highlight.clamp(0, rows.length - 1),
-                                items: rows,
+                              // A row clicked keeps the composer's focus.
+                              child: TextFieldTapRegion(
+                                child: GaiaPalette(
+                                  width:
+                                      constraints.maxWidth -
+                                      2 * side -
+                                      (controller.btwPanelOpen
+                                          ? 2 * dockInset
+                                          : 0),
+                                  // Already open over the side questions it
+                                  // takes the place of.
+                                  animate: !controller.btwPanelOpen,
+                                  lifts:
+                                      controller.debug.liftMotion ==
+                                      GaiaLiftMotion.lift,
+                                  highlight: _highlight.clamp(
+                                    0,
+                                    rows.length - 1,
+                                  ),
+                                  items: rows,
+                                ),
                               ),
                             ),
                           ),
@@ -7434,7 +7670,12 @@ class _ComposerState extends State<_Composer> {
                                 btws > 0 ||
                                 (controller.currentChat?.drain ?? false))
                           Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
+                            // In line with the side questions, so no chip
+                            // peeks out beside them.
+                            padding: EdgeInsets.only(
+                              bottom: 8,
+                              left: dockInset,
+                            ),
                             child: Align(
                               alignment: Alignment.centerLeft,
                               child: Wrap(
@@ -7480,6 +7721,7 @@ class _ComposerState extends State<_Composer> {
                           child: GaiaFieldBox(
                             child: GaiaComposerBox(
                               focusNode: _focus,
+                              hold: controller.clickPending,
                               // Sent, all of it dissolves with the text, and the
                               // box closes behind them.
                               draft: [
@@ -8121,16 +8363,22 @@ class _ComposerStatus extends StatelessWidget {
             },
       child: Text(
         tokens == null ? '' : '${_tokensK(tokens)} context',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: theme.textTheme.bodySmall?.copyWith(
           color: theme.colorScheme.onSurfaceVariant,
         ),
       ),
     );
-    return Row(
+    // The tier picker's account goes before the context count does (§6.5):
+    // the rings switch accounts too.
+    final accountItem = _TierPicker.accountItem(context, controller);
+    Widget row(GlobalKey slot, bool account) => Row(
       children: [
         const SizedBox(width: 4),
         Expanded(
           child: Align(
+            key: slot,
             alignment: Alignment.centerLeft,
             child: notice != null
                 // Clicking the notice, the low warning or the context count
@@ -8375,10 +8623,91 @@ class _ComposerStatus extends StatelessWidget {
         ],
         const SizedBox(width: _UsageRing.margin),
         // The notch opens up and to the left, so it ends the row.
-        _TierPicker(controller: controller),
+        _TierPicker(controller: controller, account: account),
       ],
     );
+    return _AccountFit(
+      account: accountItem == null
+          ? 0
+          : gaiaNotchItemWidth(context, accountItem),
+      reserve: tokens == null
+          ? 0
+          : _textWidth(
+              context,
+              '${_tokensK(tokens)} context',
+              theme.textTheme.bodySmall,
+            ),
+      builder: row,
+    );
   }
+}
+
+double _textWidth(BuildContext context, String text, TextStyle? style) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    maxLines: 1,
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
+}
+
+/// The status line [builder] makes, with the tier picker's account item
+/// only while the line has room for it and still [reserve] for itself:
+/// judged by the width its slot (the line's text, before the buttons) had
+/// at the last layout, so it goes or comes back as the line is laid out,
+/// not a frame after it overflows. [account] is the item's width.
+class _AccountFit extends StatefulWidget {
+  const _AccountFit({
+    required this.account,
+    required this.reserve,
+    required this.builder,
+  });
+
+  final double account;
+  final double reserve;
+  final Widget Function(GlobalKey slot, bool account) builder;
+
+  @override
+  State<_AccountFit> createState() => _AccountFitState();
+}
+
+class _AccountFitState extends State<_AccountFit> {
+  final _slot = GlobalKey();
+  var _account = true;
+  double? _width;
+
+  RenderBox? get _slotBox => switch (_slot.currentContext?.findRenderObject()) {
+    final RenderBox box when box.hasSize => box,
+    _ => null,
+  };
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      if ((_width, _slotBox) case (final width?, final slot?)) {
+        // The slot's width without the item, at this width.
+        final room =
+            slot.size.width +
+            box.maxWidth -
+            width +
+            (_account ? widget.account : 0);
+        _account = room - widget.account > widget.reserve;
+      }
+      _width = box.maxWidth;
+      // Something else in the line grown meanwhile, as a ring coming in,
+      // shows only once it's laid out: looked at again then.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_account) return;
+        if (_slotBox case final slot? when slot.size.width <= widget.reserve) {
+          setState(() {});
+        }
+      });
+      return widget.builder(_slot, _account);
+    },
+  );
 }
 
 /// An account's five-hour usage as a ring filling clockwise from the top,
@@ -8510,42 +8839,52 @@ class _RingPainter extends CustomPainter {
 /// until the router answers, then settles into the tier picked as the
 /// notch's ring flashes.
 class _TierPicker extends StatelessWidget {
-  const _TierPicker({required this.controller});
+  const _TierPicker({required this.controller, this.account = true});
 
   final GaiaController controller;
+
+  /// Whether the [accountItem] shows, when there is one.
+  final bool account;
+
+  /// The next message's account, picked from those of its agent: null with
+  /// only one.
+  static GaiaNotchItem<GaiaAccount>? accountItem(
+    BuildContext context,
+    GaiaController controller,
+  ) {
+    final adapter = controller.agentFor(controller.nextTier)?.adapter;
+    if (adapter == null) return null;
+    final accounts = controller.accountsFor(adapter);
+    if (accounts.length < 2) return null;
+    return GaiaNotchItem<GaiaAccount>(
+      options: [
+        for (final account in accounts)
+          GaiaNotchOption(
+            value: account,
+            label: account.label,
+            detail: switch (controller.usage[account.key]?.fiveHour) {
+              final window? => '${(window.usedNow * 100).round()}% used',
+              null => null,
+            },
+          ),
+      ],
+      value: controller.currentAccount(adapter),
+      onChanged: (account) =>
+          switchGaiaAccount(context, controller, adapter, account),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final auto = controller.routable && controller.pickedTier == null;
     final routing = auto && controller.routing;
-    final adapter = controller.agentFor(controller.nextTier)?.adapter;
-    final accounts = adapter == null
-        ? const <GaiaAccount>[]
-        : controller.accountsFor(adapter);
     return GaiaRouteFlash(
       routing: routing,
       chatId: controller.currentChatId,
       picked: controller.pickedTier != null,
       child: GaiaNotch(
         items: [
-          if (accounts.length > 1)
-            GaiaNotchItem<GaiaAccount>(
-              options: [
-                for (final account in accounts)
-                  GaiaNotchOption(
-                    value: account,
-                    label: account.label,
-                    detail: switch (controller.usage[account.key]?.fiveHour) {
-                      final window? =>
-                        '${(window.usedNow * 100).round()}% used',
-                      null => null,
-                    },
-                  ),
-              ],
-              value: controller.currentAccount(adapter!),
-              onChanged: (account) =>
-                  switchGaiaAccount(context, controller, adapter, account),
-            ),
+          if (account) ?accountItem(context, controller),
           gaiaTierItem(
             autoOffered: controller.routable,
             tier: auto ? null : controller.nextTier,
@@ -8651,7 +8990,7 @@ Future<bool?> _confirmSwitch(
 }) {
   final tokens = controller.contextTokens;
   final send = _sendCombo(controller);
-  return showDialog<bool>(
+  return showGaiaDialog<bool>(
     context: context,
     builder: (context) => CallbackShortcuts(
       bindings: {send.activator: () => Navigator.of(context).pop(true)},
@@ -8694,7 +9033,10 @@ Future<bool?> _confirmSwitch(
 /// with no card open.
 Future<bool> _submitCard(GaiaController controller) async {
   final card = controller.openCard;
-  if (card == null) return false;
+  // A revision card waits on nothing: only an empty draft applies it.
+  if (card == null) {
+    return controller.draftIsEmpty && controller.applyOpenRevision();
+  }
   final draft = controller.draft;
   final text = draft.text;
   switch (card.kind) {
@@ -8906,7 +9248,7 @@ void _showHandMenu(
 /// `/usage`: every window of the next message's accounts, a row each led by
 /// a ring like the composer's.
 Future<void> _showGaiaUsage(BuildContext context, GaiaController controller) {
-  return showDialog<void>(
+  return showGaiaDialog<void>(
     context: context,
     // Rebuilt as usage reads land, which may be after it opens.
     builder: (context) => ListenableBuilder(
@@ -9003,7 +9345,7 @@ Future<void> _chooseAuto(
   }
   if (!context.mounted) return;
   final send = _sendCombo(controller);
-  final confirmed = await showDialog<bool>(
+  final confirmed = await showGaiaDialog<bool>(
     context: context,
     builder: (context) => CallbackShortcuts(
       bindings: {send.activator: () => Navigator.of(context).pop(true)},
@@ -9123,7 +9465,7 @@ Future<void> _editMessage(
 ) async {
   if (!controller.draftIsEmpty) {
     final send = _sendCombo(controller);
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGaiaDialog<bool>(
       context: context,
       builder: (context) => CallbackShortcuts(
         bindings: {send.activator: () => Navigator.of(context).pop(true)},
@@ -9202,7 +9544,7 @@ class _Aborted extends StatelessWidget {
 
   Future<void> _confirm(BuildContext context) async {
     final send = _sendCombo(controller);
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGaiaDialog<bool>(
       context: context,
       builder: (context) => CallbackShortcuts(
         bindings: {send.activator: () => Navigator.of(context).pop(true)},

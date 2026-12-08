@@ -55,9 +55,14 @@ final rankingDevicePointProvider = StateProvider<LatLng?>((ref) => null);
 /// until it has.
 final rankingDeviceFoundAtProvider = StateProvider<DateTime?>((ref) => null);
 
+/// False once a check in this run found the app no longer allowed to use the
+/// location, until the device is found again: see [forgetRankingDevice].
+final rankingDeviceAllowedProvider = StateProvider<bool>((ref) => true);
+
 /// Where the device was last found: in this run, else on an earlier one. Null
-/// when it never has been.
+/// when it never has been, or when the app has since lost the permission.
 final rankingDeviceLocationProvider = Provider<LatLng?>((ref) {
+  if (!ref.watch(rankingDeviceAllowedProvider)) return null;
   final saved = ref.watch(
     settingsProvider.select((s) => s.valueOrNull?.rankingsDeviceLocation),
   );
@@ -82,9 +87,22 @@ Future<LatLng> findRankingDevice(
     )),
   );
   final point = LatLng(position.latitude, position.longitude);
+  read(rankingDeviceAllowedProvider.notifier).state = true;
   read(rankingDevicePointProvider.notifier).state = point;
   read(rankingDeviceFoundAtProvider.notifier).state = DateTime.now();
   return point;
+}
+
+/// Forgets where the device was found, here and in the saved settings, once
+/// the app is found not allowed to look: someone who took the permission away
+/// would not expect the map to keep showing where they were (BUG-696).
+/// [read] is a `Ref`'s or a container's.
+void forgetRankingDevice(
+  T Function<T>(ProviderListenable<T> provider) read,
+) {
+  read(rankingDeviceAllowedProvider.notifier).state = false;
+  read(rankingDevicePointProvider.notifier).state = null;
+  unawaited(read(settingsRepositoryProvider).saveRankingsDeviceLocation(null));
 }
 
 /// A location the open map should pan to — a row clicked in the editor's

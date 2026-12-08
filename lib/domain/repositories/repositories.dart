@@ -1174,8 +1174,8 @@ abstract class SettingsRepository {
   Future<void> saveLastSeenNavPage(String path);
 
   /// Records [AppSettings.rankingsDeviceLocation] on its own, for the same
-  /// reason: [saveSettings] leaves it alone.
-  Future<void> saveRankingsDeviceLocation(RankingsDeviceLocation location);
+  /// reason: [saveSettings] leaves it alone. Null forgets it.
+  Future<void> saveRankingsDeviceLocation(RankingsDeviceLocation? location);
 
   /// Records [AppSettings.inboxLogStatsExpanded] on its own, for the same
   /// reason: [saveSettings] leaves it alone.

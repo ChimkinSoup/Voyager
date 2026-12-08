@@ -128,6 +128,31 @@ void main() {
       );
     });
 
+    test('mid-reply, cut inside the reply: its text, not its prompt, which '
+        'the session has', () {
+      final prompt = gaiaBtwPrompt(
+        'What is it doing?',
+        asking: message(2, 'Refactor the parser'),
+        answering: message(3, 'Reading parser.dart'),
+        inside: true,
+      );
+      expect(prompt, isNot(contains('Refactor the parser')));
+      expect(prompt, contains('as far as its last finished tool call'));
+      expect(prompt, contains('Assistant (in progress):\nReading parser.dart'));
+      expect(
+        gaiaBtwPrompt(
+          'What is it doing?',
+          asking: message(2, 'Refactor the parser'),
+          answering: message(3, ''),
+          inside: true,
+        ),
+        allOf(
+          contains('it has written no text yet'),
+          isNot(contains('Assistant (in progress)')),
+        ),
+      );
+    });
+
     test('mid-reply with nothing written yet: no reply promised below', () {
       final prompt = gaiaBtwPrompt(
         'What is it doing?',
@@ -1034,6 +1059,63 @@ void main() {
         expect(prompt, contains('Assistant (in progress):\nWorking on it'));
         expect(controller.btwsFor(chatId).single.anchorSeq, 1);
         expect(controller.isRunning(chatId), isTrue);
+      });
+    });
+
+    test("mid-reply with a tool call made, the chat's first: the turn's own "
+        'session, cut inside the reply after its last finished call', () {
+      run((async) {
+        runner.turns.add([
+          const ClaudeInit(sessionId: 's-live', model: 'm'),
+          const ClaudeToolUse('Bash', id: 't'),
+          const ClaudeTextStart(),
+          const ClaudeTextDelta('Working on it'),
+        ]);
+        controller.send('Do the thing');
+        async.flushMicrotasks();
+        final live = controller.messages.firstWhere(
+          (m) => m.text == 'Do the thing',
+        );
+        runner.cutInto = 'cut-inside';
+
+        runner.turns.add(reply('It ran Bash.'));
+        controller.send('/btw what is it doing?');
+        async.elapse(const Duration(seconds: 1));
+        final cut = runner.cutsAsked.single;
+        expect(cut.sessionId, 's-live');
+        expect(cut.after, live.id);
+        expect(cut.into, live.id);
+        expect(cut.awaiting, live.id);
+        expect(runner.forks.last, (sessionId: 's-live', keepAt: 'cut-inside'));
+        final prompt = runner.sent.last.prompt;
+        expect(prompt, isNot(contains('User:\nDo the thing')));
+        expect(prompt, contains('as far as its last finished tool call'));
+        expect(prompt, contains('Assistant (in progress):\nWorking on it'));
+      });
+    });
+
+    test('mid-reply with no tool call finished: cut before its prompt, as '
+        'with none made', () {
+      run((async) {
+        runner.turns.add(reply('First'));
+        controller.send('Hi');
+        async.flushMicrotasks();
+        runner.turns.add([
+          const ClaudeInit(sessionId: 's-First', model: 'm'),
+          const ClaudeToolUse('Bash', id: 't'),
+        ]);
+        controller.send('Do the thing');
+        async.flushMicrotasks();
+        final live = controller.messages.firstWhere(
+          (m) => m.text == 'Do the thing',
+        );
+
+        runner.turns.add(reply('Starting.'));
+        controller.send('/btw what is it doing?');
+        async.elapse(const Duration(seconds: 1));
+        expect(runner.cutsAsked.map((cut) => cut.into), [live.id, null]);
+        expect(runner.forks.last?.keepAt, 'cut-1');
+        expect(runner.sent.last.prompt, contains('User:\nDo the thing'));
       });
     });
 

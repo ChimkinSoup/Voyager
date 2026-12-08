@@ -173,6 +173,9 @@ void main() {
       'seeing too (GAIA_AUTONOMY_HLD.md §4)', (tester) async {
     final (controller, _, _) = await pump(tester);
     Future<void> openMenu(IconData icon) async {
+      // Past the last menu's fade, whose rows share the hand's icons.
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
       await tester.tap(find.byIcon(icon), kind: PointerDeviceKind.mouse);
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));

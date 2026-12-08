@@ -697,18 +697,13 @@ class _StudySessionPageState extends ConsumerState<StudySessionPage> {
                         padding: const EdgeInsets.all(24),
                         child: Column(
                           children: [
-                            Row(
-                              children: [
-                                IconButton(
-                                  onPressed: () => Navigator.of(context).pop(),
-                                  icon: const Icon(PhosphorIconsRegular.x),
-                                ),
-                                // Balances the two history buttons on the right, so
-                                // the counter stays centred.
-                                const SizedBox(width: 48),
-                                const Spacer(),
-                                _SessionCounter(queue: queue),
-                                const Spacer(),
+                            // Two rows on a phone, so the history buttons
+                            // stay on screen beside 3-digit counts (BUG-711).
+                            StudySessionHeader(
+                              onClose: () => Navigator.of(context).pop(),
+                              title: _SessionCounter(queue: queue),
+                              actionsWidth: 96,
+                              actions: [
                                 StudyHistoryControls(
                                   onUndo: _canUndo ? _undo : null,
                                   onRedo: _canRedo ? _redo : null,

@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/caps_lock/caps_lock_caret_indicator.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/soft_delete/soft_delete_toast.dart';
 import 'package:voyager/core/theme/palette_color.dart';
 import 'package:voyager/core/widgets/confirm_dialog.dart';
+import 'package:voyager/core/widgets/context_menu.dart';
 import 'package:voyager/core/widgets/create_name_color_dialog.dart';
 import 'package:voyager/core/widgets/glass_button.dart';
 import 'package:voyager/core/widgets/palette_color_picker.dart';
@@ -45,50 +47,98 @@ class _JobsManageDialog extends ConsumerStatefulWidget {
 }
 
 class _JobsManageDialogState extends ConsumerState<_JobsManageDialog> {
+  /// Everything but the list in a short window: the margins, the title row
+  /// and the buttons, so the list fills the rest without the dialog scrolling.
+  static const _shortWindowChrome = 130.0;
+
   var _tab = _ManageTab.stages;
 
   JobsActions get _actions => JobsActions(ref);
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Manage jobs'),
+    // On a phone the dialog's own margins and the tab icons left the stage
+    // and season names a few pixels (BUG-700).
+    final compact = context.isCompactWidth;
+    ButtonSegment<_ManageTab> segment(
+      _ManageTab value,
+      IconData icon,
+      String label,
+    ) => ButtonSegment(
+      value: value,
+      icon: compact ? null : Icon(icon, size: 15),
+      label: Text(label, maxLines: 1, softWrap: false),
+    );
+    // A phone in landscape is about 340 dp tall: with the title, tabs and
+    // buttons each on their own rows the list showed one stage at a time. In
+    // a short window the tabs share the title's row, the margins shrink, the
+    // list takes what is left, and the whole dialog scrolls rather than
+    // overflow when a keyboard takes half of it.
+    final windowHeight = MediaQuery.sizeOf(context).height;
+    final short = windowHeight < 480;
+    // The status bar stays over a landscape phone: the 8 dp margin alone ran
+    // the dialog's top edge under its icons. Not with a keyboard up: the
+    // dialog then has about 126 dp, and the margin would clip the field.
+    final topInset = MediaQuery.paddingOf(context).top;
+    final topMargin = MediaQuery.viewInsetsOf(context).bottom > 0
+        ? 8.0
+        : 8 + topInset;
+    final tabsInTitle = short && !compact;
+    final tabs = SegmentedButton<_ManageTab>(
+      showSelectedIcon: false,
+      style: SegmentedButton.styleFrom(
+        padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 12),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
+      ),
+      segments: [
+        segment(_ManageTab.stages, PhosphorIconsRegular.flowArrow, 'Stages'),
+        segment(
+          _ManageTab.categories,
+          PhosphorIconsRegular.palette,
+          'Categories',
+        ),
+        segment(_ManageTab.seasons, PhosphorIconsRegular.archive, 'Seasons'),
+      ],
+      selected: {_tab},
+      onSelectionChanged: (set) {
+        if (set.isNotEmpty) setState(() => _tab = set.first);
+      },
+    );
+    final dialog = AlertDialog(
+      scrollable: short,
+      title: tabsInTitle
+          ? Row(
+              children: [
+                const Text('Manage jobs'),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Align(alignment: Alignment.centerRight, child: tabs),
+                ),
+              ],
+            )
+          : const Text('Manage jobs'),
+      titlePadding: short ? const EdgeInsets.fromLTRB(24, 16, 24, 0) : null,
+      insetPadding: compact
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 24)
+          : short
+          ? EdgeInsets.fromLTRB(40, topMargin, 40, 8)
+          : null,
+      contentPadding: compact
+          ? const EdgeInsets.fromLTRB(12, 16, 12, 8)
+          : short
+          ? const EdgeInsets.fromLTRB(24, 12, 24, 0)
+          : null,
+      actionsPadding: short ? const EdgeInsets.fromLTRB(24, 8, 24, 12) : null,
       content: SizedBox(
         width: 520,
-        height: 420,
+        height: short
+            ? (windowHeight - topInset - _shortWindowChrome).clamp(160.0, 420.0)
+            : 420,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SegmentedButton<_ManageTab>(
-              showSelectedIcon: false,
-              style: SegmentedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                visualDensity: VisualDensity.compact,
-              ),
-              segments: const [
-                ButtonSegment(
-                  value: _ManageTab.stages,
-                  icon: Icon(PhosphorIconsRegular.flowArrow, size: 15),
-                  label: Text('Stages'),
-                ),
-                ButtonSegment(
-                  value: _ManageTab.categories,
-                  icon: Icon(PhosphorIconsRegular.palette, size: 15),
-                  label: Text('Categories'),
-                ),
-                ButtonSegment(
-                  value: _ManageTab.seasons,
-                  icon: Icon(PhosphorIconsRegular.archive, size: 15),
-                  label: Text('Seasons'),
-                ),
-              ],
-              selected: {_tab},
-              onSelectionChanged: (set) {
-                if (set.isNotEmpty) setState(() => _tab = set.first);
-              },
-            ),
-            const SizedBox(height: 12),
+            if (!tabsInTitle) ...[tabs, const SizedBox(height: 12)],
             Expanded(
               child: switch (_tab) {
                 _ManageTab.stages => _StagesTab(actions: _actions),
@@ -112,6 +162,15 @@ class _JobsManageDialogState extends ConsumerState<_JobsManageDialog> {
           label: 'Close',
         ),
       ],
+    );
+    // Under a prompt of its own (Rename, New stage), the keyboard is that
+    // prompt's: squeezing this dialog above it as well overflowed it in
+    // landscape (BUG-708). Wrapped either way: a tree that changed shape here
+    // would remount the tab under the prompt while it is still open.
+    return MediaQuery.removeViewInsets(
+      context: context,
+      removeBottom: !(ModalRoute.of(context)?.isCurrent ?? true),
+      child: dialog,
     );
   }
 }
@@ -269,37 +328,64 @@ class _StagesTabState extends ConsumerState<_StagesTab> {
                     inUse == 1 ? '1 application' : '$inUse applications',
                     style: theme.textTheme.labelSmall,
                   ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: stage.colorValue == null
-                            ? 'Set colour'
-                            : 'Change colour',
-                        iconSize: 15,
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => _recolor(stage),
-                        icon: const Icon(PhosphorIconsRegular.palette),
-                      ),
-                      IconButton(
-                        tooltip: 'Rename',
-                        iconSize: 15,
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => _rename(stage),
-                        icon: const Icon(PhosphorIconsRegular.pencilSimple),
-                      ),
-                      IconButton(
-                        tooltip: 'Delete',
-                        iconSize: 15,
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => _delete(stage, inUse),
-                        icon: Icon(
-                          PhosphorIconsRegular.trash,
-                          color: theme.colorScheme.error,
+                  // One menu on a phone: three buttons left the name no room
+                  // (BUG-700).
+                  trailing: context.isCompactWidth
+                      ? ContextMenuButton(
+                          items: [
+                            ContextMenuItem(
+                              label: stage.colorValue == null
+                                  ? 'Set colour'
+                                  : 'Change colour',
+                              icon: PhosphorIconsRegular.palette,
+                              onTap: () => _recolor(stage),
+                            ),
+                            ContextMenuItem(
+                              label: 'Rename',
+                              icon: PhosphorIconsRegular.pencilSimple,
+                              onTap: () => _rename(stage),
+                            ),
+                            ContextMenuItem(
+                              label: 'Delete',
+                              icon: PhosphorIconsRegular.trash,
+                              isDestructive: true,
+                              onTap: () => _delete(stage, inUse),
+                            ),
+                          ],
+                        )
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: stage.colorValue == null
+                                  ? 'Set colour'
+                                  : 'Change colour',
+                              iconSize: 15,
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => _recolor(stage),
+                              icon: const Icon(PhosphorIconsRegular.palette),
+                            ),
+                            IconButton(
+                              tooltip: 'Rename',
+                              iconSize: 15,
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => _rename(stage),
+                              icon: const Icon(
+                                PhosphorIconsRegular.pencilSimple,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Delete',
+                              iconSize: 15,
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => _delete(stage, inUse),
+                              icon: Icon(
+                                PhosphorIconsRegular.trash,
+                                color: theme.colorScheme.error,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                    ],
-                  ),
                 );
               },
             ),
@@ -992,46 +1078,77 @@ class _SeasonsTabState extends ConsumerState<_SeasonsTab> {
                           ].join(' — '),
                           style: theme.textTheme.labelSmall,
                         ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: season.isArchived
-                                  ? 'Unarchive'
-                                  : 'Archive season',
-                              iconSize: 15,
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () => actions.setSeasonArchived(
-                                season,
-                                !season.isArchived,
+                        // One menu on a phone, as for stages (BUG-700).
+                        trailing: context.isCompactWidth
+                            ? ContextMenuButton(
+                                items: [
+                                  ContextMenuItem(
+                                    label: season.isArchived
+                                        ? 'Unarchive'
+                                        : 'Archive season',
+                                    icon: season.isArchived
+                                        ? PhosphorIconsRegular
+                                              .arrowCounterClockwise
+                                        : PhosphorIconsRegular.archive,
+                                    onTap: () => actions.setSeasonArchived(
+                                      season,
+                                      !season.isArchived,
+                                    ),
+                                  ),
+                                  ContextMenuItem(
+                                    label: 'Rename',
+                                    icon: PhosphorIconsRegular.pencilSimple,
+                                    onTap: () => _rename(season),
+                                  ),
+                                  ContextMenuItem(
+                                    label: 'Delete',
+                                    icon: PhosphorIconsRegular.trash,
+                                    isDestructive: true,
+                                    onTap: () => _delete(season, count),
+                                  ),
+                                ],
+                              )
+                            : Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: season.isArchived
+                                        ? 'Unarchive'
+                                        : 'Archive season',
+                                    iconSize: 15,
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () => actions.setSeasonArchived(
+                                      season,
+                                      !season.isArchived,
+                                    ),
+                                    icon: Icon(
+                                      season.isArchived
+                                          ? PhosphorIconsRegular
+                                                .arrowCounterClockwise
+                                          : PhosphorIconsRegular.archive,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Rename',
+                                    iconSize: 15,
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () => _rename(season),
+                                    icon: const Icon(
+                                      PhosphorIconsRegular.pencilSimple,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Delete',
+                                    iconSize: 15,
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () => _delete(season, count),
+                                    icon: Icon(
+                                      PhosphorIconsRegular.trash,
+                                      color: theme.colorScheme.error,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              icon: Icon(
-                                season.isArchived
-                                    ? PhosphorIconsRegular.arrowCounterClockwise
-                                    : PhosphorIconsRegular.archive,
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: 'Rename',
-                              iconSize: 15,
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () => _rename(season),
-                              icon: const Icon(
-                                PhosphorIconsRegular.pencilSimple,
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: 'Delete',
-                              iconSize: 15,
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () => _delete(season, count),
-                              icon: Icon(
-                                PhosphorIconsRegular.trash,
-                                color: theme.colorScheme.error,
-                              ),
-                            ),
-                          ],
-                        ),
                       );
                     },
                   ),

@@ -1,0 +1,2 @@
+await c.read(settingsRepositoryProvider).saveRankingsDeviceLocation((latitude: 43.4643, longitude: -80.5204));
+c.invalidate(settingsProvider);

@@ -7,6 +7,8 @@ import 'package:intl/intl.dart' hide TextDirection;
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/layout/touch_target.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/widgets/contextual_popover.dart';
 import 'package:voyager/core/widgets/date_selector_popover.dart';
 import 'package:voyager/core/widgets/glass_button.dart';
@@ -20,6 +22,7 @@ import 'package:voyager/features/jobs/job_clipboard_parser.dart';
 import 'package:voyager/features/jobs/jobs_actions.dart';
 import 'package:voyager/features/jobs/jobs_company_field.dart';
 import 'package:voyager/features/jobs/jobs_option_list.dart';
+import 'package:voyager/features/shell/shell_back_interceptor.dart';
 
 /// Editor for one application, in the todo page's side-panel idiom.
 ///
@@ -79,9 +82,23 @@ class _JobsEditPanelState extends ConsumerState<JobsEditPanel> {
   /// suggestions only keep a user-added company some application still names.
   late String _openedCompanyKey;
 
+  /// Lets Android Back close the panel before it leaves the page (BUG-702).
+  late final VoidCallback _removeBackInterceptor;
+
+  bool _handleSystemBack() {
+    if (!mounted) return false;
+    // The page stays mounted while other sections show.
+    if (!TickerMode.getValuesNotifier(context).value.enabled) return false;
+    widget.onClose();
+    return true;
+  }
+
   @override
   void initState() {
     super.initState();
+    _removeBackInterceptor = ShellBackInterceptors.instance.register(
+      _handleSystemBack,
+    );
     _current = widget.application;
     _openedCompanyKey = jobCompanyKey(_current.company);
     _companyController = TextEditingController(text: _current.company);
@@ -137,6 +154,7 @@ class _JobsEditPanelState extends ConsumerState<JobsEditPanel> {
 
   @override
   void dispose() {
+    _removeBackInterceptor();
     _saveTimer?.cancel();
     // Fire-and-forget rather than awaited: dispose cannot be async, and the
     // repository write does not need this widget to still exist.
@@ -504,7 +522,12 @@ class _PanelHeader extends StatelessWidget {
           IconButton(
             tooltip: 'Close',
             iconSize: 16,
-            visualDensity: VisualDensity.compact,
+            visualDensity: isAndroid
+                ? VisualDensity.standard
+                : VisualDensity.compact,
+            // A fingertip's 48 on a phone (BUG-709); compact density takes
+            // 8 off it.
+            constraints: isAndroid ? kMinTouchTarget : null,
             onPressed: onClose,
             icon: const Icon(PhosphorIconsRegular.x),
           ),

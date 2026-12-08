@@ -369,4 +369,101 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
   });
+
+  testWidgets('Pinned, Projects and Chats fold to their headings, and open '
+      'again for a new project or a chat revealed', (tester) async {
+    tester.view.physicalSize = const Size(1000, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final at = DateTime.utc(2026, 11, 10);
+    GaiaChat chat(String id, {String? projectId}) => GaiaChat(
+      id: id,
+      title: id,
+      createdAt: at,
+      updatedAt: at,
+      lastMessageAt: at,
+      projectId: projectId,
+    );
+    late FakeGaiaPipe companion;
+    final main = FakeGaiaPipe.main();
+    main
+      ..onLaunch = (end, _) {
+        companion = end;
+      }
+      ..onRequest = (method, params) async => switch (method) {
+        'hello' => {
+          'aborted': false,
+          'accent': 0xFF7C9EFF,
+          'deviceId': 'laptop',
+          'settings': GaiaSettings.initial().toJson(),
+        },
+        'chats' => [
+          gaiaPinned(chat('Pin'), true, const []).toJson(),
+          chat('Loose').toJson(),
+          chat('Planned', projectId: 'p1').toJson(),
+        ],
+        'projects' => [
+          GaiaProject(
+            id: 'p1',
+            name: 'Trip',
+            createdAt: at,
+            updatedAt: at,
+          ).toJson(),
+        ],
+        'drafts' || 'messages' => <Object?>[],
+        _ => null,
+      };
+    await main.startCompanion();
+    final controller = GaiaController(
+      pipe: companion,
+      window: FakeGaiaWindow(),
+      runners: {kGaiaClaudeCodeAdapter: FakeClaudeRunner()},
+      cliVersions: {kGaiaClaudeCodeAdapter: () async => (2, 1, 310)},
+      exit: (_) {},
+    );
+    await controller.start();
+    await controller.openWindow();
+    await tester.pumpWidget(GaiaApp(controller: controller));
+    await tester.pump(const Duration(seconds: 1));
+
+    Future<void> tap(String label) async {
+      await tester.tap(find.bySemanticsLabel(label));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    for (final title in ['Pin', 'Trip', 'Loose']) {
+      expect(find.text(title), findsOneWidget);
+    }
+
+    // Each folds to its heading, which counts what it holds.
+    await tap('Hide Pinned');
+    await tap('Hide Projects');
+    await tap('Hide Chats');
+    for (final title in ['Pin', 'Trip', 'Loose']) {
+      expect(find.text(title), findsNothing);
+    }
+    expect(find.text('Pinned · 1'), findsOneWidget);
+    expect(find.text('Projects · 1'), findsOneWidget);
+    expect(find.text('Chats · 1'), findsOneWidget);
+    expect(controller.sidebar.foldedSections, {'Pinned', 'Projects', 'Chats'});
+
+    await tap('Show Pinned');
+    expect(find.text('Pin'), findsOneWidget);
+    expect(find.text('Pinned'), findsOneWidget);
+
+    // A chat opened from search opens its section.
+    controller.sidebar.revealChat!('Loose');
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Loose'), findsOneWidget);
+
+    // A new project opens Projects to show it.
+    await tap('New project');
+    expect(find.text('Trip'), findsOneWidget);
+    expect(controller.sidebar.foldedSections, isEmpty);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
 }

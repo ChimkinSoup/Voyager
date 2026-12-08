@@ -391,6 +391,10 @@ abstract interface class GaiaSessionForker {
   /// [endAt], or with none of that either, its end. [after] must be in it:
   /// the last prompt the fork's session answers. [awaiting], a prompt just
   /// sent, is waited for a few seconds. Null when it can't be found.
+  /// [into], the prompt of a turn still running, cuts inside that turn
+  /// instead, after its last tool result that leaves no call unanswered, so
+  /// a side question sees what its tools got (GAIA_BTW_HLD.md §5.1); null
+  /// when none has finished, or the backend can't cut inside a turn.
   Future<String?> forkCut({
     required String chatId,
     required String sessionId,
@@ -399,6 +403,7 @@ abstract interface class GaiaSessionForker {
     required List<String> next,
     String? awaiting,
     String? endAt,
+    String? into,
   });
 
   /// [chatId]'s sessions now belong to [forkId], a rewind's auto-fork

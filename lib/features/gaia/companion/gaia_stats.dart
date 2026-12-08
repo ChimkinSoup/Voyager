@@ -22,7 +22,7 @@ Future<void> showGaiaStats(
   GaiaController controller, {
   ({GaiaStats? stats, List<GaiaTokenRow>? tokens})? preview,
 }) {
-  return showDialog<void>(
+  return showGaiaDialog<void>(
     context: context,
     // Rebuilt as the stats and tokens land, which may be after it opens.
     builder: (context) => ListenableBuilder(

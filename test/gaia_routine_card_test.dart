@@ -63,6 +63,8 @@ void main() {
       );
       await tester.runAsync(() async {
         await controller.start();
+        // On screen, so what eases in the composer runs.
+        await controller.openWindow();
         await Future<void>.delayed(const Duration(milliseconds: 50));
       });
       await tester.pumpWidget(GaiaApp(controller: controller));

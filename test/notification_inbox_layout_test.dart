@@ -47,6 +47,7 @@ Future<ProviderContainer> _pumpInbox(
   WidgetTester tester, {
   int tasks = 0,
   bool withTracker = false,
+  bool withNote = true,
 }) async {
   tester.view.physicalSize = _kWindow;
   tester.view.devicePixelRatio = 1.0;
@@ -67,16 +68,18 @@ Future<ProviderContainer> _pumpInbox(
   addTearDown(container.dispose);
 
   final now = utcNow();
-  await container
-      .read(notificationRepositoryProvider)
-      .upsertPinnedNote(
-        PinnedNote(
-          id: newId(),
-          text: 'Water the plants',
-          createdAt: now,
-          updatedAt: now,
-        ),
-      );
+  if (withNote) {
+    await container
+        .read(notificationRepositoryProvider)
+        .upsertPinnedNote(
+          PinnedNote(
+            id: newId(),
+            text: 'Water the plants',
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+  }
   if (tasks > 0) {
     // The feed walks the lists, so the tasks need one to hang off.
     await container
@@ -132,6 +135,21 @@ Future<ProviderContainer> _pumpInbox(
 }
 
 void main() {
+  testWidgets('the feed keeps its label with no reminders above it', (
+    tester,
+  ) async {
+    // The Scheduled section sits right above the feed either way; unlabelled,
+    // the feed rows read as more scheduled reminders.
+    await _pumpInbox(tester, tasks: 1, withNote: false);
+    expect(find.text('Task 0'), findsOneWidget);
+    expect(find.text('Scheduled'), findsOneWidget);
+    expect(find.text('Notifications'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Notifications')).dy,
+      greaterThan(tester.getTopLeft(find.text('Scheduled')).dy),
+    );
+  });
+
   testWidgets('the whole panel scrolls as one, dragged from the reminders', (
     tester,
   ) async {

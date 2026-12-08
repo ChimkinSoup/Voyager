@@ -1429,6 +1429,11 @@ class GaiaController extends ChangeNotifier {
   /// A click somewhere in Gaia: the composer takes the focus back.
   void focusComposer() => _summoned.add(null);
 
+  /// A click in Gaia that may yet give the composer the focus back: until
+  /// it does, or doesn't, the composer's edge stays lit through the focus
+  /// the click took from it.
+  final clickPending = ValueNotifier(false);
+
   /// Each CLI's `--version` by adapter, and how the companion ends:
   /// parameters for tests.
   final Map<String, Future<GaiaCliVersion?> Function()> _cliVersions;
@@ -1656,6 +1661,10 @@ class GaiaController extends ChangeNotifier {
   /// lease, by chat: no run to stop yet, so a stop takes the send back.
   final _cancelSend = <String, void Function()>{};
   final _running = <String>{};
+
+  /// Each running chat's session, as its turn named it: what a side
+  /// question asked mid-reply forks inside the reply (GAIA_BTW_HLD.md §5.1).
+  final _liveSessions = <String, String>{};
 
   /// A stopped message still being taken back from its session (§9.6), by
   /// chat: run once the chat has stopped, and a send to it waits for it.
@@ -2353,6 +2362,7 @@ class GaiaController extends ChangeNotifier {
       );
       return false;
     }
+    _revisionEdits.remove(revision.id);
     return true;
   }
 
@@ -2453,6 +2463,52 @@ class GaiaController extends ChangeNotifier {
       }
     }
     return null;
+  }
+
+  /// The user's edits to each open revision card, by card id: its text and
+  /// the topic changes kept.
+  final _revisionEdits = <String, (String, List<GaiaTopicChange>)>{};
+
+  /// Sets what [revision]'s Apply would save, for [applyOpenRevision].
+  void editRevision(
+    GaiaRevisionPart revision,
+    String text,
+    List<GaiaTopicChange> topics,
+  ) => _revisionEdits[revision.id] = (text, topics);
+
+  /// Drops [revision]'s edits once its card is gone: a card built again
+  /// starts from the offer, so the send keybind applies what it shows.
+  void forgetRevisionEdit(GaiaRevisionPart revision) =>
+      _revisionEdits.remove(revision.id);
+
+  /// The send keybind with an empty draft in an Ask Gaia chat: its latest
+  /// open revision card applied as its editor has it, as its Apply would.
+  /// False with none, or when its Apply is off.
+  bool applyOpenRevision() {
+    final memoryId = asking;
+    if (memoryId == null) return false;
+    final (message, revision) = openRevision(memoryId) ?? (null, null);
+    if (message == null || revision == null) return false;
+    final (text, topics) =
+        _revisionEdits[revision.id] ?? (revision.text, revision.topics);
+    // GaiaRevisionCard's Apply: off with no text, or with every change of a
+    // topics-only card left out.
+    if (text.trim().isEmpty ||
+        (revision.text == revision.was &&
+            revision.topics.isNotEmpty &&
+            topics.isEmpty)) {
+      return false;
+    }
+    unawaited(
+      decideRevision(
+        message,
+        revision,
+        accept: true,
+        text: text.trim(),
+        topics: topics,
+      ),
+    );
+    return true;
   }
 
   /// The memory whose Ask Gaia chat the settings panel shows
@@ -7691,10 +7747,12 @@ class GaiaController extends ChangeNotifier {
       // [fork] the chat's session here cut at the anchor, caught up on what
       // it lacks (§5.1); null hands the chat over (§5.2). [chained]: it's an
       // earlier btw's session instead, which has those as turns of its own
-      // (§4.1), so they aren't told again.
+      // (§4.1), so they aren't told again. [inside]: [fork] has the reply
+      // running up to its last finished tool call (§5.1).
       Future<GaiaTurnResult> ask(
         GaiaForkRecord? fork, {
         bool chained = false,
+        bool inside = false,
       }) async {
         final transcript = dummy
             ? ''
@@ -7710,6 +7768,7 @@ class GaiaController extends ChangeNotifier {
             earlier: chained ? const [] : earlier,
             asking: asking,
             answering: answering,
+            inside: inside,
           ),
         ].join('\n');
         if (aborted || !_liveBtws.containsKey(btw.id)) {
@@ -7762,15 +7821,35 @@ class GaiaController extends ChangeNotifier {
         );
       }
 
-      final chain = account == null || dummy
+      // A reply running with a tool call made: cut inside it, so the btw
+      // sees what its finished calls got (§5.1). An earlier btw's session
+      // has only what had finished when it was asked.
+      final tooled =
+          answering?.parts.any((part) => part is GaiaActivityPart) ?? false;
+      final chain = account == null || dummy || tooled
           ? null
           : await _btwChain(chat, anchorSeq, earlier, runner, account);
+      final inside = account == null || dummy || !tooled || asking == null
+          ? null
+          : await _btwInside(
+              chat,
+              asking,
+              answering!,
+              anchorSeq,
+              runner,
+              account,
+            );
       var fork =
           chain ??
+          inside ??
           (account == null || dummy
               ? null
               : await _btwFork(chat, anchorSeq, runner, account));
-      var result = await ask(fork, chained: chain != null);
+      var result = await ask(
+        fork,
+        chained: chain != null,
+        inside: inside != null,
+      );
       // Refused, or failed with nothing to show, as a fork's first turn is
       // (GAIA_FORKING_HLD.md §10.5): asked again, with nothing said.
       bool refused() =>
@@ -7935,6 +8014,56 @@ class GaiaController extends ChangeNotifier {
       return null;
     }
     return record;
+  }
+
+  /// The fork a side question asked while [answering], the reply to
+  /// [asking], runs here takes inside it (§5.1): the turn's own session,
+  /// kept up to its last finished tool call, so the btw sees what its tools
+  /// got. Null for none: no call has finished, the backend can't cut inside
+  /// a turn, or the turn runs on another account.
+  Future<GaiaForkRecord?> _btwInside(
+    GaiaChat chat,
+    GaiaMessage asking,
+    GaiaMessage answering,
+    int anchorSeq,
+    GaiaAgentRunner runner,
+    GaiaAccount account,
+  ) async {
+    final sessionId = _liveSessions[chat.id];
+    if (sessionId == null ||
+        runner is! GaiaSessionForker ||
+        answering.adapter != account.adapter ||
+        answering.account != account.id) {
+      return null;
+    }
+    final String? keepAt;
+    try {
+      keepAt = await (runner as GaiaSessionForker).forkCut(
+        chatId: chat.id,
+        sessionId: sessionId,
+        account: account,
+        after: asking.entryId,
+        next: const [],
+        awaiting: asking.entryId,
+        into: asking.entryId,
+      );
+    } on FileSystemException catch (error) {
+      debugPrint('[gaia] side question not cut inside the reply: $error');
+      return null;
+    }
+    if (keepAt == null) return null;
+    final key = gaiaSessionKey(
+      _deviceId,
+      adapter: account.adapter,
+      account: account.id,
+    );
+    return GaiaForkRecord(
+      sessionKey: key,
+      sourceSessionId: sessionId,
+      keepAt: keepAt,
+      lastSeq: anchorSeq,
+      pinned: chat.agentSessions[key]?.pinned,
+    );
   }
 
   /// The fork a side question about [chat] at [anchorSeq] carries on from an
@@ -9495,6 +9624,7 @@ class GaiaController extends ChangeNotifier {
     if (script == null && agent != null) unawaited(_recheckCli(agent.adapter));
 
     final builder = GaiaTurnBuilder();
+    _liveSessions.remove(chatId);
     var session = agent == null
         ? null
         : chat.agentSessions[gaiaSessionKey(
@@ -9745,7 +9875,9 @@ class GaiaController extends ChangeNotifier {
         _usageCheckedAt[account.key] = DateTime.now();
         _usageChanged();
       }
-      if (event is GaiaSessionStarted) startedSession = event.sessionId;
+      if (event is GaiaSessionStarted) {
+        startedSession = _liveSessions[chatId] = event.sessionId;
+      }
       if (event is GaiaContextUpdate) {
         _liveContext[chatId] = event;
         // An item's context ceiling (GAIA_ROUTINES_HLD.md §8.5).

@@ -16,10 +16,11 @@ final _findDeviceProvider = FutureProvider<void>((ref) async {
   try {
     final permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever ||
-        !await Geolocator.isLocationServiceEnabled()) {
+        permission == LocationPermission.deniedForever) {
+      forgetRankingDevice(ref.read);
       return;
     }
+    if (!await Geolocator.isLocationServiceEnabled()) return;
     await findRankingDevice(ref.read);
   } catch (_) {
     // Not found: the last run's fix, or the first location, stands in.

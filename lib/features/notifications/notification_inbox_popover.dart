@@ -1852,18 +1852,17 @@ class _FeedSection extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Only worth naming when there is a list of reminders above it to be
-        // told apart from; on its own the feed is what the popover *is*.
-        if (hasNotes)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Text(
-              'Notifications',
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+        // Always named: the Scheduled section, heading and all, sits right
+        // above, and an unlabelled feed would read as more of its rows.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Text(
+            'Notifications',
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
+        ),
         for (final item in items)
           _FeedRow(key: ValueKey(item.dismissalKey), item: item),
       ],

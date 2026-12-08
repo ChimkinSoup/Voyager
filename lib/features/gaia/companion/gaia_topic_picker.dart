@@ -176,7 +176,7 @@ class _TopicPickerState extends State<_TopicPicker> {
 }
 
 /// A choice in the picker: lit under the cursor, and the first, which Enter
-/// takes, edged.
+/// takes, filled as a selection is and marked ↵.
 class _PickerRow extends StatefulWidget {
   const _PickerRow({
     required this.label,
@@ -207,20 +207,31 @@ class _PickerRowState extends State<_PickerRow> {
         margin: const EdgeInsets.only(bottom: 2),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
         decoration: BoxDecoration(
-          color: _hovered ? GaiaInk.hover : GaiaInk.hover.withValues(alpha: 0),
+          color: widget.first
+              ? GaiaInk.selected
+              : _hovered
+              ? GaiaInk.hover
+              : GaiaInk.hover.withValues(alpha: 0),
           borderRadius: BorderRadius.circular(GaiaRadius.row),
-          border: Border.all(
-            color: widget.first
-                ? GaiaInk.hairline
-                : GaiaInk.hairline.withValues(alpha: 0),
-          ),
         ),
-        child: Text(
-          widget.label,
-          overflow: TextOverflow.ellipsis,
-          style: GaiaType.row.copyWith(
-            color: _hovered || widget.first ? GaiaInk.bright : GaiaInk.dim,
-          ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                widget.label,
+                overflow: TextOverflow.ellipsis,
+                style: GaiaType.row.copyWith(
+                  color: _hovered || widget.first
+                      ? GaiaInk.bright
+                      : GaiaInk.dim,
+                ),
+              ),
+            ),
+            if (widget.first) ...[
+              const SizedBox(width: 8),
+              Text('↵', style: GaiaType.label.copyWith(color: GaiaInk.muted)),
+            ],
+          ],
         ),
       ),
     ),

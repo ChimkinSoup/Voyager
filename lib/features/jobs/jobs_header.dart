@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import 'package:voyager/core/layout/touch_target.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/widgets/contextual_popover.dart';
 import 'package:voyager/core/widgets/voyager_scroll_view.dart';
 import 'package:voyager/core/widgets/voyager_toast.dart';
@@ -70,6 +72,10 @@ class JobsHeader extends StatelessWidget {
   /// Between the profile icons, the experience chips and the chart.
   static const double _groupGap = 12;
 
+  /// About the narrowest the one-row header reads at the default text size;
+  /// below it the header takes two rows (BUG-701).
+  static const double _oneRowMinWidth = 560;
+
   @override
   Widget build(BuildContext context) {
     final stageNames = {for (final stage in stages) stage.name};
@@ -94,6 +100,66 @@ class JobsHeader extends StatelessWidget {
         ),
     ];
 
+    // The profile icons, the experience chips and the chart, packed against
+    // the right edge.
+    final copyAndChart = LayoutBuilder(
+      builder: (context, constraints) {
+        // Everything in this half but the chips has a known width,
+        // so what is left for them is settled before they lay out.
+        // The chart's floor comes off too: chips that would squeeze
+        // it below that move into the overflow menu instead.
+        final chipBudget =
+            constraints.maxWidth -
+            (profileLinks.isEmpty
+                ? 0
+                : profileLinks.length * _ProfileCopyButton.extent + _groupGap) -
+            _groupGap -
+            _LabelledChart.minWidth;
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (profileLinks.isNotEmpty) ...[
+              _ProfileCopyButtons(links: profileLinks),
+              const SizedBox(width: _groupGap),
+            ],
+            if (experienceSnippets.isNotEmpty) ...[
+              _ExperienceCopyButtons(
+                snippets: experienceSnippets,
+                budget: chipBudget,
+              ),
+              const SizedBox(width: _groupGap),
+            ],
+            // Flexible so the chart gives ground first when the
+            // half is narrow. It caps itself at 260px and takes no
+            // more than that, so it only ever shrinks — and the
+            // copy buttons, which cannot, stay whole.
+            Flexible(
+              child: _LabelledChart(
+                label: 'Last 30 days',
+                shortLabel: '30 days',
+                child: JobsSparkline(counts: dailyCounts),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    final statusChips = _StatusChips(
+      statusCounts: statusCounts,
+      stageNames: stageNames,
+      activeStatuses: activeStatuses,
+      onStatusTapped: onStatusTapped,
+      statusColors: statusColors,
+    );
+    final includeArchivedToggle = _IncludeArchivedToggle(
+      value: includeArchived,
+      onChanged: onIncludeArchivedChanged,
+    );
+    // Android grows large text less than linearly, so the factor is read off
+    // a real size rather than taken as the setting.
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+
     // The app turns tooltips off everywhere, but this header's icons and
     // chips are named only by theirs (§3.4, §3.5): an icon has no label, and
     // a long experience name is cut on its chip (BUG-184).
@@ -101,90 +167,68 @@ class JobsHeader extends StatelessWidget {
       visible: true,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-        child: SizedBox(
-          height: 76,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _LifetimeTotal(total: lifetimeTotal),
-              const SizedBox(width: 18),
-              Expanded(
-                flex: 5,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: _StatusChips(
-                        statusCounts: statusCounts,
-                        stageNames: stageNames,
-                        activeStatuses: activeStatuses,
-                        onStatusTapped: onStatusTapped,
-                        statusColors: statusColors,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    _IncludeArchivedToggle(
-                      value: includeArchived,
-                      onChanged: onIncludeArchivedChanged,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 18),
-              Expanded(
-                flex: 5,
-                // The chart caps itself at 260px and sits right-aligned, so the
-                // slack in this half is to its left — which is exactly where the
-                // copy buttons belong (§3.4). Sharing the half keeps them beside
-                // the chart at any width instead of stranded mid-row.
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    // Everything in this half but the chips has a known width,
-                    // so what is left for them is settled before they lay out.
-                    // The chart's floor comes off too: chips that would squeeze
-                    // it below that move into the overflow menu instead.
-                    final chipBudget =
-                        constraints.maxWidth -
-                        (profileLinks.isEmpty
-                            ? 0
-                            : profileLinks.length * _ProfileCopyButton.extent +
-                                  _groupGap) -
-                        _groupGap -
-                        _LabelledChart.minWidth;
-                    return Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (profileLinks.isNotEmpty) ...[
-                          _ProfileCopyButtons(links: profileLinks),
-                          const SizedBox(width: _groupGap),
-                        ],
-                        if (experienceSnippets.isNotEmpty) ...[
-                          _ExperienceCopyButtons(
-                            snippets: experienceSnippets,
-                            budget: chipBudget,
-                          ),
-                          const SizedBox(width: _groupGap),
-                        ],
-                        // Flexible so the chart gives ground first when the
-                        // half is narrow. It caps itself at 260px and takes no
-                        // more than that, so it only ever shrinks — and the
-                        // copy buttons, which cannot, stay whole.
-                        Flexible(
-                          child: _LabelledChart(
-                            label: 'Last 30 days',
-                            shortLabel: '30 days',
-                            child: JobsSparkline(counts: dailyCounts),
-                          ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth < _oneRowMinWidth * textScale) {
+              // A phone, or large text: the counts on one row and the copy
+              // buttons and chart on a second, each as tall as its text needs
+              // (BUG-701, BUG-707).
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      _LifetimeTotal(total: lifetimeTotal),
+                      const SizedBox(width: 18),
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            statusChips,
+                            const SizedBox(height: 6),
+                            includeArchivedToggle,
+                          ],
                         ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(height: 44 + 16 * textScale, child: copyAndChart),
+                ],
+              );
+            }
+            return SizedBox(
+              height: 76,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _LifetimeTotal(total: lifetimeTotal),
+                  const SizedBox(width: 18),
+                  Expanded(
+                    flex: 5,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Expanded(child: statusChips),
+                        const SizedBox(height: 6),
+                        includeArchivedToggle,
                       ],
-                    );
-                  },
-                ),
+                    ),
+                  ),
+                  const SizedBox(width: 18),
+                  // The chart caps itself at 260px and sits right-aligned, so
+                  // the slack in this half is to its left — which is exactly
+                  // where the copy buttons belong (§3.4). Sharing the half
+                  // keeps them beside the chart at any width instead of
+                  // stranded mid-row.
+                  Expanded(flex: 5, child: copyAndChart),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
@@ -769,6 +813,10 @@ const double _kExperienceChipMaxWidth = 160;
 const double _kExperienceChipGap = 6;
 const double _kExperienceOverflowWidth = 28;
 
+/// The overflow button's side: a fingertip's 48 on a phone (BUG-709).
+double get _experienceOverflowWidth =>
+    isAndroid ? kMinTouchTarget.minWidth : _kExperienceOverflowWidth;
+
 /// How many experience chips fit in [budget].
 ///
 /// [naturalWidths] are the untruncated widths of the leading chips, in the
@@ -837,6 +885,7 @@ class _ExperienceCopyButtons extends StatelessWidget {
       ],
       total: snippets.length,
       budget: budget,
+      overflowWidth: _experienceOverflowWidth,
     );
     final shown = snippets.take(visible).toList();
     final hidden = snippets.skip(visible).toList();
@@ -896,40 +945,43 @@ class _ExperienceChip extends StatelessWidget {
           onTap: () =>
               _copyExperience(Overlay.of(context, rootOverlay: true), snippet),
           borderRadius: BorderRadius.circular(VoyagerTheme.fieldRadius),
-          child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: _horizontalPadding,
-              vertical: 5,
-            ),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHighest.withValues(
-                alpha: 0.4,
+          // The chip as drawn, in a 48 dp tall tap area on a phone (BUG-709).
+          child: _touchHeight(
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: _horizontalPadding,
+                vertical: 5,
               ),
-              borderRadius: BorderRadius.circular(VoyagerTheme.fieldRadius),
-              border: Border.all(
-                color: theme.colorScheme.outlineVariant,
-                width: _border,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  PhosphorIconsRegular.copy,
-                  size: _iconSize,
-                  color: theme.colorScheme.onSurfaceVariant,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest.withValues(
+                  alpha: 0.4,
                 ),
-                const SizedBox(width: _iconGap),
-                Flexible(
-                  child: Text(
-                    snippet.name,
-                    style: labelStyle(theme),
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
+                borderRadius: BorderRadius.circular(VoyagerTheme.fieldRadius),
+                border: Border.all(
+                  color: theme.colorScheme.outlineVariant,
+                  width: _border,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    PhosphorIconsRegular.copy,
+                    size: _iconSize,
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
-                ),
-              ],
+                  const SizedBox(width: _iconGap),
+                  Flexible(
+                    child: Text(
+                      snippet.name,
+                      style: labelStyle(theme),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -937,6 +989,14 @@ class _ExperienceChip extends StatelessWidget {
     );
   }
 }
+
+/// [child] centred in a 48 dp tall tap area on a phone.
+Widget _touchHeight(Widget child) => isAndroid
+    ? SizedBox(
+        height: kMinTouchTarget.minHeight,
+        child: Center(widthFactor: 1, child: child),
+      )
+    : child;
 
 class _ExperienceOverflowButton extends StatelessWidget {
   const _ExperienceOverflowButton({
@@ -972,8 +1032,8 @@ class _ExperienceOverflowButton extends StatelessWidget {
           onTap: () => _open(context),
           borderRadius: BorderRadius.circular(20),
           child: SizedBox(
-            width: _kExperienceOverflowWidth,
-            height: _kExperienceOverflowWidth,
+            width: _experienceOverflowWidth,
+            height: _experienceOverflowWidth,
             child: Icon(
               PhosphorIconsRegular.caretDown,
               size: 16,

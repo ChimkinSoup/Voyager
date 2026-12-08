@@ -5094,12 +5094,12 @@ class DriftSettingsRepository implements SettingsRepository {
 
   @override
   Future<void> saveRankingsDeviceLocation(
-    RankingsDeviceLocation location,
+    RankingsDeviceLocation? location,
   ) async {
     await (_db.update(_db.settingsTable)..where((t) => t.id.equals(1))).write(
       SettingsTableCompanion(
-        rankingsDeviceLatitude: Value(location.latitude),
-        rankingsDeviceLongitude: Value(location.longitude),
+        rankingsDeviceLatitude: Value(location?.latitude),
+        rankingsDeviceLongitude: Value(location?.longitude),
       ),
     );
   }

@@ -111,7 +111,6 @@ void main() {
                   multiSelectEnabled: false,
                   selected: false,
                   onToggleSelected: (_) {},
-                  onLongPress: () {},
                   onEdit: () {},
                   onReverse: () {},
                   onResetProgress: () {},

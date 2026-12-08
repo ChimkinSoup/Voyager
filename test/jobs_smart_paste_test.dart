@@ -24,6 +24,9 @@ import 'fakes/fake_weather_api_client.dart';
 /// copied" and "an image was copied": neither has a text flavour.
 String? clipboardText;
 
+/// How often the form has read the clipboard.
+var clipboardReads = 0;
+
 typedef _Harness = ({AppDatabase db, ProviderContainer container});
 
 Future<_Harness> pumpJobs(
@@ -119,9 +122,11 @@ JobApplication application({required String url}) {
 void main() {
   setUp(() {
     clipboardText = null;
+    clipboardReads = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, (call) async {
           if (call.method == 'Clipboard.getData') {
+            clipboardReads++;
             return clipboardText == null
                 ? null
                 : <String, dynamic>{'text': clipboardText};
@@ -249,6 +254,35 @@ void main() {
 
     expect(fieldText(tester, 'Application URL'), 'https://acme.com/jobs/1');
     expect(fieldText(tester, 'Role title'), 'Backend Engineer');
+  });
+
+  testWidgets('a keyboard paste into the title box splits it too', (
+    tester,
+  ) async {
+    await pumpJobs(tester);
+    await openForm(tester);
+
+    // Gboard's clipboard suggestion arrives as typed text, not a paste.
+    clipboardText = 'Backend Engineer https://acme.com/jobs/1';
+    await tester.enterText(fieldLabelled('Role title').first, clipboardText!);
+    await tester.pumpAndSettle();
+
+    expect(fieldText(tester, 'Role title'), 'Backend Engineer');
+    expect(fieldText(tester, 'Application URL'), 'https://acme.com/jobs/1');
+  });
+
+  testWidgets('a swiped word into an empty box leaves the clipboard unread', (
+    tester,
+  ) async {
+    await pumpJobs(tester);
+    await openForm(tester);
+    clipboardReads = 0;
+
+    await tester.enterText(fieldLabelled('Role title').first, 'Engineer');
+    await tester.pumpAndSettle();
+
+    expect(clipboardReads, 0);
+    expect(fieldText(tester, 'Role title'), 'Engineer');
   });
 
   testWidgets('text with no link stays in the URL box it was pasted into', (

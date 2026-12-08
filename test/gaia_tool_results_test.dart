@@ -179,6 +179,8 @@ void main() {
     await tester.tap(find.text('Used 1 tool'));
     await tester.pump();
     await tester.pump();
+    // Opened all the way, so Show all takes the click.
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.textContaining('TAIL'), findsNothing);
     await tester.tap(find.text('Show all (5,004 characters)'));
     await tester.pump();

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/layout/touch_target.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/domain/models/ranking_models.dart';
 
 /// How many times [entryId] has been had, as the counts provider last read it.
@@ -79,7 +81,9 @@ class RankingCountSlot extends ConsumerWidget {
               ),
             ),
           ),
-        if (onIncrement != null) ...[
+        // Not on Android, where nothing hovers: the room it held cut a
+        // phone's row titles short (BUG-694).
+        if (onIncrement != null && !isAndroid) ...[
           const SizedBox(width: 2),
           Visibility(
             visible: hovered,
@@ -161,7 +165,9 @@ class RankingCountStepper extends ConsumerWidget {
 }
 
 /// A small round button. Not an [IconButton]: its 40px minimum made a unit
-/// row taller than the rows around it.
+/// row taller than the rows around it. On Android it takes a fingertip's
+/// 48px all the same (BUG-691): the stepper is the only way to change a count
+/// on a touch screen.
 class _CountButton extends StatelessWidget {
   const _CountButton({
     required this.icon,
@@ -186,7 +192,7 @@ class _CountButton extends StatelessWidget {
           onTap: onPressed,
           customBorder: const CircleBorder(),
           child: SizedBox.square(
-            dimension: 24,
+            dimension: isAndroid ? kMinTouchTarget.minWidth : 24,
             child: Icon(
               icon,
               size: 14,

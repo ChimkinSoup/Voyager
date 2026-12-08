@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
 
@@ -16,10 +18,15 @@ class GaiaAuroraEdge extends StatefulWidget {
     this.radius = GaiaRadius.row,
     this.scale = 1,
     this.outset = EdgeInsets.zero,
+    this.hold,
   });
 
   final FocusNode focusNode;
   final Widget child;
+
+  /// While true, a focus lost doesn't dim the edge yet: a click that the
+  /// focus may come straight back from, as [GaiaController.clickPending].
+  final ValueListenable<bool>? hold;
 
   /// The edge's corners, as [child]'s own.
   final double radius;
@@ -41,21 +48,30 @@ class GaiaAuroraEdge extends StatefulWidget {
   State<GaiaAuroraEdge> createState() => _GaiaAuroraEdgeState();
 }
 
-class _GaiaAuroraEdgeState extends State<GaiaAuroraEdge>
-    with SingleTickerProviderStateMixin {
+class _GaiaAuroraEdgeState extends State<GaiaAuroraEdge> {
   var _hovered = false;
+
+  /// Focused, or holding its light through [GaiaAuroraEdge.hold].
+  late var _lit = widget.focusNode.hasFocus;
 
   /// The aurora's two minutes, which its lights loop over, run while the
   /// field has focus.
-  late final _spin = AnimationController(
-    vsync: this,
-    duration: const Duration(minutes: 2),
-  );
+  final _spin = GaiaAuroraClock();
+
+  /// Off while Gaia is off screen, as a ticker would be.
+  var _tickers = true;
 
   @override
   void initState() {
     super.initState();
     widget.focusNode.addListener(_onFocus);
+    widget.hold?.addListener(_onHold);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickers = TickerMode.valuesOf(context).enabled;
     _syncSpin();
   }
 
@@ -65,25 +81,39 @@ class _GaiaAuroraEdgeState extends State<GaiaAuroraEdge>
     if (old.focusNode != widget.focusNode) {
       old.focusNode.removeListener(_onFocus);
       widget.focusNode.addListener(_onFocus);
+      _lit = widget.focusNode.hasFocus;
       _syncSpin();
+    }
+    if (old.hold != widget.hold) {
+      old.hold?.removeListener(_onHold);
+      widget.hold?.addListener(_onHold);
     }
   }
 
   @override
   void dispose() {
     widget.focusNode.removeListener(_onFocus);
+    widget.hold?.removeListener(_onHold);
     _spin.dispose();
     super.dispose();
   }
 
-  void _onFocus() {
+  void _onFocus() => _light(
+    widget.focusNode.hasFocus || (_lit && (widget.hold?.value ?? false)),
+  );
+
+  void _onHold() {
+    if (!widget.hold!.value) _light(widget.focusNode.hasFocus);
+  }
+
+  void _light(bool lit) {
+    _lit = lit;
     _syncSpin();
     setState(() {});
   }
 
-  void _syncSpin() => widget.focusNode.hasFocus && GaiaAuroraEdge.animate
-      ? _spin.repeat()
-      : _spin.stop();
+  void _syncSpin() =>
+      _spin.running = _lit && GaiaAuroraEdge.animate && _tickers;
 
   @override
   Widget build(BuildContext context) {
@@ -96,7 +126,7 @@ class _GaiaAuroraEdgeState extends State<GaiaAuroraEdge>
       child: RepaintBoundary(
         // Eased between rest (0) and focus (1).
         child: TweenAnimationBuilder<double>(
-          tween: Tween(end: widget.focusNode.hasFocus ? 1 : 0),
+          tween: Tween(end: _lit ? 1 : 0),
           duration: GaiaMotion.move,
           curve: GaiaMotion.curve,
           builder: (context, t, child) => AnimatedBuilder(
@@ -115,10 +145,46 @@ class _GaiaAuroraEdgeState extends State<GaiaAuroraEdge>
             ),
             child: child,
           ),
-          child: widget.child,
+          // Its own layer, so the aurora's steps don't paint the field again.
+          child: RepaintBoundary(child: widget.child),
         ),
       ),
     );
+  }
+}
+
+/// How often the aurora steps. Its lights drift at most about 15 px a
+/// second, so a step moves them half a pixel; stepped every frame, it would
+/// have the whole window drawn at the display's rate for as long as a field
+/// has focus.
+const _auroraStep = Duration(microseconds: 1000000 ~/ 30);
+const _auroraLoop = Duration(minutes: 2);
+
+/// The aurora's loop, 0 to 1 over two minutes, stepping while [running].
+class GaiaAuroraClock extends ValueNotifier<double> {
+  GaiaAuroraClock() : super(0);
+
+  Timer? _timer;
+
+  bool get running => _timer != null;
+  set running(bool run) {
+    if (run == running) return;
+    _timer?.cancel();
+    _timer = run
+        ? Timer.periodic(
+            _auroraStep,
+            (_) => value =
+                (value +
+                    _auroraStep.inMicroseconds / _auroraLoop.inMicroseconds) %
+                1,
+          )
+        : null;
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
   }
 }
 

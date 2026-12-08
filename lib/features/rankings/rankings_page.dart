@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/theme/palette_color.dart';
 import 'package:voyager/core/widgets/context_menu.dart';
 import 'package:voyager/core/widgets/edit_side_panel_host.dart';
@@ -27,6 +28,15 @@ import 'package:voyager/features/rankings/rankings_providers.dart';
 import 'package:voyager/features/rankings/rankings_row.dart';
 import 'package:voyager/features/sync/sync_conflict_banner.dart';
 import 'package:voyager/core/widgets/scroll_offset_isolate.dart';
+
+/// Room the map leaves at its bottom-right for the floating Add button: its
+/// width and the 16 it is inset by, and a little over.
+const _addButtonClearance = 120.0;
+
+/// A window this short (a phone in landscape) gets the low stats band, which
+/// left the map a strip (BUG-698).
+bool _isShortWindow(BuildContext context) =>
+    MediaQuery.sizeOf(context).height < 480;
 
 /// Whether [category] is showing its map rather than its list.
 bool _showsMap(RankingCategory category, AppSettings? settings) =>
@@ -181,10 +191,16 @@ class _RankingsPageState extends ConsumerState<RankingsPage>
     final mapView =
         category != null &&
         _showsMap(category, ref.watch(settingsProvider).valueOrNull);
+    // On a phone the open panel is the whole view, and the button sat over
+    // its fields (BUG-692).
+    final panelCoversPage =
+        context.isCompactWidth &&
+        ref.watch(rankingSelectedParentProvider) != null;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      floatingActionButton: category == null || category.isArchived
+      floatingActionButton:
+          category == null || category.isArchived || panelCoversPage
           ? null
           : Padding(
               padding: mapView
@@ -408,6 +424,7 @@ class _CategoryBody extends ConsumerWidget {
             ref,
             initialCategoryId: category.id,
           ),
+          slim: _isShortWindow(context),
         ),
         RankingsToolbar(
           category: category,
@@ -458,6 +475,9 @@ class _CategoryBody extends ConsumerWidget {
                     onOpen: onOpenPanel,
                     onShowList: () => _setMapView(ref, settings, false),
                     loading: loadedParents == null,
+                    cornerButtonClearance: category.isArchived
+                        ? 0
+                        : _addButtonClearance,
                   )
                 : parents.isEmpty
                 ? _EmptyState(
@@ -718,6 +738,7 @@ class _AllCategoriesBody extends ConsumerWidget {
           onSelectCategory: (id) =>
               ref.read(rankingSelectedCategoryProvider.notifier).state = id,
           onManage: () => showRankingsManageSheet(context, ref),
+          slim: _isShortWindow(context),
         ),
         RankingsToolbar(
           category: null,

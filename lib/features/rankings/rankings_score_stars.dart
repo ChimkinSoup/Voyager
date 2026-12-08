@@ -129,12 +129,16 @@ class RankingQuickRate extends StatefulWidget {
     required this.label,
     required this.onChanged,
     this.accentColor,
+    this.showStars = true,
   });
 
   final double? value;
   final int scoreMax;
   final RankingScorePrecision precision;
   final String label;
+
+  /// Off on a row too narrow for the strip: the number alone says the score.
+  final bool showStars;
 
   /// Null on an archived category: the number still prints, it just does not
   /// open.
@@ -180,7 +184,7 @@ class _RankingQuickRateState extends State<RankingQuickRate>
             fontWeight: FontWeight.w600,
           ),
         ),
-        if (shown != null) ...[
+        if (shown != null && widget.showStars) ...[
           const SizedBox(width: 6),
           RankingStars(
             value: shown,

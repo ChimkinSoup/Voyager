@@ -19,6 +19,7 @@ Duration _dwellFor(String body) {
 }
 
 OverlayEntry? _current;
+GlobalKey<_GaiaToastState>? _currentToast;
 
 /// Where the chat column starts from the window's left, past the sidebar, so
 /// a toast centres on the chat rather than the window. Set by the shell.
@@ -38,7 +39,7 @@ enum GaiaToastMark {
 
 /// Shows a toast over Gaia's content, below the header: Gaia's frosted
 /// shell, as its menus have, around a [mark], a [title] and a [body]. One at
-/// a time, so a new one replaces the last. It goes after a few seconds
+/// a time, so a new one replaces the last, which fades out under it. It goes after a few seconds
 /// unless the cursor is on it; a click dismisses it, after [onTap]. With
 /// [onUndo], it has an Undo button, which dismisses it too. [lingers] keeps
 /// it up half as long again.
@@ -51,10 +52,17 @@ void showGaiaToast(
   VoidCallback? onUndo,
   bool lingers = false,
 }) {
-  _current?.remove();
+  // Not yet built, the last just goes.
+  if (_currentToast?.currentState case final last?) {
+    unawaited(last._dismiss());
+  } else {
+    _current?.remove();
+  }
+  final toast = GlobalKey<_GaiaToastState>();
   late final OverlayEntry entry;
   entry = OverlayEntry(
     builder: (_) => _GaiaToast(
+      key: toast,
       title: title,
       body: body,
       mark: mark,
@@ -62,18 +70,22 @@ void showGaiaToast(
       onUndo: onUndo,
       lingers: lingers,
       onGone: () {
-        if (_current != entry) return;
-        _current = null;
+        if (_current == entry) {
+          _current = null;
+          _currentToast = null;
+        }
         entry.remove();
       },
     ),
   );
   _current = entry;
+  _currentToast = toast;
   Overlay.of(context, rootOverlay: true).insert(entry);
 }
 
 class _GaiaToast extends StatefulWidget {
   const _GaiaToast({
+    super.key,
     required this.title,
     required this.body,
     required this.mark,
@@ -136,7 +148,7 @@ class _GaiaToastState extends State<_GaiaToast> with TickerProviderStateMixin {
 
   Future<void> _dismiss() async {
     if (_leaving) return;
-    _leaving = true;
+    setState(() => _leaving = true);
     _dwellTimer?.cancel();
     await _shown.reverse();
     widget.onGone();
@@ -148,13 +160,16 @@ class _GaiaToastState extends State<_GaiaToast> with TickerProviderStateMixin {
     final toast = Padding(
       padding: EdgeInsets.only(left: _left),
       child: Center(
-        child: FadeTransition(
-          opacity: curve,
-          child: SlideTransition(
-            position: Tween(
-              begin: const Offset(0, -0.4),
-              end: Offset.zero,
-            ).animate(curve),
+        // Faded by its frosting's backdrop, not as a whole: a fade over the
+        // frosting would leave it nothing behind it to blur till it ended.
+        child: SlideTransition(
+          position: Tween(
+            begin: const Offset(0, -0.4),
+            end: Offset.zero,
+          ).animate(curve),
+          child: IgnorePointer(
+            // Leaving, it's no longer what a click is for.
+            ignoring: _leaving,
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
               onEnter: (_) {
@@ -176,7 +191,10 @@ class _GaiaToastState extends State<_GaiaToast> with TickerProviderStateMixin {
                   constraints: const BoxConstraints(maxWidth: 480),
                   child: Material(
                     type: MaterialType.transparency,
-                    child: _ring(),
+                    child: AnimatedBuilder(
+                      animation: curve,
+                      builder: (context, _) => _ring(curve.value),
+                    ),
                   ),
                 ),
               ),
@@ -195,13 +213,14 @@ class _GaiaToastState extends State<_GaiaToast> with TickerProviderStateMixin {
     );
   }
 
-  /// Gaia's frosted shell, around the toast's content.
-  Widget _ring() {
+  /// Gaia's frosted shell, around the toast's content, [shown] of the way
+  /// in: its frosting, shadow and content fading in together.
+  Widget _ring(double shown) {
     return CustomPaint(
       // The shell is see-through: its shadow skips what's under it.
       painter: GaiaShadowAround(
         BoxShadow(
-          color: Colors.black.withValues(alpha: 0.45),
+          color: Colors.black.withValues(alpha: 0.45 * shown),
           blurRadius: 18,
           offset: const Offset(0, 6),
         ),
@@ -210,55 +229,59 @@ class _GaiaToastState extends State<_GaiaToast> with TickerProviderStateMixin {
       child: GaiaGlowRing(
         radius: _radius,
         hovered: _hovered,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 18, 12),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              GaiaToastOrbIcon(mark: widget.mark),
-              const SizedBox(width: 12),
-              Flexible(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      widget.title,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    if (widget.body.isNotEmpty) ...[
-                      const SizedBox(height: 2),
+        backdrop: shown,
+        child: Opacity(
+          opacity: shown,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 18, 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                GaiaToastOrbIcon(mark: widget.mark),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        widget.body,
-                        maxLines: 8,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.7),
-                          fontSize: 13,
+                        widget.title,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
+                      if (widget.body.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          widget.body,
+                          maxLines: 8,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.7),
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              if (widget.onUndo case final undo?) ...[
-                const SizedBox(width: 12),
-                GaiaButton(
-                  label: 'Undo',
-                  icon: Icons.undo,
-                  size: 30,
-                  padding: 10,
-                  onPressed: () {
-                    undo();
-                    unawaited(_dismiss());
-                  },
-                ),
+                if (widget.onUndo case final undo?) ...[
+                  const SizedBox(width: 12),
+                  GaiaButton(
+                    label: 'Undo',
+                    icon: Icons.undo,
+                    size: 30,
+                    padding: 10,
+                    onPressed: () {
+                      undo();
+                      unawaited(_dismiss());
+                    },
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

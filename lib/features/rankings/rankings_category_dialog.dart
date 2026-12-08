@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:voyager/core/constants/default_color_palette.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/widgets/ctrl_enter_to_submit_scope.dart';
 import 'package:voyager/core/widgets/enter_to_submit_scope.dart';
 import 'package:voyager/core/widgets/glass_button.dart';
@@ -129,19 +130,35 @@ class _CategoryDialogState extends State<_CategoryDialog> {
                 // colour or an icon leaves the caret in Name and Enter still
                 // creates (BUG-161).
                 TextFieldTapRegion(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: paletteViewportHeight(28, visibleRows: 2),
-                    ),
-                    child: ColorPaletteGrid(
-                      palette: defaultColorPalette,
-                      selected: _color,
-                      onSelected: (color) => setState(() => _color = color),
-                      swatchRadius: 28,
-                      maxWidth: 380,
-                      maxHeight: paletteViewportHeight(28, visibleRows: 2),
-                      tightLayout: true,
-                    ),
+                  // On a phone the desktop's swatches fit two to a row with a
+                  // gap beside them (BUG-690): smaller ones fill the width.
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final radius = context.isCompactWidth
+                          ? paletteSwatchRadiusToFill(constraints.maxWidth, 22)
+                          : 28.0;
+                      return ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: paletteViewportHeight(
+                            radius,
+                            visibleRows: 2,
+                          ),
+                        ),
+                        child: ColorPaletteGrid(
+                          palette: defaultColorPalette,
+                          selected: _color,
+                          onSelected: (color) =>
+                              setState(() => _color = color),
+                          swatchRadius: radius,
+                          maxWidth: 380,
+                          maxHeight: paletteViewportHeight(
+                            radius,
+                            visibleRows: 2,
+                          ),
+                          tightLayout: true,
+                        ),
+                      );
+                    },
                   ),
                 ),
                 const SizedBox(height: 16),

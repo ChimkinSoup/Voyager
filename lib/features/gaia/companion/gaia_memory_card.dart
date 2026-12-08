@@ -367,11 +367,23 @@ class GaiaRevisionCard extends StatefulWidget {
   const GaiaRevisionCard({
     super.key,
     required this.revision,
+    this.sendKey,
+    this.onEdit,
+    this.onGone,
     this.onApply,
     this.onDismiss,
   });
 
   final GaiaRevisionPart revision;
+
+  /// The send keybind, named when it applies this card.
+  final String? sendKey;
+
+  /// Told the text and the topic changes kept as they change.
+  final void Function(String text, List<GaiaTopicChange> topics)? onEdit;
+
+  /// Told when the card goes, so what [onEdit] was told goes with it.
+  final VoidCallback? onGone;
   final void Function(String text, List<GaiaTopicChange> topics)? onApply;
   final VoidCallback? onDismiss;
 
@@ -382,10 +394,16 @@ class GaiaRevisionCard extends StatefulWidget {
 class _GaiaRevisionCardState extends State<GaiaRevisionCard> {
   late final _text = TextEditingController(text: widget.revision.text)
     // Apply follows whether there's text.
-    ..addListener(() => setState(() {}));
+    ..addListener(() {
+      setState(() {});
+      _report();
+    });
+
+  void _report() => widget.onEdit?.call(_text.text.trim(), _kept);
 
   @override
   void dispose() {
+    widget.onGone?.call();
     _text.dispose();
     super.dispose();
   }
@@ -435,9 +453,12 @@ class _GaiaRevisionCardState extends State<GaiaRevisionCard> {
                 ? 'Keep this change'
                 : 'Leave this change out',
             onTap: _answerable
-                ? () => setState(() {
-                    if (!_left.remove(i)) _left.add(i);
-                  })
+                ? () {
+                    setState(() {
+                      if (!_left.remove(i)) _left.add(i);
+                    });
+                    _report();
+                  }
                 : null,
           ),
       ],
@@ -530,7 +551,17 @@ class _GaiaRevisionCardState extends State<GaiaRevisionCard> {
           if (_answerable)
             Row(
               children: [
-                const Spacer(),
+                if (widget.sendKey case final key?)
+                  Expanded(
+                    child: Text(
+                      '$key applies',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.outline,
+                      ),
+                    ),
+                  )
+                else
+                  const Spacer(),
                 if (widget.onDismiss != null)
                   GaiaButton(
                     label: 'Dismiss',

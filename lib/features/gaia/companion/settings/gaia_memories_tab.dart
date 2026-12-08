@@ -1166,7 +1166,7 @@ Future<bool> _confirm(
   required String message,
   required String confirm,
 }) async =>
-    await showDialog<bool>(
+    await showGaiaDialog<bool>(
       context: context,
       builder: (context) => GaiaDialog(
         title: Text(title),

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/layout/touch_target.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/theme/palette_color.dart';
 import 'package:voyager/core/utils/ids.dart';
 import 'package:voyager/core/widgets/confirm_dialog.dart';
@@ -63,6 +65,10 @@ class _RankingsManageDialogState extends ConsumerState<_RankingsManageDialog> {
   late String? _selectedId = widget.initialCategoryId;
   var _tab = _ManageTab.settings;
 
+  /// On a phone the list and the settings take turns (BUG-689): whether the
+  /// settings are the one showing.
+  var _paneShowing = false;
+
   RankingsActions get _actions => RankingsActions(ref);
 
   @override
@@ -76,36 +82,61 @@ class _RankingsManageDialogState extends ConsumerState<_RankingsManageDialog> {
             .firstOrNull ??
         categories.firstOrNull;
 
+    // Two panes side by side left the settings a sliver on a phone; there the
+    // list opens a category's settings in its place, and Back returns.
+    final compact = context.isCompactWidth;
+    final paneShowing = compact && _paneShowing && selected != null;
+    final list = _CategoryList(
+      categories: categories,
+      selectedId: selected?.id,
+      onSelect: (id) => setState(() {
+        _selectedId = id;
+        _paneShowing = true;
+      }),
+      onCreate: _createCategory,
+      onReorder: _actions.reorderCategories,
+    );
+    final pane = selected == null
+        ? const Center(child: Text('No categories yet.'))
+        : _CategoryPane(
+            category: selected,
+            tab: _tab,
+            onTab: (tab) => setState(() => _tab = tab),
+          );
+
     final dialog = AlertDialog(
       title: const Text('Manage rankings'),
+      insetPadding: compact
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 24)
+          : null,
+      contentPadding: compact
+          ? const EdgeInsets.fromLTRB(12, 16, 12, 8)
+          : null,
       content: SizedBox(
         width: 720,
         height: 460,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              width: 200,
-              child: _CategoryList(
-                categories: categories,
-                selectedId: selected?.id,
-                onSelect: (id) => setState(() => _selectedId = id),
-                onCreate: _createCategory,
-                onReorder: _actions.reorderCategories,
-              ),
-            ),
-            const VerticalDivider(width: 1),
-            Expanded(
-              child: selected == null
-                  ? const Center(child: Text('No categories yet.'))
-                  : _CategoryPane(
-                      category: selected,
-                      tab: _tab,
-                      onTab: (tab) => setState(() => _tab = tab),
-                    ),
-            ),
-          ],
-        ),
+        child: !compact
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(width: 200, child: list),
+                  const VerticalDivider(width: 1),
+                  Expanded(child: pane),
+                ],
+              )
+            : paneShowing
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _PaneBackRow(
+                    category: selected,
+                    onBack: () => setState(() => _paneShowing = false),
+                  ),
+                  const Divider(height: 1),
+                  Expanded(child: pane),
+                ],
+              )
+            : list,
       ),
       actions: [
         GlassButton(
@@ -122,9 +153,15 @@ class _RankingsManageDialogState extends ConsumerState<_RankingsManageDialog> {
         ),
       ],
     );
-    return CtrlEnterToSubmitScope(
-      onSubmit: () => Navigator.pop(context),
-      child: dialog,
+    return PopScope(
+      canPop: !paneShowing,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(() => _paneShowing = false);
+      },
+      child: CtrlEnterToSubmitScope(
+        onSubmit: () => Navigator.pop(context),
+        child: dialog,
+      ),
     );
   }
 
@@ -141,6 +178,43 @@ class _RankingsManageDialogState extends ConsumerState<_RankingsManageDialog> {
       sortOrder: rankingNextCategorySortOrder(categories),
     );
     if (mounted) setState(() => _selectedId = created.id);
+  }
+}
+
+/// The way back from a category's settings to the list, on a phone.
+class _PaneBackRow extends StatelessWidget {
+  const _PaneBackRow({required this.category, required this.onBack});
+
+  final RankingCategory category;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        IconButton(
+          tooltip: 'All categories',
+          constraints: kMinTouchTarget,
+          onPressed: onBack,
+          icon: const Icon(PhosphorIconsRegular.arrowLeft, size: 18),
+        ),
+        Icon(
+          rankingCategoryIcon(category.iconKey),
+          size: 18,
+          color: paletteColor(category.colorValue, context),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            category.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleSmall,
+          ),
+        ),
+      ],
+    );
   }
 }
 

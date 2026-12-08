@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
+import 'package:voyager/features/gaia/companion/gaia_debug.dart';
 import 'package:voyager/features/gaia/companion/gaia_notch.dart';
 import 'package:voyager/features/gaia/companion/gaia_scroll_fade.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
@@ -20,29 +21,37 @@ const _muted = GaiaInk.muted;
 /// first. Picking one closes it and opens the chat, at the message for a
 /// message. Up and Down move between them, Enter picks, Esc or a click
 /// outside closes.
-Future<void> showGaiaSearch(BuildContext context, GaiaController controller) =>
-    showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: 'Close search',
-      barrierColor: Colors.black.withValues(alpha: 0.4),
-      transitionDuration: GaiaMotion.quick,
-      // In, it grows as a menu does, whole, the barrier fading in behind;
-      // faded, its fill would come before its faint ring. Out, it fades.
-      transitionBuilder: (context, animation, _, child) =>
-          animation.status == AnimationStatus.reverse
-          ? FadeTransition(opacity: animation, child: child)
-          : child,
-      pageBuilder: (context, _, _) => _GaiaSearch(controller: controller),
-    );
+Future<void> showGaiaSearch(BuildContext context, GaiaController controller) {
+  // As the debug menu's animation panel has it.
+  final lifts = controller.debug.liftMotion == GaiaLiftMotion.lift;
+  return showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'Close search',
+    barrierColor: Colors.black.withValues(alpha: 0.4),
+    transitionDuration: lifts ? GaiaMotion.liftIn : GaiaMotion.quick,
+    // In, it grows as a menu does, whole, the barrier fading in behind;
+    // faded, its fill would come before its faint ring. Out, it fades.
+    // Lifting, it fades its own frosting, both ways.
+    transitionBuilder: (context, animation, _, child) =>
+        !lifts && animation.status == AnimationStatus.reverse
+        ? FadeTransition(opacity: animation, child: child)
+        : child,
+    pageBuilder: (context, animation, _) =>
+        _GaiaSearch(controller: controller, lift: lifts ? animation : null),
+  );
+}
 
 /// A result: a chat by its title, or a message.
 typedef _Result = ({GaiaChat chat, GaiaSearchHit? hit});
 
 class _GaiaSearch extends StatefulWidget {
-  const _GaiaSearch({required this.controller});
+  const _GaiaSearch({required this.controller, this.lift});
 
   final GaiaController controller;
+
+  /// Its route's, which it lifts in on; null, it grows.
+  final Animation<double>? lift;
 
   @override
   State<_GaiaSearch> createState() => _GaiaSearchState();
@@ -268,6 +277,7 @@ class _GaiaSearchState extends State<_GaiaSearch> {
         : null;
     return Center(
       child: GaiaPanel(
+        lift: widget.lift,
         child: SizedBox(
           width: min(720, size.width - 32),
           height: min(600, size.height - 64),

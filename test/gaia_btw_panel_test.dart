@@ -11,6 +11,7 @@ import 'package:voyager/features/gaia/companion/gaia_btw.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_composer_box.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
+import 'package:voyager/features/gaia/companion/gaia_debug.dart';
 import 'package:voyager/features/gaia/companion/gaia_file_card.dart';
 import 'package:voyager/features/gaia/companion/gaia_markdown.dart';
 import 'package:voyager/features/gaia/companion/gaia_notch.dart';
@@ -205,10 +206,11 @@ void main() {
     // up and no dialog over the chat; its clear is Gaia's.
     expect(find.byType(ModalBarrier), findsOneWidget);
     expect(tester.getRect(find.byType(GaiaComposerBox)), field);
+    // On the box itself, inside the room its glow takes.
     final dock = tester.getRect(find.byType(GaiaBtwDock));
-    expect(dock.bottom, field.top);
-    expect(dock.left, field.left);
-    expect(dock.right, field.right);
+    expect(dock.bottom, field.top + kGaiaFieldGlow);
+    expect(dock.left, field.left + kGaiaFieldGlow);
+    expect(dock.right, field.right - kGaiaFieldGlow);
     expect(
       find.descendant(
         of: find.byTooltip('Clear history (Alt+X)'),
@@ -674,6 +676,36 @@ void main() {
     expect(controller.btwPanelOpen, isTrue);
   });
 
+  testWidgets('Esc slides them away; closed from the palette, they go at '
+      'once', (tester) async {
+    await pump(tester);
+    final dock = find.text('Newer question?');
+    await tester.tap(find.text('2 btws'));
+    await tester.pumpAndSettle();
+
+    // By Esc: still there a few frames in, on their way out.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(dock, findsWidgets);
+    await tester.pumpAndSettle();
+    expect(dock, findsNothing);
+
+    // By /btw from the palette: gone as it's sent, never back out from
+    // under the palette to leave.
+    await tester.tap(find.text('2 btws'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(GaiaTextField), '/btw');
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(dock, findsNothing);
+    await tester.pumpAndSettle();
+    // Past the undo history's half-second throttle on the last edit.
+    await tester.pump(const Duration(milliseconds: 500));
+  });
+
   testWidgets('/btw picked after a draft keeps its trailing space', (
     tester,
   ) async {
@@ -714,34 +746,64 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
   });
 
-  testWidgets('they grow in as they open, but neither they nor the palette '
-      'animates as one stands in for the other', (tester) async {
-    await pump(tester);
-    await tester.tap(find.text('2 btws'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 60));
-    final growing = tester.getSize(find.byType(GaiaBtwDock)).height;
-    await tester.pumpAndSettle();
-    final open = tester.getSize(find.byType(GaiaBtwDock)).height;
-    expect(growing, lessThan(open));
-    // On the field, over the chip.
-    final bottom = tester.getRect(find.byType(GaiaBtwDock)).bottom;
+  for (final motion in GaiaLiftMotion.values) {
+    testWidgets('they come in as they open (${motion.name}), but neither they '
+        'nor the palette animates as one stands in for the other', (
+      tester,
+    ) async {
+      final controller = await pump(tester);
+      await controller.debug.setLiftMotion(motion);
+      await tester.tap(find.text('2 btws'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      final coming = tester.getSize(find.byType(GaiaBtwDock)).height;
+      final clip = find.descendant(
+        of: find.byType(GaiaBtwDock),
+        matching: find.byType(ClipRect),
+      );
+      final comingWidth = tester.getSize(clip.first).width;
+      final fading = tester
+          .widget<Opacity>(
+            find
+                .descendant(
+                  of: find.byType(GaiaBtwDock),
+                  matching: find.byType(Opacity),
+                )
+                .first,
+          )
+          .opacity;
+      await tester.pumpAndSettle();
+      final open = tester.getSize(find.byType(GaiaBtwDock)).height;
+      switch (motion) {
+        case GaiaLiftMotion.slide:
+          expect(coming, lessThan(open));
+        case GaiaLiftMotion.lift:
+          // At its size from the start, fading in as it rises.
+          expect(coming, open);
+          expect(fading, inExclusiveRange(0, 1));
+      }
+      // Full width from the start: they come up, not out of a corner.
+      expect(comingWidth, tester.getSize(clip.first).width);
 
-    await tester.enterText(find.byType(GaiaTextField), '/');
-    await tester.pump();
-    final first = tester.getSize(find.byType(GaiaPalette));
-    await tester.pumpAndSettle();
-    expect(tester.getSize(find.byType(GaiaPalette)), first);
-    // Just where they were, not up over the chip as it is without them.
-    expect(tester.getRect(find.byType(GaiaPalette)).bottom, bottom);
+      // On the field, over the chip.
+      final bottom = tester.getRect(find.byType(GaiaBtwDock)).bottom;
 
-    await tester.enterText(find.byType(GaiaTextField), '');
-    await tester.pump();
-    expect(tester.getSize(find.byType(GaiaBtwDock)).height, open);
-    await tester.pumpAndSettle();
-    // Past the undo history's half-second throttle on the last edit.
-    await tester.pump(const Duration(milliseconds: 500));
-  });
+      await tester.enterText(find.byType(GaiaTextField), '/');
+      await tester.pump();
+      final first = tester.getSize(find.byType(GaiaPalette));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(GaiaPalette)), first);
+      // Just where they were, not up over the chip as it is without them.
+      expect(tester.getRect(find.byType(GaiaPalette)).bottom, bottom);
+
+      await tester.enterText(find.byType(GaiaTextField), '');
+      await tester.pump();
+      expect(tester.getSize(find.byType(GaiaBtwDock)).height, open);
+      await tester.pumpAndSettle();
+      // Past the undo history's half-second throttle on the last edit.
+      await tester.pump(const Duration(milliseconds: 500));
+    });
+  }
 
   testWidgets('a click in the composer keeps them open; one outside both '
       'closes them', (tester) async {

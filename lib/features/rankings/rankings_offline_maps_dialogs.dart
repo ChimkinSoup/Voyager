@@ -11,7 +11,6 @@ import 'package:voyager/core/widgets/confirm_dialog.dart';
 import 'package:voyager/core/widgets/glass_button.dart';
 import 'package:voyager/core/widgets/labeled_text_field.dart';
 import 'package:voyager/core/widgets/voyager_dialog.dart';
-import 'package:voyager/core/widgets/voyager_toast.dart';
 import 'package:voyager/features/rankings/rankings_map_chrome.dart';
 import 'package:voyager/features/rankings/rankings_offline_maps.dart';
 import 'package:voyager/features/rankings/rankings_providers.dart';
@@ -118,6 +117,7 @@ class _DownloadDialogState extends ConsumerState<_DownloadDialog> {
     // The button's own press is not the user moving away from its answer.
     if (ask) _touched = false;
     String problem;
+    var deniedForever = false;
     try {
       var permission = await Geolocator.checkPermission();
       if (ask && permission == LocationPermission.denied) {
@@ -128,6 +128,11 @@ class _DownloadDialogState extends ConsumerState<_DownloadDialog> {
       } else if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
         problem = "Voyager isn't allowed to use your location";
+        deniedForever = permission == LocationPermission.deniedForever;
+        if (mounted) {
+          forgetRankingDevice(ref.read);
+          setState(() => _device = null);
+        }
       } else {
         // Windows answers this only from a fix under an hour old, and throws
         // rather than return null when it has none.
@@ -143,7 +148,13 @@ class _DownloadDialogState extends ConsumerState<_DownloadDialog> {
     } catch (_) {
       problem = "Couldn't find your location";
     }
-    if (ask) showVoyagerToastIn(overlay, message: problem);
+    if (ask) {
+      showRankingsLocateProblem(
+        overlay,
+        message: problem,
+        deniedForever: deniedForever,
+      );
+    }
   }
 
   /// Marks [point] and moves there, zoomed in to about a town unless closer

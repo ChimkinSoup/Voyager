@@ -202,6 +202,9 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester);
+    // Past its fade.
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
     expect(controller.panel.open, isFalse);
     expect(find.byType(GaiaSettingsPanelView), findsNothing);
     expect(controller.currentChatId, 'c1');

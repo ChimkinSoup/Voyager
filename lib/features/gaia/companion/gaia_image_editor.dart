@@ -18,7 +18,7 @@ Future<GaiaImageEdits?> showGaiaImageEditor(
   required String path,
   required int label,
   required GaiaImageEdits edits,
-}) => showDialog<GaiaImageEdits>(
+}) => showGaiaDialog<GaiaImageEdits>(
   context: context,
   builder: (context) => GaiaDialog(
     insetPadding: const EdgeInsets.all(12),

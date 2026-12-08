@@ -7,6 +7,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
+import 'package:voyager/features/gaia/companion/gaia_debug.dart';
 import 'package:voyager/features/gaia/companion/gaia_scroll_fade.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
 
@@ -156,6 +157,27 @@ bool _isTabs(List<GaiaNotchItem<Object?>> items, int item) =>
 
 /// The closed bar's, smaller than the open options'.
 const _triggerStyle = GaiaType.label;
+
+/// How much wider the closed bar is for [item], one with no icons: its
+/// selected option's trigger, and a divider.
+double gaiaNotchItemWidth(BuildContext context, GaiaNotchItem<Object?> item) {
+  final selected = item._selected;
+  final option = selected < 0 ? null : item.options[selected];
+  final painter = TextPainter(
+    text: TextSpan(
+      text: [option?.label ?? 'None', ?option?.detail].join('  '),
+      style: DefaultTextStyle.of(context).style.merge(_triggerStyle),
+    ),
+    maxLines: 1,
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  // The trigger's padding, then the divider and its padding.
+  return width + 16 + 5;
+}
+
 const _radius = GaiaRadius.panel;
 
 /// An option on its way between item [item]'s trigger and its row: up

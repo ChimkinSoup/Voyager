@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/material.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/core/media/widgets/media_image.dart';
@@ -51,7 +54,7 @@ class StudyCardTile extends StatelessWidget {
     required this.multiSelectEnabled,
     required this.selected,
     required this.onToggleSelected,
-    required this.onLongPress,
+    this.onSelect,
     required this.onEdit,
     required this.onReverse,
     required this.onResetProgress,
@@ -79,7 +82,18 @@ class StudyCardTile extends StatelessWidget {
   final bool multiSelectEnabled;
   final bool selected;
   final ValueChanged<bool> onToggleSelected;
-  final VoidCallback onLongPress;
+
+  /// Turns multi-select on with this card in it: "Select" in the card's menu,
+  /// and a mouse long-press. A touch long-press opens the menu instead, which
+  /// is the only touch path to Edit, Reverse and Reset progress (BUG-710).
+  /// Null where the grid has no batch actions.
+  final VoidCallback? onSelect;
+
+  static const _mouseDevices = {
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.unknown,
+  };
 
   final VoidCallback onEdit;
   final VoidCallback onReverse;
@@ -107,54 +121,68 @@ class StudyCardTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final mastery = studyMasteryColor(card, theme.colorScheme);
+    final onSelect = this.onSelect;
     return ContextMenuRegion(
-      itemsBuilder: () => studyCardMenuItems(
-        card: card,
-        onEdit: onEdit,
-        onReverse: onReverse,
-        onResetProgress: onResetProgress,
-        onDelete: onDelete,
-      ),
+      itemsBuilder: () => [
+        if (onSelect != null && !selected)
+          ContextMenuItem(
+            label: 'Select',
+            icon: PhosphorIconsRegular.checkSquare,
+            onTap: onSelect,
+          ),
+        ...studyCardMenuItems(
+          card: card,
+          onEdit: onEdit,
+          onReverse: onReverse,
+          onResetProgress: onResetProgress,
+          onDelete: onDelete,
+        ),
+      ],
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: multiSelectEnabled ? () => onToggleSelected(!selected) : null,
-        onLongPress: onLongPress,
-        child: Stack(
-          children: [
-            StudyFlipCard(
-              // In multi-select a tap belongs to the checkbox, not the flip.
-              tapEnabled: !multiSelectEnabled,
-              initiallyShowingBack: showBack,
-              onFlipChanged: onFlipped,
-              front: _face(
-                context,
-                text: card.frontText,
-                images: frontImages,
-                mastery: mastery,
-                // The countdown is a property of the question you're about to
-                // be asked, so it only belongs on the side that asks it.
-                daysUntilDue: studyDaysUntilDue(card, now: now),
-              ),
-              back: _face(
-                context,
-                text: card.backText,
-                images: backImages,
-                mastery: mastery,
-                textColor: theme.colorScheme.primary,
-              ),
-            ),
-            if (multiSelectEnabled)
-              Positioned(
-                top: 2,
-                left: 2,
-                child: Checkbox(
-                  value: selected,
-                  visualDensity: VisualDensity.compact,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  onChanged: (v) => onToggleSelected(v ?? false),
+        child: GestureDetector(
+          // Mouse only: deeper than the region's touch long-press, this would
+          // win it and the menu would never open by touch.
+          supportedDevices: _mouseDevices,
+          onLongPress: onSelect,
+          child: Stack(
+            children: [
+              StudyFlipCard(
+                // In multi-select a tap belongs to the checkbox, not the flip.
+                tapEnabled: !multiSelectEnabled,
+                initiallyShowingBack: showBack,
+                onFlipChanged: onFlipped,
+                front: _face(
+                  context,
+                  text: card.frontText,
+                  images: frontImages,
+                  mastery: mastery,
+                  // The countdown is a property of the question you're about to
+                  // be asked, so it only belongs on the side that asks it.
+                  daysUntilDue: studyDaysUntilDue(card, now: now),
+                ),
+                back: _face(
+                  context,
+                  text: card.backText,
+                  images: backImages,
+                  mastery: mastery,
+                  textColor: theme.colorScheme.primary,
                 ),
               ),
-          ],
+              if (multiSelectEnabled)
+                Positioned(
+                  top: 2,
+                  left: 2,
+                  child: Checkbox(
+                    value: selected,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onChanged: (v) => onToggleSelected(v ?? false),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -196,17 +224,41 @@ class StudyCardTile extends StatelessWidget {
                   ? MediaImage(asset: images.first, fit: BoxFit.contain)
                   : Stack(
                       children: [
-                        Center(
-                          child: StudyRichText(
-                            _preview(text),
-                            keywords: keywords,
-                            textAlign: TextAlign.center,
-                            maxLines: 5,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
+                        LayoutBuilder(
+                          builder: (context, box) {
+                            final style = theme.textTheme.bodySmall?.copyWith(
                               color: textColor,
-                            ),
-                          ),
+                            );
+                            // Five lines, or as many as the tile holds at
+                            // this text size; and an equation's line is
+                            // taller than prose, so what's left over is
+                            // scaled down rather than cut at the edge
+                            // (BUG-719).
+                            final lineHeight = (TextPainter(
+                              text: TextSpan(text: 'Ag', style: style),
+                              textScaler: MediaQuery.textScalerOf(context),
+                              textDirection: TextDirection.ltr,
+                            )..layout()).height;
+                            final lines = (box.maxHeight / lineHeight)
+                                .floor()
+                                .clamp(1, 5);
+                            return Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: SizedBox(
+                                  width: box.maxWidth,
+                                  child: StudyRichText(
+                                    _preview(text),
+                                    keywords: keywords,
+                                    textAlign: TextAlign.center,
+                                    maxLines: lines,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: style,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
                         ),
                         if (images.isNotEmpty)
                           Positioned(
@@ -224,9 +276,13 @@ class StudyCardTile extends StatelessWidget {
                     ),
             ),
             // Reserved on both faces so the text block doesn't shift as the
-            // card turns over.
+            // card turns over; grown with the text size, or a large font clips
+            // the count (BUG-715).
             SizedBox(
-              height: 14,
+              height: math.max(
+                14,
+                MediaQuery.textScalerOf(context).scale(10) * 1.2,
+              ),
               child: daysUntilDue == null
                   ? null
                   : Text(

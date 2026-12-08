@@ -362,6 +362,8 @@ void main() {
     expect(find.text('Submit with marmoset'), findsNothing);
     await tester.tap(find.text('Recalled 2 memories'));
     await tester.pump();
+    // Opened all the way, so its rows take clicks.
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('CS246 › A1'), findsOneWidget);
     expect(find.text('Unsorted'), findsOneWidget);
     expect(find.textContaining('It may not have used them'), findsOneWidget);

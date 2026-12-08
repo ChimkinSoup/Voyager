@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show PointerDeviceKind;
 
@@ -129,6 +130,11 @@ class ContextMenuRegionState extends State<ContextMenuRegion> {
   /// a route, before it leaves the page under it (BUG-447).
   VoidCallback? _removeBackInterceptor;
 
+  /// The same for a menu opened inside a dialog, whose route takes Back
+  /// before the shell's interceptors hear it: Back closed the menu and the
+  /// dialog under it at once.
+  ({ModalRoute<Object?> route, _MenuPopEntry entry})? _dialogPopEntry;
+
   /// Opens this region's menu anchored to [globalPosition], exactly as a
   /// right-click at that point would.
   void openMenuAt(Offset globalPosition) =>
@@ -167,6 +173,12 @@ class ContextMenuRegionState extends State<ContextMenuRegion> {
       _closeMenu();
       return true;
     });
+    final route = ModalRoute.of(context);
+    if (route is PopupRoute<Object?>) {
+      final popEntry = _MenuPopEntry(_closeMenu);
+      route.registerPopEntry(popEntry);
+      _dialogPopEntry = (route: route, entry: popEntry);
+    }
   }
 
   void _closeMenu() {
@@ -175,13 +187,22 @@ class ContextMenuRegionState extends State<ContextMenuRegion> {
     _menuEntry = null;
     _removeBackInterceptor?.call();
     _removeBackInterceptor = null;
+    _removeDialogPopEntry();
     entry.remove();
     widget.onClosed?.call();
+  }
+
+  void _removeDialogPopEntry() {
+    final popEntry = _dialogPopEntry;
+    _dialogPopEntry = null;
+    popEntry?.route.unregisterPopEntry(popEntry.entry);
+    popEntry?.entry.canPopNotifier.dispose();
   }
 
   @override
   void dispose() {
     _removeBackInterceptor?.call();
+    _removeDialogPopEntry();
     _menuEntry?.remove();
     _menuEntry = null;
     super.dispose();
@@ -218,6 +239,23 @@ class ContextMenuRegionState extends State<ContextMenuRegion> {
       behavior: HitTestBehavior.translucent,
       child: region,
     );
+  }
+}
+
+/// Holds a dialog open while its menu is up, and closes the menu on Back.
+class _MenuPopEntry extends PopEntry<Object?> {
+  _MenuPopEntry(this.onBack);
+
+  final VoidCallback onBack;
+
+  @override
+  final ValueNotifier<bool> canPopNotifier = ValueNotifier(false);
+
+  @override
+  void onPopInvokedWithResult(bool didPop, Object? result) {
+    // After the route has finished telling its pop entries: closing the menu
+    // takes this one off the list being walked.
+    if (!didPop) scheduleMicrotask(onBack);
   }
 }
 

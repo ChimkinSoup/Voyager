@@ -321,6 +321,102 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('the context count stays on one line beside the sidebar', (
+    tester,
+  ) async {
+    await loadRealFonts(tester);
+    await pump(
+      tester,
+      used: const {},
+      messages: [
+        GaiaMessage(
+          id: 'm1',
+          chatId: 'c1',
+          seq: 1,
+          role: GaiaMessageRole.assistant,
+          parts: const [GaiaTextPart('Hi')],
+          status: GaiaMessageStatus.complete,
+          createdAt: at,
+          updatedAt: at,
+          contextTokens: 105000,
+          contextWindow: 200000,
+        ),
+      ],
+    );
+    // Squeezed by the sidebar, the status line has less room than the
+    // count needs.
+    tester.view.physicalSize = const Size(460, 640);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final count = tester.renderObject<RenderParagraph>(
+      find.text('105k context'),
+    );
+    final lines = count
+        .getBoxesForSelection(
+          const TextSelection(baseOffset: 0, extentOffset: 12),
+        )
+        .map((box) => box.top)
+        .toSet();
+    expect(lines, hasLength(1));
+    await finish(tester);
+  });
+
+
+
+
+  testWidgets('beside the sidebar, the tier picker leaves its account out', (
+    tester,
+  ) async {
+    await loadRealFonts(tester);
+    final (controller, _) = await pump(
+      tester,
+      used: const {},
+      messages: [
+        GaiaMessage(
+          id: 'm1',
+          chatId: 'c1',
+          seq: 1,
+          role: GaiaMessageRole.assistant,
+          parts: const [GaiaTextPart('Hi')],
+          status: GaiaMessageStatus.complete,
+          createdAt: at,
+          updatedAt: at,
+          contextTokens: 105000,
+          contextWindow: 200000,
+        ),
+      ],
+    );
+    final account = find.textContaining('20% used', findRichText: true);
+    expect(account, findsOneWidget);
+
+    // Opened in a narrow window, the sidebar squeezes the chat: the account
+    // goes as it slides in, so the line never runs past its end, and the
+    // context count stays whole.
+    tester.view.physicalSize = const Size(640, 640);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.view_sidebar_outlined));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.takeException(), isNull);
+    }
+    expect(controller.sidebar.edge.value, greaterThan(0));
+    expect(account, findsNothing);
+    expect(
+      tester
+          .renderObject<RenderParagraph>(find.text('105k context'))
+          .didExceedMaxLines,
+      isFalse,
+    );
+
+    // And comes back once the window widens again.
+    tester.view.physicalSize = const Size(1000, 640);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(account, findsOneWidget);
+    await finish(tester);
+  });
+
+
   testWidgets('the screen warning shows over it until the next send', (
     tester,
   ) async {
