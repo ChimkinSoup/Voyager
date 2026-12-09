@@ -50,6 +50,7 @@ import 'package:voyager/features/gaia/usage/gaia_usage_limits.dart';
 import 'package:voyager/features/gaia/companion/gaia_crop_overlay.dart';
 import 'package:voyager/features/gaia/companion/gaia_debug_menu.dart';
 import 'package:voyager/features/gaia/companion/gaia_file_card.dart';
+import 'package:voyager/features/gaia/companion/gaia_paste_card.dart';
 import 'package:voyager/features/gaia/companion/gaia_action_icon.dart';
 import 'package:voyager/features/gaia/companion/gaia_activity_chip.dart';
 import 'package:voyager/features/gaia/companion/gaia_appear.dart';
@@ -1603,9 +1604,8 @@ class _ChatSwitcherState extends State<_ChatSwitcher> {
   }
 }
 
-/// Drags the window by its header. A double click maximises the Gaia
-/// window, as a title bar's does; a floater keeps its size. A full-screen
-/// window stays put.
+/// Drags the window by its header. A double click does nothing; the
+/// Maximize button is how the window grows. A full-screen window stays put.
 class _DragArea extends StatelessWidget {
   const _DragArea({
     required this.floater,
@@ -1620,13 +1620,11 @@ class _DragArea extends StatelessWidget {
   @override
   Widget build(BuildContext context) => fullScreen && !floater
       ? child
-      : floater
-      ? GestureDetector(
+      : GestureDetector(
           behavior: HitTestBehavior.translucent,
           onPanStart: (_) => windowManager.startDragging(),
           child: child,
-        )
-      : DragToMoveArea(child: child);
+        );
 }
 
 /// The Gaia window's Minimize and Maximize or Restore, beside its close.
@@ -2805,7 +2803,8 @@ class _SidebarState extends State<_Sidebar> {
           height: 52,
           child: Row(
             children: [
-              DragToMoveArea(
+              _DragArea(
+                floater: false,
                 child: Padding(
                   padding: const EdgeInsets.only(left: 16, right: 4),
                   child: Center(
@@ -2827,9 +2826,10 @@ class _SidebarState extends State<_Sidebar> {
                   onPressed: () => showGaiaStats(context, controller),
                   child: moon,
                 ),
-              const Expanded(child: DragToMoveArea(child: SizedBox.expand())),
-              // Not in the drag area, whose double click would hold back its
-              // clicks till it's sure there's no second.
+              const Expanded(
+                child: _DragArea(floater: false, child: SizedBox.expand()),
+              ),
+              // Not in the drag area.
               Padding(
                 padding: const EdgeInsets.only(right: 10),
                 child: GaiaButton(
@@ -4816,7 +4816,8 @@ class _FlashState extends State<_Flash> with SingleTickerProviderStateMixin {
 /// What [message] shows pinned over the chat: its first line, or failing
 /// that what it attached, as "2 images, PDF file".
 String _pinnedLabel(GaiaMessage message) {
-  final text = message.text.trim();
+  // A long paste as its token: its first line could be the whole log.
+  final text = message.shownText.trim();
   if (text.isNotEmpty) return text.split('\n').first;
   final images = message.parts.whereType<GaiaImagePart>().length;
   final files = message.parts.whereType<GaiaFilePart>().toList();
@@ -5303,6 +5304,14 @@ class _MessageView extends StatelessWidget {
     if (message.role == GaiaMessageRole.user) {
       final images = message.parts.whereType<GaiaImagePart>();
       final files = message.parts.whereType<GaiaFilePart>();
+      // Long pastes float as cards with the files; the bubble shows only
+      // their tokens, and none when that's all the text there is.
+      final pastes = message.parts.whereType<GaiaPastePart>();
+      final shown = message.shownText;
+      final hasText = shown
+          .replaceAll(gaiaPasteTokenPattern, '')
+          .trim()
+          .isNotEmpty;
       final window = message.parts.whereType<GaiaContextPart>().firstOrNull;
       final control = message.parts.whereType<GaiaElementPart>().firstOrNull;
       final quotes = message.parts.whereType<GaiaQuotePart>();
@@ -5334,7 +5343,7 @@ class _MessageView extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              if (images.isNotEmpty || files.isNotEmpty)
+              if (images.isNotEmpty || files.isNotEmpty || pastes.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(left: 48, bottom: 8),
                   child: GaiaAppearPart(
@@ -5368,6 +5377,8 @@ class _MessageView extends StatelessWidget {
                           ),
                         for (final file in files)
                           GaiaFileCard(file: file, height: 56),
+                        for (final paste in pastes)
+                          GaiaPasteCard(paste: paste, height: 56),
                       ],
                     ),
                   ),
@@ -5376,7 +5387,7 @@ class _MessageView extends StatelessWidget {
                   control != null ||
                   quotes.isNotEmpty ||
                   about != null ||
-                  message.text.isNotEmpty)
+                  hasText)
                 _bubble(
                   gaiaPromptColor(theme),
                   Alignment.centerRight,
@@ -5409,7 +5420,7 @@ class _MessageView extends StatelessWidget {
                           ),
                           const SizedBox(height: 6),
                         ],
-                        if (message.text.isNotEmpty) _text(message.text),
+                        if (hasText) _text(shown),
                         _forking(muted),
                       ],
                     ),
@@ -5633,6 +5644,7 @@ class _MessageView extends StatelessWidget {
                 // Only the user's messages carry attachments and context.
                 GaiaImagePart() ||
                 GaiaFilePart() ||
+                GaiaPastePart() ||
                 GaiaContextPart() ||
                 GaiaElementPart() ||
                 GaiaQuotePart() ||
@@ -5664,30 +5676,51 @@ class _MessageView extends StatelessWidget {
                     ),
             ),
           // Rebuilt with the controller: a retry isn't on the message. The
-          // CLI's own retry line, with its countdown, over a cut-off note.
+          // CLI's own retry line, with its countdown, over a cut-off note,
+          // under the cut-off text, faded, for reading while it retries.
           if (streaming)
             ListenableBuilder(
               listenable: controller,
-              builder: (context, _) => switch ((
-                controller.retryingOf(message.id),
-                controller.cutOff(message.id),
-              )) {
-                (null, false) => const SizedBox.shrink(),
-                (final retry?, _) => Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: _RetryLine(
-                    key: ValueKey(retry),
-                    retry: retry,
-                    style: muted?.copyWith(color: kGaiaStatusRose),
+              builder: (context, _) {
+                final line = switch ((
+                  controller.retryingOf(message.id),
+                  controller.cutOff(message.id),
+                )) {
+                  (null, false) => const SizedBox.shrink(),
+                  (final retry?, _) => Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: _RetryLine(
+                      key: ValueKey(retry),
+                      retry: retry,
+                      style: muted?.copyWith(color: kGaiaStatusRose),
+                    ),
                   ),
-                ),
-                (null, true) => Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    'Connection dropped, retrying…',
-                    style: muted?.copyWith(color: kGaiaStatusRose),
+                  (null, true) => Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Connection dropped, retrying…',
+                      style: muted?.copyWith(color: kGaiaStatusRose),
+                    ),
                   ),
-                ),
+                };
+                final cut = controller.cutOffText(message.id);
+                if (cut == null || cut.isEmpty) return line;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Opacity(
+                      opacity: 0.4,
+                      child: _MessageText(
+                        text: cut,
+                        message: cut,
+                        markdown: true,
+                        menu: _menu,
+                      ),
+                    ),
+                    line,
+                  ],
+                );
               },
             ),
           if (status != null)
@@ -6514,6 +6547,13 @@ class _ComposerState extends State<_Composer> {
       projects: _projectRows?.map((project) => project?.id).join('\n'),
       empty: text.isEmpty,
       draftEmpty: widget.controller.draftIsEmpty,
+      // Each paste's card shows while its token is in the text. By the paste
+      // itself, not its label: each entry Up brings back numbers its own
+      // from 1.
+      pastes: [
+        for (final paste in widget.controller.shownPastes)
+          '${paste.label}:${identityHashCode(paste)}',
+      ].join(','),
       sendsMidReply:
           gaiaBtwText(text) != null ||
           gaiaQueueText(text) != null ||
@@ -7021,6 +7061,10 @@ class _ComposerState extends State<_Composer> {
       return;
     }
     final text = entries[at].text;
+    // First: the text names them.
+    widget.controller.draftPastes
+      ..clear()
+      ..addAll(entries[at].pastes);
     _browseAt = at;
     _browseText = text;
     _browseChat = widget.controller.currentChatId;
@@ -7031,6 +7075,9 @@ class _ComposerState extends State<_Composer> {
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
     );
+    // The same text as the entry before tells no one: its pastes' cards
+    // still have to change.
+    if (_draftKey() != _builtDraftKey) setState(() {});
     // Undo goes back to the entry as recalled, not through those passed.
     widget.controller.draftUndo.reset();
   }
@@ -7044,9 +7091,10 @@ class _ComposerState extends State<_Composer> {
     _browseAt = _browseText = _browseChat = null;
   }
 
-  /// [text] sent: it goes in the history, and any browse ends (§3, §4.5).
-  void _record(String text) {
-    widget.controller.history.add(text);
+  /// [text] sent: it goes in the history, with the long [pastes] it names,
+  /// and any browse ends (§3, §4.5).
+  void _record(String text, [List<GaiaPastePart> pastes = const []]) {
+    widget.controller.history.add(text, pastes: pastes);
     _endBrowse();
   }
 
@@ -7303,8 +7351,10 @@ class _ComposerState extends State<_Composer> {
   /// [_send] without the palette.
   Future<void> _submit() async {
     // For the history, as Enter found it: inline commands come out below
-    // (GAIA_HISTORY_HLD.md §3).
+    // (GAIA_HISTORY_HLD.md §3). Its pastes with it, for Up to bring back as
+    // cards again.
     final asTyped = _text.text;
+    final pastes = widget.controller.shownPastes;
     // Counted once it runs, as [gaiaNativeIn] and [expandGaiaCommand] read
     // it; a built-in by its own name below.
     final typed = RegExp(
@@ -7334,7 +7384,7 @@ class _ComposerState extends State<_Composer> {
       if (mounted && _text.text.isNotEmpty) {
         _text.value = typed;
       } else if (_text.text.isEmpty) {
-        _record(asTyped);
+        _record(asTyped, pastes);
       }
       return;
     }
@@ -7343,30 +7393,30 @@ class _ComposerState extends State<_Composer> {
       _text.clear();
       // Recorded even turned down, for Up to bring back.
       if (await _runBuiltin(builtin)) _used(builtin.name);
-      _record(asTyped);
+      _record(asTyped, pastes);
       return;
     }
     // So is /remember (§11), which never goes to the agent.
     if (gaiaRememberText(_text.text) case final memory?) {
       _text.clear();
       _used(GaiaBuiltin.remember.name);
-      _record(asTyped);
-      return widget.controller.remember(memory);
+      _record(asTyped, pastes);
+      return widget.controller.remember(widget.controller.takePastes(memory));
     }
     // And /queue (§13), which waits its turn.
     if (gaiaQueueText(_text.text) case final queued?) {
       _text.clear();
       _used(GaiaBuiltin.queue.name);
-      _record(asTyped);
-      return widget.controller.enqueue(queued);
+      _record(asTyped, pastes);
+      return widget.controller.enqueue(widget.controller.takePastes(queued));
     }
     // And /btw (GAIA_BTW_HLD.md §3): a side question, never queued, and
     // never the stop a send is mid-reply. The draft's attachments stay.
     if (gaiaBtwText(_text.text) case final question?) {
       _text.clear();
       _used(GaiaBuiltin.btw.name);
-      _record(asTyped);
-      return widget.controller.askBtw(question);
+      _record(asTyped, pastes);
+      return widget.controller.askBtw(widget.controller.takePastes(question));
     }
     // A `/word` no command has stays, once, rather than going to the agent
     // as text (GAIA_NATIVE_COMMANDS.md §7). Not while the CLI's own are still
@@ -7402,7 +7452,9 @@ class _ComposerState extends State<_Composer> {
     }
     if (!await _takeCommands(atEnd: true) || !mounted) return;
     final attached =
-        controller.draftImages.isNotEmpty || controller.draftFiles.isNotEmpty;
+        controller.draftImages.isNotEmpty ||
+        controller.draftFiles.isNotEmpty ||
+        controller.shownPastes.isNotEmpty;
     if (controller.draftIsEmpty) return;
     if (!controller.readyToSend()) return;
     // After: it may take tokens out.
@@ -7423,11 +7475,12 @@ class _ComposerState extends State<_Composer> {
     // Its undo steps hold the text just sent, whose images have gone with it.
     controller.draftUndo.reset();
     if (typed != null) _used(typed);
-    _record(asTyped);
+    _record(asTyped, pastes);
     controller.send(
       text,
       images: controller.takeDraftImages(),
       files: controller.takeDraftFiles(),
+      pastes: controller.takeDraftPastes(text),
     );
   }
 
@@ -7771,7 +7824,8 @@ class _ComposerState extends State<_Composer> {
                                   refilled:
                                       controller.draftImages.isNotEmpty ||
                                       controller.arrivingImages.isNotEmpty ||
-                                      controller.draftFiles.isNotEmpty,
+                                      controller.draftFiles.isNotEmpty ||
+                                      controller.shownPastes.isNotEmpty,
                                   builder: (context, _) => GaiaDraftRow(
                                     spacing: 8,
                                     children: [
@@ -7809,6 +7863,15 @@ class _ComposerState extends State<_Composer> {
                                           height: 56,
                                           onRemove: () =>
                                               controller.removeDraftFile(file),
+                                        ),
+                                      for (final paste
+                                          in controller.shownPastes)
+                                        GaiaPasteCard(
+                                          key: ValueKey(paste),
+                                          paste: paste,
+                                          height: 56,
+                                          onRemove: () => controller
+                                              .removeDraftPaste(paste.label),
                                         ),
                                     ],
                                   ),
@@ -9079,7 +9142,8 @@ Future<bool> _submitCard(GaiaController controller) async {
     return controller.draftIsEmpty && controller.applyOpenRevision();
   }
   final draft = controller.draft;
-  final text = draft.text;
+  // Long pastes whole, as a send has them.
+  final text = controller.expandPastes(draft.text);
   switch (card.kind) {
     case GaiaCardKind.question:
       await _answerQuestion(controller, card);
@@ -9088,24 +9152,33 @@ Future<bool> _submitCard(GaiaController controller) async {
         controller.allowCard(card);
       } else {
         controller.rejectCard(card, message: text);
+        controller.history.add(
+          draft.text,
+          pastes: controller.takeDraftPastes(draft.text),
+        );
         draft.clear();
-        controller.history.add(text);
       }
     case GaiaCardKind.proposal:
       if (text.trim().isEmpty) {
         controller.acceptProposal(card);
       } else {
         controller.rejectCard(card, message: text);
+        controller.history.add(
+          draft.text,
+          pastes: controller.takeDraftPastes(draft.text),
+        );
         draft.clear();
-        controller.history.add(text);
       }
     case GaiaCardKind.control:
       if (text.trim().isEmpty) {
         controller.approveControl(card, once: gaiaControlCanRunAll(card));
       } else {
         controller.rejectCard(card, message: text);
+        controller.history.add(
+          draft.text,
+          pastes: controller.takeDraftPastes(draft.text),
+        );
         draft.clear();
-        controller.history.add(text);
       }
   }
   return true;
@@ -9117,10 +9190,12 @@ Future<void> _answerQuestion(
   GaiaCardPart card,
 ) async {
   final draft = controller.draft;
-  final text = draft.text;
+  final typed = draft.text;
+  // Long pastes whole, as a send has them.
+  final text = controller.expandPastes(typed);
   if (await controller.answerCard(card, text: text)) {
+    controller.history.add(typed, pastes: controller.takeDraftPastes(typed));
     draft.clear();
-    controller.history.add(text);
   }
 }
 

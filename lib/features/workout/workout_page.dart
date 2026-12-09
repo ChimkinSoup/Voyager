@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/layout/touch_target.dart';
 import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/motion/motion.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/theme/voyager_spacing.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/widgets/contextual_popover.dart';
@@ -171,23 +174,41 @@ class _PlannerState extends ConsumerState<_Planner> {
       ],
     );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            VoyagerSpacing.lg,
-            VoyagerSpacing.lg,
-            VoyagerSpacing.lg,
-            VoyagerSpacing.md,
-          ),
-          child: _PlannerToolbar(plan: plan),
-        ),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: VoyagerSpacing.lg),
-            child: compact
-                ? Column(
+    final toolbar = Padding(
+      padding: const EdgeInsets.fromLTRB(
+        VoyagerSpacing.lg,
+        VoyagerSpacing.lg,
+        VoyagerSpacing.lg,
+        VoyagerSpacing.md,
+      ),
+      child: _PlannerToolbar(plan: plan),
+    );
+
+    if (compact) {
+      // The board and the library take what the toolbar leaves, but never
+      // less than [_compactBoardFloor]: at a large font the toolbar wraps to
+      // five rows and left the board a strip, so below the floor the page
+      // scrolls instead (BUG-732).
+      return CustomScrollView(
+        primary: false,
+        slivers: [
+          SliverToBoxAdapter(child: toolbar),
+          SliverLayoutBuilder(
+            builder: (context, constraints) => SliverToBoxAdapter(
+              child: SizedBox(
+                height: math.max(
+                  _compactBoardFloor,
+                  constraints.viewportMainAxisExtent -
+                      constraints.precedingScrollExtent,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    VoyagerSpacing.lg,
+                    0,
+                    VoyagerSpacing.lg,
+                    VoyagerSpacing.lg,
+                  ),
+                  child: Column(
                     children: [
                       Expanded(child: board),
                       const SizedBox(height: VoyagerSpacing.md),
@@ -196,39 +217,54 @@ class _PlannerState extends ConsumerState<_Planner> {
                         exercises: exercises,
                       ),
                     ],
-                  )
-                : LayoutBuilder(
-                    builder: (context, constraints) {
-                      final totalWidth = constraints.maxWidth;
-                      final stored =
-                          _libraryWidth ?? WorkoutLibraryLayout.defaultWidth;
-                      // Already bounded during a drag; re-clamping here would
-                      // fight the pointer on the frame it lands.
-                      final libraryWidth = _dragging
-                          ? stored
-                          : WorkoutLibraryLayout.clampWidth(stored, totalWidth);
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(child: board),
-                          ResizablePaneDivider(
-                            width: WorkoutLibraryLayout.dividerWidth,
-                            showLine: false,
-                            onDragStart: () => _onDragStart(libraryWidth),
-                            onDragUpdate: (totalDelta) =>
-                                _onDragUpdate(totalDelta, totalWidth),
-                            onDragEnd: () => _onDragEnd(totalWidth),
-                            onDoubleTapReset: _resetLibraryWidth,
-                          ),
-                          WorkoutExercisePanel(
-                            axis: Axis.vertical,
-                            exercises: exercises,
-                            width: libraryWidth,
-                          ),
-                        ],
-                      );
-                    },
                   ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        toolbar,
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: VoyagerSpacing.lg),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final totalWidth = constraints.maxWidth;
+                final stored =
+                    _libraryWidth ?? WorkoutLibraryLayout.defaultWidth;
+                // Already bounded during a drag; re-clamping here would
+                // fight the pointer on the frame it lands.
+                final libraryWidth = _dragging
+                    ? stored
+                    : WorkoutLibraryLayout.clampWidth(stored, totalWidth);
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: board),
+                    ResizablePaneDivider(
+                      width: WorkoutLibraryLayout.dividerWidth,
+                      showLine: false,
+                      onDragStart: () => _onDragStart(libraryWidth),
+                      onDragUpdate: (totalDelta) =>
+                          _onDragUpdate(totalDelta, totalWidth),
+                      onDragEnd: () => _onDragEnd(totalWidth),
+                      onDoubleTapReset: _resetLibraryWidth,
+                    ),
+                    WorkoutExercisePanel(
+                      axis: Axis.vertical,
+                      exercises: exercises,
+                      width: libraryWidth,
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
         ),
         const SizedBox(height: VoyagerSpacing.lg),
@@ -236,6 +272,9 @@ class _PlannerState extends ConsumerState<_Planner> {
     );
   }
 }
+
+/// The least height a phone gives the board and the library under it.
+const double _compactBoardFloor = 480;
 
 class _PlannerToolbar extends ConsumerWidget {
   const _PlannerToolbar({required this.plan});
@@ -367,20 +406,48 @@ class _ActivePlanButton extends ConsumerWidget {
 }
 
 /// How many days one repetition of the split covers.
-class _CycleLengthControl extends ConsumerWidget {
+class _CycleLengthControl extends ConsumerStatefulWidget {
   const _CycleLengthControl({required this.plan});
 
   final WorkoutPlan plan;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_CycleLengthControl> createState() =>
+      _CycleLengthControlState();
+}
+
+class _CycleLengthControlState extends ConsumerState<_CycleLengthControl> {
+  /// The length the last tap asked for, until the plan catches up: a tap
+  /// before the previous one's save lands counts from it, not from the plan
+  /// both saw (BUG-734).
+  int? _requested;
+
+  @override
+  void didUpdateWidget(_CycleLengthControl oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.plan.cycleLength == _requested) _requested = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = VoyagerColors.of(context);
+    final plan = widget.plan;
+    final length = _requested ?? plan.cycleLength;
 
-    Future<void> setLength(int length) async {
-      final clamped = length.clamp(2, 14);
-      if (clamped == plan.cycleLength) return;
-      await WorkoutActions(ref).savePlan(plan.copyWith(cycleLength: clamped));
+    Future<void> setLength(int next) async {
+      final clamped = next.clamp(2, 14);
+      if (clamped == length) return;
+      setState(() => _requested = clamped);
+      try {
+        await WorkoutActions(
+          ref,
+        ).savePlan(plan.copyWith(cycleLength: clamped));
+      } catch (_) {
+        // Never saved: the plan won't catch up, so the control goes back to it.
+        if (mounted) setState(() => _requested = null);
+        rethrow;
+      }
       // Entries parked on a day that no longer exists are left alone rather
       // than deleted: lengthening the cycle again brings them straight back.
     }
@@ -396,10 +463,13 @@ class _CycleLengthControl extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            onPressed: () => setLength(plan.cycleLength - 1),
+            onPressed: () => setLength(length - 1),
             icon: const Icon(PhosphorIconsRegular.minus, size: 14),
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            // A fingertip's 48 on a phone (BUG-735).
+            visualDensity: isAndroid ? null : VisualDensity.compact,
+            constraints: isAndroid
+                ? kMinTouchTarget
+                : const BoxConstraints(minWidth: 28, minHeight: 28),
             padding: EdgeInsets.zero,
             tooltip: 'Shorter cycle',
           ),
@@ -407,16 +477,15 @@ class _CycleLengthControl extends ConsumerWidget {
             // The count sat flush against both steppers, so the three read as
             // one undifferentiated blob and it was easy to press the wrong end.
             padding: const EdgeInsets.symmetric(horizontal: VoyagerSpacing.sm),
-            child: Text(
-              '${plan.cycleLength}-day',
-              style: theme.textTheme.labelMedium,
-            ),
+            child: Text('$length-day', style: theme.textTheme.labelMedium),
           ),
           IconButton(
-            onPressed: () => setLength(plan.cycleLength + 1),
+            onPressed: () => setLength(length + 1),
             icon: const Icon(PhosphorIconsRegular.plus, size: 14),
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            visualDensity: isAndroid ? null : VisualDensity.compact,
+            constraints: isAndroid
+                ? kMinTouchTarget
+                : const BoxConstraints(minWidth: 28, minHeight: 28),
             padding: EdgeInsets.zero,
             tooltip: 'Longer cycle',
           ),
@@ -597,7 +666,10 @@ class _DayBoard extends ConsumerWidget {
       );
     }
 
-    if (plan.mode == WorkoutPlanMode.weekly) {
+    // Seven columns in a phone's width are ~45 dp each, too narrow for a day
+    // name or a card (BUG-722), so a phone scrolls the week as it does a split.
+    final compact = context.isCompactWidth;
+    if (plan.mode == WorkoutPlanMode.weekly && !compact) {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -610,12 +682,15 @@ class _DayBoard extends ConsumerWidget {
       );
     }
 
+    final days = plan.mode == WorkoutPlanMode.weekly
+        ? _weekOrder
+        : [for (var i = 0; i < plan.dayCount; i++) i];
     return ListView.separated(
       scrollDirection: Axis.horizontal,
-      itemCount: plan.dayCount,
+      itemCount: days.length,
       separatorBuilder: (_, _) => const SizedBox(width: VoyagerSpacing.sm),
-      itemBuilder: (context, dayIndex) =>
-          SizedBox(width: 190, child: columnFor(dayIndex)),
+      itemBuilder: (context, i) =>
+          SizedBox(width: 190, child: columnFor(days[i])),
     );
   }
 

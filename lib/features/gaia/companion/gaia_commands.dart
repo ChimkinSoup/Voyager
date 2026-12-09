@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
@@ -297,7 +299,8 @@ GaiaPaletteToken? gaiaPaletteToken(TextEditingValue value) {
 
 /// What a user command in [draft] expands to on send, or null when the
 /// draft doesn't start with one. `/name the rest`: `$ARGUMENTS` is the rest,
-/// `$1`…`$9` its words, `$CLIPBOARD` the clipboard's text, `$SELECTION`
+/// `$1`…`$9` its words, `$REST` what follows the highest `$N` the
+/// template uses (all of it when it uses none), `$CLIPBOARD` the clipboard's text, `$SELECTION`
 /// the text selected where Gaia was summoned from, and `$DATE` today's
 /// date.
 String? expandGaiaCommand(
@@ -317,10 +320,20 @@ String? expandGaiaCommand(
   final words = arguments.isEmpty
       ? const <String>[]
       : arguments.split(RegExp(r'\s+'));
+  final skip = RegExp(r'\$([1-9])')
+      .allMatches(command.template)
+      .map((m) => int.parse(m.group(1)!))
+      .fold(0, (most, n) => n > most ? n : most);
+  final rest =
+      RegExp(
+        '^(?:\\S+\\s+){$skip}([\\s\\S]*)\$',
+      ).firstMatch(arguments)?.group(1) ??
+      '';
   return command.template.replaceAllMapped(
-    RegExp(r'\$(ARGUMENTS|CLIPBOARD|SELECTION|DATE|[1-9])'),
+    RegExp(r'\$(ARGUMENTS|REST|CLIPBOARD|SELECTION|DATE|[1-9])'),
     (m) => switch (m.group(1)!) {
       'ARGUMENTS' => arguments,
+      'REST' => rest,
       'CLIPBOARD' => clipboard,
       'SELECTION' => selection,
       'DATE' => DateFormat('yyyy-MM-dd').format(now),
@@ -476,9 +489,59 @@ TextRange? gaiaDraftCommand(
 /// the accent. Only its colour: anything that changed the width would move
 /// the caret off the text.
 class GaiaDraftController extends TextEditingController {
-  GaiaDraftController(this.command);
+  GaiaDraftController(this.command, {this.collapse});
 
   final TextRange? Function(String text) command;
+
+  /// Each run of text a change puts in, however it comes (a paste, Vim, an
+  /// IME, code), before the field lays it out: what it returns goes in the
+  /// run's place. Null leaves the run as it is.
+  final String? Function(String run)? collapse;
+
+  @override
+  set value(TextEditingValue next) => super.value = _collapsed(next);
+
+  TextEditingValue _collapsed(TextEditingValue next) {
+    final collapse = this.collapse;
+    final was = text;
+    final now = next.text;
+    if (collapse == null || now.length <= was.length) return next;
+    // The run is what's between the text the two share at either end.
+    final shortest = min(was.length, now.length);
+    var start = 0;
+    while (start < shortest && was.codeUnitAt(start) == now.codeUnitAt(start)) {
+      start++;
+    }
+    var end = 0;
+    while (end < shortest - start &&
+        was.codeUnitAt(was.length - 1 - end) ==
+            now.codeUnitAt(now.length - 1 - end)) {
+      end++;
+    }
+    // Not between the halves of a surrogate pair.
+    if (start > 0 && _isLead(now.codeUnitAt(start - 1))) start--;
+    if (end > 0 && _isLead(now.codeUnitAt(now.length - end - 1))) end--;
+    final runEnd = now.length - end;
+    final token = collapse(now.substring(start, runEnd));
+    if (token == null) return next;
+    int moved(int offset) => offset <= start
+        ? offset
+        : offset >= runEnd
+        ? offset - (runEnd - start) + token.length
+        : start + token.length;
+    final selection = next.selection;
+    return TextEditingValue(
+      text: now.replaceRange(start, runEnd, token),
+      selection: selection.isValid
+          ? selection.copyWith(
+              baseOffset: moved(selection.baseOffset),
+              extentOffset: moved(selection.extentOffset),
+            )
+          : selection,
+    );
+  }
+
+  static bool _isLead(int unit) => unit >= 0xD800 && unit <= 0xDBFF;
 
   @override
   TextSpan buildTextSpan({

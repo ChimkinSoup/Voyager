@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/companion/gaia_image_render.dart';
 
@@ -54,6 +56,38 @@ String gaiaQuoteSelection(String text, String? source) => [
   // RichEdit controls, Notepad's among them, break lines with a bare \r.
   for (final line in text.trimRight().split(RegExp(r'\r\n?|\n'))) '> $line',
 ].join('\n');
+
+/// A paste this long goes in the draft as a card, not as text: the field
+/// lays out all of its text again on every key, and 200k characters on one
+/// line took seconds a key.
+const kGaiaPasteChars = 10000;
+const kGaiaPasteLines = 200;
+
+/// Whether [text] goes in the draft as a [GaiaPastePart].
+bool gaiaPasteTooLong(String text) =>
+    text.length >= kGaiaPasteChars ||
+    '\n'.allMatches(text).length >= kGaiaPasteLines;
+
+/// [pastes], named in [text], numbered on from those of [after], their
+/// tokens in [text] with them: one draft joining another.
+(String, List<GaiaPastePart>) gaiaRelabelPastes(
+  String text,
+  List<GaiaPastePart> pastes, {
+  required List<GaiaPastePart> after,
+}) {
+  var next = [0, for (final paste in after) paste.label].reduce(max) + 1;
+  final labels = {for (final paste in pastes) paste.label: next++};
+  return (
+    text.replaceAllMapped(gaiaPasteTokenPattern, (match) {
+      final label = labels[int.parse(match.group(1)!)];
+      return label == null ? match.group(0)! : gaiaPasteToken(label);
+    }),
+    [
+      for (final paste in pastes)
+        GaiaPastePart(label: labels[paste.label]!, text: paste.text),
+    ],
+  );
+}
 
 /// [text] and [images] with the images numbered on from [first], in the
 /// order they were added, and each `[image N]` in [text] rewritten to

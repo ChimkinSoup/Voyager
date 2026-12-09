@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -5,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/caps_lock/caps_lock_caret_indicator.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/motion/motion_prefs.dart';
+import 'package:voyager/core/reminders/reminder_engine.dart';
 import 'package:voyager/core/secure_vault/secure_vault_service.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/widgets/glass_button.dart';
@@ -122,6 +125,11 @@ class _SeriesList extends ConsumerWidget {
           reminder: form.reminder,
           hideStyle: form.hideStyle,
         );
+    // As the other reminder editors do; a new series reminds by default
+    // (BUG-745).
+    if (form.reminder.enabled) {
+      unawaited(ref.read(reminderOsNotifierProvider).requestPermission());
+    }
     if (context.mounted) openPhotoSeries(context, series.id);
   }
 
@@ -453,7 +461,9 @@ class PhotoVaultLockButton extends ConsumerWidget {
     return GlassButton(
       onPressed: () => ref.read(secureVaultSessionProvider.notifier).lock(),
       icon: const Icon(PhosphorIconsRegular.lockSimple, size: 13),
-      label: 'Lock',
+      // Icon-only on a phone, beside the page's title (BUG-741).
+      label: context.isCompactWidth ? null : 'Lock',
+      tooltip: context.isCompactWidth ? 'Lock' : null,
       dense: true,
     );
   }
@@ -526,11 +536,14 @@ class _PhotoVaultUnlockCardState extends ConsumerState<PhotoVaultUnlockCard> {
               children: [
                 const Icon(PhosphorIconsRegular.lockSimple, size: 18),
                 const SizedBox(width: 8),
-                Text(
-                  hasVault
-                      ? 'Unlock to see photos'
-                      : 'Set up a vault to store photos',
-                  style: theme.textTheme.titleSmall,
+                // Wraps at a large font (BUG-748).
+                Flexible(
+                  child: Text(
+                    hasVault
+                        ? 'Unlock to see photos'
+                        : 'Set up a vault to store photos',
+                    style: theme.textTheme.titleSmall,
+                  ),
                 ),
               ],
             ),
@@ -553,26 +566,30 @@ class _PhotoVaultUnlockCardState extends ConsumerState<PhotoVaultUnlockCard> {
             else ...[
               Row(
                 children: [
-                  SizedBox(
-                    width: 260,
-                    // A plain field, as the vault's own dialogs use: no Vim,
-                    // snippets or suggestions, so the Caps Lock mark is
-                    // opted into by hand.
-                    child: CapsLockCaretIndicator(
-                      child: TextField(
-                        controller: _password,
-                        focusNode: widget.focusNode,
-                        obscureText: true,
-                        enableSuggestions: false,
-                        autocorrect: false,
-                        enableIMEPersonalizedLearning: false,
-                        keyboardType: TextInputType.visiblePassword,
-                        decoration: const InputDecoration(
-                          labelText: 'Password',
-                          isDense: true,
-                          contentPadding: EdgeInsets.fromLTRB(8, 16, 8, 8),
+                  // Narrower than 260 when the card is: the Unlock button
+                  // stays on it at phone width (BUG-738).
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 260),
+                      // A plain field, as the vault's own dialogs use: no Vim,
+                      // snippets or suggestions, so the Caps Lock mark is
+                      // opted into by hand.
+                      child: CapsLockCaretIndicator(
+                        child: TextField(
+                          controller: _password,
+                          focusNode: widget.focusNode,
+                          obscureText: true,
+                          enableSuggestions: false,
+                          autocorrect: false,
+                          enableIMEPersonalizedLearning: false,
+                          keyboardType: TextInputType.visiblePassword,
+                          decoration: const InputDecoration(
+                            labelText: 'Password',
+                            isDense: true,
+                            contentPadding: EdgeInsets.fromLTRB(8, 16, 8, 8),
+                          ),
+                          onSubmitted: (_) => _unlock(),
                         ),
-                        onSubmitted: (_) => _unlock(),
                       ),
                     ),
                   ),

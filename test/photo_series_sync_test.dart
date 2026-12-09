@@ -762,6 +762,7 @@ void main() {
       final shown = await blob(createdAt: now);
       final inTrash = await blob(createdAt: now);
       final erased = await blob(createdAt: now);
+      final trashExpired = await blob(createdAt: now);
       final fresh = await blob(createdAt: now);
       final orphan = await blob(createdAt: DateTime.utc(2026, 8, 1));
       await a.photos.saveAll(
@@ -769,6 +770,7 @@ void main() {
           image(shown.id),
           image(inTrash.id, deletedAt: now),
           image(erased.id, deletedAt: kErasedAt),
+          image(trashExpired.id, deletedAt: DateTime.utc(2026, 9, 1)),
         ],
       );
 
@@ -778,9 +780,54 @@ void main() {
       expect(await released(shown), isFalse);
       expect(await released(inTrash), isFalse);
       expect(await released(erased), isTrue);
-      // An image row may still be on its way for a new one.
+      expect(await released(trashExpired), isTrue);
+      // An image row may still be on its way, for a new one or an old one:
+      // blobs pull before images, so a fresh sign-in sees every photo
+      // unnamed for a while.
       expect(await released(fresh), isFalse);
-      expect(await released(orphan), isTrue);
+      expect(await released(orphan), isFalse);
     });
+
+    test(
+      'an unnamed blob goes once the images were pulled whole a window after it',
+      () async {
+        final orphan = await blob(createdAt: DateTime.utc(2026, 8, 1));
+        final fresh = await blob(createdAt: now);
+        Future<bool> released(VaultBlob blob) async =>
+            (await a.photos.getBlob(blob.id))!.deletedAt != null;
+
+        // Never pulled whole: its image may still be on its way.
+        expect(await a.photos.releaseBlobs(now), 0);
+        // Pulled whole, but too soon after it to vouch for it.
+        expect(
+          await a.photos.releaseBlobs(
+            now,
+            imagesPulledWholeAt: DateTime.utc(2026, 8, 20),
+          ),
+          0,
+        );
+        expect(await a.photos.releaseBlobs(now, imagesPulledWholeAt: now), 1);
+        expect(await released(orphan), isTrue);
+        expect(await released(fresh), isFalse);
+      },
+    );
+
+    test(
+      'an expired image outlives its blob until the blob is released',
+      () async {
+        final trashed = await blob(createdAt: now);
+        final expiredImage = image(
+          trashed.id,
+          deletedAt: DateTime.utc(2026, 9, 1),
+        );
+        await a.photos.saveAll(images: [expiredImage]);
+
+        await a.photos.purgeExpiredRecords(now);
+        expect(await a.photos.getImage(expiredImage.id), isNotNull);
+        expect(await a.photos.releaseBlobs(now), 1);
+        await a.photos.purgeExpiredRecords(now);
+        expect(await a.photos.getImage(expiredImage.id), isNull);
+      },
+    );
   });
 }

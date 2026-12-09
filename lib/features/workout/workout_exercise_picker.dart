@@ -12,7 +12,8 @@ import 'package:voyager/domain/models/workout_models.dart';
 Future<Exercise?> showExercisePicker(BuildContext context) {
   return showVoyagerModal<Exercise>(
     context: context,
-    constraints: const BoxConstraints(maxWidth: 360, maxHeight: 480),
+    // Its height is capped inside, where the keyboard's is known.
+    constraints: const BoxConstraints(maxWidth: 360),
     builder: (sheetContext) => const _ExercisePicker(),
   );
 }
@@ -44,54 +45,68 @@ class _ExercisePickerState extends ConsumerState<_ExercisePicker> {
         if (e.name.toLowerCase().contains(query)) e,
     ];
 
-    return Padding(
-      padding: const EdgeInsets.all(VoyagerSpacing.lg),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('Add exercise', style: theme.textTheme.titleMedium),
-          const SizedBox(height: VoyagerSpacing.md),
-          VoyagerTextField(
-            controller: _filter,
-            autofocus: true,
-            onChanged: (_) => setState(() {}),
-            // Enter takes the only match, so typing a name is enough.
-            onSubmitted: (_) {
-              if (exercises.length == 1) {
-                Navigator.of(context).pop(exercises.single);
-              }
-            },
-            decoration: const InputDecoration(
-              isDense: true,
-              hintText: 'Filter',
-              prefixIcon: Icon(PhosphorIconsRegular.magnifyingGlass, size: 16),
+    // Sits above the keyboard the filter raises, which hid all but a strip
+    // of it on a phone (BUG-728); 480 tall over it, at most.
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: 480 + keyboard),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          VoyagerSpacing.lg,
+          VoyagerSpacing.lg,
+          VoyagerSpacing.lg,
+          VoyagerSpacing.lg + keyboard,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Add exercise', style: theme.textTheme.titleMedium),
+            const SizedBox(height: VoyagerSpacing.md),
+            VoyagerTextField(
+              controller: _filter,
+              autofocus: true,
+              onChanged: (_) => setState(() {}),
+              // Enter takes the only match, so typing a name is enough.
+              onSubmitted: (_) {
+                if (exercises.length == 1) {
+                  Navigator.of(context).pop(exercises.single);
+                }
+              },
+              decoration: const InputDecoration(
+                isDense: true,
+                hintText: 'Filter',
+                prefixIcon: Icon(
+                  PhosphorIconsRegular.magnifyingGlass,
+                  size: 16,
+                ),
+              ),
             ),
-          ),
-          const SizedBox(height: VoyagerSpacing.sm),
-          Flexible(
-            child: exercises.isEmpty
-                ? Padding(
-                    padding: const EdgeInsets.all(VoyagerSpacing.lg),
-                    child: Text(
-                      'No exercise matches',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall,
+            const SizedBox(height: VoyagerSpacing.sm),
+            Flexible(
+              child: exercises.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.all(VoyagerSpacing.lg),
+                      child: Text(
+                        'No exercise matches',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    )
+                  : ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final exercise in exercises)
+                          ListTile(
+                            dense: true,
+                            title: Text(exercise.name),
+                            onTap: () => Navigator.of(context).pop(exercise),
+                          ),
+                      ],
                     ),
-                  )
-                : ListView(
-                    shrinkWrap: true,
-                    children: [
-                      for (final exercise in exercises)
-                        ListTile(
-                          dense: true,
-                          title: Text(exercise.name),
-                          onTap: () => Navigator.of(context).pop(exercise),
-                        ),
-                    ],
-                  ),
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }

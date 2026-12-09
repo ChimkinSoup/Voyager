@@ -43,16 +43,23 @@ class VaultMediaService extends ChangeNotifier {
     required VaultMediaFileStore fileStore,
     required MediaStorage storage,
     required Future<AppSettings> Function() readSettings,
+    Future<DateTime?> Function()? imagesPulledWholeAt,
     this.maxAttempts = 4,
   }) : _repository = repository,
        _fileStore = fileStore,
        _storage = storage,
-       _readSettings = readSettings;
+       _readSettings = readSettings,
+       _imagesPulledWholeAt = imagesPulledWholeAt;
 
   final PhotoSeriesRepository _repository;
   final VaultMediaFileStore _fileStore;
   final MediaStorage _storage;
   final Future<AppSettings> Function() _readSettings;
+
+  /// When this account's check-in images were last pulled whole, null if
+  /// never: what [PhotoSeriesRepository.releaseBlobs] needs before it lets an
+  /// unnamed blob go.
+  final Future<DateTime?> Function()? _imagesPulledWholeAt;
 
   /// Transfers of one blob before it is parked as `failed`.
   final int maxAttempts;
@@ -374,7 +381,10 @@ class VaultMediaService extends ChangeNotifier {
     // Tombstoned after the purge, so the next pass purges them once the
     // tombstone has uploaded. Before it, the outbox row the upsert queues
     // may not exist yet, and nothing would hold the row back.
-    await _repository.releaseBlobs(now);
+    await _repository.releaseBlobs(
+      now,
+      imagesPulledWholeAt: await _imagesPulledWholeAt?.call(),
+    );
     for (final blob in purged) {
       await _fileStore.delete(blob.id);
     }

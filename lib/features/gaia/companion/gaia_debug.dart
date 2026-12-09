@@ -2065,7 +2065,8 @@ const _scripts = {
     ],
   ),
   '/cut': GaiaDebugScript(
-    'Cut off mid-reply: the partial text goes, retries, then the reply again',
+    'Cut off mid-reply: the partial text fades, retries, then the reply '
+    'again',
     [
       GaiaDebugText('Here is the plan.'),
       GaiaDebugTool('Read', Duration(milliseconds: 600)),
@@ -2083,9 +2084,39 @@ const _scripts = {
       ),
     ],
   ),
+  '/cutfade': GaiaDebugScript(
+    'Cut off partway through a long reply: what came stays, faded, through '
+    'the drop and two retries, until the new try writes it again',
+    [
+      GaiaDebugText('Let me check the slides first.'),
+      GaiaDebugTool('Read', Duration(milliseconds: 600)),
+      GaiaDebugText(
+        'The essential laws fall into a few families.\n\n'
+        '- **Identity and domination:** p ∧ T ≡ p, p ∨ F ≡ p, p ∨ T ≡ T and '
+        'p ∧ F ≡ F.\n'
+        '- **Idempotence and double negation:** p ∨ p ≡ p, p ∧ p ≡ p and '
+        '¬¬p ≡ p.\n'
+        '- **De Morgan:** ¬(p ∧ q) ≡ ¬p ∨ ¬q, and its dual',
+      ),
+      GaiaDebugPause(Duration(seconds: 1)),
+      GaiaDebugCut(),
+      GaiaDebugPause(Duration(seconds: 2)),
+      GaiaDebugRetry(1, 10, Duration(seconds: 2)),
+      GaiaDebugRetry(2, 10, Duration(seconds: 3)),
+      GaiaDebugText(
+        'The essential laws come in a few groups.\n\n'
+        '- **Identity and domination:** p ∧ T ≡ p and p ∨ F ≡ p; p ∨ T ≡ T '
+        'and p ∧ F ≡ F.\n'
+        '- **Idempotence and double negation:** p ∨ p ≡ p, p ∧ p ≡ p, '
+        '¬¬p ≡ p.\n'
+        '- **De Morgan:** ¬(p ∧ q) ≡ ¬p ∨ ¬q and ¬(p ∨ q) ≡ ¬p ∧ ¬q.\n'
+        '- **Absorption:** p ∨ (p ∧ q) ≡ p and p ∧ (p ∨ q) ≡ p.',
+      ),
+    ],
+  ),
   '/cut2': GaiaDebugScript(
     'Cut off with no retry events, as the CLI asks again at once: the text '
-    'goes, "Connection dropped, retrying", then the whole reply',
+    'fades, "Connection dropped, retrying", then the whole reply',
     [
       GaiaDebugText(
         'Your list covers the core, but a few more will likely come up. '
@@ -2134,13 +2165,13 @@ const _themed = r'''# Heading 1: gold
 
 ## Heading 2: the text colour
 
-### Heading 3: pale periwinkle
+### Heading 3: matte periwinkle
 
-#### Heading 4: a step deeper
+#### Heading 4: drifting to sky
 
-##### Heading 5: deeper again, at body size
+##### Heading 5: teal, at body size
 
-###### Heading 6: the deepest blue
+###### Heading 6: aurora green
 
 ## Inline tints
 

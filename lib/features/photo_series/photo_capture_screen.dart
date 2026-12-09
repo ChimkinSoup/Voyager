@@ -1,8 +1,8 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
@@ -71,8 +71,8 @@ Future<Uint8List> takeCapturedPhoto(XFile file) async {
 
 /// The capture screen (§9), one step per angle of [angles]: a photo taken,
 /// retaken or skipped for each, over a ghost of an earlier one. Comes back
-/// with the photos by angle id — still plain, in memory only — or null when
-/// closed, or when the vault locks.
+/// with the photos by angle id — still plain, in memory only, and empty when
+/// every angle was skipped — or null when closed, or when the vault locks.
 Future<Map<String, Uint8List>?> showPhotoCaptureScreen(
   BuildContext context, {
   required List<PhotoSeriesAngle> angles,
@@ -122,12 +122,17 @@ class _CaptureScreenState extends ConsumerState<_CaptureScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // In landscape the portrait preview shrank to a fifth of the screen
+    // (BUG-747): the screen holds portrait while capturing, as camera apps
+    // do; the photos are portrait anyway.
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     _open(null);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    SystemChrome.setPreferredOrientations(const []);
     _controller?.dispose();
     super.dispose();
   }
@@ -270,8 +275,9 @@ class _CaptureScreenState extends ConsumerState<_CaptureScreen>
     final shot = _shot;
     if (keep && shot != null) _taken[_angle.id] = shot;
     if (_step == widget.angles.length - 1) {
-      // Every angle skipped is as good as closed.
-      Navigator.pop(context, _taken.isEmpty ? null : _taken);
+      // Every angle skipped comes back empty, not null as a close does, so the
+      // check-in can offer its file picker instead (BUG-742).
+      Navigator.pop(context, _taken);
       return;
     }
     setState(() {
@@ -543,23 +549,18 @@ class _GhostControls extends StatelessWidget {
   final ValueChanged<bool> onReference;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 16),
-    child: Row(
-      children: [
-        Expanded(
-          child: Slider(
-            value: opacity,
-            max: _kMaxGhostOpacity,
-            label: '${(opacity * 100).round()}%',
-            divisions: 14,
-            onChanged: onOpacity,
-          ),
-        ),
-        // The latest photo and the reference are one and the same until
-        // another is chosen, or taken.
-        if (hasReference)
-          SegmentedButton<bool>(
+  Widget build(BuildContext context) {
+    final slider = Slider(
+      value: opacity,
+      max: _kMaxGhostOpacity,
+      label: '${(opacity * 100).round()}%',
+      divisions: 14,
+      onChanged: onOpacity,
+    );
+    // The latest photo and the reference are one and the same until
+    // another is chosen, or taken.
+    final choice = hasReference
+        ? SegmentedButton<bool>(
             showSelectedIcon: false,
             segments: const [
               ButtonSegment(value: false, label: Text('Latest')),
@@ -567,10 +568,23 @@ class _GhostControls extends StatelessWidget {
             ],
             selected: {reference},
             onSelectionChanged: (selected) => onReference(selected.single),
-          ),
-      ],
-    ),
-  );
+          )
+        : null;
+    // At a large font the switch left the slider only its thumb (BUG-748):
+    // it goes above the slider instead.
+    final stacked = MediaQuery.textScalerOf(context).scale(14) > 14 * 1.2;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: choice != null && stacked
+          ? Column(mainAxisSize: MainAxisSize.min, children: [choice, slider])
+          : Row(
+              children: [
+                Expanded(child: slider),
+                ?choice,
+              ],
+            ),
+    );
+  }
 }
 
 class _Shutter extends StatelessWidget {

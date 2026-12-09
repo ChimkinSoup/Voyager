@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/widgets/glass_button.dart';
 import 'package:voyager/core/widgets/voyager_dialog.dart';
 import 'package:voyager/domain/models/photo_series_models.dart';
@@ -436,38 +438,31 @@ class _AlignEditorState extends ConsumerState<_AlignEditor> {
                   ),
                   const SizedBox(height: 12),
                   if (reference != null)
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _SliderRow(
-                            label: 'Opacity',
-                            value: _opacity,
-                            min: 0,
-                            max: 1,
-                            readout: '${(_opacity * 100).round()}%',
-                            // Taking the slider back stops flicker.
-                            onChanged: (value) => setState(() {
-                              _flicker?.cancel();
-                              _flicker = null;
-                              _opacity = value;
-                            }),
-                          ),
+                    _SliderRow(
+                      label: 'Opacity',
+                      value: _opacity,
+                      min: 0,
+                      max: 1,
+                      readout: '${(_opacity * 100).round()}%',
+                      // Taking the slider back stops flicker.
+                      onChanged: (value) => setState(() {
+                        _flicker?.cancel();
+                        _flicker = null;
+                        _opacity = value;
+                      }),
+                      // Unfocusable, like the sliders, so the arrow keys
+                      // keep nudging after a click here.
+                      trailing: ExcludeFocus(
+                        child: IconButton(
+                          isSelected: _flicker != null,
+                          icon: const Icon(PhosphorIconsRegular.swap),
+                          selectedIcon: const Icon(PhosphorIconsFill.stop),
+                          tooltip: _flicker != null
+                              ? 'Stop flicker (F)'
+                              : 'Flicker between photos (F)',
+                          onPressed: _toggleFlicker,
                         ),
-                        const SizedBox(width: 8),
-                        // Unfocusable, like the sliders, so the arrow keys
-                        // keep nudging after a click here.
-                        ExcludeFocus(
-                          child: IconButton(
-                            isSelected: _flicker != null,
-                            icon: const Icon(PhosphorIconsRegular.swap),
-                            selectedIcon: const Icon(PhosphorIconsFill.stop),
-                            tooltip: _flicker != null
-                                ? 'Stop flicker (F)'
-                                : 'Flicker between photos (F)',
-                            onPressed: _toggleFlicker,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   _SliderRow(
                     label: 'Rotation',
@@ -495,9 +490,11 @@ class _AlignEditorState extends ConsumerState<_AlignEditor> {
                     ),
                   ),
                   Text(
-                    'Drag to move, scroll or pinch to zoom, arrow keys to '
-                    'nudge (Shift for more)'
-                    '${reference != null ? ', F to flicker' : ''}.',
+                    isAndroid
+                        ? 'Drag to move, pinch to zoom and turn.'
+                        : 'Drag to move, scroll or pinch to zoom, arrow keys '
+                              'to nudge (Shift for more)'
+                              '${reference != null ? ', F to flicker' : ''}.',
                     style: theme.textTheme.bodySmall,
                   ),
                 ],
@@ -540,6 +537,7 @@ class _SliderRow extends StatelessWidget {
     required this.max,
     required this.readout,
     required this.onChanged,
+    this.trailing,
   });
 
   final String label;
@@ -549,23 +547,49 @@ class _SliderRow extends StatelessWidget {
   final String readout;
   final ValueChanged<double> onChanged;
 
+  /// After the readout.
+  final Widget? trailing;
+
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      SizedBox(width: 72, child: Text(label)),
-      Expanded(
-        // Unfocusable, so the arrow keys keep nudging the photo after a drag
-        // here instead of moving the slider.
-        child: ExcludeFocus(
-          child: Slider(
-            value: value.clamp(min, max),
-            min: min,
-            max: max,
-            onChanged: onChanged,
-          ),
-        ),
+  Widget build(BuildContext context) {
+    // Unfocusable, so the arrow keys keep nudging the photo after a drag here
+    // instead of moving the slider.
+    final slider = ExcludeFocus(
+      child: Slider(
+        value: value.clamp(min, max),
+        min: min,
+        max: max,
+        onChanged: onChanged,
       ),
-      SizedBox(width: 52, child: Text(readout, textAlign: TextAlign.end)),
-    ],
-  );
+    );
+    final readoutText = Text(readout, textAlign: TextAlign.end);
+    // On a phone the label and readout beside it left the track ~70 dp, or
+    // none beside a trailing button: they go above it instead (BUG-743).
+    if (context.isCompactWidth) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(label)),
+              readoutText,
+              ?trailing,
+            ],
+          ),
+          slider,
+        ],
+      );
+    }
+    return Row(
+      children: [
+        SizedBox(width: 72, child: Text(label)),
+        Expanded(child: slider),
+        SizedBox(width: 52, child: readoutText),
+        if (trailing case final trailing?) ...[
+          const SizedBox(width: 8),
+          trailing,
+        ],
+      ],
+    );
+  }
 }

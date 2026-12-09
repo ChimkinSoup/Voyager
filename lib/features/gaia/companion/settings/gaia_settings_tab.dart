@@ -723,7 +723,8 @@ class _CommandsSectionState extends State<_CommandsSection> {
         const GaiaPanelNote(
           r'Type /name in Gaia, then anything after it: it becomes the '
           r'template, with $ARGUMENTS (what you typed after the name), $1 to '
-          r'$9 (its words), $CLIPBOARD, $SELECTION (the text selected '
+          r'$9 (its words), $REST (the words after the last $1 to $9 used), $CLIPBOARD, '
+          r'$SELECTION (the text selected '
           r'where you opened Gaia) and $DATE filled in.',
         ),
         for (final command in commands)

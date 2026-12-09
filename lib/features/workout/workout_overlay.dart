@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/motion/motion.dart';
+import 'package:voyager/core/reminders/reminder_engine.dart';
 import 'package:voyager/core/theme/voyager_spacing.dart';
 import 'package:voyager/core/widgets/top_chrome_inset.dart';
+import 'package:voyager/features/shell/shell_nav_theme.dart';
 import 'package:voyager/features/workout/active_workout_view.dart';
 import 'package:voyager/features/workout/workout_island.dart';
 import 'package:voyager/features/workout/workout_session_controller.dart';
@@ -39,8 +44,28 @@ class _WorkoutOverlayState extends ConsumerState<WorkoutOverlay>
   final _islandKey = GlobalKey();
   var _publishScheduled = false;
 
+  /// A rest left running in the background ends with a notification: the
+  /// in-app sound can't play there, and nothing else said the rest was over
+  /// (BUG-727). Taken back as the app returns, rung or not.
+  late final AppLifecycleListener _lifecycle = AppLifecycleListener(
+    onHide: () {
+      final endsAt = ref.read(workoutSessionControllerProvider).restEndsAt;
+      if (endsAt == null || !endsAt.isAfter(DateTime.now())) return;
+      unawaited(ref.read(reminderOsNotifierProvider).scheduleRestEnd(endsAt));
+    },
+    onShow: () =>
+        unawaited(ref.read(reminderOsNotifierProvider).cancelRestEnd()),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle;
+  }
+
   @override
   void dispose() {
+    _lifecycle.dispose();
     // Post-frame because a notifier fired from here would rebuild the toast
     // overlay mid-teardown. Ordered before any replacement shell's own first
     // publish, so it cannot clear a value that has already been re-raised.
@@ -104,6 +129,7 @@ class _WorkoutOverlayState extends ConsumerState<WorkoutOverlay>
     _schedulePublish();
     final topInset = MediaQuery.paddingOf(context).top;
     final reduced = VoyagerMotion.reduced(context);
+    final compact = context.isCompactWidth;
 
     return Positioned(
       top: topInset + VoyagerSpacing.sm,
@@ -126,8 +152,13 @@ class _WorkoutOverlayState extends ConsumerState<WorkoutOverlay>
                   child: Opacity(
                     opacity: (1 - t * 2).clamp(0.0, 1.0),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: VoyagerSpacing.lg,
+                      // On a phone the island sits in the status strip, and
+                      // stops short of its inbox bell (BUG-729).
+                      padding: EdgeInsets.only(
+                        left: VoyagerSpacing.lg,
+                        right: compact
+                            ? _compactBellClearance
+                            : VoyagerSpacing.lg,
                       ),
                       child: WorkoutIsland(
                         key: _islandKey,
@@ -144,6 +175,7 @@ class _WorkoutOverlayState extends ConsumerState<WorkoutOverlay>
                       child: _ExpandingPanel(
                         t: t,
                         reduced: reduced,
+                        compact: compact,
                         child: const ActiveWorkoutView(),
                       ),
                     ),
@@ -157,6 +189,9 @@ class _WorkoutOverlayState extends ConsumerState<WorkoutOverlay>
   }
 }
 
+/// The compact status strip's inbox bell (68 wide) and its padding.
+const double _compactBellClearance = 68 + VoyagerSpacing.sm * 2;
+
 /// Grows the panel downward from the island's footprint: the top edge stays
 /// put and the body unrolls beneath it, which is what makes the expansion read
 /// as the pill opening rather than a sheet flying in.
@@ -164,11 +199,16 @@ class _ExpandingPanel extends StatelessWidget {
   const _ExpandingPanel({
     required this.t,
     required this.reduced,
+    required this.compact,
     required this.child,
   });
 
   final double t;
   final bool reduced;
+
+  /// Whether the shell has a bottom bar, which the panel stops above
+  /// (BUG-729).
+  final bool compact;
   final Widget child;
 
   @override
@@ -188,7 +228,12 @@ class _ExpandingPanel extends StatelessWidget {
             size.height -
             MediaQuery.paddingOf(context).top -
             VoyagerSpacing.sm -
-            VoyagerSpacing.xl,
+            (compact
+                ? shellNavItemHeight +
+                      VoyagerSpacing.sm +
+                      MediaQuery.paddingOf(context).bottom +
+                      VoyagerSpacing.sm
+                : VoyagerSpacing.xl),
       ),
       child: child,
     );

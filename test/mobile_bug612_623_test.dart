@@ -347,6 +347,63 @@ void main() {
     await _unmount(tester);
   }, variant: android);
 
+  testWidgets('BUG-753: the Gaia page builds only the chats in view', (
+    tester,
+  ) async {
+    await loadRealFonts(tester);
+    tester.view.physicalSize = _phone;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final db = AppDatabase.inMemory();
+    addTearDown(db.close);
+    final gaia = DriftGaiaRepository(db);
+    final now = DateTime.now().toUtc();
+    for (var i = 0; i < 300; i++) {
+      final at = now.subtract(Duration(minutes: i));
+      await gaia.upsertChat(
+        GaiaChat(
+          id: 'chat-$i',
+          createdAt: at,
+          updatedAt: at,
+          version: 1,
+          title: 'QA chat $i',
+          lastMessageAt: at,
+        ),
+      );
+    }
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          syncRepositoryProvider.overrideWithValue(InMemorySyncRepository()),
+          weatherApiClientProvider.overrideWithValue(FakeWeatherApiClient()),
+        ],
+        child: MaterialApp(
+          theme: VoyagerTheme.forMode(AppThemeMode.dark),
+          home: const Scaffold(body: GaiaPage()),
+        ),
+      ),
+    );
+    await settle(tester);
+    // All 300 rows were built (and rebuilt on every key typed into the
+    // search), which on the phone ran past Android's 5 s for a key.
+    expect(find.text('QA chat 0'), findsOneWidget);
+    expect(find.byTooltip('Archive').evaluate().length, lessThan(40));
+    final search = find.ancestor(
+      of: find.text('Search chats'),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(search, 'QA chat 2');
+    await settle(tester);
+    expect(
+      find.byWidgetPredicate((w) => w is Text && w.data == 'QA chat 2'),
+      findsOneWidget,
+    );
+    expect(find.text('QA chat 1'), findsNothing);
+    expect(find.byTooltip('Archive').evaluate().length, lessThan(40));
+    await _unmount(tester);
+  }, variant: android);
+
   testWidgets('BUG-614: a tap under a bar item, by its label, still counts', (
     tester,
   ) async {

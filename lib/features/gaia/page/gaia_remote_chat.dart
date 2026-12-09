@@ -295,7 +295,7 @@ class _GaiaRemoteChatPageState extends ConsumerState<GaiaRemoteChatPage> {
     // A running reply's cards come with its live text: the reply itself
     // syncs only once it ends.
     final openCard =
-        live?.cards.lastOrNull ??
+        live?.cards.where((card) => card.isOpen).lastOrNull ??
         (last?.role == GaiaMessageRole.assistant
             ? last!.parts.reversed
                   .whereType<GaiaCardPart>()
@@ -307,15 +307,28 @@ class _GaiaRemoteChatPageState extends ConsumerState<GaiaRemoteChatPage> {
                   .firstOrNull
             : null);
     final onPick = paired
-        ? (GaiaCardPart card, int i) => setState(() {
-            final picks = _picks[card.id] ??= {};
-            if (picks.contains(i)) {
-              picks.remove(i);
-            } else {
-              if (!card.multiSelect) picks.clear();
-              picks.add(i);
+        ? (GaiaCardPart card, int i) {
+            // A tap on a single-select question's option answers it, as a
+            // click does on the desktop (BUG-750).
+            if (card.kind == GaiaCardKind.question && !card.multiSelect) {
+              _picks[card.id] = {i};
+              // With the composer's text, as the desktop's click takes the
+              // draft.
+              final text = _composer.text.trim();
+              _composer.clear();
+              unawaited(_answer(beacon, card, text: text));
+              return;
             }
-          })
+            setState(() {
+              final picks = _picks[card.id] ??= {};
+              if (picks.contains(i)) {
+                picks.remove(i);
+              } else {
+                if (!card.multiSelect) picks.clear();
+                picks.add(i);
+              }
+            });
+          }
         : null;
     final onAllow = paired
         ? (GaiaCardPart card) => _answer(beacon, card)
@@ -867,6 +880,7 @@ class GaiaTranscriptMessage extends ConsumerWidget {
               // Only the user's messages carry attachments and context.
               GaiaImagePart() ||
               GaiaFilePart() ||
+              GaiaPastePart() ||
               GaiaContextPart() ||
               GaiaElementPart() ||
               GaiaQuotePart() ||

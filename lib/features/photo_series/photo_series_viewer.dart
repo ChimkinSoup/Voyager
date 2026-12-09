@@ -89,6 +89,10 @@ class _PhotoViewerState extends ConsumerState<_PhotoViewer> {
   final _zoom = <String, TransformationController>{};
   bool _zoomed = false;
 
+  /// Whether the gesture on the photo has had a second finger or zoomed,
+  /// so its end doesn't walk the angles.
+  bool _swipeSpoiled = false;
+
   /// Notes opened so far, by check-in id.
   final _notes = <String, Future<String?>>{};
 
@@ -236,10 +240,37 @@ class _PhotoViewerState extends ConsumerState<_PhotoViewer> {
                           return GestureDetector(
                             behavior: HitTestBehavior.opaque,
                             onTap: () => Navigator.of(context).maybePop(),
+                            // Up and down walk the angles, as left and right
+                            // walk the check-ins (§7.2, BUG-740): read from
+                            // the viewer's own gesture, so a vertical pinch
+                            // still zooms. Only one finger that didn't zoom;
+                            // a zoomed photo keeps the drag to pan.
                             child: InteractiveViewer(
                               transformationController: _zoomFor(image.id),
                               minScale: 1,
                               maxScale: 8,
+                              onInteractionUpdate: (details) {
+                                if (details.pointerCount > 1 ||
+                                    details.scale != 1) {
+                                  _swipeSpoiled = true;
+                                }
+                              },
+                              onInteractionEnd: (details) {
+                                // A finger came or went: the gesture goes on.
+                                if (details.pointerCount > 0) {
+                                  _swipeSpoiled = true;
+                                  return;
+                                }
+                                final spoiled = _swipeSpoiled;
+                                _swipeSpoiled = false;
+                                if (spoiled || _zoomed) return;
+                                final v = details.velocity.pixelsPerSecond;
+                                if (v.dy.abs() < 200 ||
+                                    v.dy.abs() < v.dx.abs()) {
+                                  return;
+                                }
+                                _angle(v.dy < 0 ? 1 : -1);
+                              },
                               child: Padding(
                                 padding: const EdgeInsets.fromLTRB(
                                   48,

@@ -1212,6 +1212,7 @@ class GaiaDraft extends SoftDeletable {
     this.caret = -1,
     this.images = const [],
     this.files = const [],
+    this.pastes = const [],
     this.projectId,
     this.temporary = false,
     this.tier,
@@ -1229,6 +1230,9 @@ class GaiaDraft extends SoftDeletable {
   /// Paths on the device they were attached on.
   final List<GaiaFilePart> files;
 
+  /// Long pastes, each named in [text] by its `[pasted text N]`.
+  final List<GaiaPastePart> pastes;
+
   /// The new chat's draft only: the project its first send goes in, and
   /// whether that send makes it temporary (GAIA_PROJECTS_HLD.md §3.2,
   /// GAIA_TEMP_HLD.md §3.2).
@@ -1243,6 +1247,7 @@ class GaiaDraft extends SoftDeletable {
       text.isEmpty &&
       images.isEmpty &&
       files.isEmpty &&
+      pastes.isEmpty &&
       projectId == null &&
       !temporary &&
       tier == null;
@@ -1253,6 +1258,7 @@ class GaiaDraft extends SoftDeletable {
     'caret': caret,
     'images': [for (final image in images) image.toJson()],
     'files': [for (final file in files) file.toJson()],
+    'pastes': [for (final paste in pastes) paste.toJson()],
     'projectId': projectId,
     'temporary': temporary,
     'tier': tier?.name,
@@ -1270,6 +1276,7 @@ class GaiaDraft extends SoftDeletable {
       caret: (json['caret'] as num?)?.toInt() ?? -1,
       images: gaiaDraftImagesFromJson(json['images']),
       files: gaiaDraftFilesFromJson(json['files']),
+      pastes: gaiaDraftPastesFromJson(json['pastes']),
       projectId: json['projectId'] as String?,
       temporary: json['temporary'] as bool? ?? false,
       tier: gaiaTierFromName(json['tier']),
@@ -1343,6 +1350,51 @@ List<GaiaFilePart> gaiaDraftFilesFromJson(Object? json) => [
       ),
 ];
 
+/// Text pasted into the composer that's too long to lay out there: shown
+/// as a card over the draft, named in its text by its `[pasted text N]`.
+/// A sent message keeps it as a part, still shown as a card; its
+/// [GaiaMessage.text] has it in the token's place, as the agent got it.
+class GaiaPastePart extends GaiaPart {
+  const GaiaPastePart({required this.label, required this.text});
+
+  final int label;
+  final String text;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'type': 'paste',
+    'label': label,
+    'text': text,
+  };
+}
+
+List<GaiaPastePart> gaiaDraftPastesFromJson(Object? json) => [
+  if (json is List)
+    for (final paste in json.cast<Map<Object?, Object?>>())
+      GaiaPastePart(
+        label: (paste['label']! as num).toInt(),
+        text: paste['text']! as String,
+      ),
+];
+
+/// The token a [GaiaPastePart] is named by in its draft.
+String gaiaPasteToken(int label) => '[pasted text $label]';
+
+final gaiaPasteTokenPattern = RegExp(r'\[pasted text (\d+)\]');
+
+/// [text] with the token of each of [pastes] in it replaced by what was
+/// pasted.
+String gaiaExpandPastes(String text, List<GaiaPastePart> pastes) =>
+    pastes.isEmpty
+    ? text
+    : text.replaceAllMapped(gaiaPasteTokenPattern, (match) {
+        final label = int.parse(match.group(1)!);
+        for (final paste in pastes) {
+          if (paste.label == label) return paste.text;
+        }
+        return match.group(0)!;
+      });
+
 /// Null for no tier, or one this build doesn't know.
 GaiaTier? gaiaTierFromName(Object? name) =>
     GaiaTier.values.where((tier) => tier.name == name).firstOrNull;
@@ -1384,6 +1436,10 @@ sealed class GaiaPart {
         'file' => GaiaFilePart(
           path: json['path']! as String,
           folder: json['folder'] as bool? ?? false,
+        ),
+        'paste' => GaiaPastePart(
+          label: (json['label']! as num).toInt(),
+          text: json['text']! as String,
         ),
         'context' => GaiaContextPart(
           app: json['app']! as String,
@@ -2627,7 +2683,14 @@ class GaiaMessage extends SoftDeletable {
   /// The uuid this message's entry has in a Claude Code session.
   String get entryId => origin ?? id;
 
-  String get text =>
+  /// With each long paste in its token's place, as the agent got it.
+  String get text => gaiaExpandPastes(
+    shownText,
+    parts.whereType<GaiaPastePart>().toList(),
+  );
+
+  /// As its bubble shows it: each long paste as its token, under a card.
+  String get shownText =>
       parts.whereType<GaiaTextPart>().map((part) => part.text).join('\n\n');
 
   /// [touch] and [bumpVersion] as on [GaiaChat.copyWith].
@@ -2965,8 +3028,8 @@ bool gaiaEndsWithQuestion(String text) {
 }
 
 /// A slash command (§9.2): `/name args` expands to [template] on send,
-/// with `$ARGUMENTS`, `$1`…`$9`, `$CLIPBOARD`, `$SELECTION` and `$DATE`
-/// filled in. A
+/// with `$ARGUMENTS`, `$1`…`$9`, `$REST`, `$CLIPBOARD`, `$SELECTION` and
+/// `$DATE` filled in. A
 /// [standalone] one sends as soon as it's picked from the palette.
 class GaiaCommand {
   const GaiaCommand({

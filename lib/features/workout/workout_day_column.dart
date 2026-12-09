@@ -1,7 +1,11 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import 'package:voyager/core/layout/touch_target.dart';
 import 'package:voyager/core/motion/motion.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/theme/voyager_spacing.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/widgets/context_menu.dart';
@@ -182,9 +186,12 @@ class _WorkoutDayColumnState extends ConsumerState<WorkoutDayColumn> {
             icon: const Icon(PhosphorIconsFill.play, size: 15),
             color: accent,
             tooltip: 'Start this workout',
-            visualDensity: VisualDensity.compact,
+            // A fingertip's 48 on a phone (BUG-735).
+            visualDensity: isAndroid ? null : VisualDensity.compact,
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            constraints: isAndroid
+                ? kMinTouchTarget
+                : const BoxConstraints(minWidth: 28, minHeight: 28),
           ),
       ],
     );
@@ -355,8 +362,14 @@ class _PlanEntryCard extends ConsumerWidget {
           childWhenDragging: Opacity(opacity: 0.3, child: card),
           child: GestureDetector(
             onTap: () => openExerciseDetailView(cardContext, resolved),
-            onLongPress: () => _edit(cardContext, ref, resolved),
-            child: card,
+            child: GestureDetector(
+              // A mouse's long press edits the target. A finger's is the
+              // menu's, the only touch route to "Edit sets and drops" and
+              // "Remove from day" (BUG-723).
+              supportedDevices: const {PointerDeviceKind.mouse},
+              onLongPress: () => _edit(cardContext, ref, resolved),
+              child: card,
+            ),
           ),
         ),
       ),

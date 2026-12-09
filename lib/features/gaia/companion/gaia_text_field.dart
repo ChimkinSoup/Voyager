@@ -20,6 +20,11 @@ import 'package:voyager/features/gaia/companion/gaia_notch.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
 import 'package:voyager/features/gaia/companion/gaia_vanish.dart';
 
+/// Past this many characters a field isn't spellchecked: the squiggle layer
+/// lays all of its text out again, beneath the field's own, on every key,
+/// which doubled what a key cost in a long draft.
+const kGaiaSpellCheckedChars = 5000;
+
 /// Gaia's text field: a dark field in a dim edge that, while it has focus,
 /// takes on soft lights in hues around the accent drifting along it, with a
 /// faint glow and shimmer (the debug menu's Aurora edge v6).
@@ -144,6 +149,11 @@ class _GaiaTextFieldState extends State<GaiaTextField>
     if (widget.controller.text == _lastText) return;
     _beforeEdit = _lastText;
     _lastText = widget.controller.text;
+    // Across the spellcheck's limit: the squiggles come or go.
+    if ((_beforeEdit.length <= kGaiaSpellCheckedChars) !=
+        (_lastText.length <= kGaiaSpellCheckedChars)) {
+      setState(() {});
+    }
     // Only typing scrolls the caret into view by itself: not a draft put
     // here from code, as switching chat, Edit & resend or the palette do.
     SchedulerBinding.instance.addPostFrameCallback((_) {
@@ -284,8 +294,10 @@ class _GaiaTextFieldState extends State<GaiaTextField>
               scrollController: _scroll,
             ),
           ),
-        // The app above provides the checker, as the companion's does.
-        if (AutocorrectEnabledScope.of(context).service != null)
+        // The app above provides the checker, as the companion's does. Not
+        // over a long text, which it would lay out a second time a key.
+        if (AutocorrectEnabledScope.of(context).service != null &&
+            widget.controller.text.length <= kGaiaSpellCheckedChars)
           layer(
             SpellCheckSquiggleLayer(
               controller: widget.controller,

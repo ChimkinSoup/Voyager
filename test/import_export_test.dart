@@ -195,7 +195,7 @@ DataImportService importerFor(
 /// [DataImportService.importFromZip] path, isolate and all.
 Future<File> writeBackupZip(Map<String, Object> contents, String name) async {
   final file = File('${Directory.systemTemp.path}/$name.zip');
-  await file.writeAsBytes(generateBackupZipIsolate(contents));
+  writeBackupZipIsolate((contents, file.path));
   return file;
 }
 
@@ -2012,7 +2012,7 @@ void main() {
 
   group('Import / Export Unit Tests', () {
     // The rest of the suite drives buildArchiveContents and
-    // generateBackupZipIsolate by hand, which left exportDataToZip itself --
+    // writeBackupZipIsolate by hand, which left exportDataToZip itself --
     // the compute() hop and the write -- with no coverage at all.
     test(
       'exportDataToZip writes a readable archive to the chosen file',
@@ -2059,7 +2059,13 @@ void main() {
         ),
       );
 
-      final zipBytes = generateBackupZipIsolate({
+      final zip = File(
+        '${Directory.systemTemp.path}/voyager_json_chunking.zip',
+      );
+      addTearDown(() async {
+        if (zip.existsSync()) await zip.delete();
+      });
+      writeBackupZipIsolate(({
         '${FirestoreCollections.journalEntries}.json': [
           for (final entry in entries)
             BackupRecord(
@@ -2067,8 +2073,9 @@ void main() {
               data: journalEntryToFirestore(entry),
             ).toJson(),
         ],
-      });
+      }, zip.path));
 
+      final zipBytes = zip.readAsBytesSync();
       expect(zipBytes, isNotEmpty);
 
       final archive = ZipDecoder().decodeBytes(zipBytes);

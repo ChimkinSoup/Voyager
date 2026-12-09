@@ -67,76 +67,78 @@ class _ExerciseTargetEditorState extends State<_ExerciseTargetEditor> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // Scrolls above the keyboard: the wheels, the field and the buttons are
+    // taller than what a phone leaves with the keyboard up (BUG-724).
     final sheet = Padding(
       padding: EdgeInsets.only(
-        left: VoyagerSpacing.xl,
-        right: VoyagerSpacing.xl,
-        top: VoyagerSpacing.xl,
-        bottom: VoyagerSpacing.xl + MediaQuery.of(context).viewInsets.bottom,
+        bottom: MediaQuery.of(context).viewInsets.bottom,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (voyagerSheetDrags(VoyagerSheetKind.editor))
-            const VoyagerSheetHandle(),
-          Text(
-            widget.exercise.name,
-            style: theme.textTheme.titleLarge,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: VoyagerSpacing.xs),
-          Text(
-            'Applies to every day this movement is planned on',
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(VoyagerSpacing.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (voyagerSheetDrags(VoyagerSheetKind.editor))
+              const VoyagerSheetHandle(),
+            Text(
+              widget.exercise.name,
+              style: theme.textTheme.titleLarge,
+              textAlign: TextAlign.center,
             ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: VoyagerSpacing.lg),
-          WorkoutWheelPair(
-            weightKg: _weightKg,
-            reps: _reps,
-            unit: widget.unit,
-            onWeightChanged: (kg) => setState(() => _weightKg = kg),
-            onRepsChanged: (reps) => setState(() => _reps = reps),
-          ),
-          const SizedBox(height: VoyagerSpacing.lg),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text('Sets', style: theme.textTheme.labelLarge),
-              const SizedBox(width: VoyagerSpacing.md),
-              SizedBox(
-                width: 88,
-                child: VoyagerTextField(
-                  controller: _setsController,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  onSubmitted: (_) => _submit(),
+            const SizedBox(height: VoyagerSpacing.xs),
+            Text(
+              'Applies to every day this movement is planned on',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: VoyagerSpacing.lg),
+            WorkoutWheelPair(
+              weightKg: _weightKg,
+              reps: _reps,
+              unit: widget.unit,
+              onWeightChanged: (kg) => setState(() => _weightKg = kg),
+              onRepsChanged: (reps) => setState(() => _reps = reps),
+            ),
+            const SizedBox(height: VoyagerSpacing.lg),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text('Sets', style: theme.textTheme.labelLarge),
+                const SizedBox(width: VoyagerSpacing.md),
+                SizedBox(
+                  width: 88,
+                  child: VoyagerTextField(
+                    controller: _setsController,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    onSubmitted: (_) => _submit(),
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: VoyagerSpacing.xl),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              GlassButton(
-                label: 'Cancel',
-                onPressed: () => Navigator.of(context).pop(),
-                dense: true,
-              ),
-              const SizedBox(width: VoyagerSpacing.sm),
-              GlassButton(
-                label: 'Save',
-                onPressed: _submit,
-                color: theme.colorScheme.primary,
-                dense: true,
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+            const SizedBox(height: VoyagerSpacing.xl),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                GlassButton(
+                  label: 'Cancel',
+                  onPressed: () => Navigator.of(context).pop(),
+                  dense: true,
+                ),
+                const SizedBox(width: VoyagerSpacing.sm),
+                GlassButton(
+                  label: 'Save',
+                  onPressed: _submit,
+                  color: theme.colorScheme.primary,
+                  dense: true,
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
     return CtrlEnterToSubmitScope(onSubmit: _submit, child: sheet);

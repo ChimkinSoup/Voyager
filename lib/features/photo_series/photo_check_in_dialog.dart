@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:super_drag_and_drop/super_drag_and_drop.dart';
 import 'package:voyager/core/media/media_clipboard.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/sound/app_sounds.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/widgets/confirm_dialog.dart';
@@ -136,6 +137,9 @@ Future<void> _showCheckIn(
   if (photoCaptureSupported && checkIn == null) {
     captured = await showPhotoCaptureScreen(context, angles: angles);
     if (captured == null || !context.mounted) return;
+    // Every angle skipped: the per-angle steps, where a file can be chosen
+    // instead (BUG-742).
+    if (captured.isEmpty) captured = null;
   }
   return showVoyagerDialog<void>(
     context: context,
@@ -309,6 +313,10 @@ class _CheckInDialogState extends ConsumerState<_CheckInDialog> {
     final file = File(path);
     final bytes = await file.readAsBytes();
     final modified = await file.lastModified();
+    // On a phone the picker hands over a plain copy in the app's cache: no
+    // decodable photo stays on disk (BUG-739). On desktop it's the user's own
+    // file.
+    if (isAndroid) await FilePicker.platform.clearTemporaryFiles();
     if (mounted) _take(bytes, modified: modified);
   }
 
@@ -563,8 +571,12 @@ class _CheckInDialogState extends ConsumerState<_CheckInDialog> {
     final theme = Theme.of(context);
     final onReview = _step == _reviewStep;
     final angle = onReview ? null : _angles[_step];
+    final replacing = widget.angles.first.name;
     final title = _replacing
-        ? '${widget.angles.single.name} photo'
+        // Not "Photo photo" for an angle named Photo (BUG-744).
+        ? replacing.toLowerCase().endsWith('photo')
+              ? replacing
+              : '$replacing photo'
         : onReview
         ? 'Check in'
         : '${angle!.name} · ${_step + 1} of ${_angles.length}';
@@ -701,7 +713,11 @@ class _CheckInDialogState extends ConsumerState<_CheckInDialog> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Drop a photo here, paste one, or choose a file',
+                // Nothing drops onto a dialog on a phone (BUG-744).
+                photoCaptureSupported
+                    ? 'Take a photo, paste one, or choose a file'
+                    : 'Drop a photo here, paste one, or choose a file',
+                textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall,
               ),
             ],

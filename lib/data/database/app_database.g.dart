@@ -62063,6 +62063,18 @@ class $GaiaDraftsTableTable extends GaiaDraftsTable
     requiredDuringInsert: false,
     defaultValue: const Constant('[]'),
   );
+  static const VerificationMeta _pastesJsonMeta = const VerificationMeta(
+    'pastesJson',
+  );
+  @override
+  late final GeneratedColumn<String> pastesJson = GeneratedColumn<String>(
+    'pastes_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
   static const VerificationMeta _projectIdMeta = const VerificationMeta(
     'projectId',
   );
@@ -62150,6 +62162,7 @@ class $GaiaDraftsTableTable extends GaiaDraftsTable
     caret,
     imagesJson,
     filesJson,
+    pastesJson,
     projectId,
     temporary,
     tier,
@@ -62197,6 +62210,12 @@ class $GaiaDraftsTableTable extends GaiaDraftsTable
       context.handle(
         _filesJsonMeta,
         filesJson.isAcceptableOrUnknown(data['files_json']!, _filesJsonMeta),
+      );
+    }
+    if (data.containsKey('pastes_json')) {
+      context.handle(
+        _pastesJsonMeta,
+        pastesJson.isAcceptableOrUnknown(data['pastes_json']!, _pastesJsonMeta),
       );
     }
     if (data.containsKey('project_id')) {
@@ -62274,6 +62293,10 @@ class $GaiaDraftsTableTable extends GaiaDraftsTable
         DriftSqlType.string,
         data['${effectivePrefix}files_json'],
       )!,
+      pastesJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pastes_json'],
+      )!,
       projectId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}project_id'],
@@ -62323,6 +62346,9 @@ class GaiaDraftsTableData extends DataClass
   /// `[GaiaFilePart]` as JSON.
   final String filesJson;
 
+  /// `[GaiaPastePart]` as JSON.
+  final String pastesJson;
+
   /// The new chat's draft only (`GaiaDraft.projectId`, `.temporary`).
   final String? projectId;
   final bool temporary;
@@ -62339,6 +62365,7 @@ class GaiaDraftsTableData extends DataClass
     required this.caret,
     required this.imagesJson,
     required this.filesJson,
+    required this.pastesJson,
     this.projectId,
     required this.temporary,
     this.tier,
@@ -62355,6 +62382,7 @@ class GaiaDraftsTableData extends DataClass
     map['caret'] = Variable<int>(caret);
     map['images_json'] = Variable<String>(imagesJson);
     map['files_json'] = Variable<String>(filesJson);
+    map['pastes_json'] = Variable<String>(pastesJson);
     if (!nullToAbsent || projectId != null) {
       map['project_id'] = Variable<String>(projectId);
     }
@@ -62378,6 +62406,7 @@ class GaiaDraftsTableData extends DataClass
       caret: Value(caret),
       imagesJson: Value(imagesJson),
       filesJson: Value(filesJson),
+      pastesJson: Value(pastesJson),
       projectId: projectId == null && nullToAbsent
           ? const Value.absent()
           : Value(projectId),
@@ -62403,6 +62432,7 @@ class GaiaDraftsTableData extends DataClass
       caret: serializer.fromJson<int>(json['caret']),
       imagesJson: serializer.fromJson<String>(json['imagesJson']),
       filesJson: serializer.fromJson<String>(json['filesJson']),
+      pastesJson: serializer.fromJson<String>(json['pastesJson']),
       projectId: serializer.fromJson<String?>(json['projectId']),
       temporary: serializer.fromJson<bool>(json['temporary']),
       tier: serializer.fromJson<String?>(json['tier']),
@@ -62421,6 +62451,7 @@ class GaiaDraftsTableData extends DataClass
       'caret': serializer.toJson<int>(caret),
       'imagesJson': serializer.toJson<String>(imagesJson),
       'filesJson': serializer.toJson<String>(filesJson),
+      'pastesJson': serializer.toJson<String>(pastesJson),
       'projectId': serializer.toJson<String?>(projectId),
       'temporary': serializer.toJson<bool>(temporary),
       'tier': serializer.toJson<String?>(tier),
@@ -62437,6 +62468,7 @@ class GaiaDraftsTableData extends DataClass
     int? caret,
     String? imagesJson,
     String? filesJson,
+    String? pastesJson,
     Value<String?> projectId = const Value.absent(),
     bool? temporary,
     Value<String?> tier = const Value.absent(),
@@ -62450,6 +62482,7 @@ class GaiaDraftsTableData extends DataClass
     caret: caret ?? this.caret,
     imagesJson: imagesJson ?? this.imagesJson,
     filesJson: filesJson ?? this.filesJson,
+    pastesJson: pastesJson ?? this.pastesJson,
     projectId: projectId.present ? projectId.value : this.projectId,
     temporary: temporary ?? this.temporary,
     tier: tier.present ? tier.value : this.tier,
@@ -62467,6 +62500,9 @@ class GaiaDraftsTableData extends DataClass
           ? data.imagesJson.value
           : this.imagesJson,
       filesJson: data.filesJson.present ? data.filesJson.value : this.filesJson,
+      pastesJson: data.pastesJson.present
+          ? data.pastesJson.value
+          : this.pastesJson,
       projectId: data.projectId.present ? data.projectId.value : this.projectId,
       temporary: data.temporary.present ? data.temporary.value : this.temporary,
       tier: data.tier.present ? data.tier.value : this.tier,
@@ -62485,6 +62521,7 @@ class GaiaDraftsTableData extends DataClass
           ..write('caret: $caret, ')
           ..write('imagesJson: $imagesJson, ')
           ..write('filesJson: $filesJson, ')
+          ..write('pastesJson: $pastesJson, ')
           ..write('projectId: $projectId, ')
           ..write('temporary: $temporary, ')
           ..write('tier: $tier, ')
@@ -62503,6 +62540,7 @@ class GaiaDraftsTableData extends DataClass
     caret,
     imagesJson,
     filesJson,
+    pastesJson,
     projectId,
     temporary,
     tier,
@@ -62520,6 +62558,7 @@ class GaiaDraftsTableData extends DataClass
           other.caret == this.caret &&
           other.imagesJson == this.imagesJson &&
           other.filesJson == this.filesJson &&
+          other.pastesJson == this.pastesJson &&
           other.projectId == this.projectId &&
           other.temporary == this.temporary &&
           other.tier == this.tier &&
@@ -62535,6 +62574,7 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
   final Value<int> caret;
   final Value<String> imagesJson;
   final Value<String> filesJson;
+  final Value<String> pastesJson;
   final Value<String?> projectId;
   final Value<bool> temporary;
   final Value<String?> tier;
@@ -62549,6 +62589,7 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
     this.caret = const Value.absent(),
     this.imagesJson = const Value.absent(),
     this.filesJson = const Value.absent(),
+    this.pastesJson = const Value.absent(),
     this.projectId = const Value.absent(),
     this.temporary = const Value.absent(),
     this.tier = const Value.absent(),
@@ -62564,6 +62605,7 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
     this.caret = const Value.absent(),
     this.imagesJson = const Value.absent(),
     this.filesJson = const Value.absent(),
+    this.pastesJson = const Value.absent(),
     this.projectId = const Value.absent(),
     this.temporary = const Value.absent(),
     this.tier = const Value.absent(),
@@ -62581,6 +62623,7 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
     Expression<int>? caret,
     Expression<String>? imagesJson,
     Expression<String>? filesJson,
+    Expression<String>? pastesJson,
     Expression<String>? projectId,
     Expression<bool>? temporary,
     Expression<String>? tier,
@@ -62596,6 +62639,7 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
       if (caret != null) 'caret': caret,
       if (imagesJson != null) 'images_json': imagesJson,
       if (filesJson != null) 'files_json': filesJson,
+      if (pastesJson != null) 'pastes_json': pastesJson,
       if (projectId != null) 'project_id': projectId,
       if (temporary != null) 'temporary': temporary,
       if (tier != null) 'tier': tier,
@@ -62613,6 +62657,7 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
     Value<int>? caret,
     Value<String>? imagesJson,
     Value<String>? filesJson,
+    Value<String>? pastesJson,
     Value<String?>? projectId,
     Value<bool>? temporary,
     Value<String?>? tier,
@@ -62628,6 +62673,7 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
       caret: caret ?? this.caret,
       imagesJson: imagesJson ?? this.imagesJson,
       filesJson: filesJson ?? this.filesJson,
+      pastesJson: pastesJson ?? this.pastesJson,
       projectId: projectId ?? this.projectId,
       temporary: temporary ?? this.temporary,
       tier: tier ?? this.tier,
@@ -62656,6 +62702,9 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
     }
     if (filesJson.present) {
       map['files_json'] = Variable<String>(filesJson.value);
+    }
+    if (pastesJson.present) {
+      map['pastes_json'] = Variable<String>(pastesJson.value);
     }
     if (projectId.present) {
       map['project_id'] = Variable<String>(projectId.value);
@@ -62692,6 +62741,7 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
           ..write('caret: $caret, ')
           ..write('imagesJson: $imagesJson, ')
           ..write('filesJson: $filesJson, ')
+          ..write('pastesJson: $pastesJson, ')
           ..write('projectId: $projectId, ')
           ..write('temporary: $temporary, ')
           ..write('tier: $tier, ')
@@ -97880,6 +97930,7 @@ typedef $$GaiaDraftsTableTableCreateCompanionBuilder =
       Value<int> caret,
       Value<String> imagesJson,
       Value<String> filesJson,
+      Value<String> pastesJson,
       Value<String?> projectId,
       Value<bool> temporary,
       Value<String?> tier,
@@ -97896,6 +97947,7 @@ typedef $$GaiaDraftsTableTableUpdateCompanionBuilder =
       Value<int> caret,
       Value<String> imagesJson,
       Value<String> filesJson,
+      Value<String> pastesJson,
       Value<String?> projectId,
       Value<bool> temporary,
       Value<String?> tier,
@@ -97937,6 +97989,11 @@ class $$GaiaDraftsTableTableFilterComposer
 
   ColumnFilters<String> get filesJson => $composableBuilder(
     column: $table.filesJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pastesJson => $composableBuilder(
+    column: $table.pastesJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -98010,6 +98067,11 @@ class $$GaiaDraftsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get pastesJson => $composableBuilder(
+    column: $table.pastesJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get projectId => $composableBuilder(
     column: $table.projectId,
     builder: (column) => ColumnOrderings(column),
@@ -98071,6 +98133,11 @@ class $$GaiaDraftsTableTableAnnotationComposer
 
   GeneratedColumn<String> get filesJson =>
       $composableBuilder(column: $table.filesJson, builder: (column) => column);
+
+  GeneratedColumn<String> get pastesJson => $composableBuilder(
+    column: $table.pastesJson,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get projectId =>
       $composableBuilder(column: $table.projectId, builder: (column) => column);
@@ -98136,6 +98203,7 @@ class $$GaiaDraftsTableTableTableManager
                 Value<int> caret = const Value.absent(),
                 Value<String> imagesJson = const Value.absent(),
                 Value<String> filesJson = const Value.absent(),
+                Value<String> pastesJson = const Value.absent(),
                 Value<String?> projectId = const Value.absent(),
                 Value<bool> temporary = const Value.absent(),
                 Value<String?> tier = const Value.absent(),
@@ -98150,6 +98218,7 @@ class $$GaiaDraftsTableTableTableManager
                 caret: caret,
                 imagesJson: imagesJson,
                 filesJson: filesJson,
+                pastesJson: pastesJson,
                 projectId: projectId,
                 temporary: temporary,
                 tier: tier,
@@ -98166,6 +98235,7 @@ class $$GaiaDraftsTableTableTableManager
                 Value<int> caret = const Value.absent(),
                 Value<String> imagesJson = const Value.absent(),
                 Value<String> filesJson = const Value.absent(),
+                Value<String> pastesJson = const Value.absent(),
                 Value<String?> projectId = const Value.absent(),
                 Value<bool> temporary = const Value.absent(),
                 Value<String?> tier = const Value.absent(),
@@ -98180,6 +98250,7 @@ class $$GaiaDraftsTableTableTableManager
                 caret: caret,
                 imagesJson: imagesJson,
                 filesJson: filesJson,
+                pastesJson: pastesJson,
                 projectId: projectId,
                 temporary: temporary,
                 tier: tier,

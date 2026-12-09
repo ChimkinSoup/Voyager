@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/utils/time_format.dart';
 import 'package:voyager/core/widgets/contextual_popover.dart';
 import 'package:voyager/core/widgets/ctrl_enter_to_submit_scope.dart';
@@ -264,19 +265,36 @@ class _PhotoSeriesDialogState extends State<_PhotoSeriesDialog> {
               const SizedBox(height: 16),
               Text('Every', style: theme.textTheme.labelMedium),
               const SizedBox(height: 6),
-              SegmentedButton<TrackerCadence>(
-                segments: [
-                  for (final cadence in TrackerCadence.values)
-                    ButtonSegment(
-                      value: cadence,
-                      label: Text(photoCadenceLabel(cadence)),
-                    ),
-                ],
-                selected: {_cadence},
-                showSelectedIcon: false,
-                onSelectionChanged: (picked) =>
-                    setState(() => _cadence = picked.single),
-              ),
+              // Four segments don't fit a phone's dialog without breaking
+              // their words (BUG-744): a dropdown there.
+              if (context.isCompactWidth)
+                VoyagerDropdownButtonFormField<TrackerCadence>(
+                  initialValue: _cadence,
+                  decoration: const InputDecoration(isDense: true),
+                  items: [
+                    for (final cadence in TrackerCadence.values)
+                      DropdownMenuItem(
+                        value: cadence,
+                        child: Text(photoCadenceLabel(cadence)),
+                      ),
+                  ],
+                  onChanged: (cadence) =>
+                      setState(() => _cadence = cadence ?? _cadence),
+                )
+              else
+                SegmentedButton<TrackerCadence>(
+                  segments: [
+                    for (final cadence in TrackerCadence.values)
+                      ButtonSegment(
+                        value: cadence,
+                        label: Text(photoCadenceLabel(cadence)),
+                      ),
+                  ],
+                  selected: {_cadence},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (picked) =>
+                      setState(() => _cadence = picked.single),
+                ),
               const SizedBox(height: 16),
               Row(
                 children: [

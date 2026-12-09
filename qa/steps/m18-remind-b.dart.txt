@@ -1,0 +1,14 @@
+final vs = c.read(secureVaultServiceProvider);
+final hdr = await vs.localHeader();
+final key = await vs.unlock('m18vault1');
+if (key == null) { throw StateError('wrong password'); }
+c.read(secureVaultSessionProvider.notifier).unlock(key, hdr!.vaultId);
+final session = c.read(secureVaultSessionProvider)!;
+final svc = c.read(photoSeriesServiceProvider);
+final snap = await c.read(photoSeriesSnapshotProvider.future);
+final b = snap.series.firstWhere((s) => s.name == 'M18 Remind B' && s.deletedAt == null);
+final ang = snap.angles.firstWhere((a) => a.seriesId == b.id).id;
+final r = ui.PictureRecorder(); final cv = Canvas(r); cv.drawRect(const Rect.fromLTWH(0, 0, 600, 800), Paint()..color = const Color(0xFF336699)); final im = await r.endRecording().toImage(600, 800); final bd = await im.toByteData(format: ui.ImageByteFormat.png);
+await svc.createCheckIn(session: session, series: b, takenOn: DateTime.now(), photos: <String, dynamic>{ang: bd!.buffer.asUint8List()}.cast());
+c.read(secureVaultSessionProvider.notifier).lock();
+debugPrint('M18REMINDB checked in');

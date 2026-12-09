@@ -18,6 +18,7 @@ import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/platform/dev_profile.dart';
 import 'package:voyager/core/platform/launch_at_login.dart';
 import 'package:voyager/core/platform/platform_info.dart';
+import 'package:voyager/core/reminders/reminder_engine.dart';
 import 'package:voyager/core/utils/key_binding.dart';
 import 'package:voyager/core/utils/keyboard_focus_utils.dart';
 import 'package:voyager/core/widgets/color_picker_field.dart';
@@ -758,10 +759,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                           'complete a set',
                         ),
                         value: settings.workoutRestTimerEnabled,
-                        onChanged: (v) => _save(
-                          ref,
-                          settings.copyWith(workoutRestTimerEnabled: v),
-                        ),
+                        onChanged: (v) {
+                          // A rest's end rings as a notification while the
+                          // app is in the background (BUG-727).
+                          if (v) {
+                            unawaited(
+                              ref
+                                  .read(reminderOsNotifierProvider)
+                                  .requestPermission(),
+                            );
+                          }
+                          _save(
+                            ref,
+                            settings.copyWith(workoutRestTimerEnabled: v),
+                          );
+                        },
                       ),
                       if (settings.workoutRestTimerEnabled)
                         ListTile(
@@ -974,10 +986,49 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                             // getDirectoryPath drives COM's IFileOpenDialog inline on the
                             // platform thread and takes the process down with an access
                             // violation before it ever returns a path.
+                            final fileName =
+                                'voyager_backup_${DateTime.now().millisecondsSinceEpoch}.zip';
+                            if (isAndroid) {
+                              // Android's picker writes the file itself
+                              // (BUG-746), so the ZIP is built first, in the
+                              // cache, copied there natively as a stream (as
+                              // bytes, a large one ran the app out of memory),
+                              // and removed once handed over.
+                              toast = showVoyagerToastIn(
+                                overlay,
+                                message: 'Exporting backup…',
+                              );
+                              final temp = await Directory.systemTemp
+                                  .createTemp('voyager_export');
+                              try {
+                                final zip = await exporter.exportDataToZip(
+                                  File('${temp.path}/$fileName'),
+                                );
+                                final target =
+                                    await const MethodChannel(
+                                      'voyager/save_document',
+                                    ).invokeMethod<String>('save', {
+                                      'path': zip.path,
+                                      'name': fileName,
+                                      'mimeType': 'application/zip',
+                                    });
+                                if (target == null) {
+                                  toast.dismiss();
+                                  return;
+                                }
+                                toast.update(
+                                  message: 'Backup exported to: $target',
+                                  icon: PhosphorIconsRegular.check,
+                                  dwell: const Duration(seconds: 5),
+                                );
+                              } finally {
+                                await temp.delete(recursive: true);
+                              }
+                              return;
+                            }
                             final targetPath = await FilePicker.platform.saveFile(
                               dialogTitle: 'Export Backup',
-                              fileName:
-                                  'voyager_backup_${DateTime.now().millisecondsSinceEpoch}.zip',
+                              fileName: fileName,
                               type: FileType.custom,
                               allowedExtensions: ['zip'],
                             );
@@ -1053,6 +1104,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                               icon: PhosphorIconsRegular.warning,
                               dwell: const Duration(seconds: 5),
                             );
+                          } finally {
+                            // The picker's plain copy of the ZIP in the app's
+                            // cache on a phone (BUG-739).
+                            if (isAndroid) {
+                              await FilePicker.platform.clearTemporaryFiles();
+                            }
                           }
                         },
                       ),

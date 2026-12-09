@@ -55,12 +55,16 @@ GreenNode _notHandler(TexParser parser, FunctionContext context) {
   final base = parser.parseArgNode(mode: null, optional: false)!;
   final node = assertNodeType<SymbolNode>(base);
   final remappedSymbol = _notRemap[node.symbol];
-  if (node.mode != Mode.math ||
-      node.variantForm == true ||
-      remappedSymbol == null) {
+  // VOYAGER PATCH: a variant form too, as \models is of \vDash: it was
+  // refused, so `\not\models` didn't typeset at all. Its negation isn't
+  // a variant, so it's set as \nvDash is, a relation.
+  if (node.mode != Mode.math || remappedSymbol == null) {
     throw ParseException('\\not has to be followed by a combinable character');
   }
-  return node.withSymbol(
-    remappedSymbol,
+  return SymbolNode(
+    symbol: remappedSymbol,
+    overrideAtomType: node.overrideAtomType,
+    overrideFont: node.overrideFont,
+    mode: node.mode,
   );
 }

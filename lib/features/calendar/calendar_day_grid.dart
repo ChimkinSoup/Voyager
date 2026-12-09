@@ -1148,7 +1148,15 @@ class CalendarDayNumber extends StatelessWidget {
           ? positioned
           : Row(
               mainAxisSize: MainAxisSize.min,
-              children: [leading!, const SizedBox(width: 1), positioned],
+              children: [
+                // Shrinks rather than pushing the number out of a phone's
+                // ~45 dp cell (BUG-733).
+                Flexible(
+                  child: FittedBox(fit: BoxFit.scaleDown, child: leading!),
+                ),
+                const SizedBox(width: 1),
+                positioned,
+              ],
             ),
     );
   }

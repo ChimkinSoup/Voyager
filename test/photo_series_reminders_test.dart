@@ -63,6 +63,12 @@ class _FakeOs implements ReminderOsNotifier {
 
   @override
   Future<List<PlannedReminderAlert>> firedAlerts() async => const [];
+
+  @override
+  Future<void> scheduleRestEnd(DateTime at) async {}
+
+  @override
+  Future<void> cancelRestEnd() async {}
 }
 
 Future<void> _settle() async {

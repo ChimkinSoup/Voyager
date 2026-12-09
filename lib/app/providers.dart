@@ -397,6 +397,15 @@ final vaultMediaServiceProvider = ChangeNotifierProvider<VaultMediaService>((
     fileStore: VaultMediaFileStore(),
     storage: ref.watch(mediaStorageProvider),
     readSettings: () => ref.read(settingsRepositoryProvider).getSettings(),
+    imagesPulledWholeAt: () async {
+      final syncRepository = ref.read(syncRepositoryProvider);
+      if (syncRepository is! FirestoreSyncRepository) return null;
+      final mark = await DriftSyncWatermarkStore(
+        ref.read(databaseProvider),
+        syncRepository.userId,
+      ).read(FirestoreCollections.photoCheckInImages);
+      return mark?.lastFullPullAt;
+    },
   );
 });
 

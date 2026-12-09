@@ -6,6 +6,8 @@ import 'dart:ui' as ui;
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:voyager/core/theme/app_fonts.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
@@ -13,6 +15,7 @@ import 'package:voyager/features/gaia/adapters/gaia_agent_runner.dart';
 import 'package:voyager/features/gaia/companion/gaia_activity_chip.dart';
 import 'package:voyager/features/gaia/companion/gaia_action_icon.dart';
 import 'package:voyager/features/gaia/companion/gaia_appear.dart';
+import 'package:voyager/features/gaia/companion/gaia_attachments.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_button_studies.dart';
 import 'package:voyager/features/gaia/companion/gaia_calendar_draft.dart';
@@ -24,6 +27,7 @@ import 'package:voyager/features/gaia/companion/gaia_control_showcase.dart';
 import 'package:voyager/features/gaia/companion/gaia_memory_card.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
 import 'package:voyager/features/gaia/companion/gaia_controls_showcase.dart';
+import 'package:voyager/features/gaia/companion/gaia_heading_palette_study.dart';
 import 'package:voyager/features/gaia/companion/gaia_crystal_orb_study.dart';
 import 'package:voyager/features/gaia/companion/gaia_debug.dart';
 import 'package:voyager/features/gaia/companion/gaia_lightbox_studies.dart';
@@ -48,6 +52,14 @@ import 'package:voyager/features/gaia/companion/gaia_toast_icon_studio.dart';
 import 'package:voyager/features/gaia/companion/gaia_vanish.dart';
 import 'package:voyager/features/gaia/host/gaia_memories.dart';
 import 'package:voyager/features/gaia/tools/gaia_mcp.dart';
+
+/// Log lines enough to pass both of the composer's paste limits.
+String _longPaste() => [
+  for (var i = 0; i < kGaiaPasteLines + 50; i++)
+    '2026-12-09 13:38:${(i % 60).toString().padLeft(2, '0')}.${(i * 37 % 1000).toString().padLeft(3, '0')} '
+        'INFO  [debug paste] line ${i + 1}: request handled in ${i * 7 % 300} ms, '
+        'nothing to see here',
+].join('\n');
 
 /// Gaia's debug menu (Ctrl+Shift+D, or the sidebar's bug): scripted
 /// replies, toast and loading-animation previews and display toggles, kept
@@ -127,6 +139,8 @@ class _DebugMenuState extends State<_DebugMenu> {
       GaiaShellStudies(controller: controller),
       heading('Gaia controls'),
       const GaiaControlsShowcase(),
+      heading('Heading colour studies'),
+      const GaiaHeadingPaletteStudy(),
       heading('Image lightbox study'),
       const GaiaLightboxStudy(),
       heading('Calendar draft'),
@@ -259,6 +273,25 @@ class _DebugMenuState extends State<_DebugMenu> {
         style: muted,
       ),
       const _InFieldPreview(),
+      heading('Long paste'),
+      Text(
+        'Puts made-up log lines on the clipboard, past what the composer '
+        'keeps as text (${NumberFormat.decimalPattern().format(kGaiaPasteChars)} '
+        'characters or $kGaiaPasteLines lines): paste them into the composer '
+        'to get a pasted-text card. Nothing is sent.',
+        style: muted,
+      ),
+      const SizedBox(height: 8),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: GaiaButton(
+          label: 'Copy a long paste',
+          onPressed: () {
+            unawaited(Clipboard.setData(ClipboardData(text: _longPaste())));
+            Navigator.of(context).pop();
+          },
+        ),
+      ),
       heading('Messages appearing'),
       Text(
         'Sent, a message gathers into the chat out of particles, swept from '
@@ -367,9 +400,8 @@ class _DebugMenuState extends State<_DebugMenu> {
       heading('Connection drops'),
       Text(
         'Each plays in the open chat as a real run would show it: retries '
-        'under the reply, a cut-off reply taken back before it is written '
-        'again, and the two ways a run ends in an error. Needs scripted '
-        'replies.',
+        'under the reply, a cut-off reply faded until it is written again, '
+        'and the two ways a run ends in an error. Needs scripted replies.',
         style: muted,
       ),
       const SizedBox(height: 8),
@@ -381,6 +413,7 @@ class _DebugMenuState extends State<_DebugMenu> {
             ('Retries', '/retry'),
             ('Overloaded', '/retry2'),
             ('Cut off, retried', '/cut'),
+            ('Cut off, long reply', '/cutfade'),
             ('May be incomplete', '/incomplete'),
             ('Gave up', '/gaveup'),
           ])

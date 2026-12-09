@@ -9332,6 +9332,9 @@ class DriftPhotoSeriesRepository implements PhotoSeriesRepository {
   Future<void> purgeExpiredRecords(DateTime now) async {
     final cutoff = _policy.purgeCutoff(now);
     await _db.transaction(() async {
+      // Not while its blob is live: the image is what tells [releaseBlobs]
+      // the blob can go. The pass after the blob's release takes it.
+      final blobs = _db.vaultBlobsTable;
       await (_db.delete(_db.photoCheckInImagesTable)..where(
             (t) =>
                 _expired(t.deletedAt, cutoff) &
@@ -9339,6 +9342,13 @@ class DriftPhotoSeriesRepository implements PhotoSeriesRepository {
                   _db,
                   FirestoreCollections.photoCheckInImages,
                   t.id,
+                ) &
+                notExistsQuery(
+                  _db.selectOnly(blobs)
+                    ..addColumns([blobs.id])
+                    ..where(
+                      blobs.id.equalsExp(t.blobId) & blobs.deletedAt.isNull(),
+                    ),
                 ),
           ))
           .go();
@@ -9368,18 +9378,34 @@ class DriftPhotoSeriesRepository implements PhotoSeriesRepository {
   }
 
   @override
-  Future<int> releaseBlobs(DateTime now) async {
+  Future<int> releaseBlobs(
+    DateTime now, {
+    DateTime? imagesPulledWholeAt,
+  }) async {
     final cutoff = _policy.purgeCutoff(now);
+    final orphanedBefore = imagesPulledWholeAt == null
+        ? null
+        : _policy.purgeCutoff(imagesPulledWholeAt);
     final named = <String>{};
     final claimed = <String>{};
     for (final image in await listImages(includeDeleted: true)) {
       named.add(image.blobId);
-      if (!isErasedAt(image.deletedAt)) claimed.add(image.blobId);
+      final deletedAt = image.deletedAt;
+      if (deletedAt == null ||
+          (!isErasedAt(deletedAt) && deletedAt.isAfter(cutoff))) {
+        claimed.add(image.blobId);
+      }
     }
+    // An unnamed blob may be a photo whose image hasn't been pulled yet,
+    // however old (blobs pull first): freeing those on age let a fresh
+    // sign-in delete every photo past the window. Only a whole pull of the
+    // images a window after the blob last changed shows none is coming.
     final released = [
       for (final blob in await listBlobs())
         if (!claimed.contains(blob.id) &&
-            (named.contains(blob.id) || blob.createdAt.isBefore(cutoff)))
+            (named.contains(blob.id) ||
+                (orphanedBefore != null &&
+                    blob.updatedAt.isBefore(orphanedBefore))))
           blob.copyWith(deletedAt: cutoff, bumpVersion: true),
     ];
     for (final blob in released) {
@@ -10236,6 +10262,9 @@ class DriftGaiaRepository implements GaiaRepository {
             filesJson: Value(
               jsonEncode([for (final file in draft.files) file.toJson()]),
             ),
+            pastesJson: Value(
+              jsonEncode([for (final paste in draft.pastes) paste.toJson()]),
+            ),
             projectId: Value(draft.projectId),
             temporary: Value(draft.temporary),
             tier: Value(draft.tier?.name),
@@ -10932,6 +10961,7 @@ GaiaDraft _mapGaiaDraft(GaiaDraftsTableData row) => GaiaDraft(
   caret: row.caret,
   images: gaiaDraftImagesFromJson(jsonDecode(row.imagesJson)),
   files: gaiaDraftFilesFromJson(jsonDecode(row.filesJson)),
+  pastes: gaiaDraftPastesFromJson(jsonDecode(row.pastesJson)),
   projectId: row.projectId,
   temporary: row.temporary,
   tier: gaiaTierFromName(row.tier),

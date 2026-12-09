@@ -104,6 +104,9 @@ class GaiaCardView extends StatelessWidget {
     );
     final interactive = _answerable && (onPick != null || onAllow != null);
     final question = card.kind == GaiaCardKind.question;
+    final touch =
+        theme.platform == TargetPlatform.android ||
+        theme.platform == TargetPlatform.iOS;
     final detail = question ? null : gaiaPermissionDetail(card);
     return Container(
       constraints: const BoxConstraints(maxWidth: 520),
@@ -189,6 +192,10 @@ class GaiaCardView extends StatelessWidget {
                             if (card.options.isNotEmpty)
                               card.multiSelect
                                   ? 'Pick any, then Enter'
+                                  // A phone has neither a click nor the
+                                  // digits (BUG-750).
+                                  : touch
+                                  ? 'Tap to answer'
                                   : 'Click to answer, or 1–${card.options.length} '
                                         'then Enter',
                             'or type an answer',

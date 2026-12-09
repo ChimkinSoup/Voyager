@@ -90,6 +90,11 @@ class GaiaRemoteClient {
             : GaiaRemoteCommand.fromFirestore(doc.id, data);
       });
 
+  /// Takes a desktop's heartbeat off the list (BUG-751): one that runs Gaia
+  /// again writes it back with its next beat.
+  Future<void> forgetBeacon(String beaconId) =>
+      _collection(FirestoreCollections.gaiaBeacons).doc(beaconId).delete();
+
   /// A settled command is taken off Firestore by its sender.
   Future<void> forget(String id) =>
       _collection(FirestoreCollections.gaiaCommands).doc(id).delete();

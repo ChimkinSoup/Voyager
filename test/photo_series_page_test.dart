@@ -22,6 +22,7 @@ import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/secure_vault/secure_window.dart';
 import 'package:voyager/core/secure_vault/vault_media_service.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
+import 'package:voyager/core/widgets/context_menu.dart';
 import 'package:voyager/core/widgets/glass_button.dart';
 import 'package:voyager/data/database/app_database.dart';
 import 'package:voyager/data/remote/in_memory_sync.dart';
@@ -48,6 +49,7 @@ import 'package:voyager/features/shell/reveal_request.dart';
 import 'package:voyager/routing/app_router.dart';
 
 import 'fakes/fake_weather_api_client.dart';
+import 'narrow_window_harness.dart' show loadRealFonts;
 
 const _password = 'correct horse';
 
@@ -1502,94 +1504,92 @@ void main() {
   // Both pages are transparent over the shell, and the platform's zoom
   // transition never fades the page it leaves: the list sat under the
   // detail, faint and enlarged, until the push ended and dropped it at once.
-  testWidgets(
-    'opening a series fades the list out before it is dropped',
-    (tester) async {
-      tester.view.physicalSize = const Size(1200, 1000);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-      final db = AppDatabase.inMemory();
-      addTearDown(db.close);
-      final router = GoRouter(
-        initialLocation: kPhotoSeriesPath,
-        routes: [
-          GoRoute(
-            path: kPhotoSeriesPath,
-            builder: (_, _) => const PhotoSeriesPage(),
-          ),
-        ],
-      );
-      addTearDown(router.dispose);
-      final container = ProviderContainer(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-          syncRepositoryProvider.overrideWithValue(InMemorySyncRepository()),
-          weatherApiClientProvider.overrideWithValue(FakeWeatherApiClient()),
-          photoSeriesTodayProvider.overrideWithValue(_today()),
-          routerProvider.overrideWithValue(router),
-        ],
-      );
-      addTearDown(container.dispose);
-      final stamp = DateTime.now().toUtc();
-      await tester.runAsync(
-        () => container
-            .read(photoSeriesRepositoryProvider)
-            .saveAll(
-              series: [
-                PhotoSeries(
-                  id: 's',
-                  name: 'Progress',
-                  createdAt: stamp,
-                  updatedAt: stamp,
-                ),
-              ],
-            ),
-      );
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp.router(
-            theme: VoyagerTheme.dark(),
-            routerConfig: router,
-          ),
+  testWidgets('opening a series fades the list out before it is dropped', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final db = AppDatabase.inMemory();
+    addTearDown(db.close);
+    final router = GoRouter(
+      initialLocation: kPhotoSeriesPath,
+      routes: [
+        GoRoute(
+          path: kPhotoSeriesPath,
+          builder: (_, _) => const PhotoSeriesPage(),
         ),
-      );
-      await tester.runAsync(
-        () => container.read(photoSeriesSnapshotProvider.future),
-      );
-      await _settle(tester);
+      ],
+    );
+    addTearDown(router.dispose);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        syncRepositoryProvider.overrideWithValue(InMemorySyncRepository()),
+        weatherApiClientProvider.overrideWithValue(FakeWeatherApiClient()),
+        photoSeriesTodayProvider.overrideWithValue(_today()),
+        routerProvider.overrideWithValue(router),
+      ],
+    );
+    addTearDown(container.dispose);
+    final stamp = DateTime.now().toUtc();
+    await tester.runAsync(
+      () => container
+          .read(photoSeriesRepositoryProvider)
+          .saveAll(
+            series: [
+              PhotoSeries(
+                id: 's',
+                name: 'Progress',
+                createdAt: stamp,
+                updatedAt: stamp,
+              ),
+            ],
+          ),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(
+          theme: VoyagerTheme.dark(),
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => container.read(photoSeriesSnapshotProvider.future),
+    );
+    await _settle(tester);
 
-      /// How opaque the list is drawn: every fade above it, multiplied.
-      double listOpacity() {
-        var opacity = 1.0;
-        RenderObject? node = tester.renderObject(find.text('New series'));
-        while (node != null) {
-          if (node is RenderAnimatedOpacity) opacity *= node.opacity.value;
-          if (node is RenderOpacity) opacity *= node.opacity;
-          node = node.parent;
-        }
-        return opacity;
+    /// How opaque the list is drawn: every fade above it, multiplied.
+    double listOpacity() {
+      var opacity = 1.0;
+      RenderObject? node = tester.renderObject(find.text('New series'));
+      while (node != null) {
+        if (node is RenderAnimatedOpacity) opacity *= node.opacity.value;
+        if (node is RenderOpacity) opacity *= node.opacity;
+        node = node.parent;
       }
+      return opacity;
+    }
 
-      expect(listOpacity(), 1);
-      await tester.tap(find.text('Progress'));
-      final samples = <double>[];
-      for (var i = 0; i < 40; i++) {
-        await tester.pump(const Duration(milliseconds: 16));
-        if (find.text('New series').evaluate().isEmpty) break;
-        samples.add(listOpacity());
-      }
+    expect(listOpacity(), 1);
+    await tester.tap(find.text('Progress'));
+    final samples = <double>[];
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      if (find.text('New series').evaluate().isEmpty) break;
+      samples.add(listOpacity());
+    }
 
-      expect(find.byType(PhotoSeriesDetail), findsOneWidget);
-      expect(find.text('New series'), findsNothing);
-      // It fades all the way out while still on screen, and never comes back.
-      expect(samples.last, lessThan(0.01));
-      for (var i = 1; i < samples.length; i++) {
-        expect(samples[i], lessThanOrEqualTo(samples[i - 1]));
-      }
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.windows),
-  );
+    expect(find.byType(PhotoSeriesDetail), findsOneWidget);
+    expect(find.text('New series'), findsNothing);
+    // It fades all the way out while still on screen, and never comes back.
+    expect(samples.last, lessThan(0.01));
+    for (var i = 1; i < samples.length; i++) {
+      expect(samples[i], lessThanOrEqualTo(samples[i - 1]));
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   // A reveal for the series already open used to pop to the list and zoom a
   // fresh detail in over it.
@@ -2704,6 +2704,276 @@ void main() {
       expect(find.text(told), findsNothing);
     });
   });
+
+  group('Mobile M18', () {
+    const phone = Size(361, 794);
+
+    testWidgets('BUG-744/748: on a phone the series dialog picks the cadence '
+        'from a dropdown, the view and Compare modes stay on one line, and '
+        'the date row wraps at a large font', (tester) async {
+      await loadRealFonts(tester);
+      final container = await _container(tester);
+      await _unlock(tester, container);
+      final series = await _seed(tester, container, daysAgo: const [400, 0]);
+      await _pumpDetail(tester, container, series.id);
+      tester.view.physicalSize = phone;
+      await _settle(tester);
+
+      int lines(Finder text) {
+        final paragraph = tester.renderObject<RenderParagraph>(text);
+        final length = paragraph.text.toPlainText().length;
+        return paragraph
+            .getBoxesForSelection(
+              TextSelection(baseOffset: 0, extentOffset: length),
+            )
+            .map((box) => box.top.round())
+            .toSet()
+            .length;
+      }
+
+      for (final label in ['Grid', 'Playback', 'Compare']) {
+        expect(lines(find.text(label)), 1, reason: label);
+      }
+      await tester.tap(find.text('Compare'));
+      await _drain(tester);
+      for (final label in ['Side by side', 'Slider', 'Overlay']) {
+        expect(lines(find.text(label)), 1, reason: label);
+      }
+      await tester.tap(find.text('Grid'));
+      await _drain(tester);
+
+      await tester.tap(find.byType(ContextMenuButton));
+      await _settle(tester);
+      await tester.tap(find.text('Edit series'));
+      await _settle(tester);
+      expect(find.byType(SegmentedButton<TrackerCadence>), findsNothing);
+      expect(find.text('Weekly'), findsWidgets);
+      await tester.tap(find.text('Cancel'));
+      await _settle(tester);
+
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _settle(tester);
+      expect(tester.takeException(), isNull);
+
+      container.read(secureVaultSessionProvider.notifier).lock();
+      await _settle(tester);
+    });
+
+    testWidgets("BUG-749: on Android the period strip's marks are 48 dp "
+        'targets', (tester) async {
+      final container = await _container(tester);
+      await _unlock(tester, container);
+      final series = await _seed(tester, container);
+      await _pumpDetail(tester, container, series.id);
+      tester.view.physicalSize = phone;
+      await _settle(tester);
+
+      final marks = find.descendant(
+        of: find.byType(PhotoPeriodStrip),
+        matching: find.byType(InkWell),
+      );
+      expect(marks, findsWidgets);
+      for (final mark in marks.evaluate()) {
+        expect(mark.size!.width, greaterThanOrEqualTo(48));
+        expect(mark.size!.height, greaterThanOrEqualTo(48));
+      }
+
+      container.read(secureVaultSessionProvider.notifier).lock();
+      await _settle(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('BUG-736/737/741: on a phone Playback and Compare get a '
+        'screen of their own, and the title stays whole', (tester) async {
+      await loadRealFonts(tester);
+      final container = await _container(tester);
+      await _unlock(tester, container);
+      final series = await _seed(tester, container);
+      await _pumpDetail(tester, container, series.id);
+      tester.view.physicalSize = phone;
+      await _settle(tester);
+
+      final title = find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('Progress'),
+      );
+      expect(
+        tester.renderObject<RenderParagraph>(title).didExceedMaxLines,
+        isFalse,
+      );
+
+      await tester.tap(find.text('Playback'));
+      await _drain(tester);
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getSize(find.byType(AlignedPhotoFrame)).height,
+        greaterThan(300),
+      );
+
+      await tester.tap(find.text('Compare'));
+      await _drain(tester);
+      expect(tester.takeException(), isNull);
+      for (final frame in find.byType(AlignedPhotoFrame).evaluate()) {
+        expect(frame.size!.height, greaterThan(100));
+      }
+
+      container.read(secureVaultSessionProvider.notifier).lock();
+      await tester.pump();
+    });
+
+    testWidgets("BUG-738: on a phone the unlock card's Unlock button stays "
+        'on the card', (tester) async {
+      await loadRealFonts(tester);
+      final container = await _container(tester);
+      await _unlock(tester, container);
+      final series = await _seed(tester, container);
+      container.read(secureVaultSessionProvider.notifier).lock();
+      await _pumpDetail(tester, container, series.id);
+      tester.view.physicalSize = phone;
+      await _settle(tester);
+
+      expect(tester.takeException(), isNull);
+      final card = tester.getRect(find.byType(PhotoVaultUnlockCard));
+      final unlock = tester.getRect(find.widgetWithText(GlassButton, 'Unlock'));
+      expect(unlock.right, lessThanOrEqualTo(card.right));
+    });
+
+    testWidgets('BUG-740: in the viewer a swipe up or down changes the angle', (
+      tester,
+    ) async {
+      await loadRealFonts(tester);
+      final container = await _container(tester);
+      await _unlock(tester, container);
+      late PhotoSeries series;
+      await tester.runAsync(() async {
+        final service = container.read(photoSeriesServiceProvider);
+        series = await service.createSeries(
+          name: 'Progress',
+          cadence: TrackerCadence.weekly,
+          sortOrder: 0,
+          angleNames: ['Front', 'Side'],
+        );
+        final angles = await container
+            .read(photoSeriesRepositoryProvider)
+            .listAngles();
+        await service.createCheckIn(
+          session: container.read(secureVaultSessionProvider)!,
+          series: series,
+          takenOn: DateTime.now(),
+          photos: {for (final angle in angles) angle.id: _jpeg()},
+        );
+      });
+      await _pumpDetail(tester, container, series.id);
+      tester.view.physicalSize = phone;
+      await _settle(tester);
+      await tester.tap(find.byType(VaultPhoto).first, warnIfMissed: false);
+      await _settle(tester);
+      await tester.tap(find.byType(VaultPhoto).first, warnIfMissed: false);
+      await _drain(tester);
+      bool selected(String name) => tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, name))
+          .selected;
+      expect(selected('Front'), isTrue);
+
+      await tester.flingFrom(
+        tester.getCenter(find.byType(InteractiveViewer)),
+        const Offset(0, -200),
+        1000,
+      );
+      await _drain(tester);
+      expect(selected('Side'), isTrue);
+
+      await tester.flingFrom(
+        tester.getCenter(find.byType(InteractiveViewer)),
+        const Offset(0, 200),
+        1000,
+      );
+      await _drain(tester);
+      expect(selected('Front'), isTrue);
+
+      // A vertical pinch zooms rather than walking the angles, even with
+      // its first finger past the slop before the second lands.
+      final center = tester.getCenter(find.byType(InteractiveViewer).first);
+      final first = await tester.startGesture(center + const Offset(0, 40));
+      for (var i = 0; i < 5; i++) {
+        await first.moveBy(const Offset(0, -8));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final second = await tester.startGesture(center - const Offset(0, 40));
+      for (var i = 0; i < 10; i++) {
+        await first.moveBy(const Offset(0, 15));
+        await second.moveBy(const Offset(0, -15));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await first.up();
+      await second.up();
+      await _drain(tester);
+      expect(selected('Front'), isTrue);
+      expect(
+        tester
+            .widget<InteractiveViewer>(find.byType(InteractiveViewer).first)
+            .transformationController!
+            .value
+            .getMaxScaleOnAxis(),
+        greaterThan(1),
+      );
+
+      container.read(secureVaultSessionProvider.notifier).lock();
+      await _settle(tester);
+    });
+
+    testWidgets("BUG-739/743: on Android a picked file's cache copy is "
+        'cleared, and the alignment editor fits a phone', (tester) async {
+      await loadRealFonts(tester);
+      photoCaptureSupported = true;
+      addTearDown(() => photoCaptureSupported = false);
+      final file = File(
+        '${Directory.systemTemp.createTempSync('voyager_photo').path}/a.jpg',
+      )..writeAsBytesSync(_jpeg());
+      addTearDown(() => file.parent.deleteSync(recursive: true));
+      final picker = _FakeFilePicker(file.path);
+      FilePicker.platform = picker;
+      final container = await _container(tester);
+      await _unlock(tester, container);
+      final series = await _seed(tester, container);
+      await _pumpDetail(tester, container, series.id);
+      await tester.tap(
+        find.byType(VaultPhoto).first,
+        buttons: kSecondaryButton,
+        warnIfMissed: false,
+      );
+      await _settle(tester);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: tester.getCenter(find.text('Photo')));
+      await _settle(tester);
+      await tester.tap(find.text('Replace Front'));
+      await _settle(tester);
+      await tester.tap(find.text('Choose file…'));
+      await _drain(tester);
+      expect(find.text('Choose another…'), findsOneWidget);
+      expect(picker.cleared, 1);
+
+      tester.view.physicalSize = phone;
+      await _settle(tester);
+      await tester.tap(find.text('Align'));
+      await _drain(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Opacity'), findsOneWidget);
+      for (final slider in find.byType(Slider).evaluate()) {
+        expect(slider.size!.width, greaterThan(200));
+      }
+      expect(
+        find.text('Drag to move, pinch to zoom and turn.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.widgetWithText(GlassButton, 'Cancel').last);
+      await _settle(tester);
+      container.read(secureVaultSessionProvider.notifier).lock();
+      await _settle(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  });
 }
 
 /// Picks [path], whatever is asked for.
@@ -2711,6 +2981,15 @@ class _FakeFilePicker extends FilePicker {
   _FakeFilePicker(this.path);
 
   final String path;
+
+  /// Calls to [clearTemporaryFiles].
+  var cleared = 0;
+
+  @override
+  Future<bool?> clearTemporaryFiles() async {
+    cleared++;
+    return true;
+  }
 
   @override
   Future<FilePickerResult?> pickFiles({

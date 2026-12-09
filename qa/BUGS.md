@@ -3239,6 +3239,7 @@ Entry format:
 - Notes (2026-10-20, fixed in the working tree, uncommitted; not yet checked in the app): the confirm is no longer Android-only. Cancel, Esc, the scrim and the back gesture ask whenever a photo is picked or a note typed (spaces don't count), on every platform: "Discard check-in?" / "Its photos and note are not kept." for a new check-in; replacing one photo keeps "Discard photos?" ("The photos picked so far are not kept."). The pop guard rebuilds when the note goes from empty to typed, so Esc from inside the note asks too. TEST_PLAN 28A's expected title was "Discard photos?"; a new check-in now says "Discard check-in?", as the notification-tap prompt already did. Test: `photo_series_page_test.dart` "Phase 28A" group "BUG-286 …" (a photo picked; only a note; nothing, which still closes at once; the first two fail without the fix).
 - Notes (2026-10-20, verified in the running app, FV-49; qa-104, build of the working tree on `91d6cf7`): a pasted photo on step 1, then Esc: "Discard check-in?" / "Its photos and note are not kept." (`fv49-286-02-esc.png`); Cancel kept the photo. On the review, a note typed and Esc pressed inside it: asks; Cancel kept the note (27 chars). Photo cleared, only the note left: Esc asks too. The dialog's Cancel → asks → Discard closed it; nothing saved (`photo_check_ins_table`, `photo_check_in_images_table`, `vault_blobs_table` all 0). An empty check-in closed on Esc at once, no prompt. Not driven: the scrim click (covered by the existing widget test).
 - Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `80012e5c`.
+- Mobile M18 (2026-12-08, OnePlus 12R): holds on Android. X, system Back and the review dialog's Back / scrim all ask first ("Discard photos?" on the capture screen, "Discard check-in?" on the review step); Cancel keeps everything.
 
 ### BUG-287 [P28A] The series card's "blurred" cover on the Photos list is recognisable: large shapes in the photo read straight through the blur
 - Severity: Minor
@@ -3326,6 +3327,7 @@ Entry format:
 - Notes (2026-10-20, fixed in the working tree, uncommitted): the vault rule no longer checks the content type (`storage.rules`, deployed to `voyager-db9de` on 2026-10-20 with Juno's go-ahead): auth and the 21 MB ceiling stay. The app still declares `application/octet-stream`; Storage keeps recording what it sniffs, which nothing reads. Parked uploads go again at the next launch (`requeueFailed`). No app test: the refusal is the server's.
 - Notes (2026-10-20, verified in the running app, FV-50; build of the working tree on `80012e5`): `p28b-sniff.py FFF1 FFF8 FFF9 71C7 504B0304 FFD8FF 89504E47 00` as qa-100: all 200 (stored as `audio/X-HX-AAC-ADTS`, `application/x-cpio`, `application/x-zip`, `image/jpeg`, `image/png`, `application/octet-stream`); before the deploy the first seven were 403. In the app (qa-105): the same prefixes through the app's own `mediaStorageProvider.upload(…, 'application/octet-stream')` all uploaded (`fv50-sniff.dart.txt`), and 436 of 436 seeded blobs reached `uploaded`, none `failed` (none of their 872 files happened to start with a refused prefix).
 - Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `0ba6eefd`.
+- Mobile M18 (2026-12-08, OnePlus 12R): 130 vault blobs made on the phone (camera, gallery, 120 seeded) all reached `uploaded`; none refused.
 
 ### BUG-295 [P28B] Export Backup leaves out every photo: the ZIP holds the Photos rows but no ciphertext, so a backup imported on another account (or after the Storage objects are gone) has blank photos for good
 - Severity: Major
@@ -3337,6 +3339,7 @@ Entry format:
 - Notes (2026-10-20, fixed in the working tree, uncommitted): Export Backup (and every automatic or pre-restore snapshot) now carries each live vault blob's files as they are on this device, `vault_media/<id>` and `vault_media/<id>.thumb`, sealed, checksummed like the rest; a file not on this device is left out, as images are. The manifest counts them (`vaultMediaFiles`). On import, a file whose size matches its live blob is written and the blob marked here; a blob new to this device stays `localOnly`, and `VaultMediaService.queueLocalOnlyUploads` (now run after the blobs' upload) sends it to this account's Storage. Blobs with their files skip the per-blob server read. Format version unchanged: older builds ignore the new members. Test: `vault_media_test.dart` "backups" group "BUG-295 …".
 - Notes (2026-10-20, verified in the running app, FV-50; build of the working tree on `80012e5`): qa-105 export (`qa/exports/fv50/fv50-export.zip`): 28.7 MB, 874 `vault_media/` members (437 blobs × 2), all in the manifest checksums. Imported through Settings → Import Backup on a fresh account (qa-106, no vault): all 437 blobs `present` / `present` with files, unlock with qa-105's vault password, "P28B Angles" Compare shows both photos and notes (`fv50-295-cmp.png`); then all 437 uploaded to qa-106's Storage. Side effect: a pre-restore snapshot of the account with photos is 27.4 MB (snapshots carry the files too).
 - Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `0ba6eefd`.
+- Mobile M18 (2026-12-08, OnePlus 12R): holds for the export service: a ZIP made by eval on the phone held the Photos tables, `vault_blobs.json` and 256 `vault_media/` ciphertext entries (none decodable). Export Backup itself fails on Android before reaching it (BUG-746).
 
 ### BUG-296 [P28B] The Trash offers to restore the check-ins a vault reset deleted; a restore brings back a check-in whose photo can't open, and the next launch deletes it again
 - Severity: Minor
@@ -3393,6 +3396,7 @@ Entry format:
 - Notes (2026-10-20, fixed in the working tree, uncommitted): the Settings upload switch also queues the vault's `localOnly` photos, and launch does too (`main.dart`); turning downloads (or background downloads) on drains the vault download queue. No widget test (Settings wiring); covered in the app.
 - Notes (2026-10-20, verified in the running app, FV-50; build of the working tree on `80012e5`): uploads off → a check-in on "P28B Two" (`p28b-upck.dart.txt`): blob `ebd7b291…` `localOnly`. The real switch on (bg click): `uploaded` within 3 s. Downloads off, the three "P28B Two" photos' files moved aside (app stopped) and opened once (→ `missing`); on Settings, the real downloads switch on: all three back `present` / `present` within 5 s with nothing on screen showing them.
 - Notes (2026-12-01, status): the fix noted above as uncommitted is in commit `0ba6eefd`.
+- Mobile M18 (2026-12-08, OnePlus 12R): holds. Uploads off in Settings → Data, a check-in stayed `localOnly`; switching uploads back on uploaded it within ~15 s.
 
 ### BUG-301 [P28B] A photo that isn't on this device shows as an empty frame with no reason given (downloads off, never uploaded, not in this account)
 - Severity: Minor
@@ -7274,6 +7278,7 @@ Entry format:
 - Actual: the seven day columns share the 361 dp row (~45 dp each). Only "Fri" shows a day name; the rest are blank. Empty days read "Res/t" (broken across two lines). The planned card shows only "E". Every day header overflows by 18 px to the right, because the title plus the play button (`workout_day_column.dart:147`, a Row of an Expanded title and a 28 dp IconButton) doesn't fit 45 dp. During a live workout, today's header shows "1 …". The week plan can't be read or edited on the phone without switching to Split or landscape (`m17-02-planner.png`, `m17-60-cold-relogin-workout.png`).
 - Expected: the compact layout shows a week the user can read: for example a horizontal strip like Split's 190 dp columns, or a day list.
 - Notes: Split (`m17-07-split.png`) and landscape/tablet (`m17-58`, `m17-59`) are fine.
+- Notes (fixed 2026-12-09, uncommitted): on a compact width the Week board is a horizontal list of 190 dp day columns (`_DayBoard` in `workout_page.dart`, Monday first, like Split's strip); the seven-column row is kept for wider layouts. Test: "BUG-722: the Week board on a phone shows readable day columns" (fails without the fix). On the phone (qa-130): Mon and Tue columns with their names, the card reads "Bench Press / 4 × 6 · 7.5 lb", no overflow in the run log (`fix722-01-week.png`). **Fixed and verified.**
 
 ### BUG-723 [M17] A plan card's "Edit sets and drops" and "Remove from day" can't be reached by touch
 - Severity: Minor
@@ -7281,6 +7286,7 @@ Entry format:
 - Steps: Workout → long-press a planned card (Bench Press on Tue / Day 1).
 - Actual: the long-press opens the target editor sheet. The card's GestureDetector has its own `onLongPress` (`_PlanEntryCard` → `_edit`), and the ContextMenuRegion around it opens only when nothing inside claims the long-press, so its menu (Edit target everywhere / Edit sets and drops / Remove from day) never opens on touch (`m17-04-longpress-card.png`). A tap opens the detail view. Its Sets section edits the movement's sets everywhere, but nothing removes a card from one day.
 - Expected: every right-click action has a touch route: the long-press opens the menu, or the card has a ⋯ button.
+- Notes (fixed 2026-12-09, uncommitted): the plan card's long-press is now mouse-only (an inner `GestureDetector` with `supportedDevices: {mouse}` in `workout_day_column.dart`), so a touch long-press reaches the ContextMenuRegion and opens the menu; the tap still opens the detail view. Test: "BUG-723: a touch long-press on a plan card opens its menu" (fails without the fix). On the phone: long-press on Bench Press showed Edit target everywhere / Edit sets and drops / Remove from day (`fix723-01-longpress-menu.png`); Remove from day took a dragged-in Barbell Row off Monday. **Fixed and verified.**
 
 ### BUG-724 [M17] The target editor sheet overflows under the keyboard and hides Cancel / Save
 - Severity: Minor
@@ -7288,6 +7294,7 @@ Entry format:
 - Steps: long-press a planned card → the target editor sheet → tap a field (numeric keyboard up).
 - Actual: the sheet overflows by 35 px at the bottom; Cancel and Save are under the keyboard (`m17-05-target-edit.png`). The IME's Done key does save (4×6 at 7.5 lb → 3.4019 kg, version 1; `m17-06-target-enter.png`), and Back lowers the keyboard first.
 - Expected: the sheet scrolls or rises so its buttons stay above the keyboard.
+- Notes (fixed 2026-12-09, uncommitted): the target editor's body is padded by the keyboard inset and scrolls (`workout_target_editor.dart`). Test: "BUG-724: the target editor fits above the keyboard" (fails without the fix). On the phone: Sets field focused, no overflow in the run log (`fix724-01-target-kbd.png`); a swipe brings Cancel and Save fully above the keyboard (`fix724-02-target-kbd-scrolled.png`). **Fixed and verified.**
 
 ### BUG-725 [M17] The exercise library row scrolls only from the gaps between cards
 - Severity: Minor
@@ -7295,6 +7302,7 @@ Entry format:
 - Steps: Workout (compact) → swipe sideways on the Exercises row to reach the later starters.
 - Actual: each library card is an immediate `Draggable`, so a sideways swipe that starts on a card picks the card up instead of scrolling. Only a swipe starting in the ~8 dp gap between cards scrolls (`m17-09-lib-scroll-gap.png`). Most of the 18 starters (and new exercises, added at the end) are hard to reach; on the phone only two cards show at a time.
 - Expected: a swipe scrolls the row; dragging a card onto a day needs a long-press (`LongPressDraggable` on touch).
+- Notes (fixed 2026-12-09, uncommitted): in the horizontal library strip each card's Draggable has `affinity: Axis.vertical` (`workout_exercise_panel.dart`), so a sideways swipe scrolls and an upward drag still picks the card up. I kept the immediate drag rather than a long-press, so dropping onto a day stays one gesture. Test: "BUG-725: a sideways swipe on a library card scrolls the strip" (fails without the fix). On the phone: a swipe starting on Overhead Press moved it from x 570 to 221 (`fix725-01-strip-swiped.png`); dragging Barbell Row upward dropped it on Monday (`fix725-02-dropped-on-mon.png`). **Fixed and verified.**
 
 ### BUG-726 [M17] The rest countdown is cut off in the island's expanded header on the phone
 - Severity: Minor
@@ -7302,6 +7310,7 @@ Entry format:
 - Steps: Settings → rest timer on (15 s) → start today's workout → complete a set → expand the island.
 - Actual: the header "4 of 7 sets done · Rest 0:12" is ellipsized and the rest time shows only as "…" (`m17-21-resting-expanded.png`). The collapsed island shows "0:05" with a ring, so the countdown is only visible there. BUG-202's fix doesn't reach the 361 dp header.
 - Expected: the rest countdown stays visible in the expanded header (for example on its own line, or the set count shortened first).
+- Notes (fixed 2026-12-09, uncommitted): the expanded header's status is a centred `Wrap` of the set count and "Rest m:ss" (accent, bold, tabular figures), so the countdown wraps to its own line instead of being ellipsized (`active_workout_view.dart`). Test: "BUG-726: the rest countdown is visible in the expanded header on a phone" (fails without the fix). On the phone: "1 of 4 sets done" over "Rest 0:07" (`fix729-01-island-resting.png`). **Fixed and verified.**
 
 ### BUG-727 [M17] The rest timer's end is silent when the app is in the background, and nothing notifies
 - Severity: Major
@@ -7310,6 +7319,7 @@ Entry format:
 - Actual: when the rest ends nothing tells the user. The end sound (`AppSound.restTimerEnd` through audioplayers, from the controller's in-memory Timer) doesn't play: `dumpsys audio` logged "AudioHardening focus request … ignored for com.example.voyager". No notification is posted (0 Voyager notifications). Back in the app, the wall-clock countdown is right (`restEndsAt`), so elapsed time survives. With the app in the foreground the sound plays.
 - Expected: a phone user who leaves the app between sets gets an alert when the rest ends, e.g. a scheduled local notification with sound for `restEndsAt`, which also covers the screen-off case.
 - Notes: the screen-off case wasn't run (pattern lock), so it's in PROGRESS §6b. It would likely behave the same, since the timer is a Dart Timer.
+- Notes (fixed 2026-12-09, uncommitted): when the app goes to the background mid-rest, the overlay's `AppLifecycleListener` schedules a local notification for `restEndsAt` ("Rest over / Time for your next set", channel `workout_rest`, high importance, alarm category; `ReminderOsNotifier.scheduleRestEnd`), and cancels it when the app comes back. The reminder reschedule leaves it alone. On Android it is an alarm-clock alarm when exact alarms are allowed, because the plain exact alarm was given a 16 s window by OxygenOS and rang 16.7 s late. Turning the rest timer on in Settings now asks for the notification permission. Test: "BUG-727: leaving the app mid-rest schedules the rest-end notification" (fails without the fix). On the phone: the switch raised Android's "Allow Voyager to send you notifications?" (allowed); a 30 s rest, then Home: alarm `window=0` at the rest's end, and the notification posted 0.9 s before `restEndsAt` (the alarm time is cut to the whole second); back in the app it was cleared. Screen-off is still in §6b. **Fixed and verified.**
 
 ### BUG-728 [M17] "Add exercise" during a workout opens under the keyboard
 - Severity: Minor
@@ -7317,6 +7327,7 @@ Entry format:
 - Steps: during a live workout, expand the island → Add exercise.
 - Actual: the picker's filter field autofocuses, the keyboard rises, and the sheet stays behind it. Only the keyboard and a strip of the sheet show until Back lowers the keyboard (`m17-24-picker.png`, `m17-25-picker-kbd-down.png`).
 - Expected: the picker sits above the keyboard (or doesn't autofocus the filter on a phone).
+- Notes (fixed 2026-12-09, uncommitted): the picker's height is no longer pinned by the route; its body is padded by the keyboard inset (max height 480 + the inset) so the sheet rises above the keyboard (`workout_exercise_picker.dart`). The filter still autofocuses. Test: "BUG-728: the Add exercise picker sits above the keyboard" (fails without the fix). On the phone: title, filter and six rows above the keyboard (`fix728-01-picker-kbd.png`). **Fixed and verified.**
 
 ### BUG-729 [M17] The workout island covers the top bar's clock, weather and inbox; its expanded panel covers the bottom bar
 - Severity: Minor
@@ -7324,6 +7335,7 @@ Entry format:
 - Steps: start a workout, then switch between Journal, To-Do, More → Settings, Analytics; complete a set to start a rest.
 - Actual: the island stays on top on every page (good), but sits over the top bar's clock and weather pin. While resting it widens over the inbox button too (`m17-14-island-workout.png`, `m17-15-island-journal.png`, `m17-26-island-resting.png`). It doesn't cover the bottom bar while collapsed, but the expanded panel runs over the bottom bar's icons.
 - Expected: the island leaves the inbox button reachable, and the expanded panel stops above the bottom bar.
+- Notes (fixed 2026-12-09, uncommitted): on a compact width the island keeps 68 dp plus margins clear on the right, so the inbox button stays reachable, and the expanded panel's height stops above the bottom bar (`workout_overlay.dart`). The island still covers the top bar's clock and weather; it has nowhere else to sit on a phone. Test: "BUG-729: the island leaves the inbox clear and the panel stops above the bottom bar" (fails without the fix). On the phone: the resting island ends left of the inbox (`fix729-02-island-resting-collapsed.png`); the expanded panel ends above the bottom bar (`fix729-01-island-resting.png`). **Fixed and verified.**
 
 ### BUG-730 [M17] Set rows overflow in the history session view (101 px) and the exercise detail view (69 px)
 - Severity: Minor
@@ -7332,6 +7344,7 @@ Entry format:
 - Actual: in the session view every set row overflows by 101 px to the right. The reps field is cut through its "reps" suffix, and the title wraps "Wor/kout" next to the date chip (`m17-35-session-view.png`, `m17-37-session-invalid.png`). In the detail view's Sets section every row overflows by 69 px and the drop-set chevron is pushed to the edge (`m17-39-detail.png`). Editing still works: 10 → 12.5 lb saved, 99999 lb saved as 453.592 kg, "-3" reps saved as 3.
 - Expected: the rows fit 361 dp (narrower fields, or the set label on its own line).
 - Notes: a set logged at 0 lb shows "—" in the session view, which reads like "no value"; maybe intended.
+- Notes (fixed 2026-12-09, uncommitted): set rows in both views are a `Wrap` (label, then the fields and buttons), so the fields drop under the label when the row is too narrow (`workout_history.dart` `_segmentRow`, `exercise_detail_view.dart`); on a phone the session's date chip goes below the title. Tests: "BUG-730: the history session's set rows fit a phone" and "BUG-730: the detail view's set rows fit a phone" (both fail without the fix). On the phone: no overflow in the run log; "Workout" on one line with the date below, rows wrapped (`fix730-01-history-session.png`, `fix730-02-detail.png`). **Fixed and verified.**
 
 ### BUG-731 [M17] System Back from a history session closes the whole History sheet
 - Severity: Minor
@@ -7339,6 +7352,7 @@ Entry format:
 - Steps: Workout → History → tap a session → system Back (gesture).
 - Actual: the History sheet closes entirely, back to the planner. The session view's on-screen ← returns to the History list.
 - Expected: Back steps back one level, like the ←.
+- Notes (fixed 2026-12-09, uncommitted): History wraps its views in a `PopScope` that only lets the sheet close from the list; elsewhere Back runs the same step as the ← (`workout_history.dart`). Test: "BUG-731: Back from a history session returns to the list" (fails without the fix). On the phone: Back from the Dec 8 session showed the History list, a second Back closed the sheet. **Fixed and verified.**
 
 ### BUG-732 [M17] At font size 2.0 the toolbar fills the page and the plan board is cut to a strip
 - Severity: Minor
@@ -7346,6 +7360,7 @@ Entry format:
 - Steps: font size 2.0 → Workout (Split).
 - Actual: the toolbar wraps to five rows (Week/Split, Make active, cycle length, anchor, + Exercise / History, Start today). The day columns are left about 90 dp tall and the plan cards are cut mid-line ("Bench Press" half visible). The page doesn't scroll, so the cards can't be read (`m17-48-workout-font20.png`, `m17-49-workout-font20-scrolled.png`). At 1.3 it fits (`m17-47-workout-font13.png`).
 - Expected: the page scrolls, or the toolbar collapses, so the board keeps a usable height.
+- Notes (fixed 2026-12-09, uncommitted): on a compact width the planner is a scroll view: the toolbar, then the board and library with at least 480 dp, or the rest of the viewport if that's taller (`workout_page.dart`). Test: "BUG-732: at font size 2.0 the planner scrolls and the board keeps its height" (fails without the fix). On the phone at font 2.0: the toolbar wraps to four rows; a scroll shows both day columns with "Bench Press / 4 × 6 · 7.5" and the library strip (`fix732-01-font2-top.png`, `fix732-02-font2-scrolled.png`). New: BUG-761 (the taller island covers the toolbar's first row at font 2.0). **Fixed and verified.**
 
 ### BUG-733 [M17] The calendar's workout icon pushes the day number out of its month cell
 - Severity: Cosmetic
@@ -7353,6 +7368,7 @@ Entry format:
 - Steps: Settings → "Show workouts on the calendar" on → Calendar → Month, with a workout logged today.
 - Actual: in Dec 8's cell the dumbbell icon sits left of the day-number badge and pushes it past the cell edge. The header row overflows by 2 px (run log) and the "8" is half cut (`m17-51-calendar-workout.png`).
 - Expected: icon and day number fit the ~45 dp cell (smaller icon, or the icon below the number).
+- Notes (fixed 2026-12-09, uncommitted): the icon in the cell's header row is wrapped in `Flexible` + `FittedBox(scaleDown)`, so it shrinks before the day number moves (`calendar_day_grid.dart`). Test: "BUG-733: a workout's icon fits beside today's number in a phone's month cell" (fails without the fix). On the phone (qa-131), with a workout finished today and the setting on, Dec 9's cell shows the dumbbell beside the "9" badge, whole, with no overflow in the run log (`fix733-01-calendar.png`). **Fixed and verified.**
 
 ### BUG-734 [M17] Near-simultaneous taps on the cycle length + lose increments
 - Severity: Minor
@@ -7361,9 +7377,230 @@ Entry format:
 - Actual: the plan went 4 → 6 days while its version went up by 4, so four writes ran but two of them wrote the same length: each write takes the length the widget held, not the stored one. UI and DB agree afterwards (6). Three taps ~0.6 s apart counted correctly (6 → 9).
 - Expected: every tap counts (increment the stored value, or ignore taps while a write is pending).
 - Notes: adb taps this close together are faster than a person, so a fast double-tap is the realistic case.
+- Notes (fixed 2026-12-09, uncommitted): the cycle length control keeps the length it last asked for and steps from that until the plan comes back with it, so each tap adds to the previous tap's value, not the stored one (`workout_page.dart`). Test: "BUG-734: taps on the cycle length's + faster than its saves each count" (fails without the fix). On the phone: five back-to-back taps on − took 14 → 9 days, and the DB agreed (length 9; version up by 4, as the writes for the same length merged). Five parallel `phone.ps1 tap` calls on + gave 5 → 9 and 9 → 13, with the DB matching each time (13, version +2). **Fixed and verified.**
 
 ### BUG-735 [M17] Workout touch targets below 48 dp: cycle −/+ (25 dp) and the day column's play button (28 dp)
 - Severity: Minor
 - Found: 2026-12-08, Mobile M17, OnePlus 12R portrait (361 dp), qa-130.
 - Actual: the cycle length's − and + are 70 px (25 dp) wide; the day column's play button is 28×28 dp (`workout_day_column.dart` header IconButton).
 - Expected: 48 dp tap areas, as in the other fixed Mobile passes (BUG-428).
+- Notes (fixed 2026-12-09, uncommitted): on Android the cycle −/+ and the day column's play button use standard density with `kMinTouchTarget` constraints (desktop keeps its compact 28 dp) (`workout_page.dart`, `workout_day_column.dart`). Test: "BUG-735: the cycle length's steppers and a day's play button are 48 dp on a phone". On the phone the uiautomator bounds are 168 × 168 px (48 dp) for −, + and Day 1's play button (`fix735-01-split.png`, `fix735-02-day1-bench.png`). **Fixed and verified.**
+
+### BUG-736 [M18] Playback's frame shrinks to a few pixels on a phone in portrait
+- Severity: Major
+- Found: 2026-12-08, Mobile M18, OnePlus 12R portrait (361 dp), qa-131.
+- Steps: Photos → a series with check-ins → unlock → Playback.
+- Actual: the frame between the angle chips and the date is about 6 × 12 px (`m18-23-unlock-playback.png`, `m18-24-playback-scrolled.png`); everything else (scrubber, transport, fps, loop mode) renders. Scrolling the page doesn't enlarge it. In landscape (expanded shell) the frame gets ~100 dp and playback works (`m18-58-playing.png`).
+- Expected: the frame gets most of the screen in portrait; the controls fit under it or scroll.
+- Notes: `photo_series_detail.dart` gives playback and compare one column of `max(viewport − 20, 640)` with the stats header inside it; at 361 dp the header (stats cards, strip, view switch) plus the playback controls take nearly all of 640 dp, so the `Expanded` frame gets ~0.
+- Notes (fixed 2026-12-09, uncommitted): on a compact width Playback is a scrolling column: the header, then the viewer with `max(viewport − 20, 480)` of its own (`photo_series_detail.dart`). Test: "BUG-736/737/741: on a phone Playback and Compare get a screen of their own, and the title stays whole". On the phone the frame is ~395 × 700 px with the scrubber, transport, fps and loop modes below it (`fix736-01-playback-top.png`, `fix736-02-playback-scrolled.png`). New: BUG-762 (the frame's date caption is cut). **Fixed and verified.**
+
+### BUG-737 [M18] Compare shows no photos on a phone in portrait and overflows its column
+- Severity: Major
+- Found: 2026-12-08, Mobile M18, OnePlus 12R portrait (361 dp), qa-131.
+- Steps: Photos → a series with check-ins → unlock → Compare (any mode).
+- Actual: no image area at all between the mode buttons and the angle chips; the column overflows by 67 px (M18 Body) / 43 px (M18 Daily 120) at the bottom (debug stripe over "~1 month ago"); the A/B pickers read "A · Dec…" / "B · De…" (`m18-25-compare.png`, `m18-65b-home-return.png`). In landscape the slider compare shows and its divider drags by touch (`m18-61-land-cmp2.png`, `m18-62-land-cmp-drag.png`).
+- Expected: both photos (stacked, per §12 "stacked on narrow widths") with the controls below, no overflow.
+- Notes: same cause as BUG-736.
+- Notes (fixed 2026-12-09, uncommitted): same column as BUG-736; Compare gets an `imagesHeight` (70% of the viewport, at least 320 dp) instead of filling what the controls leave (`photo_series_detail.dart`, `photo_series_compare.dart`). Same test as BUG-736. On the phone: no overflow, the A/B pickers read in full, and the two photos sit side by side at ~490 × 870 px each (`fix737-03-compare-scrolled.png`, `fix737-04-compare-bottom.png`). New: BUG-763 (quick picks one per row, empty band). **Fixed and verified.**
+
+### BUG-738 [M18] The vault unlock card's password row overflows by 48 px; the Unlock button sits off the card
+- Severity: Minor
+- Found: 2026-12-08, Mobile M18, OnePlus 12R portrait (361 dp), qa-131.
+- Steps: Photos → a series → Lock (or open the page while locked).
+- Actual: "RIGHT OVERFLOWED BY 48 PIXELS" stripe in the card; the Unlock button is drawn past the card's right edge with its "U" cut (`m18-21-locked.png`). Enter on the keyboard does unlock (and the pressed Playback then goes ahead), so it's usable.
+- Expected: the field and button fit 361 dp (button under the field, or narrower field).
+- Notes (fixed 2026-12-09, uncommitted): the password field is `Flexible` with a 260 dp maximum instead of a fixed 260 dp (`photo_series_page.dart`). Test: "BUG-738: on a phone the unlock card's Unlock button stays on the card". On the phone the button sits whole inside the card, no stripe (`fix738-01-locked.png`). **Fixed and verified.**
+
+### BUG-739 [M18] A photo picked from the gallery stays on disk as a plain JPEG in the app's cache
+- Severity: Major
+- Found: 2026-12-08, Mobile M18, OnePlus 12R portrait (361 dp), qa-131.
+- Steps: a check-in's long-press → Photo → Replace Photo → Choose file… → pick an image in the Android picker → Save. (Also the check-in stepper's Choose file….)
+- Actual: `cache/file_picker/<n>/m18gal01.jpg` (and later `m18gal02.jpg`) stay in the app's cache after the save, readable JPEGs (magic `ffd8ffe0`). Nothing deletes them; Lock doesn't either.
+- Expected: PHOTO_SERIES_HLD §6.3 / §16, no decodable image from the session left on disk: delete the picker's copy after reading it (`FilePicker.platform.clearTemporaryFiles()`, or read with `withData` and delete the path).
+- Notes: `photo_check_in_dialog.dart` `_chooseFile` reads `result.files.single.path` and never removes it. Camera captures are clean (their temp file is deleted at once). The copy's modified date is the copy time, so the "file's modified date" date fallback is always today on Android too. The copies also survive an in-app sign-out (until the next account's teardown or `pm clear`), and Import Backup leaves its own copy of the picked ZIP (all the account's plain records) in `cache/file_picker/` the same way.
+- Notes (fixed 2026-12-09, uncommitted): on Android `_chooseFile` calls `FilePicker.platform.clearTemporaryFiles()` right after reading the bytes (`photo_check_in_dialog.dart`); Import Backup does the same in a `finally` (`settings_page.dart`). Test: "BUG-739/743: on Android a picked file's cache copy is cleared, and the alignment editor fits a phone". On the phone a JPEG pushed to Download and picked in the Android picker loaded into the check-in step (`fix739-01-picked.png`), and `run-as … ls -laR cache` showed no `file_picker` folder afterwards. Import Backup's cleanup is covered only by reading the code (no ZIP was restored on the phone). **Fixed and verified.**
+
+### BUG-740 [M18] In the photo viewer, swiping up or down doesn't change the angle
+- Severity: Minor
+- Found: 2026-12-08, Mobile M18, OnePlus 12R portrait (361 dp), qa-131.
+- Steps: open a two-angle check-in in the viewer → swipe up, then down, on the photo.
+- Actual: nothing happens (`m18-29-viewer-side.png`, `m18-30-viewer-swdown.png`). The Photo / Side chips under it do switch.
+- Expected: PHOTO_SERIES_HLD §7.2, up/down moves between angles (as left/right moves between check-ins).
+- Notes (fixed 2026-12-09, uncommitted): the viewer's page takes a vertical fling (≥ 200 px/s, not while zoomed): up for the next angle, down for the previous (`photo_series_viewer.dart`). Test: "BUG-740: in the viewer a swipe up or down changes the angle". On the phone a swipe up went Photo → Side and a swipe down back to Photo (`fix740-01-viewer.png`, `fix740-02-swipe-up.png`, `fix740-03-swipe-down.png`). **Fixed and verified.**
+
+### BUG-741 [M18] Series detail cuts the series name to "M…" while the vault is unlocked
+- Severity: Minor
+- Found: 2026-12-08, Mobile M18, OnePlus 12R portrait (361 dp), qa-131.
+- Steps: open a series ("M18 Body") with the vault unlocked.
+- Actual: the app bar shows "M…" beside Check in, Lock and ⋯ (`m18-20-saved.png`); locked, with no Lock button, it shows "M18 Body".
+- Expected: the name readable at phone width (move Lock into ⋯, or icon-only buttons).
+- Notes (fixed 2026-12-09, uncommitted): on a compact width Check in and Lock are icon buttons with tooltips (`photo_series_detail.dart`, `photo_series_page.dart`). Same test as BUG-736. On the phone the app bar reads "M18 Body" in full beside the camera, lock and ⋯ (`fix741-01-unlocked.png`). **Fixed and verified.**
+
+### BUG-742 [M18] On Android a check-in from the gallery needs a camera photo first; skipping every angle just closes the camera
+- Severity: Minor
+- Found: 2026-12-08, Mobile M18, OnePlus 12R portrait (361 dp), qa-131.
+- Steps: Check in → Skip on every angle in the capture screen.
+- Actual: the capture screen closes and nothing else happens: no review, no message (`m18-41-skip2.png`). The gallery is reachable only by taking a photo for some angle, then Back on the review step to the per-angle step with "Choose file…".
+- Expected: a route to the picker for a new check-in (e.g. a gallery button on the capture screen, or open the per-angle steps when every angle was skipped).
+- Notes (fixed 2026-12-09, uncommitted): skipping every angle now returns an empty set from the capture screen, and the dialog opens its per-angle steps with Choose file… instead of closing (`photo_capture_screen.dart`, `photo_check_in_dialog.dart`). Covered by the M18 group's flows; on the phone, Skip on both angles opened "Photo · 1 of 2" with Camera / Choose file… (`fix742-01-after-skip.png`). **Fixed and verified.**
+
+### BUG-743 [M18] Alignment editor sliders are too short on a phone; Opacity's track has no width
+- Severity: Minor
+- Found: 2026-12-08, Mobile M18, OnePlus 12R portrait (361 dp), qa-131.
+- Steps: a check-in step with a picked photo → Align.
+- Actual: Rotation and Zoom sliders are ~70 dp long, and Opacity shows only its thumb; a small drag on it jumped 50% → 100% (`m18-45-align.png`, `m18-46-align-moved.png`). The help line talks about scrolling, arrow keys and F. Drag to move and the rotation slider work by touch.
+- Expected: full-width sliders at phone width; touch wording in the help.
+- Notes (fixed 2026-12-09, uncommitted): on a compact width each slider row puts the label, value and (for Opacity) the flicker button on one line and the slider full width under it; on Android the help reads "Drag to move, pinch to zoom and turn." (`photo_align_editor.dart`). Same test as BUG-739. On the phone the three tracks are ~600 px (~215 dp) long, and an 80 px drag on Opacity moved it 50% → 55% (`fix743-01-align.png`). The check-in was cancelled, not saved. **Fixed and verified.**
+
+### BUG-744 [M18] Photos' segmented buttons break words mid-word at phone width
+- Severity: Cosmetic
+- Found: 2026-12-08, Mobile M18, OnePlus 12R portrait (361 dp), qa-131.
+- Actual: series dialog "Wee / kly", "Mon / thly", "Year / ly"; detail "Playba / ck", "Compa / re", "Side by / side" (`m18-03-newseries.png`, `m18-06-created.png`). The intake dialog is titled "Photo photo" for an angle named Photo and says "Drop a photo here, paste one, or choose a file" on Android.
+- Expected: labels fit or wrap at word boundaries (smaller text, icons only, or a dropdown).
+- Notes (fixed 2026-12-09, uncommitted): on a compact width the New/Edit series cadence is a dropdown (`photo_series_dialogs.dart`); the detail's Grid / Playback / Compare switch and Compare's Side by side / Slider / Overlay switch scale down to one line (`FittedBox`, icons dropped on compact widths; `photo_series_detail.dart`, `photo_series_compare.dart`). The intake title doesn't repeat "photo" for an angle named Photo, and on Android the hint reads "Take a photo, paste one, or choose a file" (`photo_check_in_dialog.dart`). Test: "BUG-744/748" in the "Mobile M18" group of `test/photo_series_page_test.dart` (every label one line at 361 dp, font 2.0 without overflow). On the phone: the dropdown (`fix744-02-newseries.png`), each label on one line (`fix744-01-photos.png`, `fix744-03-detail.png`, `fix744-04-compare.png`), the replace dialog titled "Photo" (`fix744-05-replace.png`). The hint's centring, added after that launch, wasn't seen on the phone. **Fixed and verified.**
+
+### BUG-745 [M18] A photo series reminder never asks for the notification permission, so on a fresh Android install it never shows
+- Severity: Major
+- Found: 2026-12-08, Mobile M18, OnePlus 12R portrait (361 dp), qa-131.
+- Steps: fresh install, sign in → Photos → New series (Remind me is on by default) → Create; let the reminder time pass with the app closed.
+- Actual: no permission prompt at any point; `POST_NOTIFICATIONS` stays `granted=false`. The alarm fires on time (`dumpsys alarm`: 1 wakeup for Voyager at ~20:43 for a 20:41 reminder) but nothing is posted. After `pm grant … POST_NOTIFICATIONS` the same kind of reminder showed "M18 Remind C / Check-in due" 1:42 after its time.
+- Expected: turning a series reminder on (including the default on for a new series) requests the permission, as the to-do, calendar and scheduled-reminder editors do (`reminderOsNotifierProvider.requestPermission()`).
+- Notes: nothing in `lib/features/photo_series/` calls `requestPermission`. Settings → Devices then says "Notifications are allowed" only after the manual grant.
+- Notes (fixed 2026-12-09, uncommitted): creating a series with its reminder on, or saving an edit with it on, now calls `reminderOsNotifierProvider.requestPermission()` (`photo_series_page.dart`, `photo_series_detail.dart`). On the phone, with `POST_NOTIFICATIONS` granted=false, New series "F745 Remind" → Create brought up "Allow Voyager to send you notifications?" (`fix745-01-prompt.png`); Allow → granted=true (USER_SET). **Fixed and verified.**
+
+### BUG-746 [M18] Export Backup always fails on Android: "Bytes are required on Android & iOS when saving a file"
+- Severity: Major
+- Found: 2026-12-08, Mobile M18, OnePlus 12R portrait (361 dp), qa-131.
+- Steps: Settings → Data → Export Backup.
+- Actual: no save dialog; a toast "Export failed: Invalid argument(s): Bytes are required on Android & iOS when saving a file." (`m18-91-export-toast.png`). There is no way to export a backup on the phone.
+- Expected: the Android save dialog, then the ZIP written there.
+- Notes: `settings_page.dart` calls `FilePicker.platform.saveFile(...)` without `bytes`, which file_picker requires on Android/iOS; build the ZIP first and pass its bytes. The export itself works (by eval into the app's cache: 9.3 MB, all four Photos tables, `vault_blobs.json` and 256 `vault_media/` ciphertext entries, none decodable), and Import Backup through the Android picker restored it.
+- Notes (fixed 2026-12-09, uncommitted): on Android the ZIP is built in a temp folder first and its bytes are passed to `FilePicker.platform.saveFile` ("Exporting backup…" toast meanwhile; temp folder deleted after; desktop path unchanged; `settings_page.dart`). On the phone: Export Backup → Android's save dialog in Downloads → Save wrote `voyager_backup_*.zip` (9,663,414 bytes, `fix746-01-after-save.png`); the pulled copy held 342 entries, all four Photos tables and 260 `vault_media/` entries. The exported files were deleted from the phone and the local copy. **Fixed and verified.**
+
+### BUG-747 [M18] In landscape the capture screen's preview is a small portrait box (~80 × 140 dp)
+- Severity: Minor
+- Found: 2026-12-08, Mobile M18, OnePlus 12R landscape, qa-131.
+- Steps: Check in → rotate the phone to landscape on the capture screen.
+- Actual: the 9:16 preview shrinks to about a fifth of the screen height above a full-width ghost slider and the shutter row; the ghost is drawn inside it (`m18-105-land-capture.png`).
+- Expected: the preview uses the screen (controls beside it in landscape, or the screen locked to portrait while capturing).
+- Notes (fixed 2026-12-09, uncommitted): the capture screen holds the phone in portrait while it's open and releases it on close (`SystemChrome.setPreferredOrientations`, `photo_capture_screen.dart`). On the phone, with auto-rotate off and `user_rotation 1` (landscape), the capture screen stayed portrait; after it closed the app rotated normally again (checked by the window's rotation, no camera screenshot). **Fixed and verified.**
+
+### BUG-748 [M18] At font scale 1.3 and 2.0 the series name disappears from the detail's app bar; at 2.0 the date row overflows and the ghost slider loses its track
+- Severity: Minor
+- Found: 2026-12-08, Mobile M18, OnePlus 12R portrait, font scale 1.3 and 2.0, qa-131.
+- Actual: with Check in and Lock in the app bar there's no room left for the title at 1.3 or 2.0 (`m18-111-font13.png`, `m18-109-font2.png`); at 2.0 "Jun 1, 2025 – Dec 8, 2026" overflows by 51 px, and on the capture screen the opacity slider shrinks to its thumb beside the larger Latest / Reference switch (`m18-110-font2-capture.png`). The size/font runs also logged right overflows of 49, 35, 16 and 6.9 px and one of 350 px at the bottom (one-line "Another exception" entries only).
+- Expected: the name readable (see BUG-741), the date row wrapping, the slider keeping a usable length.
+- Notes (fixed 2026-12-09, uncommitted): the detail's view switcher scales down and drops its icons on compact widths, so the title keeps its room; the date and stats rows wrap (`Flexible`, the figures a `Wrap`); the unlock card's title is `Flexible`; on the capture screen the ghost controls stack (Latest / Reference above a full-width slider) when the text scale is above 1.2; Compare's A/B pickers and "Set A to" chips stack above font 1.3 (`photo_series_detail.dart`, `photo_series_page.dart`, `photo_capture_screen.dart`, `photo_series_compare.dart`). Test: "BUG-744/748" (font 2.0, no overflow). On the phone at 1.3 and 2.0: the name stays in the app bar (`fix748-02-font2-top.png`, `fix748-03-font13-top.png`), the date row wraps and the stat cards stack (`fix748-01-font2-detail.png`, `fix748-04-font2-list.png`), the opacity slider keeps its full length; Compare at 2.0 shows both dates and wraps its quick picks (`fix748-05-font2-compare.png`, `fix744-04-compare-2x.png`). No overflow in the run log after the relaunch. Font set back to 1.0. **Fixed and verified.**
+
+### BUG-749 [M18] Photos touch targets below 48 dp: period strip marks (~22 dp) and the alignment / ghost sliders
+- Severity: Minor
+- Found: 2026-12-08, Mobile M18, OnePlus 12R portrait (361 dp), qa-131.
+- Actual: the period strip's marks are ~78 px apart (22 dp) and are the only way to jump the grid to a period (a tap on the first mark did scroll to June 2025); the alignment editor's sliders are ~70 dp long (BUG-743).
+- Expected: 48 dp tap areas (BUG-428's rule), e.g. a taller strip with wider hit boxes.
+- Notes (fixed 2026-12-09, uncommitted): on Android the period strip is 48 dp tall and each mark sits in a 48 × 48 dp target (`photo_series_detail.dart`); the alignment sliders were already fixed by BUG-743. Test: "BUG-749" in the "Mobile M18" group. On the phone each mark's target is 168 × 168 px (48 dp), 168 px apart (VM find). The taller strip left Playback/Compare 26 px less in a wide, short window (a phone in landscape, or the 720 × 520 BUG-303 test, where Compare overflowed by 4 px), so their page now has at least 672 px instead of 640. **Fixed and verified.**
+
+### BUG-750 [M19] A question card's option tap on the phone only highlights it; the hint says "Click to answer", and text typed next becomes the answer
+- Severity: Minor
+- Found: 2026-12-08, Mobile M19, OnePlus 12R portrait (361 dp), qa-128, desktop beacon `gaiaqa` (dummy/scripted replies).
+- Steps: from the phone, send `/card1` (permission, then a question) or `/card5`; Allow the permission; tap an option of the question.
+- Actual: the option is highlighted and nothing is sent (`m19-17-card6.png`, `m19-19-tap-getx.png`); a second tap on another option moves the highlight. The card's footer still says "Click to answer, or 1–9 then Enter · or type an answer". The only way to send the tapped option is the composer's Send with nothing typed (`m19-20-send-empty.png`, "Answered"). In the first try I tapped "replyDelay", then typed `/card6` as my next prompt and sent it: the card took "/card6" as the answer.
+- Expected: as on desktop (`gaia_card_view.dart`: "a single-select one, whose click [onPick] answers it already"), a tap on a single-select option answers; or the hint says how the phone works.
+- Notes (fixed 2026-12-09, uncommitted): on the phone a tap on a single-select question's option answers it, as a click does on the desktop; multi-select still toggles (`gaia_remote_chat.dart`). The hint reads "Tap to answer" on Android and iOS (`gaia_card_view.dart`). `test/gaia_remote_test.dart` passes (36). On the phone (qa-128, paired with `gaiaqa` running this code): `/card1` → Allow → the question's footer reads "Tap to answer · or type an answer"; one tap on "thinkingTime" answered it ("Answered", then "Done.") with nothing typed or sent (`fix750-01-tapped.png`). **Fixed and verified.**
+
+### BUG-751 [M19] The phone's Status tab lists every desktop beacon the account ever had (15 rows, all "ZephyrusG14"), with no way to tell them apart or remove the stale ones
+- Severity: Minor
+- Found: 2026-12-08, Mobile M19, OnePlus 12R portrait (361 dp), qa-128, desktop beacon `gaiaqa` (dummy/scripted replies).
+- Steps: Gaia → Status on the phone.
+- Actual: "Desktops" lists 15 rows titled "ZephyrusG14": one Online, one "Offline" with no date, the rest "Offline · last seen Nov 1 … Nov 17" (`m19-02-status.png`, `m19-03-status-down.png`). They come from dev profiles on one PC (each profile is its own beacon). Long-press does nothing; there's no Remove. The phone's "This phone" section and Pair are below all of them.
+- Expected: stale beacons can be removed (or age out), and rows tell apart beacons that share a PC name (profile, or "this one is the one you paired").
+- Notes: a normal user with one PC gets a new row after each reinstall or profile, since the beacon id is per data directory.
+- Notes (fixed 2026-12-09, uncommitted): the Status tab lists online desktops first, then the rest by last seen; it labels "This desktop" (on Windows) and "Paired with this phone" (on the phone), and an offline desktop has a Remove (×) button that deletes its beacon document (`forgetBeacon`, `gaia_remote_client.dart`; a live beacon's next heartbeat writes it back). On the phone (qa-128, not yet paired after the `pm clear`): Online first, offline rows newest first, each with Remove (`fix751-01-status.png`); Remove on one "last seen Nov 17" row took it off the list (`fix751-02-removed.png`). After pairing, the online row reads "Paired with this phone · Online" (`fix751-03-paired.png`). **Fixed and verified.**
+
+### BUG-752 [M19] Gaia push notifications go to FCM's fallback channel, not a Voyager channel
+- Severity: Minor
+- Found: 2026-12-08, Mobile M19, OnePlus 12R portrait (361 dp), qa-128, desktop beacon `gaiaqa` (dummy/scripted replies).
+- Steps: from the phone send `/slow`, press Home, wait.
+- Actual: the push arrives ("Gaia replied" / "Sorry for the wait. Here is the answer: 42."), on channel `fcm_fallback_notification_channel` (`dumpsys notification`), Android's generic fallback channel (its display name in the app's notification settings wasn't checked). Gaia pushes can't be turned off or set apart from the app's other notifications by a channel of their own.
+- Expected: a named "Gaia" channel (`com.google.firebase.messaging.default_notification_channel_id` in the manifest, or `android.notification.channelId` in `gaia_notify.ts`).
+- Notes (fixed 2026-12-09, uncommitted): the app creates a "Gaia" channel (id `gaia`, high importance) when it asks for the push permission (`gaia_push.dart`), and the manifest names it FCM's default channel (`com.google.firebase.messaging.default_notification_channel_id`). `functions/src/gaia_notify.ts` wasn't changed or deployed. On the phone: Pair asked for the notification permission, and `dumpsys notification` then lists Voyager's channel `gaia` ("Gai…", importance 4). `/slow`, then Home: "Gaia replied / Sorry for the wait. Here is the answer: 42." posted on `channel=gaia`, as did a `gaia_notify` document written by eval in the beacon's shape. (A first `/slow` + Home sent no push at all, just after the phone's Wi-Fi had dropped and come back; the retry arrived within a minute, so it isn't logged.) **Fixed and verified.**
+
+### BUG-753 [M19] Typing into the Gaia page's chat search on the phone makes Android report "Voyager isn't responding" (input dispatch timed out)
+- Severity: Major
+- Found: 2026-12-08, Mobile M19, OnePlus 12R portrait (361 dp), qa-128, desktop beacon `gaiaqa` (dummy/scripted replies), debug build.
+- Steps: More → Gaia → Chats, tap "Search chats", type a word (e.g. `format`), delete it.
+- Actual: six ANRs in 12 minutes, each `am_anr … Input dispatching timed out … Waited 5000ms for KeyEvent` for MainActivity (`logcat -b events`, traces in `/data/anr/anr_9229_*`, `anr_452_*`). The system "Voyager isn't responding" dialog came up over the Chats tab and came back after each Wait, until Close app (`m19-54-memories.png`, `m19-57-dismissed.png`). The Dart side kept answering the VM service throughout. It reproduced in a fresh process with keys typed 350 ms apart and no VM-service calls in between (`anr_452_2026-12-08-23-36-48`). A burst of keys (`adb input text Formatting`) kept only the first letter, "F". The composer in a chat took the same input with no ANR. Search results were right: "format" lists three chats, a miss shows 'No chats match "…"'.
+- Expected: no ANR; each key handled within a frame or two.
+- Notes: keys were injected with adb (`input keyevent`/`input text`) into Gboard's field, not typed by hand; a by-hand check on Gboard (and in a profile build) should confirm. The search runs `gaiaSearchProvider` (FTS over messages and btws) on every keystroke (`gaia_page.dart:276`).
+- Notes (fixed 2026-12-09, uncommitted): reproduced on the phone with qa-128 (605 chats): typing "format" into Search chats, keys ~10 s apart, gave `am_anr … Waited 5001ms for KeyEvent`. A CPU profile over the VM service showed the time in frame work, not the search query: the Chats tab built every chat row in one `Column` inside the page's `ListView` (605 rows, ~150,000 elements, four tooltip buttons a row), and each key rebuilt it all, plus a full semantics pass (most samples were in `flushSemantics` / `debugCheckParentDataNotDirty`). The page is now a `CustomScrollView` and the Chats tab a `SliverList`, so only the rows in view are built (`gaia_page.dart`); the other tabs are unchanged inside `SliverToBoxAdapter`s. Test: "BUG-753" in `test/mobile_bug612_623_test.dart` (300 chats: under 40 rows built, before and after a search; it fails with the old Column, 300 built). On the phone after the relaunch: "format" typed key by key, then three Backspaces → "for" with its results, then a burst `input text Formatting` kept the whole word and listed its three chats; no new `am_anr`. A debug build, keys injected with adb. **Fixed and verified.**
+
+### BUG-754 [M19] An answered card disappears from the phone's live reply until the reply finishes
+- Severity: Minor
+- Found: 2026-12-08, Mobile M19, OnePlus 12R portrait (361 dp), qa-128, desktop beacon `gaiaqa` (dummy/scripted replies), debug build.
+- Steps: from the phone send `/card1` (or `/card4`), answer the permission card (Allow or Deny).
+- Actual: the card vanishes from the streaming view the moment it's answered; the reply goes on with no trace of the decision. When the reply completes the card comes back as "Allowed"/"Denied" in place.
+- Expected: the answered card stays where it was, marked "Allowed"/"Denied", as on desktop.
+- Notes (fixed 2026-12-09, uncommitted): the beacon's live document now carries every card part of the reply, decided ones too, so the phone keeps an answered card in place, marked Allowed/Denied (`_writeLive`, `gaia_beacon_service.dart`); the phone's open card is the last open one (`gaia_remote_chat.dart`). `test/gaia_remote_test.dart`'s two live-card tests now expect the decided card to stay (36 pass). On the phone, with `gaiaqa` running this code (a copy of the Debug build with a fresh `kernel_blob.bin`): `/card1` → Allow: while the reply was still "Writing…" (Stop showing), "Allow Bash?" stayed in place marked "Allowed", above the next question card (`fix754-01-allowed-live.png`). **Fixed and verified.**
+
+### BUG-755 [M19] The phone's Gaia composer has no `/` palette: commands can't be seen or picked by touch
+- Severity: Minor
+- Found: 2026-12-08, Mobile M19, OnePlus 12R portrait (361 dp), qa-128, desktop beacon `gaiaqa` (dummy/scripted replies), debug build.
+- Steps: open a chat on the phone, tap the composer, type `/`.
+- Actual: nothing opens (`m19-51-slash.png`); a command works only if typed out in full (`/msg1`, `/slow` reach the beacon). `gaia_remote_chat.dart` has no palette, and no HLD says the phone leaves it out.
+- Expected: the `/` palette (or a command list behind a button) as on desktop, or a documented absence.
+
+### BUG-756 [M19] Gaia notifications stay in the shade after the chat is opened and the card answered in the app
+- Severity: Minor
+- Found: 2026-12-08, Mobile M19, OnePlus 12R portrait (361 dp), qa-128, desktop beacon `gaiaqa` (dummy/scripted replies), debug build.
+- Steps: send `/card1` from the phone, press Home; "Gaia has a question" arrives. Open the app, go to the chat, answer the card.
+- Actual: the notification stays in the shade until swiped away.
+- Expected: opening the chat (or answering what the notification was about) clears its notification (tag = chatId, so `cancel` by tag would do).
+
+### BUG-757 [M19] Gaia chat list rows on the phone cut titles to about 10 characters: four icons always take the row
+- Severity: Cosmetic
+- Found: 2026-12-08, Mobile M19, OnePlus 12R portrait (361 dp), qa-128, desktop beacon `gaiaqa` (dummy/scripted replies), debug build.
+- Steps: Gaia → Chats at 361 dp.
+- Actual: every row shows Pin, Move to project, Archive and Delete as icons at full size, leaving the title about 130 dp: "Sleep Comma…", "Ask Two Ques…", "CS246 Final E…" (`m19-52-chats-top.png`).
+- Expected: at compact width the actions go behind a menu or a swipe, and the title takes the row.
+
+### BUG-758 [M19] An empty band about 33 dp tall sits above a Gaia chat's app bar on the phone
+- Severity: Cosmetic
+- Found: 2026-12-08, Mobile M19, OnePlus 12R portrait (361 dp), qa-128, desktop beacon `gaiaqa` (dummy/scripted replies), debug build.
+- Steps: open any chat from Gaia → Chats in portrait.
+- Actual: between the shell's clock strip and the chat's back arrow/title there's an empty band of the app bar's colour (`m19-48-msg2-latex.png`); in landscape it's gone (`m19-50-landscape.png`). It looks like the status-bar inset applied a second time.
+- Expected: the app bar sits right under the shell strip.
+
+### BUG-759 [M19] LaTeX in Gaia replies doesn't follow Android's font size
+- Severity: Cosmetic
+- Found: 2026-12-08, Mobile M19, OnePlus 12R portrait (361 dp), qa-128, desktop beacon `gaiaqa` (dummy/scripted replies), debug build.
+- Steps: send `/msg2` from the phone, set Settings → Font size to 1.3.
+- Actual: the text around the maths grows, the maths stays at its 1.0 size, so inline formulas look small beside their sentence (`m19-49-font130.png` vs `m19-48-msg2-latex.png`).
+- Expected: maths scales with the text.
+
+### BUG-760 [M19] A desktop that closed cleanly still shows as online on the phone for up to 5 minutes
+- Severity: Minor
+- Found: 2026-12-08, Mobile M19, OnePlus 12R portrait (361 dp), qa-128, desktop beacon `gaiaqa` (dummy/scripted replies), debug build.
+- Steps: with the phone in a chat, close the desktop beacon (`gaia.ps1 stop`, the same as quitting Voyager).
+- Actual: for about 5 minutes the composer still says "Message Gaia on ZephyrusG14" (`m19-59-no-beacon.png`, 70 s and 2 min after the close), so a prompt sent then waits for a claim that never comes. Only after the heartbeat ages out (`kGaiaOfflineAfter` = 5 min, `gaia_remote.dart:16`) does it switch to "Queue a message for when a desktop is online" (`m19-60-no-beacon-5min.png`).
+- Expected: a clean close marks the beacon offline at once (clear its heartbeat on exit), so the phone queues straight away; the 5 minutes stay for crashes and sleep.
+
+### BUG-761 [M17] At font size 2.0 the workout island covers the top of the Workout toolbar
+- Severity: Cosmetic
+- Found: 2026-12-09, fix pass BUG-722 … BUG-732, OnePlus 12R portrait (361 dp), qa-130, system font size 2.0.
+- Steps: font size 2.0 → start a workout → collapse the island → Workout, scrolled to the top.
+- Actual: the island grows with the font (about 60 dp tall) and covers the upper half of the toolbar's first row (Week | Split); the rest of that row can still be tapped, and scrolling the page moves the row out from under it (`fix732-01-font2-top.png`). At font 1.0 the island fits in the top bar's row.
+- Expected: the page leaves room for the island at large fonts, or the island's height doesn't scale past the top bar.
+
+### BUG-762 [M18] Playback's date caption is cut off at the frame's right edge on a phone
+- Severity: Cosmetic
+- Found: 2026-12-09, fix pass BUG-733 … BUG-743, OnePlus 12R portrait (361 dp), qa-131.
+- Steps: Photos → M18 Body → unlock → Playback.
+- Actual: the frame takes the photo's portrait aspect (~130 dp wide), and the caption chip at its bottom-left reads "Jun 1, 2025 +0", cut at the frame edge (`fix736-02-playback-scrolled.png`).
+- Expected: the caption fits the frame (smaller text, wraps, or shrinks to the date).
+
+### BUG-763 [M18] Compare on a phone stacks the quick picks one per row and leaves an empty band above the photos
+- Severity: Cosmetic
+- Found: 2026-12-09, fix pass BUG-733 … BUG-743, OnePlus 12R portrait (361 dp), qa-131.
+- Steps: Photos → M18 Body → unlock → Compare (Side by side).
+- Actual: A's quick picks (First, Previous, ~1 month ago, ~1 year ago) take a row each, and an empty band of about 60 dp sits between them and the photos (the row Overlay's opacity slider uses) (`fix737-04-compare-bottom.png`).
+- Expected: the quick picks wrap side by side, and the slider row only takes space in Overlay mode.

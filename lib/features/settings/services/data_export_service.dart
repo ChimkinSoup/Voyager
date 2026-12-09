@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
-import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
 import 'package:voyager/core/constants/build_info.dart';
 import 'package:voyager/core/secure_vault/vault_media_service.dart';
 import 'package:voyager/core/sync/firestore_collections.dart';
@@ -78,9 +78,8 @@ class DataExportService {
     final files = await buildArchiveContents();
 
     // Serializing and zipping is CPU-bound, so it runs off the UI isolate.
-    final zipBytes = await compute(generateBackupZipIsolate, files);
-
-    return await destination.writeAsBytes(zipBytes, flush: true);
+    await compute(writeBackupZipIsolate, (files, destination.path));
+    return destination;
   }
 
   /// Every file the archive will hold, keyed by name, as JSON-encodable
@@ -128,12 +127,13 @@ class DataExportService {
     return files;
   }
 
-  /// Every image blob the cache still holds, keyed by archive member name.
+  /// The path of every image blob the cache still holds, keyed by archive
+  /// member name.
   ///
-  /// Read one at a time rather than gathered concurrently: a media library is
-  /// the largest thing in a backup by far, and holding every image in memory
-  /// at once is what would make exporting fail on the devices most likely to
-  /// have a lot of them.
+  /// Paths, not bytes: a media library is the largest thing in a backup by
+  /// far, and holding every image in memory at once is what would make
+  /// exporting fail on the devices most likely to have a lot of them.
+  /// [writeBackupZipIsolate] reads one at a time.
   ///
   /// An asset whose bytes are not on this device is skipped rather than
   /// treated as an error — it is an image another device holds, and the
@@ -147,10 +147,10 @@ class DataExportService {
     for (final asset in await repository.getAllAssets()) {
       final format = MediaImageFormat.fromMimeType(asset.mimeType);
       if (format == null) continue;
-      final bytes = await store.readBytes(asset);
-      if (bytes == null) continue;
+      final file = await store.fileForAsset(asset);
+      if (file == null) continue;
       blobs['$backupMediaDirectory${asset.contentHash}.${format.extension}'] =
-          bytes;
+          file.path;
     }
     return blobs;
   }
@@ -160,7 +160,7 @@ class DataExportService {
   /// (BUG-295). As with images, only what is on this device: a file not
   /// here is left out, and its photo restores without it.
   ///
-  /// Paths, not bytes: [generateBackupZipIsolate] reads each one itself, so
+  /// Paths, not bytes: [writeBackupZipIsolate] reads each one itself, so
   /// a large library isn't held here and again in the isolate's copy.
   Future<Map<String, Object>> _readVaultFiles() async {
     final media = _vaultMedia;
@@ -179,38 +179,53 @@ class DataExportService {
 
 /// Background isolate entry point — must be top-level.
 ///
+/// Writes the archive to [job]'s path one member at a time: a photo library
+/// held whole, then again as the archive and as its bytes, ran a phone out of
+/// memory. Members under `media/` and `vault_media/` are paths to read them
+/// from (bytes, in tests); everything else is a structure to serialise — see
+/// [backupMediaDirectory]. A failed write leaves no file behind.
+///
 /// The manifest, when present, is written last with a `checksums` map of
 /// every other member's SHA-256, so a restore can tell a damaged archive from
 /// a good one before writing anything. Additive: readers that predate it
 /// ignore the field, which is why [backupFormatVersion] did not change.
-List<int> generateBackupZipIsolate(Map<String, Object> files) {
-  final archive = Archive();
-  final checksums = <String, String>{};
-  for (final entry in files.entries) {
-    if (entry.key == backupManifestFileName) continue;
-    // Members under `media/` are already bytes, and those under
-    // `vault_media/` paths to read them from. Everything else is a structure
-    // to serialise — see [backupMediaDirectory].
-    final List<int> bytes;
-    if (entry.key.startsWith(backupVaultMediaDirectory)) {
-      final file = File(entry.value as String);
-      // Purged since it was listed: left out, as a file never here is.
-      if (!file.existsSync()) continue;
-      bytes = file.readAsBytesSync();
-    } else {
-      bytes = entry.key.startsWith(backupMediaDirectory)
-          ? entry.value as List<int>
-          : utf8.encode(jsonEncode(entry.value));
+void writeBackupZipIsolate((Map<String, Object>, String) job) {
+  final (files, path) = job;
+  final encoder = ZipFileEncoder()..create(path);
+  try {
+    final checksums = <String, String>{};
+    for (final entry in files.entries) {
+      if (entry.key == backupManifestFileName) continue;
+      final value = entry.value;
+      final List<int> bytes;
+      if (value is String &&
+          (entry.key.startsWith(backupVaultMediaDirectory) ||
+              entry.key.startsWith(backupMediaDirectory))) {
+        final file = File(value);
+        // Purged since it was listed: left out, as a file never here is.
+        if (!file.existsSync()) continue;
+        bytes = file.readAsBytesSync();
+      } else {
+        bytes = entry.key.startsWith(backupMediaDirectory)
+            ? value as List<int>
+            : utf8.encode(jsonEncode(value));
+      }
+      checksums[entry.key] = sha256.convert(bytes).toString();
+      encoder.addArchiveFile(ArchiveFile(entry.key, bytes.length, bytes));
     }
-    checksums[entry.key] = sha256.convert(bytes).toString();
-    archive.addFile(ArchiveFile(entry.key, bytes.length, bytes));
+    final manifest = files[backupManifestFileName];
+    if (manifest != null) {
+      final bytes = utf8.encode(
+        jsonEncode({...manifest as Map, 'checksums': checksums}),
+      );
+      encoder.addArchiveFile(
+        ArchiveFile(backupManifestFileName, bytes.length, bytes),
+      );
+    }
+    encoder.closeSync();
+  } catch (_) {
+    encoder.closeSync();
+    File(path).deleteSync();
+    rethrow;
   }
-  final manifest = files[backupManifestFileName];
-  if (manifest != null) {
-    final bytes = utf8.encode(
-      jsonEncode({...manifest as Map, 'checksums': checksums}),
-    );
-    archive.addFile(ArchiveFile(backupManifestFileName, bytes.length, bytes));
-  }
-  return ZipEncoder().encode(archive)!;
 }

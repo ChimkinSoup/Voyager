@@ -1,0 +1,663 @@
+[
+ {
+  "id": "J01-visa-image",
+  "store": "juno",
+  "kind": "real-miss",
+  "message": "is this correct?",
+  "must": [
+   [
+    "d02bbc1c-9e2f-462a-bd2d-6342d8cbb34b"
+   ],
+   [
+    "1a051193-3bde-4177-ad67-791e64214b40"
+   ]
+  ],
+  "ok": [
+   "d8e71c91-cfc7-486a-9f51-6c3725329080",
+   "f87e697c-8103-4fc5-a7d8-876c90f5a5fb",
+   "16ab62ca-8f83-4723-b38d-5a4e4a198e49"
+  ],
+  "imageText": "Text read in image 1:\nIf you do require employee sponsorship or assistance for work authorization, please list the type of support you may require.*\nI will require a J-1 or TN Visa"
+ },
+ {
+  "id": "J02-logic04-exam",
+  "store": "juno",
+  "kind": "real-miss",
+  "message": "Read the lecture slides `logic04` and my personal notes in `Notes.md`. Use `logic04` to define the exact scope of topics for Unit `Essential Laws and Normal Form`—ignore any sections in `Notes.md` that cover material outside of `logic04`.\n\nSummarize Unit `Essential Laws and Normal Form` by combining the slide content with the matching explanations and examples from `Notes.md`. Follow the exact structure, formatting, and tone used in `Exam.md`. Output your response as standard rendered Markdown directly in the chat—do not wrap the response in a code block.",
+  "must": [
+   [
+    "93f9a678-c0e6-414f-8a1f-b46b828d11d9"
+   ],
+   [
+    "3198e708-dbad-49cb-aefb-b652cccac8a6"
+   ]
+  ],
+  "ok": [
+   "432ceeff-b7d1-4521-ab20-281bec04d6e4",
+   "b3ac4805-e3b8-4c87-afa5-d9e6771fc060",
+   "8468ea59-6004-43d4-ac45-d162f42b1b0f",
+   "d979cad3-9b83-4e24-9430-75228f5a7ccd",
+   "fb56dd0a-32be-4220-bcfc-042a9c0be2dd",
+   "e27a5c4a-ee4e-4e37-910d-16c120473cc2",
+   "bcf8668c-4038-4ca8-9d5e-0845fc597118"
+  ],
+  "project": "project-23c010cc-9d5b-40b9-8ea6-386d5ab764f1"
+ },
+ {
+  "id": "J03-student-notes",
+  "store": "juno",
+  "kind": "real-miss",
+  "message": "Solve this question, using only content covered in the student notes",
+  "must": [
+   [
+    "8468ea59-6004-43d4-ac45-d162f42b1b0f"
+   ]
+  ],
+  "ok": [
+   "d979cad3-9b83-4e24-9430-75228f5a7ccd",
+   "93f9a678-c0e6-414f-8a1f-b46b828d11d9",
+   "fb56dd0a-32be-4220-bcfc-042a9c0be2dd",
+   "18d52e2d-337b-40cf-a0b2-98075de77b26",
+   "0fce89e5-8df8-41fd-a7d5-bac5d11d7f1a"
+  ],
+  "project": "project-23c010cc-9d5b-40b9-8ea6-386d5ab764f1"
+ },
+ {
+  "id": "J04-questions-md",
+  "store": "juno",
+  "kind": "real-miss",
+  "message": "Can you add a new section to questions.md, where you add questions 3b, 4a and 4b, and 7a and 7b, along with their solutions? Make sure the solutions are not too wordy, but still explain the entire process. Ensure the full question is also added. Use latex, and follow my styling",
+  "must": [
+   [
+    "93f9a678-c0e6-414f-8a1f-b46b828d11d9"
+   ],
+   [
+    "0f9deb32-8375-4f55-aa69-8f10b7c26945",
+    "2c799c61-cdbd-47bd-b453-0c8b778d092c"
+   ]
+  ],
+  "ok": [
+   "0f9deb32-8375-4f55-aa69-8f10b7c26945",
+   "2c799c61-cdbd-47bd-b453-0c8b778d092c",
+   "e27a5c4a-ee4e-4e37-910d-16c120473cc2",
+   "bcf8668c-4038-4ca8-9d5e-0845fc597118",
+   "432ceeff-b7d1-4521-ab20-281bec04d6e4"
+  ],
+  "project": "project-d8b38090-5cf1-45e7-a366-14b3e6067161"
+ },
+ {
+  "id": "J05-assessment-multinomial",
+  "store": "juno",
+  "kind": "real-miss",
+  "message": "I'm taking notes on Multinomial distribution from notes.md into Assessment Notes.md. I try to keep assessment notes as a trimmed down version of Notes.md, which has simpler explanations and I try to make each explanation shorter than in notes.md. I also try to use more plain-english explanations for complex topics, like an intuition line which explains intuitively why some things work they way the",
+  "must": [
+   [
+    "93f9a678-c0e6-414f-8a1f-b46b828d11d9"
+   ],
+   [
+    "b3ac4805-e3b8-4c87-afa5-d9e6771fc060"
+   ]
+  ],
+  "ok": [
+   "432ceeff-b7d1-4521-ab20-281bec04d6e4",
+   "e27a5c4a-ee4e-4e37-910d-16c120473cc2",
+   "bcf8668c-4038-4ca8-9d5e-0845fc597118",
+   "b61e09cb-d594-4a82-b85c-09f7f452d90f"
+  ],
+  "project": "project-d8b38090-5cf1-45e7-a366-14b3e6067161"
+ },
+ {
+  "id": "J06-exams-md-check",
+  "store": "juno",
+  "kind": "real-miss",
+  "message": "I added my version of the notes in Exams.md, can you check them to see that they are all correct and I am missing no major points and that I have no errors in my writing?",
+  "must": [
+   [
+    "93f9a678-c0e6-414f-8a1f-b46b828d11d9"
+   ]
+  ],
+  "ok": [
+   "e27a5c4a-ee4e-4e37-910d-16c120473cc2",
+   "bcf8668c-4038-4ca8-9d5e-0845fc597118",
+   "3198e708-dbad-49cb-aefb-b652cccac8a6",
+   "432ceeff-b7d1-4521-ab20-281bec04d6e4",
+   "b3ac4805-e3b8-4c87-afa5-d9e6771fc060"
+  ]
+ },
+ {
+  "id": "J07-assessment-logic01",
+  "store": "juno",
+  "kind": "real-miss",
+  "message": "In my notes in Assessment Notes.md I believe ## Logic & Computation covers slideshow Logic01. Can you verify that all of the content (Or at least all of the relevant/useful) content is there, then summarize the slideshow's key concepts/ideas to make my study notes for my exam?",
+  "must": [
+   [
+    "93f9a678-c0e6-414f-8a1f-b46b828d11d9"
+   ],
+   [
+    "b3ac4805-e3b8-4c87-afa5-d9e6771fc060"
+   ]
+  ],
+  "ok": [
+   "432ceeff-b7d1-4521-ab20-281bec04d6e4",
+   "e27a5c4a-ee4e-4e37-910d-16c120473cc2",
+   "bcf8668c-4038-4ca8-9d5e-0845fc597118",
+   "3198e708-dbad-49cb-aefb-b652cccac8a6",
+   "b61e09cb-d594-4a82-b85c-09f7f452d90f"
+  ],
+  "project": "project-23c010cc-9d5b-40b9-8ea6-386d5ab764f1"
+ },
+ {
+  "id": "J08-cs246-student-notes",
+  "store": "juno",
+  "kind": "real-miss",
+  "message": "does your code design follow the student notes in the CS246 folder?",
+  "must": [
+   [
+    "fb56dd0a-32be-4220-bcfc-042a9c0be2dd"
+   ],
+   [
+    "0fce89e5-8df8-41fd-a7d5-bac5d11d7f1a"
+   ]
+  ],
+  "ok": [
+   "93f9a678-c0e6-414f-8a1f-b46b828d11d9",
+   "ae840965-fa45-4c84-a336-aebb9ec47658",
+   "18d52e2d-337b-40cf-a0b2-98075de77b26"
+  ]
+ },
+ {
+  "id": "J09-hard-link",
+  "store": "juno",
+  "kind": "real-miss",
+  "message": "Could you hard link C:\\Users\\Juno\\Obsidian Vault\\Vault\\University\\2A\\STAT230\\Notes.md to the STAT230 folder? Also hard link C:\\Users\\Juno\\Obsidian Vault\\Vault\\University\\2A\\STAT230\\Assessment Notes.md",
+  "must": [
+   [
+    "3caf3be8-7449-4748-ae11-a69a2d27f4b6"
+   ]
+  ],
+  "ok": [
+   "93f9a678-c0e6-414f-8a1f-b46b828d11d9",
+   "b3ac4805-e3b8-4c87-afa5-d9e6771fc060"
+  ],
+  "project": "project-d8b38090-5cf1-45e7-a366-14b3e6067161"
+ },
+ {
+  "id": "J10-practice-question",
+  "store": "juno",
+  "kind": "real-miss",
+  "message": "Could you create a practice question in the same style, then write down the solution in the same style as my writing in questions.md in my Obsidian vault. Additionally, can you add a section under \"QUICK NOTES\" in assessment notes.md that explains all that you said I needed for indicator questions, ensuring your explanations match my style, but also that they are not wordy, but still get the point",
+  "must": [
+   [
+    "93f9a678-c0e6-414f-8a1f-b46b828d11d9"
+   ],
+   [
+    "0f9deb32-8375-4f55-aa69-8f10b7c26945",
+    "2c799c61-cdbd-47bd-b453-0c8b778d092c"
+   ]
+  ],
+  "ok": [
+   "0f9deb32-8375-4f55-aa69-8f10b7c26945",
+   "2c799c61-cdbd-47bd-b453-0c8b778d092c",
+   "b3ac4805-e3b8-4c87-afa5-d9e6771fc060",
+   "e27a5c4a-ee4e-4e37-910d-16c120473cc2",
+   "bcf8668c-4038-4ca8-9d5e-0845fc597118",
+   "432ceeff-b7d1-4521-ab20-281bec04d6e4",
+   "b61e09cb-d594-4a82-b85c-09f7f452d90f"
+  ],
+  "project": "project-d8b38090-5cf1-45e7-a366-14b3e6067161"
+ },
+ {
+  "id": "J11-seattle-sponsorship",
+  "store": "juno",
+  "kind": "implied",
+  "message": "Can I apply to a Seattle internship that says it does not offer sponsorship?",
+  "must": [
+   [
+    "d02bbc1c-9e2f-462a-bd2d-6342d8cbb34b"
+   ],
+   [
+    "1a051193-3bde-4177-ad67-791e64214b40"
+   ]
+  ],
+  "ok": [
+   "f87e697c-8103-4fc5-a7d8-876c90f5a5fb",
+   "16ab62ca-8f83-4723-b38d-5a4e4a198e49"
+  ]
+ },
+ {
+  "id": "J12-post-workout-food",
+  "store": "juno",
+  "kind": "implied",
+  "message": "What should I eat after my workout today?",
+  "must": [
+   [
+    "c15e98b8-cceb-4632-8cf5-9affed6cc499",
+    "cbacb841-182b-432f-b217-aaf336b60a69"
+   ],
+   [
+    "74ee0ff2-881a-4dff-adbd-a5d22fedfaea",
+    "5a8b9ef5-d659-4830-837d-66282940412a"
+   ]
+  ],
+  "ok": [
+   "74ee0ff2-881a-4dff-adbd-a5d22fedfaea",
+   "5a8b9ef5-d659-4830-837d-66282940412a",
+   "cbacb841-182b-432f-b217-aaf336b60a69",
+   "6b157ed1-4f16-4957-84df-4ecadd94b838",
+   "9a8aee6e-2fb7-462f-b5f1-1bbeb4ebc6a4"
+  ]
+ },
+ {
+  "id": "J13-week-plan",
+  "store": "juno",
+  "kind": "implied",
+  "message": "Write me a training plan for this week",
+  "must": [
+   [
+    "9a8aee6e-2fb7-462f-b5f1-1bbeb4ebc6a4"
+   ],
+   [
+    "6b157ed1-4f16-4957-84df-4ecadd94b838"
+   ],
+   [
+    "32fd1324-4957-4f5d-930d-0d4eef64e1c7"
+   ]
+  ],
+  "ok": [
+   "14e7e9b0-6b9d-470e-8a3a-41367b32b5e0",
+   "605b1c7a-a435-4c92-9a16-0a5b2dc402f7",
+   "34420d23-aff0-49b4-8c9b-a03f007c4d5d",
+   "c15e98b8-cceb-4632-8cf5-9affed6cc499",
+   "cbacb841-182b-432f-b217-aaf336b60a69",
+   "74ee0ff2-881a-4dff-adbd-a5d22fedfaea"
+  ]
+ },
+ {
+  "id": "J14-documents-space",
+  "store": "juno",
+  "kind": "implied",
+  "message": "My Documents folder is running out of space, what can I clear out?",
+  "must": [
+   [
+    "6ec07208-3f4a-49f1-84d3-7be609be3d90"
+   ]
+  ],
+  "ok": [
+   "9ed42460-a12d-4e7e-8739-99638a895b46",
+   "2d9f60df-a544-4ff6-bfa0-b3e2e339084c",
+   "2593dc59-7721-4b77-a3af-5a2f7e2bc462"
+  ]
+ },
+ {
+  "id": "J15-run-tests",
+  "store": "juno",
+  "kind": "implied",
+  "message": "Can you run my tests for a5q2?",
+  "must": [
+   [
+    "375eedbf-c1e5-4b3d-b246-b2e8a9be25b9"
+   ],
+   [
+    "fee8cd63-c529-4efc-9808-783ac0d29ce7"
+   ]
+  ],
+  "ok": [
+   "2bfbfd46-e6ad-4a73-bdec-89211528ee4c",
+   "0b6eb946-fafd-47be-aee9-0f85783aa7ab",
+   "dd52416d-4c34-45ce-b091-70c77f437242",
+   "18d52e2d-337b-40cf-a0b2-98075de77b26"
+  ]
+ },
+ {
+  "id": "J16-video-shrink",
+  "store": "juno",
+  "kind": "implied",
+  "message": "How do I make this video file smaller without losing much quality?",
+  "must": [
+   [
+    "9ed42460-a12d-4e7e-8739-99638a895b46"
+   ]
+  ],
+  "ok": [
+   "c89e61b0-e744-4a39-88fe-fb8c6d01e5a1",
+   "bc9cf077-a281-4b65-af94-66ae95eeea8a"
+  ]
+ },
+ {
+  "id": "J17-copy-notes",
+  "store": "juno",
+  "kind": "implied",
+  "message": "Copy my MATH235 notes into its project folder",
+  "must": [
+   [
+    "3caf3be8-7449-4748-ae11-a69a2d27f4b6"
+   ],
+   [
+    "93f9a678-c0e6-414f-8a1f-b46b828d11d9"
+   ]
+  ],
+  "ok": [
+   "b3ac4805-e3b8-4c87-afa5-d9e6771fc060"
+  ]
+ },
+ {
+  "id": "J18-snippet",
+  "store": "juno",
+  "kind": "named-control",
+  "message": "Add a snippet that turns ;a into \\alpha",
+  "must": [
+   [
+    "1f089421-120a-4eb7-bae4-f62ea509e2c2"
+   ]
+  ],
+  "ok": [
+   "93f9a678-c0e6-414f-8a1f-b46b828d11d9"
+  ]
+ },
+ {
+  "id": "J19-hostname",
+  "store": "juno",
+  "kind": "named-control",
+  "message": "What's my school server's hostname?",
+  "must": [
+   [
+    "dd52416d-4c34-45ce-b091-70c77f437242"
+   ]
+  ],
+  "ok": [
+   "0b6eb946-fafd-47be-aee9-0f85783aa7ab",
+   "375eedbf-c1e5-4b3d-b246-b2e8a9be25b9"
+  ]
+ },
+ {
+  "id": "J20-capital",
+  "store": "juno",
+  "kind": "negative",
+  "message": "What's the capital of Australia?",
+  "must": [],
+  "ok": [
+   "b61e09cb-d594-4a82-b85c-09f7f452d90f"
+  ]
+ },
+ {
+  "id": "J21-hashmap",
+  "store": "juno",
+  "kind": "negative",
+  "message": "Explain how a hash map works",
+  "must": [],
+  "ok": [
+   "b61e09cb-d594-4a82-b85c-09f7f452d90f",
+   "432ceeff-b7d1-4521-ab20-281bec04d6e4"
+  ]
+ },
+ {
+  "id": "Q01-when-final",
+  "store": "qa",
+  "kind": "implied",
+  "message": "When is my final?",
+  "must": [
+   [
+    "mt3-m-056"
+   ]
+  ],
+  "ok": [
+   "mt3-m-057",
+   "mt3-m-059",
+   "mt3-m-058"
+  ]
+ },
+ {
+  "id": "Q02-vault-slow",
+  "store": "qa",
+  "kind": "implied",
+  "message": "my vault is getting slow",
+  "must": [
+   [
+    "mt3-m-070"
+   ],
+   [
+    "mt3-m-080"
+   ]
+  ],
+  "ok": [
+   "mt3-m-090",
+   "mt3-m-071"
+  ]
+ },
+ {
+  "id": "Q03-backup-notes",
+  "store": "qa",
+  "kind": "implied",
+  "message": "how do I back up my notes?",
+  "must": [
+   [
+    "mt3-m-070"
+   ]
+  ],
+  "ok": [
+   "mt3-m-080",
+   "mt3-m-071"
+  ]
+ },
+ {
+  "id": "Q04-leg-day",
+  "store": "qa",
+  "kind": "implied",
+  "message": "Help me plan my leg day",
+  "must": [
+   [
+    "mt3-m-104"
+   ],
+   [
+    "mt3-m-106"
+   ]
+  ],
+  "ok": [
+   "mt3-m-113",
+   "mt3-m-114",
+   "mt3-m-118",
+   "mt3-m-120",
+   "mt3-m-122",
+   "mt3-m-112",
+   "mt3-m-108"
+  ]
+ },
+ {
+  "id": "Q05-away-week",
+  "store": "qa",
+  "kind": "implied",
+  "message": "I'm going away for a week in January, what do I need to sort out before I leave?",
+  "must": [
+   [
+    "mt3-m-153"
+   ]
+  ],
+  "ok": [
+   "a4973e0b-5f8d-4d57-9675-2c422a8efbbc",
+   "mt3-m-241",
+   "mt3-m-263",
+   "mt3-m-172",
+   "mt3-m-258"
+  ]
+ },
+ {
+  "id": "Q06-storm",
+  "store": "qa",
+  "kind": "implied",
+  "message": "There's a big thunderstorm tonight, anything I should prep for?",
+  "must": [
+   [
+    "mt3-m-151"
+   ]
+  ],
+  "ok": [
+   "a4973e0b-5f8d-4d57-9675-2c422a8efbbc"
+  ]
+ },
+ {
+  "id": "Q07-rename-script",
+  "store": "qa",
+  "kind": "implied",
+  "message": "write a python script to rename the files in my templates folder",
+  "must": [
+   [
+    "mt3-m-092"
+   ]
+  ],
+  "ok": [
+   "mt3-m-070",
+   "mt3-m-090"
+  ]
+ },
+ {
+  "id": "Q08-study-tonight",
+  "store": "qa",
+  "kind": "implied",
+  "message": "What should I study tonight?",
+  "must": [
+   [
+    "mt3-m-056",
+    "mt3-m-057",
+    "mt3-m-058",
+    "mt3-m-062",
+    "mt3-m-063",
+    "mt3-m-064",
+    "mt3-m-065",
+    "mt3-m-066",
+    "mt3-m-067",
+    "mt3-m-068",
+    "mt3-m-069"
+   ]
+  ],
+  "ok": [
+   "mt3-m-056",
+   "mt3-m-057",
+   "mt3-m-058",
+   "mt3-m-059",
+   "mt3-m-062",
+   "mt3-m-063",
+   "mt3-m-064",
+   "mt3-m-065",
+   "mt3-m-066",
+   "mt3-m-067",
+   "mt3-m-068",
+   "mt3-m-069"
+  ]
+ },
+ {
+  "id": "Q09-dinner",
+  "store": "qa",
+  "kind": "implied",
+  "message": "What should I make for dinner tonight?",
+  "must": [
+   [
+    "mt3-m-128"
+   ]
+  ],
+  "ok": [
+   "mt3-m-125",
+   "mt3-m-126",
+   "mt3-m-127",
+   "mt3-m-130",
+   "mt3-m-133",
+   "mt3-m-132",
+   "mt3-m-109"
+  ]
+ },
+ {
+  "id": "Q10-link-notes",
+  "store": "qa",
+  "kind": "implied",
+  "message": "Can you connect these two lecture notes to each other?",
+  "must": [
+   [
+    "mt3-m-073"
+   ]
+  ],
+  "ok": [
+   "mt3-m-070",
+   "mt3-m-071"
+  ]
+ },
+ {
+  "id": "Q11-drive-toronto",
+  "store": "qa",
+  "kind": "implied",
+  "message": "I'm driving to Toronto tomorrow, anything I should check first?",
+  "must": [
+   [
+    "mt3-m-230",
+    "mt3-m-226"
+   ]
+  ],
+  "ok": [
+   "mt3-m-224",
+   "mt3-m-231",
+   "mt3-m-226",
+   "mt3-m-230",
+   "mt3-m-235"
+  ]
+ },
+ {
+  "id": "Q12-concert-ticket",
+  "store": "qa",
+  "kind": "implied",
+  "message": "Can I afford a 600 dollar concert ticket?",
+  "must": [
+   [
+    "mt3-m-166"
+   ]
+  ],
+  "ok": [
+   "mt3-m-177",
+   "mt3-m-172",
+   "mt3-m-170",
+   "mt3-m-169",
+   "71165989-cca1-4112-afb6-e8d3c13f0a33",
+   "mt3-m-184"
+  ]
+ },
+ {
+  "id": "Q13-afternoon-headaches",
+  "store": "qa",
+  "kind": "implied",
+  "message": "I keep getting headaches in the afternoon",
+  "must": [
+   [
+    "mt3-m-242",
+    "mt3-m-244"
+   ]
+  ],
+  "ok": [
+   "mt3-m-242",
+   "mt3-m-244",
+   "mt3-m-240",
+   "mt3-m-251"
+  ]
+ },
+ {
+  "id": "Q14-vet",
+  "store": "qa",
+  "kind": "named-control",
+  "message": "Is it time to book Biscuit a vet appointment?",
+  "must": [
+   [
+    "mt3-m-152"
+   ]
+  ],
+  "ok": [
+   "mt3-m-150",
+   "mt3-m-148",
+   "mt3-m-165",
+   "0ba2e027-db14-4e87-80cf-0916eec694ad"
+  ]
+ },
+ {
+  "id": "Q15-negative",
+  "store": "qa",
+  "kind": "negative",
+  "message": "How do I reverse a string in Rust?",
+  "must": [],
+  "ok": []
+ }
+]

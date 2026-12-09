@@ -143,10 +143,29 @@ class _GaiaMemoriesTabState extends State<GaiaMemoriesTab> {
     });
   }
 
+  /// Whether the list has just scrolled: until it settles, a card passing
+  /// under a still cursor waits to take its hover, since each one building
+  /// its hover look was most of a fast wheel scroll's frame.
+  final _scrolling = ValueNotifier(false);
+  Timer? _settle;
+
+  bool _onScroll(ScrollUpdateNotification notification) {
+    if (notification.depth != 0) return false;
+    _scrolling.value = true;
+    _settle?.cancel();
+    _settle = Timer(
+      const Duration(milliseconds: 150),
+      () => _scrolling.value = false,
+    );
+    return false;
+  }
+
   @override
   void dispose() {
     _search.dispose();
     _searchFocus.dispose();
+    _settle?.cancel();
+    _scrolling.dispose();
     super.dispose();
   }
 
@@ -537,6 +556,7 @@ class _GaiaMemoriesTabState extends State<GaiaMemoriesTab> {
       newUnder: topic == null || topic == _unsorted ? null : topic,
       highlighted: memory.id == _highlighted,
       sorted: unsorted(memory) ? _controller.memorySorted[memory.id] : null,
+      scrolling: _scrolling,
       write: _write,
       run: _run,
     );
@@ -839,7 +859,13 @@ class _GaiaMemoriesTabState extends State<GaiaMemoriesTab> {
       // Hidden at once, and shown with a fade where the glide starts.
       opacity: _locating ? 0 : 1,
       duration: _locating ? Duration.zero : GaiaMotion.quick,
-      child: IgnorePointer(ignoring: _locating, child: tab),
+      child: IgnorePointer(
+        ignoring: _locating,
+        child: NotificationListener<ScrollUpdateNotification>(
+          onNotification: _onScroll,
+          child: tab,
+        ),
+      ),
     );
   }
 
@@ -1806,6 +1832,7 @@ class _MemoryCard extends StatefulWidget {
     required this.newUnder,
     required this.highlighted,
     required this.sorted,
+    required this.scrolling,
     required this.write,
     required this.run,
   });
@@ -1821,6 +1848,9 @@ class _MemoryCard extends StatefulWidget {
 
   /// Where Sort these would file it; null for nowhere.
   final GaiaPlacement? sorted;
+
+  /// Whether the list has just scrolled, so a hover waits for it to settle.
+  final ValueNotifier<bool> scrolling;
   final Future<bool> Function(
     String method,
     Map<String, Object?> params, {
@@ -1848,10 +1878,27 @@ class _MemoryCardState extends State<_MemoryCard> {
   ({TextEditingController text, TextEditingController tags})? _editing;
   final _editFocus = FocusNode(debugLabel: 'gaia memory edit');
 
+  /// Whether the cursor came onto it while the list scrolled: it's hovered
+  /// once the list settles, if the cursor is still on it.
+  var _entered = false;
+
   GaiaMemory get _memory => widget.memory;
 
   @override
+  void initState() {
+    super.initState();
+    widget.scrolling.addListener(_settled);
+  }
+
+  void _settled() {
+    if (widget.scrolling.value || !_entered) return;
+    _entered = false;
+    setState(() => _hovered = _everHovered = true);
+  }
+
+  @override
   void dispose() {
+    widget.scrolling.removeListener(_settled);
     _editing?.text.dispose();
     _editing?.tags.dispose();
     _editFocus.dispose();
@@ -2564,8 +2611,17 @@ class _MemoryCardState extends State<_MemoryCard> {
       ),
     );
     final card = MouseRegion(
-      onEnter: (_) => setState(() => _hovered = _everHovered = true),
-      onExit: (_) => setState(() => _hovered = false),
+      onEnter: (_) {
+        if (widget.scrolling.value) {
+          _entered = true;
+        } else {
+          setState(() => _hovered = _everHovered = true);
+        }
+      },
+      onExit: (_) {
+        _entered = false;
+        if (_hovered) setState(() => _hovered = false);
+      },
       child: GestureDetector(
         onSecondaryTapUp: editing != null
             ? null

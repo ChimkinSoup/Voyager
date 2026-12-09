@@ -86,6 +86,14 @@ abstract class ReminderOsNotifier {
   /// Opens the system page that allows exact alarms.
   Future<void> openExactAlarmSettings();
 
+  /// Rings the end of a workout rest at [at], for a rest left running with
+  /// the app in the background, where its own sound can't play (BUG-727).
+  /// Android only. Apart from [schedule], which leaves it alone.
+  Future<void> scheduleRestEnd(DateTime at);
+
+  /// Takes back a [scheduleRestEnd], pending or already shown.
+  Future<void> cancelRestEnd();
+
   /// Alarms a run before this one handed the OS that have fired since — with
   /// the app closed, so no sticky recorded them (BUG-417). Each carries its
   /// [PlannedReminderAlert.occurrenceKey] and the instant it was set for.
@@ -140,6 +148,12 @@ class NoopReminderOsNotifier implements ReminderOsNotifier {
 
   @override
   Future<List<PlannedReminderAlert>> firedAlerts() async => const [];
+
+  @override
+  Future<void> scheduleRestEnd(DateTime at) async {}
+
+  @override
+  Future<void> cancelRestEnd() async {}
 }
 
 class LocalNotificationsReminderOsNotifier implements ReminderOsNotifier {
@@ -200,7 +214,9 @@ class LocalNotificationsReminderOsNotifier implements ReminderOsNotifier {
         ),
         onDidReceiveNotificationResponse: (response) {
           final payload = response.payload;
-          if (payload != null && payload.isNotEmpty) {
+          if (payload != null &&
+              payload.isNotEmpty &&
+              payload != _restEndPayload) {
             _taps.add(_sourceKeyOf(payload));
           }
         },
@@ -345,6 +361,7 @@ class LocalNotificationsReminderOsNotifier implements ReminderOsNotifier {
       final waiting = <int>{};
       final others = <int>{};
       for (final request in await _plugin.pendingNotificationRequests()) {
+        if (request.payload == _restEndPayload) continue;
         final fireAt = _fireAtOf(request.payload);
         if (fireAt != null &&
             !fireAt.isAfter(now) &&
@@ -496,7 +513,9 @@ class LocalNotificationsReminderOsNotifier implements ReminderOsNotifier {
       final details = await _plugin.getNotificationAppLaunchDetails();
       if (details?.didNotificationLaunchApp != true) return null;
       final payload = details?.notificationResponse?.payload;
-      return payload == null ? null : _sourceKeyOf(payload);
+      return payload == null || payload == _restEndPayload
+          ? null
+          : _sourceKeyOf(payload);
     } catch (_) {
       return null;
     }
@@ -553,6 +572,52 @@ class LocalNotificationsReminderOsNotifier implements ReminderOsNotifier {
       await _android?.requestExactAlarmsPermission();
     } catch (error, stackTrace) {
       _report(error, stackTrace, 'opening exact alarm settings');
+    }
+  }
+
+  /// Not a source key: [schedule] skips it, and no reminder is focused by it.
+  static const _restEndPayload = 'workout-rest-end';
+  static final _restEndId = _idFor(_restEndPayload);
+
+  @override
+  Future<void> scheduleRestEnd(DateTime at) async {
+    if (!isAndroid || !await _isReady) return;
+    try {
+      final exact = await _android?.canScheduleExactNotifications() ?? false;
+      await _plugin.zonedSchedule(
+        id: _restEndId,
+        scheduledDate: tz.TZDateTime.from(at.toUtc(), _instantZone),
+        // An alarm clock, not an exact alarm: OxygenOS put a 16 s window on
+        // the exact one, rung 16.7 s after a 30 s rest had ended.
+        androidScheduleMode: exact
+            ? AndroidScheduleMode.alarmClock
+            : AndroidScheduleMode.inexactAllowWhileIdle,
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'workout_rest',
+            'Rest timer',
+            channelDescription: 'The end of a rest between sets',
+            importance: Importance.high,
+            priority: Priority.high,
+            category: AndroidNotificationCategory.alarm,
+          ),
+        ),
+        title: 'Rest over',
+        body: 'Time for your next set',
+        payload: _restEndPayload,
+      );
+    } catch (error, stackTrace) {
+      _report(error, stackTrace, 'scheduling the rest timer notification');
+    }
+  }
+
+  @override
+  Future<void> cancelRestEnd() async {
+    if (!isAndroid || !await _isReady) return;
+    try {
+      await _plugin.cancel(id: _restEndId);
+    } catch (error, stackTrace) {
+      _report(error, stackTrace, 'cancelling the rest timer notification');
     }
   }
 

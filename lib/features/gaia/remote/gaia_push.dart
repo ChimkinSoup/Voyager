@@ -2,7 +2,11 @@ import 'dart:async';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:voyager/features/gaia/remote/gaia_remote_client.dart';
+
+/// Gaia's Android notification channel, named for FCM in the manifest.
+const kGaiaNotificationChannel = 'gaia';
 
 /// Gaia's push notifications on the phone (GAIA_HLD.md §14): asks for the
 /// notification permission (Android 13+), keeps this device's FCM token on
@@ -43,6 +47,20 @@ class GaiaPush {
         }
       }
       await messaging.requestPermission();
+      // The channel the manifest names for FCM, which falls back to its own
+      // unnamed one while it doesn't exist (BUG-752).
+      await FlutterLocalNotificationsPlugin()
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >()
+          ?.createNotificationChannel(
+            const AndroidNotificationChannel(
+              kGaiaNotificationChannel,
+              'Gaia',
+              description: 'Replies, questions and cards from Gaia runs',
+              importance: Importance.high,
+            ),
+          );
       if (await messaging.getToken() case final token?) {
         await client.setFcmToken(token);
       }

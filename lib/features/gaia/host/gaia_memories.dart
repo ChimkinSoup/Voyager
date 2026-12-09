@@ -1514,9 +1514,15 @@ class GaiaMemories {
     // Made temporary since the curator started reading it
     // (GAIA_TEMP_HLD.md §5): nothing is kept, and it isn't marked read.
     if ((await _repository.getChat(chatId))?.temporary ?? false) return;
+    // A routine item's chat (GAIA_ROUTINES_HLD.md §8.1) is never learnt
+    // from, even with its temporary mark lost: nothing is kept, but it's
+    // marked read.
+    final itemChat = (await _repository.listRuns()).any(
+      (run) => run.items.any((item) => item.chatId == chatId),
+    );
     final settings = await _repository.getSettings();
     final project = await _projectOf(chatId);
-    for (final memory in found) {
+    for (final memory in itemChat ? const <GaiaFoundMemory>[] : found) {
       if (memory.text.trim().length > kGaiaMemoryMaxLength) continue;
       final saved = await save(
         memory.text,
@@ -2221,8 +2227,8 @@ List<GaiaTopicLine> gaiaTopicLines(GaiaTopicTree tree) {
 }
 
 /// How [suggested] reads on a chip (§5): "New topic: Assignments under
-/// CS246", or the name alone at the root; "Move into CS246 › Assignments"
-/// once a topic of that name is there.
+/// CS246", or "New topic: Assignments" at the root; "Move into CS246 ›
+/// Assignments" once a topic of that name is there.
 String gaiaSuggestedTopicLabel(
   GaiaSuggestedTopic suggested,
   GaiaTopicTree tree,

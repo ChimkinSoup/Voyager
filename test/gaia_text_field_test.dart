@@ -12,6 +12,7 @@ import 'package:voyager/core/spellcheck/autocorrect_enabled_scope.dart';
 import 'package:voyager/core/spellcheck/voyager_spell_check_service.dart';
 import 'package:voyager/core/theme/app_fonts.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
+import 'package:voyager/core/widgets/spell_check_squiggle_layer.dart';
 import 'package:voyager/features/gaia/companion/gaia_aurora_edge.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_notch.dart';
@@ -455,6 +456,43 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
+
+  testWidgets('a long text is not spellchecked, and is again once short', (
+    tester,
+  ) async {
+    text = TextEditingController(text: 'zzqxv');
+    focus = FocusNode();
+    addTearDown(text.dispose);
+    addTearDown(focus.dispose);
+    final service = VoyagerSpellCheckService()..updateDictionary({'the'});
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          voyagerSpellCheckServiceProvider.overrideWithValue(service),
+        ],
+        child: AutocorrectEnabledScope(
+          data: AutocorrectScopeData(enabled: false, service: service),
+          child: MaterialApp(
+            home: Scaffold(
+              body: GaiaTextField(
+                controller: text,
+                focusNode: focus,
+                minLines: 1,
+                maxLines: 4,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(SpellCheckSquiggleLayer), findsOneWidget);
+    text.text = List.filled(kGaiaSpellCheckedChars + 1, 'a').join();
+    await tester.pump();
+    expect(find.byType(SpellCheckSquiggleLayer), findsNothing);
+    text.text = 'zzqxv';
+    await tester.pump();
+    expect(find.byType(SpellCheckSquiggleLayer), findsOneWidget);
+  });
 }
 
 int _max(int a, int b) => a > b ? a : b;

@@ -1,0 +1,5 @@
+final svc = c.read(photoSeriesServiceProvider);
+final t = DateTime.now().add(const Duration(minutes: 3));
+final mins = t.hour * 60 + t.minute;
+final a = await svc.createSeries(name: 'M18 Remind C', cadence: TrackerCadence.daily, sortOrder: 2, reminder: (enabled: true, minutes: mins, weekday: 1, monthDay: 1, month: 1));
+debugPrint('M18REMIND ' + mins.toString() + ' ' + a.id);

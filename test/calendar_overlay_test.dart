@@ -367,7 +367,7 @@ void main() {
     final zip = File(
       '${Directory.systemTemp.path}/voyager_calendar_overlay_import.zip',
     );
-    await zip.writeAsBytes(generateBackupZipIsolate(contents));
+    writeBackupZipIsolate((contents, zip.path));
     addTearDown(zip.delete);
 
     final target = AppDatabase.inMemory();

@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart'
-    show PointerDeviceKind, kSecondaryMouseButton;
+    show PointerDeviceKind, PointerScrollEvent, kSecondaryMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAnimatedOpacity;
 import 'package:flutter/services.dart';
@@ -1167,6 +1167,35 @@ void main() {
     await tester.tap(heading);
     await tester.pump();
     expect(inTab(find.text('Long list fact 59')), findsOneWidget);
+  });
+
+  testWidgets('cards the wheel scrolls under a still cursor take no hover '
+      'until it settles, then the one under it does', (tester) async {
+    final controller = await pump(tester);
+    memories = [
+      ...memories,
+      for (var i = 0; i < 60; i++) memory('k$i', 'Long list fact $i'),
+    ];
+    await open(tester, controller);
+    await hover(tester, inTab(find.text('Long list fact 57')));
+    final at = tester.getCenter(inTab(find.text('Long list fact 57')));
+    final actions = inTab(find.byTooltip('Archive'));
+    expect(actions, findsOneWidget);
+    for (var i = 0; i < 6; i++) {
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: at,
+          scrollDelta: const Offset(0, 100),
+          kind: PointerDeviceKind.mouse,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    // Only the card hovered before it scrolled has built its actions.
+    expect(actions, findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(actions.hitTestable(), findsOneWidget);
   });
 
   testWidgets('a remembered memory with a topic offered has a dot on its '

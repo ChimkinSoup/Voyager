@@ -94,67 +94,108 @@ class _GaiaPageState extends ConsumerState<GaiaPage> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final side = max(24.0, (constraints.maxWidth - _pageWidth) / 2);
-          return ListView(
-            padding: EdgeInsets.fromLTRB(side, 20, side, 24),
-            children: [
-              Text('Gaia', style: theme.textTheme.headlineSmall),
-              const SizedBox(height: 12),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: SegmentedButton<_GaiaTab>(
-                  showSelectedIcon: false,
-                  style: SegmentedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  segments: [
-                    const ButtonSegment(
-                      value: _GaiaTab.chats,
-                      icon: Icon(PhosphorIconsRegular.chatsCircle, size: 15),
-                      label: Text('Chats'),
+          return CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(side, 20, side, 24),
+                sliver: SliverMainAxisGroup(
+                  slivers: [
+                    SliverList.list(
+                      children: [
+                        Text('Gaia', style: theme.textTheme.headlineSmall),
+                        const SizedBox(height: 12),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: SegmentedButton<_GaiaTab>(
+                            showSelectedIcon: false,
+                            style: SegmentedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            segments: [
+                              const ButtonSegment(
+                                value: _GaiaTab.chats,
+                                icon: Icon(
+                                  PhosphorIconsRegular.chatsCircle,
+                                  size: 15,
+                                ),
+                                label: Text('Chats'),
+                              ),
+                              const ButtonSegment(
+                                value: _GaiaTab.actions,
+                                icon: Icon(
+                                  PhosphorIconsRegular.listChecks,
+                                  size: 15,
+                                ),
+                                label: Text('Actions'),
+                              ),
+                              ButtonSegment(
+                                value: _GaiaTab.memories,
+                                icon: const Icon(
+                                  PhosphorIconsRegular.brain,
+                                  size: 15,
+                                ),
+                                label: Text(
+                                  inbox == 0 ? 'Memories' : 'Memories ($inbox)',
+                                ),
+                              ),
+                              const ButtonSegment(
+                                value: _GaiaTab.queue,
+                                icon: Icon(
+                                  PhosphorIconsRegular.queue,
+                                  size: 15,
+                                ),
+                                label: Text('Queue'),
+                              ),
+                              const ButtonSegment(
+                                value: _GaiaTab.status,
+                                icon: Icon(
+                                  PhosphorIconsRegular.broadcast,
+                                  size: 15,
+                                ),
+                                label: Text('Status'),
+                              ),
+                              const ButtonSegment(
+                                value: _GaiaTab.settings,
+                                icon: Icon(PhosphorIconsRegular.gear, size: 15),
+                                label: Text('Settings'),
+                              ),
+                            ],
+                            selected: {_tab},
+                            onSelectionChanged: (set) =>
+                                setState(() => _tab = set.first),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
                     ),
-                    const ButtonSegment(
-                      value: _GaiaTab.actions,
-                      icon: Icon(PhosphorIconsRegular.listChecks, size: 15),
-                      label: Text('Actions'),
-                    ),
-                    ButtonSegment(
-                      value: _GaiaTab.memories,
-                      icon: const Icon(PhosphorIconsRegular.brain, size: 15),
-                      label: Text(
-                        inbox == 0 ? 'Memories' : 'Memories ($inbox)',
+                    // The chats are a sliver, built as they scroll in: 600
+                    // rows in a Column, rebuilt on every key typed into the
+                    // search, kept Android waiting past its 5 s (BUG-753).
+                    switch (_tab) {
+                      _GaiaTab.chats => const _ChatsTab(),
+                      _GaiaTab.actions => const SliverToBoxAdapter(
+                        child: _ActionsTab(),
                       ),
-                    ),
-                    const ButtonSegment(
-                      value: _GaiaTab.queue,
-                      icon: Icon(PhosphorIconsRegular.queue, size: 15),
-                      label: Text('Queue'),
-                    ),
-                    const ButtonSegment(
-                      value: _GaiaTab.status,
-                      icon: Icon(PhosphorIconsRegular.broadcast, size: 15),
-                      label: Text('Status'),
-                    ),
-                    const ButtonSegment(
-                      value: _GaiaTab.settings,
-                      icon: Icon(PhosphorIconsRegular.gear, size: 15),
-                      label: Text('Settings'),
-                    ),
+                      _GaiaTab.memories => SliverToBoxAdapter(
+                        child: _MemoriesTab(focus: _revealed),
+                      ),
+                      _GaiaTab.queue => const SliverToBoxAdapter(
+                        child: GaiaQueueTab(),
+                      ),
+                      _GaiaTab.status => const SliverToBoxAdapter(
+                        child: GaiaStatusTab(),
+                      ),
+                      _GaiaTab.settings => const SliverToBoxAdapter(
+                        child: _SettingsTab(),
+                      ),
+                    },
                   ],
-                  selected: {_tab},
-                  onSelectionChanged: (set) => setState(() => _tab = set.first),
                 ),
               ),
-              const SizedBox(height: 16),
-              switch (_tab) {
-                _GaiaTab.chats => const _ChatsTab(),
-                _GaiaTab.actions => const _ActionsTab(),
-                _GaiaTab.memories => _MemoriesTab(focus: _revealed),
-                _GaiaTab.queue => const GaiaQueueTab(),
-                _GaiaTab.status => const GaiaStatusTab(),
-                _GaiaTab.settings => const _SettingsTab(),
-              },
             ],
           );
         },
@@ -331,8 +372,7 @@ class _ChatsTabState extends ConsumerState<_ChatsTab> {
     // On a phone the buttons left the search box ~70 dp, two characters
     // showing: it takes a line of its own there (BUG-619).
     final searchAbove = context.isCompactWidth;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return SliverList.list(
       children: [
         if (searchAbove) ...[searchField, const SizedBox(height: 8)],
         Row(
@@ -2985,7 +3025,8 @@ class _CommandsSection extends ConsumerWidget {
         Text(
           r'Type /name in Gaia, then anything after it: it becomes the '
           r'template, with $ARGUMENTS (what you typed after the name), $1 to '
-          r'$9 (its words), $CLIPBOARD, $SELECTION (the text selected '
+          r'$9 (its words), $REST (the words after the last $1 to $9 used), $CLIPBOARD, '
+          r'$SELECTION (the text selected '
           r'where you opened Gaia) and $DATE filled in.',
           style: muted,
         ),

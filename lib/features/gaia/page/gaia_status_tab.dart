@@ -38,7 +38,13 @@ class GaiaStatusTab extends ConsumerWidget {
             'No desktop has Gaia running under this account yet.',
             style: muted,
           ),
-        for (final beacon in beacons) _BeaconRow(beacon: beacon, now: now),
+        // Online first, then the most recently seen (BUG-751).
+        for (final beacon in [...beacons]..sort(
+          (a, b) => a.onlineAt(now) != b.onlineAt(now)
+              ? (a.onlineAt(now) ? -1 : 1)
+              : b.heartbeatAt.compareTo(a.heartbeatAt),
+        ))
+          _BeaconRow(beacon: beacon, now: now),
         const SizedBox(height: 20),
         if (isWindows) ...[
           const _Label('This desktop'),
@@ -104,7 +110,26 @@ class _BeaconRow extends ConsumerWidget {
         : ref.watch(gaiaTickProvider).valueOrNull ?? this.now;
     final online = beacon.onlineAt(now);
     final runs = beacon.runs.length;
+    final client = ref.watch(gaiaRemoteClientProvider).valueOrNull;
+    // Only a desktop that trusts this phone takes its commands.
+    final paired =
+        (ref.watch(gaiaDevicesProvider).valueOrNull ?? const [])
+            .where(
+              (d) =>
+                  d.deviceId == client?.deviceId &&
+                  d.publicKey == client?.key.publicKey &&
+                  !d.revoked,
+            )
+            .firstOrNull
+            ?.trustedBy
+            .containsKey(beacon.deviceId) ??
+        false;
     final status = [
+      // What tells apart desktops that share a name (BUG-751).
+      if (isWindows && beacon.deviceId == GaiaHost.instance.beacon?.deviceId)
+        'This desktop'
+      else if (!isWindows && paired)
+        'Paired with this phone',
       if (!online)
         beacon.heartbeatAt == 0
             ? 'Offline'
@@ -124,20 +149,6 @@ class _BeaconRow extends ConsumerWidget {
         if (beacon.livePaused) 'Live view paused for today',
       ],
     ].join(' · ');
-    final client = ref.watch(gaiaRemoteClientProvider).valueOrNull;
-    // Only a desktop that trusts this phone takes its commands.
-    final paired =
-        (ref.watch(gaiaDevicesProvider).valueOrNull ?? const [])
-            .where(
-              (d) =>
-                  d.deviceId == client?.deviceId &&
-                  d.publicKey == client?.key.publicKey &&
-                  !d.revoked,
-            )
-            .firstOrNull
-            ?.trustedBy
-            .containsKey(beacon.deviceId) ??
-        false;
     return ListTile(
       dense: true,
       contentPadding: EdgeInsets.zero,
@@ -194,6 +205,21 @@ class _BeaconRow extends ConsumerWidget {
                   ],
                 ),
               ],
+            )
+          // A desktop gone for good stays listed until removed (BUG-751).
+          : !online && client != null
+          ? IconButton(
+              tooltip: 'Remove',
+              icon: const Icon(PhosphorIconsRegular.x, size: 16),
+              onPressed: () => unawaited(
+                client.forgetBeacon(beacon.deviceId).catchError((Object error) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text("Couldn't remove: $error")),
+                    );
+                  }
+                }),
+              ),
             )
           : null,
     );

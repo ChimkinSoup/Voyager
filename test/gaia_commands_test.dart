@@ -50,6 +50,40 @@ void main() {
     );
   });
 
+  test(r'$REST starts after the highest $N the template uses', () {
+    String? run(String template, String draft) => expandGaiaCommand(
+      draft,
+      [GaiaCommand(name: 'c', template: template)],
+      clipboard: '',
+      now: now,
+    );
+    expect(
+      run(r'$1 $2 $3 | $REST', '/c a b c the rest here'),
+      'a b c | the rest here',
+    );
+    expect(run(r'$3 | $REST', '/c a b c d'), 'c | d');
+    expect(run(r'$1 $2 $3 | $REST', '/c a b'), 'a b  | ');
+    expect(run(r'All: $REST', '/c a b'), 'All: a b');
+  });
+
+  test(r'$REST is everything after the first word with only $1', () {
+    const deck = [
+      GaiaCommand(name: 'deck', template: r'Make $1 slides about $REST'),
+    ];
+    String? run(String draft) =>
+        expandGaiaCommand(draft, deck, clipboard: '', now: now);
+    expect(
+      run('/deck 5 the history of jazz'),
+      'Make 5 slides about the history of jazz',
+    );
+    expect(
+      run('/deck 5 jazz\nand blues'),
+      'Make 5 slides about jazz\nand blues',
+    );
+    expect(run('/deck 5'), 'Make 5 slides about ');
+    expect(run('/deck'), 'Make  slides about ');
+  });
+
   test('anything else is left alone', () {
     expect(expand('/unknown x'), isNull);
     expect(expand('explain /explain'), isNull);

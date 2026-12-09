@@ -222,8 +222,9 @@ dependency_overrides:
   # Patched: a delimiter is drawn at the style it was measured at (tiny
   # brackets on `\binom` in a fraction), and matrix and cases rows keep a
   # gap (`\dfrac` rows overlapped). VOYAGER PATCH in lib/src/ast/nodes/
-  # left_right.dart, matrix.dart, equation_array.dart and
-  # lib/src/render/layout/eqn_array.dart.
+  # left_right.dart, matrix.dart, equation_array.dart,
+  # lib/src/render/layout/eqn_array.dart and, so `\not\models` typesets,
+  # lib/src/parser/tex/functions/katex_ext/not.dart.
   flutter_math_fork:
     path: third_party/flutter_math_fork-0.7.4
 

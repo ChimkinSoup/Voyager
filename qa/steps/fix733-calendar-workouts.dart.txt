@@ -1,0 +1,2 @@
+final s = await c.read(settingsProvider.future);
+await c.read(settingsProvider.notifier).saveSettings(s.copyWith(showWorkoutsOnCalendar: true));

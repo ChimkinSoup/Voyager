@@ -1,0 +1,2 @@
+final f = await c.read(dataExportServiceProvider).exportDataToZip(File('/data/user/0/com.example.voyager/cache/m18export.zip'));
+debugPrint('M18EXPORT ' + f.path + ' ' + f.lengthSync().toString());

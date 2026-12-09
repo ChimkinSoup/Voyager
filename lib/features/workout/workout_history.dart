@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/constants/workout_constants.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/soft_delete/soft_delete_toast.dart';
 import 'package:voyager/core/sync/firestore_collections.dart';
 import 'package:voyager/core/sync/pending_flush_registry.dart';
@@ -126,19 +127,27 @@ class _WorkoutHistoryState extends State<_WorkoutHistory> {
 
   @override
   Widget build(BuildContext context) {
-    return switch (_view) {
-      _View.list => _SessionList(
-        onClose: widget.onClose,
-        onOpen: _open,
-        onLogPast: () => setState(() => _view = _View.log),
-      ),
-      _View.log => _LogPastWorkout(onBack: _back, onCreated: _open),
-      _View.session => _SessionEditor(
-        key: ValueKey(_sessionId),
-        sessionId: _sessionId!,
-        onBack: _back,
-      ),
-    };
+    // System Back steps back to the list, as the ← does, rather than closing
+    // the whole sheet (BUG-731).
+    return PopScope(
+      canPop: _view == _View.list,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _back();
+      },
+      child: switch (_view) {
+        _View.list => _SessionList(
+          onClose: widget.onClose,
+          onOpen: _open,
+          onLogPast: () => setState(() => _view = _View.log),
+        ),
+        _View.log => _LogPastWorkout(onBack: _back, onCreated: _open),
+        _View.session => _SessionEditor(
+          key: ValueKey(_sessionId),
+          sessionId: _sessionId!,
+          onBack: _back,
+        ),
+      },
+    );
   }
 }
 
@@ -424,9 +433,7 @@ class _LogPastWorkoutState extends ConsumerState<_LogPastWorkout> {
         e.id: e,
     };
     final planned = [
-      for (final e in [
-        ...entries,
-      ]..sort(WorkoutPlanEntry.byPlace))
+      for (final e in [...entries]..sort(WorkoutPlanEntry.byPlace))
         if (e.dayIndex == dayIndex && exercises.containsKey(e.exerciseId))
           exercises[e.exerciseId]!.name,
     ];
@@ -853,6 +860,23 @@ class _SessionEditorState extends ConsumerState<_SessionEditor> {
       }
     }
 
+    final dateButton = session == null
+        ? null
+        : Builder(
+            builder: (buttonContext) => GlassButton(
+              dense: true,
+              icon: const Icon(PhosphorIconsRegular.calendarBlank, size: 14),
+              label: DateFormat.yMMMEd().format(
+                workoutCalendarDate(session.date),
+              ),
+              tooltip: 'The day this workout counts toward',
+              onPressed: () => _pickDate(buttonContext),
+            ),
+          );
+    // On a phone the date goes under the title, which it squeezed to
+    // "Wor / kout" (BUG-730).
+    final dateBelow = context.isCompactWidth;
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(VoyagerSpacing.xl),
       child: Column(
@@ -863,22 +887,10 @@ class _SessionEditorState extends ConsumerState<_SessionEditor> {
             title: 'Workout',
             onBack: widget.onBack,
             actions: [
-              if (session != null)
-                Builder(
-                  builder: (buttonContext) => GlassButton(
-                    dense: true,
-                    icon: const Icon(
-                      PhosphorIconsRegular.calendarBlank,
-                      size: 14,
-                    ),
-                    label: DateFormat.yMMMEd().format(
-                      workoutCalendarDate(session.date),
-                    ),
-                    tooltip: 'The day this workout counts toward',
-                    onPressed: () => _pickDate(buttonContext),
-                  ),
-                ),
-              if (session != null) const SizedBox(width: VoyagerSpacing.sm),
+              if (dateButton != null && !dateBelow) ...[
+                dateButton,
+                const SizedBox(width: VoyagerSpacing.sm),
+              ],
               IconButton(
                 onPressed: session == null ? null : _delete,
                 icon: const Icon(PhosphorIconsRegular.trash, size: 18),
@@ -886,6 +898,10 @@ class _SessionEditorState extends ConsumerState<_SessionEditor> {
               ),
             ],
           ),
+          if (dateButton != null && dateBelow) ...[
+            const SizedBox(height: VoyagerSpacing.sm),
+            dateButton,
+          ],
           const SizedBox(height: VoyagerSpacing.lg),
           for (final order in orders) ...[
             _exerciseHeader(theme, order),
@@ -939,69 +955,86 @@ class _SessionEditorState extends ConsumerState<_SessionEditor> {
     return Padding(
       key: ObjectKey(fields),
       padding: const EdgeInsets.only(bottom: VoyagerSpacing.xs),
-      child: Row(
+      // The set's label takes a line of its own where the row doesn't fit:
+      // on a phone it ran 101 px past the edge (BUG-730).
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          SizedBox(
-            width: 32,
-            child: seg == 0
-                ? Checkbox(
-                    value: set.log.completed,
-                    onChanged: (_) => _toggleDone(set),
-                    visualDensity: VisualDensity.compact,
-                  )
-                : null,
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 32,
+                child: seg == 0
+                    ? Checkbox(
+                        value: set.log.completed,
+                        onChanged: (_) => _toggleDone(set),
+                        visualDensity: VisualDensity.compact,
+                      )
+                    : null,
+              ),
+              SizedBox(
+                width: 72,
+                child: Text(
+                  seg == 0 ? 'Set $position' : '  ↳ Drop $seg',
+                  style: muted,
+                ),
+              ),
+            ],
           ),
-          SizedBox(
-            width: 72,
-            child: Text(
-              seg == 0 ? 'Set $position' : '  ↳ Drop $seg',
-              style: muted,
-            ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SegmentNumberField(
+                controller: fields.weight,
+                focusNode: fields.weightFocus,
+                onChanged: (_) => _onEdited(fields),
+                width: 104,
+                hintText: '—',
+                suffixText: _unit.label,
+                formatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: VoyagerSpacing.sm,
+                ),
+                child: Text('×', style: muted),
+              ),
+              SegmentNumberField(
+                controller: fields.reps,
+                focusNode: fields.repsFocus,
+                onChanged: (_) => _onEdited(fields),
+                width: 80,
+                suffixText: 'reps',
+                formatters: [FilteringTextInputFormatter.digitsOnly],
+              ),
+              const SizedBox(width: VoyagerSpacing.sm),
+              if (seg == 0) ...[
+                IconButton(
+                  onPressed: set.fields.length - 1 >= kMaxDropsPerSet
+                      ? null
+                      : () => _addDrop(set),
+                  icon: const Icon(PhosphorIconsRegular.caretDown, size: 14),
+                  tooltip: 'Add drop',
+                  visualDensity: VisualDensity.compact,
+                ),
+                IconButton(
+                  onPressed: () => _removeSet(set),
+                  icon: const Icon(PhosphorIconsRegular.trash, size: 14),
+                  tooltip: 'Remove set',
+                  visualDensity: VisualDensity.compact,
+                ),
+              ] else
+                IconButton(
+                  onPressed: () => _removeDrop(set, seg),
+                  icon: const Icon(PhosphorIconsRegular.x, size: 14),
+                  tooltip: 'Remove drop',
+                  visualDensity: VisualDensity.compact,
+                ),
+            ],
           ),
-          SegmentNumberField(
-            controller: fields.weight,
-            focusNode: fields.weightFocus,
-            onChanged: (_) => _onEdited(fields),
-            width: 104,
-            hintText: '—',
-            suffixText: _unit.label,
-            formatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: VoyagerSpacing.sm),
-            child: Text('×', style: muted),
-          ),
-          SegmentNumberField(
-            controller: fields.reps,
-            focusNode: fields.repsFocus,
-            onChanged: (_) => _onEdited(fields),
-            width: 80,
-            suffixText: 'reps',
-            formatters: [FilteringTextInputFormatter.digitsOnly],
-          ),
-          const SizedBox(width: VoyagerSpacing.sm),
-          if (seg == 0) ...[
-            IconButton(
-              onPressed: set.fields.length - 1 >= kMaxDropsPerSet
-                  ? null
-                  : () => _addDrop(set),
-              icon: const Icon(PhosphorIconsRegular.caretDown, size: 14),
-              tooltip: 'Add drop',
-              visualDensity: VisualDensity.compact,
-            ),
-            IconButton(
-              onPressed: () => _removeSet(set),
-              icon: const Icon(PhosphorIconsRegular.trash, size: 14),
-              tooltip: 'Remove set',
-              visualDensity: VisualDensity.compact,
-            ),
-          ] else
-            IconButton(
-              onPressed: () => _removeDrop(set, seg),
-              icon: const Icon(PhosphorIconsRegular.x, size: 14),
-              tooltip: 'Remove drop',
-              visualDensity: VisualDensity.compact,
-            ),
         ],
       ),
     );

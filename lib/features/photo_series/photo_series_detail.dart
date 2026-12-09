@@ -9,6 +9,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/layout/touch_target.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
+import 'package:voyager/core/platform/platform_info.dart';
+import 'package:voyager/core/reminders/reminder_engine.dart';
 import 'package:voyager/core/soft_delete/soft_delete_toast.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/widgets/confirm_dialog.dart';
@@ -182,6 +186,9 @@ class _PhotoSeriesDetailState extends ConsumerState<PhotoSeriesDetail> {
       );
     }
     await service.saveAngles(series, form.angles);
+    if (form.reminder.enabled) {
+      unawaited(ref.read(reminderOsNotifierProvider).requestPermission());
+    }
   }
 
   Future<void> _delete(PhotoSeries series) async {
@@ -406,6 +413,7 @@ class _PhotoSeriesDetailState extends ConsumerState<PhotoSeriesDetail> {
     final groups = _groups(series, snapshot, angles);
     final theme = Theme.of(context);
     final view = unlocked ? _view : _PhotoSeriesView.grid;
+    final compactHeader = context.isCompactWidth;
     final header = [
       _StatsRow(series: series, stats: stats),
       const SizedBox(height: 14),
@@ -417,29 +425,40 @@ class _PhotoSeriesDetailState extends ConsumerState<PhotoSeriesDetail> {
       const SizedBox(height: 16),
       Align(
         alignment: Alignment.centerLeft,
-        child: SegmentedButton<_PhotoSeriesView>(
-          showSelectedIcon: false,
-          segments: const [
-            ButtonSegment(
-              value: _PhotoSeriesView.grid,
-              icon: Icon(PhosphorIconsRegular.squaresFour, size: 16),
-              label: Text('Grid'),
-            ),
-            ButtonSegment(
-              value: _PhotoSeriesView.playback,
-              icon: Icon(PhosphorIconsRegular.playCircle, size: 16),
-              label: Text('Playback'),
-            ),
-            ButtonSegment(
-              value: _PhotoSeriesView.compare,
-              icon: Icon(PhosphorIconsRegular.columns, size: 16),
-              label: Text('Compare'),
-            ),
-          ],
-          selected: {view},
-          // Not disabled while locked: picking Playback or Compare points
-          // at the unlock card instead.
-          onSelectionChanged: (selected) => _pickView(selected.single),
+        // Shrunk rather than broken mid-word when the labels don't fit, and
+        // with no icons on a phone (BUG-744).
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: SegmentedButton<_PhotoSeriesView>(
+            showSelectedIcon: false,
+            segments: [
+              ButtonSegment(
+                value: _PhotoSeriesView.grid,
+                icon: compactHeader
+                    ? null
+                    : const Icon(PhosphorIconsRegular.squaresFour, size: 16),
+                label: const Text('Grid'),
+              ),
+              ButtonSegment(
+                value: _PhotoSeriesView.playback,
+                icon: compactHeader
+                    ? null
+                    : const Icon(PhosphorIconsRegular.playCircle, size: 16),
+                label: const Text('Playback'),
+              ),
+              ButtonSegment(
+                value: _PhotoSeriesView.compare,
+                icon: compactHeader
+                    ? null
+                    : const Icon(PhosphorIconsRegular.columns, size: 16),
+                label: const Text('Compare'),
+              ),
+            ],
+            selected: {view},
+            // Not disabled while locked: picking Playback or Compare points
+            // at the unlock card instead.
+            onSelectionChanged: (selected) => _pickView(selected.single),
+          ),
         ),
       ),
       const SizedBox(height: 16),
@@ -455,6 +474,7 @@ class _PhotoSeriesDetailState extends ConsumerState<PhotoSeriesDetail> {
           reference.image.id,
     };
 
+    final compact = context.isCompactWidth;
     // Outside the LayoutBuilder below: the same widget each layout, so a new
     // size doesn't rebuild every tile.
     final grid = CustomScrollView(
@@ -533,7 +553,10 @@ class _PhotoSeriesDetailState extends ConsumerState<PhotoSeriesDetail> {
               // unlock card instead.
               onPressed: _checkIn,
               icon: const Icon(PhosphorIconsRegular.camera, size: 13),
-              label: 'Check in',
+              // Icon-only on a phone, so the series name keeps the room
+              // (BUG-741).
+              label: compact ? null : 'Check in',
+              tooltip: compact ? 'Check in' : null,
               dense: true,
             ),
             const SizedBox(width: 8),
@@ -561,30 +584,57 @@ class _PhotoSeriesDetailState extends ConsumerState<PhotoSeriesDetail> {
             // Fills the page; on one too short for the header and the
             // controls, it scrolls rather than squeezing them.
             ? LayoutBuilder(
-                builder: (context, box) => SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
-                  child: SizedBox(
-                    height: math.max(box.maxHeight - 20, 640),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        ...header,
-                        Expanded(
-                          child: view == _PhotoSeriesView.playback
-                              ? PhotoSeriesPlayback(
-                                  series: series,
-                                  angles: angles,
-                                  entries: entries,
+                builder: (context, box) {
+                  final playback = view == _PhotoSeriesView.playback;
+                  final viewer = playback
+                      ? PhotoSeriesPlayback(
+                          series: series,
+                          angles: angles,
+                          entries: entries,
+                        )
+                      : PhotoSeriesCompare(angles: angles, entries: entries);
+                  return SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
+                    child: compact
+                        // A phone's header alone takes most of a screen: the
+                        // viewer gets room of its own under it rather than
+                        // what the header leaves (BUG-736, BUG-737).
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ...header,
+                              if (playback)
+                                SizedBox(
+                                  height: math.max(box.maxHeight - 20, 480),
+                                  child: viewer,
                                 )
-                              : PhotoSeriesCompare(
+                              else
+                                // Its controls run to a screen of their own
+                                // at this width: the photos get most of
+                                // another, with the page scrolling past.
+                                PhotoSeriesCompare(
                                   angles: angles,
                                   entries: entries,
+                                  imagesHeight: math.max(
+                                    box.maxHeight * 0.7,
+                                    320,
+                                  ),
                                 ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                            ],
+                          )
+                        // With room for Android's 48 dp period strip (BUG-749).
+                        : SizedBox(
+                            height: math.max(box.maxHeight - 20, 672),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                ...header,
+                                Expanded(child: viewer),
+                              ],
+                            ),
+                          ),
+                  );
+                },
               )
             : LayoutBuilder(
                 builder: (context, box) => Column(
@@ -716,7 +766,13 @@ class _StatsRow extends StatelessWidget {
       children: [
         Icon(icon, size: 15, color: muted),
         const SizedBox(width: 6),
-        Text(text, style: theme.textTheme.bodyMedium?.copyWith(color: muted)),
+        // Wraps rather than overflowing at a large font (BUG-748).
+        Flexible(
+          child: Text(
+            text,
+            style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+          ),
+        ),
       ],
     );
 
@@ -749,22 +805,30 @@ class _StatsRow extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 4),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
+          // Onto a second line rather than overflowing at a large font
+          // (BUG-748).
+          Wrap(
+            spacing: 20,
+            crossAxisAlignment: WrapCrossAlignment.end,
             children: [
-              for (final (i, (value, label)) in figures.indexed) ...[
-                if (i > 0) const SizedBox(width: 20),
-                Text(value, style: theme.textTheme.titleLarge),
-                const SizedBox(width: 6),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 3),
-                  child: Text(
-                    label,
-                    style: theme.textTheme.bodySmall?.copyWith(color: muted),
-                  ),
+              for (final (value, label) in figures)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(value, style: theme.textTheme.titleLarge),
+                    const SizedBox(width: 6),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Text(
+                        label,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: muted,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
             ],
           ),
         ],
@@ -836,12 +900,14 @@ class PhotoPeriodStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    // A finger's room for each mark on Android (BUG-749; BUG-428's rule).
+    final touch = isAndroid;
     // The app turns tooltips off everywhere, but a mark is named only by its
     // tooltip: nothing else says which period it is or how it went.
     return TooltipVisibility(
       visible: true,
       child: SizedBox(
-        height: 22,
+        height: touch ? kMinTouchTarget.minHeight : 22,
         // Reversed, so the current period is in view however many there are.
         child: LayoutBuilder(
           builder: (context, constraints) => SingleChildScrollView(
@@ -854,7 +920,7 @@ class PhotoPeriodStrip extends StatelessWidget {
                 children: [
                   for (final (i, period) in stats.periods.indexed)
                     Padding(
-                      padding: const EdgeInsets.only(right: 4),
+                      padding: EdgeInsets.only(right: touch ? 0 : 4),
                       child: Tooltip(
                         message:
                             '${photoPeriodLabel(period, cadence)} · '
@@ -868,10 +934,19 @@ class PhotoPeriodStrip extends StatelessWidget {
                               ? () => onTap(period)
                               : null,
                           customBorder: const CircleBorder(),
-                          child: _PeriodMark(
-                            state: stats.states[i],
-                            current: i == stats.periods.length - 1,
-                            scheme: scheme,
+                          child: ConstrainedBox(
+                            constraints: touch
+                                ? kMinTouchTarget
+                                : const BoxConstraints(),
+                            child: Center(
+                              widthFactor: touch ? null : 1,
+                              heightFactor: touch ? null : 1,
+                              child: _PeriodMark(
+                                state: stats.states[i],
+                                current: i == stats.periods.length - 1,
+                                scheme: scheme,
+                              ),
+                            ),
                           ),
                         ),
                       ),

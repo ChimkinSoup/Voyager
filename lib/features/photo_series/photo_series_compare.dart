@@ -47,10 +47,15 @@ class PhotoSeriesCompare extends ConsumerStatefulWidget {
     super.key,
     required this.angles,
     required this.entries,
+    this.imagesHeight,
   });
 
   final List<PhotoSeriesAngle> angles;
   final List<PhotoViewerEntry> entries;
+
+  /// The photos' height, for a page that scrolls past the controls (a
+  /// phone's, BUG-737). Null: they fill what the controls leave.
+  final double? imagesHeight;
 
   @override
   ConsumerState<PhotoSeriesCompare> createState() => _PhotoSeriesCompareState();
@@ -224,6 +229,63 @@ class _PhotoSeriesCompareState extends ConsumerState<PhotoSeriesCompare> {
       ),
     };
 
+    final stacked = MediaQuery.textScalerOf(context).scale(14) > 14 * 1.2;
+    final aSide = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _CheckInPicker(
+          label: 'A',
+          frames: frames,
+          selected: a,
+          onSelected: (id) => setState(() => _aId = id),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(right: 2),
+              child: Text('Set A to', style: caption),
+            ),
+            for (final (label, target) in quickPicks)
+              GlassButton(
+                onPressed: target == null
+                    ? null
+                    : () => setState(() => _aId = target.checkIn.id),
+                label: label,
+                dense: true,
+              ),
+          ],
+        ),
+      ],
+    );
+    final elapsed = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            PhosphorIconsRegular.arrowsLeftRight,
+            size: 14,
+            color: caption?.color,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            photoElapsedLabel(a.checkIn.takenOn, b.checkIn.takenOn),
+            style: caption,
+          ),
+        ],
+      ),
+    );
+    final bPicker = _CheckInPicker(
+      label: 'B',
+      frames: frames,
+      selected: b,
+      onSelected: (id) => setState(() => _bId = id),
+    );
+
     return CallbackShortcuts(
       // Only while there's a divider to move, so other modes leave the keys
       // alone.
@@ -248,6 +310,9 @@ class _PhotoSeriesCompareState extends ConsumerState<PhotoSeriesCompare> {
       child: Focus(
         autofocus: true,
         child: Column(
+          mainAxisSize: widget.imagesHeight == null
+              ? MainAxisSize.max
+              : MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // How to look: the mode (and its opacity), then which angle.
@@ -262,25 +327,30 @@ class _PhotoSeriesCompareState extends ConsumerState<PhotoSeriesCompare> {
                   spacing: 12,
                   runSpacing: 8,
                   children: [
-                    SegmentedButton<PhotoCompareMode>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(
-                          value: PhotoCompareMode.sideBySide,
-                          label: Text('Side by side'),
-                        ),
-                        ButtonSegment(
-                          value: PhotoCompareMode.slider,
-                          label: Text('Slider'),
-                        ),
-                        ButtonSegment(
-                          value: PhotoCompareMode.overlay,
-                          label: Text('Overlay'),
-                        ),
-                      ],
-                      selected: {_mode},
-                      onSelectionChanged: (selected) =>
-                          setState(() => _mode = selected.single),
+                    // Shrunk rather than broken mid-word on a phone
+                    // (BUG-744).
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: SegmentedButton<PhotoCompareMode>(
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(
+                            value: PhotoCompareMode.sideBySide,
+                            label: Text('Side by side'),
+                          ),
+                          ButtonSegment(
+                            value: PhotoCompareMode.slider,
+                            label: Text('Slider'),
+                          ),
+                          ButtonSegment(
+                            value: PhotoCompareMode.overlay,
+                            label: Text('Overlay'),
+                          ),
+                        ],
+                        selected: {_mode},
+                        onSelectionChanged: (selected) =>
+                            setState(() => _mode = selected.single),
+                      ),
                     ),
                     // Named and read out, as Playback's fps (BUG-298). Its
                     // room kept in every mode, so the slider, taller than
@@ -346,81 +416,30 @@ class _PhotoSeriesCompareState extends ConsumerState<PhotoSeriesCompare> {
             Divider(height: 1, color: VoyagerColors.of(context).hairline),
             const SizedBox(height: 12),
             // What to look at: A on the left with its shortcuts under it,
-            // B on the right, the time between them in the middle.
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _CheckInPicker(
-                        label: 'A',
-                        frames: frames,
-                        selected: a,
-                        onSelected: (id) => setState(() => _aId = id),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(right: 2),
-                            child: Text('Set A to', style: caption),
-                          ),
-                          for (final (label, target) in quickPicks)
-                            GlassButton(
-                              onPressed: target == null
-                                  ? null
-                                  : () => setState(
-                                      () => _aId = target.checkIn.id,
-                                    ),
-                              label: label,
-                              dense: true,
-                            ),
-                        ],
-                      ),
-                    ],
+            // B on the right, the time between them in the middle; one
+            // above the other at a large font, where side by side left the
+            // pickers too narrow to show their dates (BUG-748).
+            if (stacked)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [aSide, elapsed, bPicker],
+              )
+            else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: aSide),
+                  elapsed,
+                  Expanded(
+                    child: Align(alignment: Alignment.topRight, child: bPicker),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        PhosphorIconsRegular.arrowsLeftRight,
-                        size: 14,
-                        color: caption?.color,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        photoElapsedLabel(a.checkIn.takenOn, b.checkIn.takenOn),
-                        style: caption,
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.topRight,
-                    child: _CheckInPicker(
-                      label: 'B',
-                      frames: frames,
-                      selected: b,
-                      onSelected: (id) => setState(() => _bId = id),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+                ],
+              ),
             const SizedBox(height: 8),
-            Expanded(child: images),
+            if (widget.imagesHeight case final height?)
+              SizedBox(height: height, child: images)
+            else
+              Expanded(child: images),
             const SizedBox(height: 8),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,

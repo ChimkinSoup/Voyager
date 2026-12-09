@@ -534,8 +534,9 @@ void main() {
         settingsRepository: DriftSettingsRepository(device.db),
         vaultMedia: device.service,
       ).buildArchiveContents();
-      return File('${temp.path}/$name.zip')
-        ..writeAsBytesSync(generateBackupZipIsolate(contents));
+      final zip = File('${temp.path}/$name.zip');
+      writeBackupZipIsolate((contents, zip.path));
+      return zip;
     }
 
     DataImportService importer(

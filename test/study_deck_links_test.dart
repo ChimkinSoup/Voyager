@@ -570,7 +570,7 @@ void main() {
       final zip = File(
         '${Directory.systemTemp.path}/voyager_deck_link_loop.zip',
       );
-      await zip.writeAsBytes(generateBackupZipIsolate(contents));
+      writeBackupZipIsolate((contents, zip.path));
       addTearDown(zip.delete);
 
       final target = await _seed(linked: false);

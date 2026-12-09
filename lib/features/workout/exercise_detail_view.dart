@@ -505,7 +505,10 @@ class _SetsSectionState extends State<_SetsSection> {
             Padding(
               key: ObjectKey(_sets[i][seg]),
               padding: const EdgeInsets.only(bottom: VoyagerSpacing.xs),
-              child: Row(
+              // The set's label takes a line of its own where the row doesn't
+              // fit: on a phone it ran 69 px past the edge (BUG-730).
+              child: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   SizedBox(
                     width: 72,
@@ -514,58 +517,66 @@ class _SetsSectionState extends State<_SetsSection> {
                       style: muted,
                     ),
                   ),
-                  SegmentNumberField(
-                    controller: _sets[i][seg].weight,
-                    focusNode: _sets[i][seg].weightFocus,
-                    onChanged: (_) => _onEdited(_sets[i][seg]),
-                    width: 104,
-                    hintText: '—',
-                    suffixText: widget.unit.label,
-                    formatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SegmentNumberField(
+                        controller: _sets[i][seg].weight,
+                        focusNode: _sets[i][seg].weightFocus,
+                        onChanged: (_) => _onEdited(_sets[i][seg]),
+                        width: 104,
+                        hintText: '—',
+                        suffixText: widget.unit.label,
+                        formatters: [
+                          FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                        ],
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: VoyagerSpacing.sm,
+                        ),
+                        child: Text('×', style: muted),
+                      ),
+                      SegmentNumberField(
+                        controller: _sets[i][seg].reps,
+                        focusNode: _sets[i][seg].repsFocus,
+                        onChanged: (_) => _onEdited(_sets[i][seg]),
+                        width: 80,
+                        suffixText: 'reps',
+                        formatters: [FilteringTextInputFormatter.digitsOnly],
+                      ),
+                      const SizedBox(width: VoyagerSpacing.sm),
+                      if (seg == 0) ...[
+                        IconButton(
+                          onPressed: _sets[i].length - 1 >= kMaxDropsPerSet
+                              ? null
+                              : () => _addDrop(i),
+                          icon: const Icon(
+                            PhosphorIconsRegular.caretDown,
+                            size: 14,
+                          ),
+                          tooltip: 'Add drop',
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        if (_sets.length > 1)
+                          IconButton(
+                            onPressed: () => _removeSet(i),
+                            icon: const Icon(
+                              PhosphorIconsRegular.trash,
+                              size: 14,
+                            ),
+                            tooltip: 'Remove set',
+                            visualDensity: VisualDensity.compact,
+                          ),
+                      ] else
+                        IconButton(
+                          onPressed: () => _removeDrop(i, seg),
+                          icon: const Icon(PhosphorIconsRegular.x, size: 14),
+                          tooltip: 'Remove drop',
+                          visualDensity: VisualDensity.compact,
+                        ),
                     ],
                   ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: VoyagerSpacing.sm,
-                    ),
-                    child: Text('×', style: muted),
-                  ),
-                  SegmentNumberField(
-                    controller: _sets[i][seg].reps,
-                    focusNode: _sets[i][seg].repsFocus,
-                    onChanged: (_) => _onEdited(_sets[i][seg]),
-                    width: 80,
-                    suffixText: 'reps',
-                    formatters: [FilteringTextInputFormatter.digitsOnly],
-                  ),
-                  const SizedBox(width: VoyagerSpacing.sm),
-                  if (seg == 0) ...[
-                    IconButton(
-                      onPressed: _sets[i].length - 1 >= kMaxDropsPerSet
-                          ? null
-                          : () => _addDrop(i),
-                      icon: const Icon(
-                        PhosphorIconsRegular.caretDown,
-                        size: 14,
-                      ),
-                      tooltip: 'Add drop',
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    if (_sets.length > 1)
-                      IconButton(
-                        onPressed: () => _removeSet(i),
-                        icon: const Icon(PhosphorIconsRegular.trash, size: 14),
-                        tooltip: 'Remove set',
-                        visualDensity: VisualDensity.compact,
-                      ),
-                  ] else
-                    IconButton(
-                      onPressed: () => _removeDrop(i, seg),
-                      icon: const Icon(PhosphorIconsRegular.x, size: 14),
-                      tooltip: 'Remove drop',
-                      visualDensity: VisualDensity.compact,
-                    ),
                 ],
               ),
             ),

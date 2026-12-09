@@ -3,9 +3,15 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
+import 'package:voyager/domain/models/gaia_models.dart';
 
-/// One draft sent from the composer, as it stood when Enter was pressed.
-typedef GaiaHistoryEntry = ({String text, DateTime at});
+/// One draft sent from the composer, as it stood when Enter was pressed:
+/// its long pastes as their tokens in [text], to come back as cards.
+typedef GaiaHistoryEntry = ({
+  String text,
+  DateTime at,
+  List<GaiaPastePart> pastes,
+});
 
 /// What the composer sent, for Up and Down to bring back
 /// (GAIA_HISTORY_HLD.md). One history for every chat, local to this desktop
@@ -30,6 +36,7 @@ class GaiaCommandHistory {
           (
             text: entry['text'] as String,
             at: DateTime.parse(entry['at'] as String),
+            pastes: gaiaDraftPastesFromJson(entry['pastes']),
           ),
       ];
     } catch (error) {
@@ -38,10 +45,20 @@ class GaiaCommandHistory {
   }
 
   /// [text] as the newest entry, unless it's blank or the newest already.
-  void add(String text) {
+  void add(String text, {List<GaiaPastePart> pastes = const []}) {
     if (text.trim().isEmpty) return;
-    if (entries.isNotEmpty && entries.last.text == text) return;
-    entries = [...entries, (text: text, at: DateTime.now().toUtc())];
+    if (entries.lastOrNull case final last?
+        when last.text == text &&
+            listEquals(
+              [for (final paste in last.pastes) paste.text],
+              [for (final paste in pastes) paste.text],
+            )) {
+      return;
+    }
+    entries = [
+      ...entries,
+      (text: text, at: DateTime.now().toUtc(), pastes: pastes),
+    ];
     if (entries.length > _kept) entries.removeRange(0, entries.length - _kept);
     // In turn, so an older write never lands after a newer one.
     _saved = _saved.then((_) => _save());
@@ -63,7 +80,12 @@ class GaiaCommandHistory {
       final json = await Isolate.run(
         () => jsonEncode([
           for (final entry in entries)
-            {'text': entry.text, 'at': entry.at.toIso8601String()},
+            {
+              'text': entry.text,
+              'at': entry.at.toIso8601String(),
+              if (entry.pastes.isNotEmpty)
+                'pastes': [for (final paste in entry.pastes) paste.toJson()],
+            },
         ]),
       );
       await file.writeAsString(json);

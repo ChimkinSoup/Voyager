@@ -40,6 +40,13 @@ void main() {
       ]);
     });
 
+    test('cuts before an unindented heading, blank line or not', () {
+      expect(
+        gaiaMarkdownBlocks('# One\n- a\n- b\n## Two\nText\n  # in a\n#tag'),
+        ['# One\n- a\n- b', '## Two\nText\n  # in a\n#tag'],
+      );
+    });
+
     test('the finished blocks keep their text as more streams in', () {
       final early = gaiaMarkdownBlocks('Para one.\n\nPara tw');
       final later = gaiaMarkdownBlocks('Para one.\n\nPara two.\n\n- a');
@@ -180,7 +187,11 @@ void main() {
       tester,
       r'| $x$ | $\binom{8}{x}\binom{6}{3-x}$ | $\sqrt{x}$ |'
       '\n|---|---|---|\n'
-      r'| 0 | $\frac{20}{364}$ | $-3$ |',
+      r'| 0 | $\frac{20}{364}$ | $-3$ |'
+      // `\overline` does too, and a dry layout reached it through the row
+      // that sets inline math on the baseline.
+      '\n'
+      r'| 1 | $x + \overline{x} = 1$, $x \cdot \overline{x} = 0$ | $0$ |',
     );
     await tester.pump();
     expect(tester.takeException(), isNull);
@@ -225,16 +236,25 @@ void main() {
       );
       await tester.pump();
       expect(tester.takeException(), isNull);
-      final math = tester.getSize(find.byType(Math)).width;
-      expect(math, greaterThan(320));
-      final scroll = find.ancestor(
-        of: find.byType(Math),
-        matching: find.byType(SingleChildScrollView),
-      );
-      expect(
-        tester.getSize(scroll.first).width,
-        moreOrLessEquals(math, epsilon: 0.01),
-      );
+      // Its pieces, cut after each operator, on one line, none scrolled.
+      final maths = find.byType(Math).evaluate().toList();
+      expect(maths.length, greaterThan(1));
+      final pieces = [
+        for (final math in maths) tester.getRect(find.byWidget(math.widget)),
+      ];
+      for (final (i, math) in maths.indexed) {
+        expect(pieces[i].top, lessThan(pieces[0].bottom));
+        expect(pieces[i].bottom, greaterThan(pieces[0].top));
+        final scroll = find.ancestor(
+          of: find.byWidget(math.widget),
+          matching: find.byType(SingleChildScrollView),
+        );
+        expect(
+          tester.getSize(scroll.first).width,
+          moreOrLessEquals(pieces[i].width, epsilon: 0.01),
+        );
+      }
+      expect(pieces.last.right - pieces.first.left, greaterThan(320));
       expect(tableWidth(tester), lessThanOrEqualTo(860));
     });
 
@@ -294,7 +314,8 @@ void main() {
       tester.renderObject<RenderParagraph>(find.byType(RichText).first),
     );
     final maths = find.byType(Math);
-    expect(maths, findsNWidgets(2));
+    // `$np(1-$` and `$p)$`, cut after the minus.
+    expect(maths, findsNWidgets(3));
     for (final (i, math) in maths.evaluate().indexed) {
       expect(
         baselineOf(math.renderObject! as RenderBox),
@@ -840,7 +861,11 @@ void main() {
         '\n\n'
         r'\[x^2\]',
       );
+      // The inline ones cut after each operator.
       expect(typeset(tester), [
+        MathStyle.text,
+        MathStyle.text,
+        MathStyle.text,
         MathStyle.text,
         MathStyle.text,
         MathStyle.display,
@@ -848,6 +873,26 @@ void main() {
       ]);
       expect(plain(tester), isNot(contains(r'$')));
       expect(plain(tester), isNot(contains(r'\')));
+    });
+
+    testWidgets(r'typesets \not\models as \nvDash', (tester) async {
+      // \models is a variant form of \vDash, which \not refused: the line
+      // showed as written.
+      await pump(
+        tester,
+        r'Assume the contrary, that '
+        r'$\{ A \implies B, B \implies C \} \not\models (A \implies C)$.'
+        '\n\n'
+        r'$A \not\models B$ and $A \nvDash B$',
+      );
+      // Each cut after its operators: 5 pieces, then 2 and 2.
+      expect(typeset(tester), hasLength(9));
+      final pieces = find.byType(Math).evaluate().toList();
+      final (negated, nvDash) = (pieces[5], pieces[7]);
+      expect(
+        tester.getSize(find.byWidget(negated.widget)),
+        tester.getSize(find.byWidget(nvDash.widget)),
+      );
     });
 
     testWidgets('leaves prices, escaped dollars and code alone', (
@@ -1075,7 +1120,12 @@ void main() {
           r'\{P, \neg Q, T\}$';
       await pump(tester, long);
       expect(tester.takeException(), isNull);
-      expect(find.byType(Math), findsNWidgets(11));
+      expect(find.byType(Math), findsNWidgets(12));
+      final tops = {
+        for (final math in find.byType(Math).evaluate())
+          tester.getTopLeft(find.byWidget(math.widget)).dy.round(),
+      };
+      expect(tops.length, greaterThan(1));
       await tester.tapAt(
         tester.getCenter(find.byType(Math).first),
         kind: PointerDeviceKind.mouse,
@@ -1087,6 +1137,140 @@ void main() {
       await copy(tester);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       expect(copied, long);
+    });
+
+    testWidgets("a list's pieces meet as one box, copied whole", (
+      tester,
+    ) async {
+      // The tint behind `$A_{1}, \dots, A_{n}$` broke at each space it was
+      // cut at, the space drawn as plain text between two boxes.
+      const list = r'Indexed $A_{1}, \dots, A_{n}$ end';
+      await pump(tester, list);
+      final boxes = [
+        for (final math in find.byType(Math).evaluate())
+          tester.getRect(
+            find
+                .ancestor(
+                  of: find.byWidget(math.widget),
+                  matching: find.byType(DecoratedBox),
+                )
+                .first,
+          ),
+      ];
+      expect(boxes, hasLength(3));
+      for (var i = 1; i < boxes.length; i++) {
+        final (a, b) = (boxes[i - 1], boxes[i]);
+        expect(b.left, moreOrLessEquals(a.right, epsilon: 0.01), reason: '$i');
+        expect(b.top, moreOrLessEquals(a.top, epsilon: 0.01), reason: '$i');
+        expect(b.bottom, moreOrLessEquals(a.bottom, epsilon: 0.01));
+      }
+      await tester.tapAt(
+        tester.getCenter(find.byType(Math).first),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.pump();
+      await copy(tester);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(copied, list);
+    });
+
+    testWidgets('a drag along the line takes a list on past its dots', (
+      tester,
+    ) async {
+      // `\dots,` sits on the baseline, below a drag through the line's
+      // middle, which it took as ending before it: only `$A_{1}, ` copied.
+      const list = r'Let $A_{1}, \dots, A_{n}$ be sets.';
+      final line = find.byType(RichText).first;
+      for (final rightToLeft in [false, true]) {
+        await pump(tester, list);
+        final y = tester.getCenter(line).dy;
+        final (from, to) = (
+          Offset(tester.getTopLeft(line).dx + 1, y),
+          Offset(tester.getTopRight(line).dx - 1, y),
+        );
+        final gesture = await tester.startGesture(
+          rightToLeft ? to : from,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        for (var i = 1; i <= 10; i++) {
+          await gesture.moveTo(
+            rightToLeft
+                ? Offset.lerp(to, from, i / 10)!
+                : Offset.lerp(from, to, i / 10)!,
+          );
+          await tester.pump();
+        }
+        await gesture.up();
+        await tester.pump();
+        await copy(tester);
+        expect(copied, list, reason: rightToLeft ? 'right to left' : '');
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('long inline math wraps after its operators, copied whole', (
+      tester,
+    ) async {
+      const long =
+          r'$(a \vee b \vee \neg a) \wedge (a \vee b \vee c \vee d) \wedge '
+          r'(a \vee b \vee \neg b \vee \neg c \vee \neg d) \wedge '
+          r'(c \vee \neg a \vee d \vee \neg a) \wedge '
+          r'(c \vee \neg a \vee d \vee c \vee d) \wedge '
+          r'(c \vee \neg a \vee d \vee \neg b \vee \neg c \vee \neg d)$';
+      await pump(tester, long, width: 300);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(Math), findsNWidgets(27));
+      final boxes = [
+        for (final math in find.byType(Math).evaluate())
+          tester.getRect(
+            find
+                .ancestor(
+                  of: find.byWidget(math.widget),
+                  matching: find.byType(DecoratedBox),
+                )
+                .first,
+          ),
+      ];
+      expect({for (final box in boxes) box.top.round()}.length, greaterThan(1));
+      for (final box in boxes) {
+        expect(box.right, lessThanOrEqualTo(300), reason: '$box');
+      }
+      // On a line, its pieces meet as one box.
+      for (var i = 1; i < boxes.length; i++) {
+        final (a, b) = (boxes[i - 1], boxes[i]);
+        if ((b.top - a.top).abs() > 0.01) continue;
+        expect(b.left, moreOrLessEquals(a.right, epsilon: 0.01), reason: '$i');
+      }
+      await tester.tapAt(
+        tester.getCenter(find.byType(Math).first),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.pump();
+      await copy(tester);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(copied, long);
+    });
+
+    testWidgets('signs that are no operators are not cut after', (
+      tester,
+    ) async {
+      // A leading sign, a script's sign, a sign in braces, the first of two
+      // relations and a sign after a relation: cut only after \cdot, := and
+      // the binary +.
+      await pump(tester, r'$-a^-b \cdot {c + d} := -e + f$');
+      expect(find.byType(Math), findsNWidgets(4));
+    });
+
+    testWidgets('display math stays whole, scrolling', (tester) async {
+      await pump(tester, r'$$a \vee b \vee c \wedge d = e$$', width: 120);
+      expect(find.byType(Math), findsOneWidget);
     });
 
     testWidgets('inline math with a group-wide command stays whole', (

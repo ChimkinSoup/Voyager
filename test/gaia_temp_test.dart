@@ -196,6 +196,33 @@ void main() {
       expect((await repository.getChat('c1'))!.curatedSeq, -1);
     });
 
+    test("a routine item's chat, even not temporary, keeps nothing from the "
+        'curator but is marked read', () async {
+      await repository.upsertRun(
+        GaiaRoutineRun(
+          id: 'run',
+          createdAt: _at,
+          updatedAt: _at,
+          routineId: 'r1',
+          deviceId: 'laptop',
+          startedAt: _at,
+          items: const [GaiaRunItem(url: 'https://a.io/1', chatId: 'c1')],
+        ),
+      );
+      await memories.curated('c1', 3, [
+        (
+          text: "I'm applying for the intern role at Acme",
+          tags: const [],
+          topicIds: const [],
+          suggested: null,
+          pin: false,
+          replacesId: null,
+        ),
+      ]);
+      expect(await repository.listMemories(), isEmpty);
+      expect((await repository.getChat('c1'))!.curatedSeq, 3);
+    });
+
     test("only the chat's waiting curator suggestions are thrown out, and "
         'restore brings them back (§6)', () async {
       Future<GaiaMemory> saved(

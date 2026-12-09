@@ -394,6 +394,9 @@ is tested in the live pass but isn't a gate for any phase.
 | 6 | Topic merge, **Sort these**, and pin and merge suggestions from the recall history. |
 | 7 | Memory upkeep, part 1 (§27.3): the curator's `replaces`, the save check for `memory_propose` and `/remember`, and "Update this?" in the inbox. |
 | 8 | Memory upkeep, part 2 (§27.4): the weekly sweep and its cards (same thing, these disagree, out of date, topic merge and rename). |
+| 9 | End dates (§35): a memory can be true until a date, then asks "Still true?" in the inbox. 9A: the field, editing it by hand, and the card. 9B: the curator, `memory_propose` and `/remember` set it. |
+| 10 | Cues (§36): each memory gets hidden phrases for the situations where it matters, made in the background by the utility model, so stage 1 finds memories a message only implies. Measured in the replay harness before it's built. |
+| 11 | Local embeddings (§37), only if their harness test beats cues alone: EmbeddingGemma-300M by default, Qwen3-Embedding-0.6B if it tests clearly better. Desktop only. |
 
 - **The index stays until recall replaces it.** The system prompt switches in the same phase
   that recall arrives (Phase 2). Switching earlier would leave memories reachable only
@@ -2801,3 +2804,515 @@ chip still said "New topic: …".
   topic: Home lab"; accepting the NAS one turned the other two into "Move into Home lab", and
   accepting those filed all three in one topic, with nothing left waiting. The test memories and
   topic were deleted afterwards.
+
+## 35. End dates: memories that are true until a date (drafted 2026-12-08)
+
+Status: **drafted, not built.** Juno asked for this on 2026-12-08. Some facts stop being true on
+a known date. "I work at XYZ" on a four-month co-op is wrong a week after the term ends, and
+nothing notices. Of the options offered (dates written into the text, an end date with an inbox
+review, a review of every memory after some months, deleting on the date), Juno chose **an end
+date with an inbox review**.
+
+### 35.1 What it is
+
+- **A memory can have an end date:** the last day it's true. It's optional, and most memories
+  have none.
+- **It's set by the curator, `memory_propose`, `/remember --until`, or by hand** (§35.4).
+- **Once the date has passed, the memory asks "Still true?" in the inbox.** You keep it (with
+  no end date or a later one), edit it (say, into the past tense), or archive it (§35.6).
+- **Nothing is changed or deleted on the date by itself.** A co-op can be extended. And "I
+  worked at XYZ" is often still worth keeping after "I work at XYZ" stops being true.
+
+### 35.2 How it differs from the sweep's "Out of date?"
+
+The weekly sweep already flags `expired` facts (§27.4). It reads the wording ("My Japan trip
+is next week") against the date the memory was saved. The two differ:
+
+| | Sweep's "Out of date?" | End date's "Still true?" |
+|---|---|---|
+| Where the date comes from | The model's reading of the wording, once a week | A date stored on the memory |
+| When it shows | At the next sweep, on the desktop that sweeps | The day after the date, on every device, the phone too |
+| Stored | `gaia_memory_suggestions_table` (local) | Nothing new: worked out from the synced memory |
+
+- **The sweep leaves dated memories out of `expired`.** Their review already has a date, so
+  the sweep's guess would only make a second card. It still reads them for `same` and
+  `conflict`.
+- **Undated time-bound facts stay the sweep's job.** Memories saved before this exists, and
+  ones no date could be read from, are still caught that way.
+
+### 35.3 Data model
+
+- **`validUntil` on `GaiaMemory`**, a calendar date with no time of day. It's stored as text,
+  `YYYY-MM-DD`: a moment in UTC would turn 30 April into 29 April when read in another time
+  zone, and the date is about your calendar, not a moment.
+- **It's due once today's local date is past it.** A memory "until 2027-04-30" asks from 1 May.
+- **It syncs.** A drift column `valid_until` (nullable text) in a schema bump, and a
+  `validUntil` field in the Firestore mapper. Clearing it writes the field as present but null,
+  as chats do for `archivedAt`, so a cleared date doesn't come back from another device.
+- **A document without the field keeps the local value.** A build from before this writes
+  memories without `validUntil`, so its write must not clear a date set elsewhere. This is the
+  same rule as `temporaryAt`.
+- **No new table or hint.** The card comes from active memories whose date has passed (§35.6).
+  Every answer writes the memory itself: a new date or none, new text, or archived. So the card
+  goes from every device's inbox at once, which the sweep's local cards can't do.
+
+### 35.4 Who sets it
+
+| How it's saved | How it gets an end date |
+|---|---|
+| The curator | Its items get an optional `"until": "YYYY-MM-DD"`. The prompt gives today's date, and asks for one only when the user said or clearly implied when the fact stops ("my co-op runs January to April" gives 2027-04-30). It never guesses a usual length. |
+| `memory_propose` | An optional `until` argument, with the same rule in its description. |
+| `/remember` | `--until YYYY-MM-DD`. A date that doesn't parse is refused with a toast, and nothing is saved. |
+| By hand | **End date…** on a memory's menu (Memories tab, Gaia page, phone), and on the memory card in a chat before Remember: a date picker with **No end date**. |
+| "Update this?" (§27.3) | A replacement that carries a date writes it into the old memory along with the text. |
+
+- **The date shows as a chip**, "until 30 Apr 2027", on the memory's row, its card and its
+  inbox proposal. So a date the curator read wrong is seen and fixed before you approve it.
+- **A date already past when it's saved is dropped.** The fact is saved without one, since
+  asking "Still true?" about something just said would be noise.
+- **The text stays as you'd say it today** ("I work at XYZ as a co-op student"). The date
+  carries the end, so the wording doesn't need it.
+
+### 35.5 What the agent sees
+
+- **Recall and `memory_search` lines** add `; true until 2027-04-30` to the memory's
+  details. Once that date has passed, they read `; said to end 2027-04-30, not confirmed
+  since`.
+- **Pins** carry the same note in the system prompt. A session keeps the prompt it started with
+  (Claude Code and Codex resume ignore a new one), so a pin whose date passes mid-session keeps
+  its old note until the next session. That's accepted.
+- **A memory whose date has passed is still recalled** until you answer its card (§35.10 item
+  1). With the note, the agent can ask or say "you were working at XYZ" rather than state it as
+  current.
+
+### 35.6 The inbox card: "Still true?"
+
+- **It shows from the day after the end date**, in the inbox with the other cards, in the
+  review deck, and on the phone.
+- **The card:** the memory's text, "Until 30 Apr 2027 · saved 3 Jan 2027", and three buttons:
+  - **Still true:** a choice of **No end date** or **Until…** (date picker). It writes the
+    choice.
+  - **Edit:** the text editor, with the date picker below it, cleared by default. "I work at
+    XYZ" usually becomes "I did a co-op at XYZ (Jan–Apr 2027)". It's saved as an edit, so the
+    memory keeps its id, topics, pin and recall history.
+  - **Archive:** as everywhere else (§3.1).
+- **Each answer has Undo**, like the other cards. Undo puts the old text, date and status back.
+- **Skip in the review deck means "not now"** (§27.5): the card stays.
+- **Auto-accept doesn't apply.** It's about a memory you kept, like "Update this?" (§27.7).
+- **It counts in the inbox section and in the tab's badge** (§35.10 item 3), and in the
+  inbox alert (GAIA_SETTINGS_HLD.md §5.5).
+
+### 35.7 Not part of this
+
+- **Start dates.** "I start at XYZ in January" is saved as text, as today. A fact that becomes
+  true later is a different feature.
+- **Archiving or rewording on the date** without you (§35.1).
+- **A reminder or notification** when a date passes. The inbox is where it shows.
+- **The sweep proposing end dates** for old undated memories. It could offer "Add an end date?"
+  in place of "Out of date?" for facts with a readable end. That can come later if undated ones
+  keep turning up.
+
+### 35.8 Phases
+
+- **9A: the field, by hand, and the card.** The model, migration and sync. The chip. The
+  End date… menu item and the card's date picker. The recall, search and pin notes. "Still
+  true?" on desktop and phone.
+- **9B: capture.** The curator's `until`, `memory_propose`'s `until`, `/remember --until`,
+  "Update this?" carrying a date, and the sweep leaving dated memories out of `expired`.
+
+9A comes first. It's usable on its own (you can date the facts you already have, such as a
+co-op memory), and it makes the card testable before any model writes a date.
+
+### 35.9 How it's checked
+
+**Unit tests:**
+- `validUntil` survives drift, JSON and Firestore. Read under another zone (the `TZ=QQQ-6`
+  trick), 2027-04-30 stays 2027-04-30.
+- Due on 1 May, not on 30 April, at the local day boundary.
+- The mapper: present-but-null clears the date. A document without the field keeps the local
+  one.
+- The curator's and `memory_propose`'s `until`: a bad date or a past one is dropped and the
+  fact saved without it. `/remember --until` refuses a bad date.
+- Recall, `memory_search` and pin lines carry the right note before and after the date.
+- The sweep's `expired` skips dated memories.
+
+**Widget tests** (Windows variant, under the memory watchdog): the chip, the End date… picker
+with No end date, and each card button and its Undo.
+
+**Live, in `gaiaqa`, on Haiku:**
+- A chat saying "I'm on a co-op at Acme from January to April 2027" gives a proposal with
+  "until 30 Apr 2027". "I'm doing a co-op at Acme" alone gives none.
+- A memory dated by hand to yesterday shows "Still true?" on the desktop and on the phone. Each
+  button, then Undo. Answered on one device, it's gone from the other after sync.
+- The day boundary: a memory dated today, with the profile launched under a fake clock past
+  midnight.
+
+### 35.10 Open questions (for Juno)
+
+1. **Is a memory whose date has passed still recalled before you answer?** Recommended: yes,
+   with the "not confirmed since" note (§35.5). The other way, holding it back, means the agent
+   never states a stale fact as current. But it also loses "you were at XYZ" context, possibly
+   for weeks if the card waits.
+2. **Does the curator only date what's said, or also infer usual lengths** ("a co-op" → four
+   months)? Recommended: only what's said or clearly implied. The chip shows the date on the
+   proposal either way, so a wrong one is caught before it's kept.
+3. **Does "Still true?" count in the tab's badge?** The badge counts proposals only today
+   (§27.5). Recommended: count it, since it's a kept fact that may now be wrong in every chat.
+4. **What does Still true ask?** Recommended: the two-way choice in §35.6 (No end date /
+   Until…). The other way, one tap that clears the date, is quicker but loses "extended until
+   August".
+
+### 35.11 Files likely touched
+
+- `lib/domain/models/gaia_models.dart`: `validUntil` on `GaiaMemory`, and the due rule.
+- `lib/data/database/app_database.dart`, `drift_repositories.dart`,
+  `lib/core/sync/firestore_document_mapper.dart`: the column, the schema bump, the field.
+- `lib/features/gaia/host/gaia_memories.dart`, `gaia_host.dart`: saving with a date,
+  `curated` and `propose` passing it, the card's answers and Undo, the recall, search and pin
+  notes, the sweep's skip.
+- `lib/features/gaia/utility/gaia_utility.dart`: `until` in `curate`'s prompt and parser.
+- `lib/features/gaia/companion/gaia_controller.dart`: `/remember --until`, the card's
+  actions.
+- `lib/features/gaia/companion/settings/gaia_memories_tab.dart`,
+  `gaia_memory_review.dart`, `gaia_memory_card.dart`, `lib/features/gaia/page/gaia_page.dart`:
+  the chip, End date…, and the card, on desktop and phone.
+
+## 36. Cues: finding memories a message only implies (drafted 2026-12-08)
+
+Status: **drafted, not built.** Juno chose this on 2026-12-08 as the main fix for implied recall,
+over a tree walk and over local embeddings (§37), which come after it if a test shows they help. Its open questions were settled the same day (§36.12).
+
+### 36.1 Why
+
+Recall works when the message shares words with the memory. It misses when the link is only
+implied: "Can I get a TN visa?" against "I am a Canadian citizen". Two gates stop it, and both
+depend on shared words:
+
+1. **The candidate gate.** Stage 1 leaves out every memory that matches no word of the text
+   (§4.2), so the memory is never among the 40 candidates. Haiku never sees it, even on a first
+   message, where stage 2 always runs.
+2. **The trigger gate.** On a later message, stage 2 only runs for a strong candidate, rare
+   words or a named topic (§4.3, §26, §32). All three need shared words.
+
+**The replay harness** (`qa/recall-replay/`, 2026-12-08) has 36 cases, 20 of them implied
+(`J11` "Can I apply to a Seattle internship that says it does not offer sponsorship?",
+`Q04` "Help me plan my leg day"). Of 66 needed memories, today's recall (`A`) picked 36.
+Giving Haiku every memory picked 50 (`B`), and 56-61 with a prompt asking for implied memories
+(`Bp`). Tree walks picked 55-61 (`C`, `Cf`, `Cp`). So Haiku makes the link once it sees the
+memory. The problem is getting the memory in front of it, cheaply, at thousands of memories:
+- **Every memory to Haiku** stops working past a few hundred memories.
+- **A tree walk** needs a second utility call in a row whenever Haiku opens a topic. Stage 2
+  already takes 2.0 s on average (§32). It also needs each fact filed under the one topic a
+  message leads to, while a fact like citizenship matters to visas, taxes and travel at once.
+- **Cues** move the thinking to when a memory is saved, when nobody is waiting, and keep the
+  message path a word match plus today's one call.
+
+### 36.2 What it is
+
+- **Each memory gets cues:** up to 12 short phrases (1-4 words) naming situations, questions,
+  tasks and things where the fact matters, that aren't among its own words. For "I am a Canadian
+  citizen": TN visa, US work permit, visa sponsorship, border crossing, passport renewal, tax
+  residency, voting, consulate.
+- **The utility model makes them in the background** (§36.4), after a memory is saved or its
+  text changes, and once for every memory there is now.
+- **Stage 1 and `memory_search` match on them** (§36.5, §36.6). Nothing else reads them: the
+  agent never sees them, and stage 2 doesn't get them.
+- **They're hidden** (§36.12 item 3). They're about how a memory is found, not what it says, and
+  12 of them on every card would bury the memory.
+
+**How cues differ from tags.** Tags stay as they are: up to 3 one-word keywords, chosen at
+placement or by the curator, shown on cards and editable. Cues are more, longer, hidden, and
+remade from the text whenever it changes.
+
+### 36.3 Data model
+
+- **`cues` on `GaiaMemory`**, a nullable list of strings. Null means not made yet. An empty
+  list means made, with none.
+- **It syncs**, so a second desktop doesn't make them again. A drift column `cues` (nullable
+  JSON text) in a schema bump, and a `cues` field in the Firestore mapper.
+- **A document without the field keeps the local value**, the rule for `validUntil` (§35.3). A
+  build from before this writes memories without `cues`.
+- **Any change to a memory's text sets `cues` to null:** an edit (desktop or phone), "Update
+  this?" (§27.3), a merge's kept memory, a replacement. Tags, topics, pins and status don't
+  touch them. A text edit made by a build from before this leaves the old cues until the text
+  changes again. That's accepted.
+
+### 36.4 Making cues
+
+- **One new call, `GaiaUtility.cue`:** up to `kGaiaSortBatch` (30) memories numbered, the answer
+  a JSON array of `{"n": <its number>, "cues": ["..."]}`. Roughly: "For each fact about the
+  user, list up to 12 short phrases (1-4 words) for situations, questions, tasks and things
+  where the fact would matter, that someone might say without using the fact's own words. Think
+  of what it implies, not only what it names." The prompt's examples aren't taken from the
+  replay cases, so the harness's score isn't fitted to them.
+- **The parser** drops phrases over 40 characters, duplicates and phrases already in the text,
+  and keeps at most 12. A fact missing from the answer stays null.
+- **A background job in the main instance** runs it on every memory, proposed or active, with
+  null cues. Archived memories wait until they're kept again. It runs:
+  - after the startup pull;
+  - about 10 s after a memory's cues become null, so a burst of saves goes in one call;
+  - only when the utility model is on and available.
+- **It writes a memory's cues only if its text is still the text it sent.** An edit that came
+  in during the call cleared them, and the next run makes them again.
+- **A failed call leaves the memories null** until the next startup or the next change. It
+  doesn't retry in a loop.
+- **Two desktops can both run it.** The higher version wins, as everywhere else, and both
+  answers are fine.
+- **Backfill is the same job:** every memory starts with null cues. Juno's 28 memories are one
+  call, and gaiaqa's 332 are 12. Plan usage is logged as `memory cues`.
+- **Not folded into placement, the save check or the curator.** The save check has the router's
+  5-second timeout (§27.3), and 12 more phrases to write would push it. Keeping one call means
+  one prompt to tune, and a memory saved any way gets its cues the same way. The cost is one
+  small extra call per burst of saves.
+- **A memory without cues yet is recalled exactly as today.**
+
+### 36.5 Stage 1 with cues
+
+- **Cues are a field of their own.** Each memory has its own terms (text, tags, path names, as
+  today) and its cue terms. Cue phrases are split into words and stemmed like the rest
+  (`_recallTerms`): "TN visa" gives `tn` and `visa`.
+- **Score = BM25 over its own terms + w × BM25 over its cue terms**, each with its own average
+  length. `w` starts at 0.5 and is set in the harness (§36.10). Document frequency is counted
+  over both fields together, so a term common across cues ("travel") isn't rare.
+- **Strength doesn't change:** it stays the share of the memory's own terms in the text. Cues
+  would otherwise dilute every memory's strength, and a cue match alone shouldn't count as
+  strong by strength.
+- **Rare words count cue terms too**, with the same rule (§4.2). That's what runs stage 2 for "Can
+  I get a TN visa?" on a later message: `tn` and `visa` are each in few memories' cues. Whether
+  this fires stage 2 too often is measured on §32's 854 later messages (§36.10). If it runs on well
+  past about 40% of them, a rare word found only in cues counts as half a word (§36.12 item 1).
+- **Home and near boosts, the 40-candidate limit and the caps don't change.**
+- **Speed:** documents about three times longer. At a few thousand memories that's still a few
+  milliseconds.
+- **`recall.log` says "(cues)"** on a candidate whose only match is its cues, for tuning.
+
+### 36.6 Stage 2 and `memory_search`
+
+- **Stage 2's candidate lines don't change** (`id · topic path · text`). Haiku sees the memory
+  and makes the link itself.
+- **Its prompt gets the implied-memory wording**, if the harness shows it helps on top of cues
+  (§36.12 item 2). That's `Bp`'s change, which took `B` from 50 to 56-61. Unlike `Bp`, it
+  still asks for "usually fewer" and none, so the negative cases still get nothing.
+- **`memory_search` matches cues too**, in its query match (`gaiaSearchMemories`). Its results
+  still show text and tags only.
+
+### 36.7 Not part of this
+
+- **Local embeddings** (§37).
+- **Editing cues by hand.** They're remade from the text, so a hand edit would be lost at the
+  next text change.
+- **Cues on topics.** A topic's name is already matched through every memory under it.
+- **Expanding the message at read time** (asking the model what facts would help). It's a
+  second call on every message.
+
+### 36.8 Phase
+
+**Phase 10**, in two steps:
+1. **Harness first.** Cues made by the real prompt for both stores in `out/`, and new methods
+   (§36.10), before any app code. This sets `w`, the rare-word rule and the stage 2 wording, or
+   shows cues aren't worth building.
+2. **Build:** the field and sync, `GaiaUtility.cue` and the job, stage 1 and
+   `memory_search`, the stage 2 wording if kept, the log tag.
+
+### 36.9 What you see
+
+Nothing new on screen. Recall chips show more memories on messages that imply them, and the
+Memories tab looks the same.
+
+### 36.10 How it's checked
+
+**Replay harness** (`qa/recall-replay/`):
+- `stage1_test.dart` gains a cue-aware run, so the candidate gate is measured on its own: how
+  many `must` memories land in the top 40, with and without cues.
+- `replay.py` gains `E` (stage 1 with cues, today's prompt) and `Ep` (with the implied
+  wording). Two runs each, against `A`'s 36 of 66 and `Bp`'s 56-61. `E`/`Ep` should come
+  close to `Bp`; that would show they keep what showing Haiku every memory buys, at a cost that
+  doesn't grow with the store.
+- **About 10 new implied cases, written before any cues are made** and not shown to whoever
+  writes the cue prompt. The 20 existing ones were written after seeing the misses, and `Bp`'s
+  prompt after that.
+- **Negative and named-control cases** still pass: nothing picked for the negatives, the named
+  memory still picked.
+- **§32's 854 later messages** through `GaiaMemories.recall` with cues: how often stage 2 runs,
+  against 299 (35%) without them, and which test fired.
+
+**Unit tests:**
+- A cue-only match makes a candidate. Its strength is unchanged. Rare words count cue terms.
+  `w` scales the cue score.
+- `cues` set to null by an edit, "Update this?", a merge and a replacement, and not by a tag,
+  topic, pin or status change.
+- The job writes only when the text is unchanged. A memory missing from the answer stays null.
+  A failure doesn't retry in a loop.
+- The parser's caps and drops.
+- The mapper: a document without `cues` keeps the local value. Drift and JSON round-trip.
+- `memory_search` finds a memory by a cue and doesn't show it.
+
+**Live, in `gaiaqa`, on Haiku:**
+- At startup, the backfill logs 12 calls and every active memory has cues.
+- "I am a Canadian citizen" saved by `/remember` has cues within about 15 s.
+- A new chat: "How's the weather looking for my trip?", then "Can I get a TN visa?" as a later
+  message. The log shows stage 2 run by rare words "(cues)", and the reply's chip has the
+  citizenship memory.
+- Editing that memory's text clears its cues and they come back. A tag edit leaves them.
+
+### 36.11 Local embeddings
+
+Not part of Phase 10. Embeddings come after cues, as Phase 11, and only if their test shows they
+add something cues don't (§37).
+
+### 36.12 Decisions (Juno, 2026-12-08)
+
+1. **Rare words from cues run stage 2 on a later message, as full words.** Without that, cues
+   would only help first messages, and "Can I get a TN visa?" midway through a chat would still
+   miss. Rarity is counted over text and cues together, so cue words many memories share
+   ("travel") aren't rare and don't fire. Checked on §32's 854 later messages: today stage 2
+   runs on 299 (35%). If cues push that well past about 40%, a rare word found only in cues
+   counts as half a word, so it takes two of them (§36.5).
+2. **Stage 2 gets the implied-memory wording if the harness shows it helps.** It's kept if
+   `Ep` beats `E` and the negative cases still get nothing. The prompt keeps "usually fewer"
+   and none, against over-picking (§36.6).
+3. **Cues aren't shown.** They're in `recall.log` ("(cues)" on a candidate found by its cues
+   alone) and a debug view only. A read-only line in a memory's details can come later if odd
+   recalls turn out to be common.
+4. **Up to 12 cues per memory.** Fewer gives only the obvious links ("Canada", "passport");
+   many more drift into loose ones that pull a memory into unrelated chats. 8 and 16 can be
+   compared in the same harness run if the number needs checking.
+
+### 36.13 Files likely touched
+
+- `lib/domain/models/gaia_models.dart`: `cues` on `GaiaMemory`, `copyWith`, JSON.
+- `lib/data/database/app_database.dart`, `drift_repositories.dart`,
+  `lib/core/sync/firestore_document_mapper.dart`: the column, the schema bump, the field.
+- `lib/features/gaia/utility/gaia_utility.dart`: `cue` and its parser; the stage 2 wording.
+- `lib/features/gaia/host/gaia_memories.dart`: clearing cues on text changes, the job,
+  `gaiaRecallCandidates`'s cue field, `gaiaSearchMemories`.
+- `lib/features/gaia/host/gaia_host.dart`: starting the job after the pull and on changes.
+- `qa/recall-replay/`: cue generation for `out/`, `E`/`Ep`, the cue-aware stage 1 run, new
+  cases.
+
+## 37. Local embeddings (drafted 2026-12-08)
+
+Status: **drafted, not built.** Juno decided on 2026-12-08: after cues (§36), test local
+embeddings in the replay harness. If they help, use **EmbeddingGemma-300M by default**, and
+**Qwen3-Embedding-0.6B** instead if it tests clearly better (§37.3). Only the laptop runs it:
+recall runs in the desktop's main instance, so the phone needs nothing.
+
+### 37.1 Why, and what it's expected to add
+
+- **Embeddings match meaning, not words.** They help most where a message words a thing
+  differently from its memory ("shots" against "vaccine booster", "my final" against an exam
+  date), which neither stemming nor three tags fully cover.
+- **They're weaker at implication than cues.** They measure "about the same thing", not "matters
+  here". Embedded with its cues (§37.2), a memory's implied situations are in its vector too,
+  so the model mostly has to match a message against those.
+- **Expected gain on top of cues: modest.** Mostly reworded misses, and implied ones a memory's
+  cues didn't think of. The test decides whether that's worth a native runtime and a model in
+  the app.
+- **Word matching stays.** It's better at exact names (file paths, `commands.js`, hostnames,
+  course codes), and embeddings are added beside it, not in its place.
+
+### 37.2 The harness test
+
+In `qa/recall-replay/`, after Phase 10's step 1, so cues exist for both stores in `out/`.
+
+**Models:**
+
+| Model | Size | Vector | Query and document prompts |
+|---|---|---|---|
+| EmbeddingGemma-300M | ~300M parameters, ~200 MB at 8-bit | 768 | `task: search result \| query: <text>` / `title: none \| text: <memory>` |
+| Qwen3-Embedding-0.6B | ~600M parameters, ~600 MB at 8-bit | 1024 | `Instruct: Given a user's message to their assistant, retrieve facts about the user that would help answer it\nQuery: <text>` / the memory alone |
+
+- **Run through `sentence-transformers`** in a new `embed.py`, from the `out/` stores. It needs
+  `pip install sentence-transformers` and both models from Hugging Face (about 2 GB in all at
+  full precision; EmbeddingGemma's page may need its licence accepted first). Nothing leaves the
+  laptop but the model downloads.
+- **What's embedded:** each memory as text plus topic path plus cues, and as text alone. Two
+  variants, so the test shows whether cues help embeddings too.
+- **What's matched:** the same text stage 1 matches, the message plus its image text. Cases
+  have no earlier reply.
+- **Similarity:** cosine, computed over every memory directly. No index is needed at this
+  scale.
+
+**Methods**, beside `A`, `E` and `Ep` (§36.10):
+- `Vg` and `Vq` (Gemma, Qwen): candidates from **reciprocal rank fusion** of stage 1's ranks
+  (with cues) and the vector ranks, `1/(60 + rank)` summed over both lists. A memory missing
+  from one list gets nothing from it, so a memory no word matches can still come in on its
+  vector rank. The top 40 go to stage 2, with `Ep`'s prompt.
+- `Vg0` and `Vq0`: the same, with memories embedded without cues.
+
+**What's measured:**
+1. **The candidate gate, with no model calls:** how many `must` memories land in the top 40,
+   for `E`, `Vg`, `Vq`, `Vg0` and `Vq0`. It doesn't vary between runs, so it's the main number.
+2. **End to end:** every needed memory picked, two runs per method, as in the README. Two runs
+   of one method differ by up to about 5 of 66.
+3. **Negatives and named controls:** nothing picked for the negatives, the named memory still
+   picked.
+4. **Speed on this laptop's CPU**, with each model exported to ONNX at 8-bit and run through
+   `onnxruntime` (as the app would, not torch): one query's time, median and 90th percentile,
+   and the time to embed all 332 gaiaqa memories.
+5. **A stage 2 trigger cut-off:** for each model, the cosine at which a later message's best
+   new memory would run stage 2. Set on §32's 854 later messages so it adds at most about 5
+   points to the share that runs stage 2. Measured, not built, unless §37.3 says so.
+
+The case set is §36.10's: the existing 36 plus about 10 implied cases written before any cues
+were made.
+
+### 37.3 How it's decided
+
+- **Build anything only if the better of `Vg`/`Vq` beats `E`/`Ep`:** at least 3 more `must`
+  memories in the top 40 on the full case set, end to end at least as good over two runs, and
+  no negative case worse.
+- **EmbeddingGemma by default.** It's half the size, about twice as fast, and good at retrieval
+  for its size.
+- **Qwen3-Embedding-0.6B instead if it's clearly better:** at least 3 more `must` memories in
+  the top 40 than Gemma, mostly on implied cases, with end-to-end picks no worse and a median
+  query under 200 ms on this laptop. On the laptop, its size and speed are affordable (a
+  message's budget is about 3 s). The question is only whether it finds more.
+- **With or without cues in the vector:** whichever finds more. If it's a tie, keep the cues
+  out of the vector, which is simpler and doesn't re-embed when cues change.
+- **The cut-off:** if the chosen model's cut-off catches real misses on §32's replay within the
+  5-point budget, it becomes a fourth trigger for stage 2 on later messages. Otherwise
+  embeddings only shape candidates.
+- **Juno signs off** on the numbers before Phase 11 is built.
+
+### 37.4 What Phase 11 builds, if it passes
+
+- **Desktop only.** The main instance runs the model. The phone and the companion don't load
+  it. A remote message from the phone is recalled on the desktop, as today.
+- **The runtime:** ONNX Runtime through Dart FFI, its Windows DLL shipped with the app (about
+  10-20 MB). The model runs in an isolate, so the UI thread never waits on it.
+- **The model is downloaded on first use**, to the app's support folder, with its hash checked,
+  not bundled in the installer. Until it's there, or if it fails to load, recall runs as
+  Phase 10 left it.
+- **The tokenizer:** Gemma's (SentencePiece) or Qwen's (byte-level BPE), ported to Dart or
+  built into the ONNX graph with ONNX Runtime Extensions. That's decided in the build, tested
+  against the Python tokenizer's ids on every memory and case.
+- **Vectors are cached locally, not synced:** a drift table keyed by memory id, with a hash of
+  what was embedded and the model's name. A changed memory, or a new model, is embedded again
+  in the background. A memory not embedded yet is recalled by words only.
+- **Recall:** the message is embedded in parallel with OCR's wait, cosine over every active
+  memory, fused with stage 1 as tested. `recall.log` notes a candidate that came in on its
+  vector only, "(vector)".
+- **A debug-menu switch** turns embeddings off, for A/B checks live.
+
+### 37.5 How it's checked
+
+- **Unit tests:** the fusion (ranks, a memory missing from one list, the top 40), the cache
+  (hash change re-embeds, model change re-embeds all), recall without a model falls back to
+  words.
+- **The Dart side against Python:** tokenizer ids and vectors (cosine above 0.999) on every
+  memory and case. Then the harness's candidate numbers from the app's own code, through
+  `stage1_test.dart`, matching `embed.py`'s.
+- **Live, in `gaiaqa`:** the first-use download and hash, the backfill's time, a query's time in
+  `recall.log`, a reworded case ("when is Biscuit due for shots") picking its memory with the
+  switch on and missing it with the switch off, and the app's RAM with the model loaded.
+
+### 37.6 Files likely touched
+
+- `qa/recall-replay/`: `embed.py`, the `V` methods in `replay.py`, ONNX export and timing.
+- `pubspec.yaml`: an ONNX Runtime package, or FFI bindings of our own.
+- `lib/features/gaia/host/gaia_embeddings.dart` (new): loading, the isolate, the tokenizer,
+  the cache.
+- `lib/features/gaia/host/gaia_memories.dart`: fusion in `recall`.
+- `lib/data/database/app_database.dart`, `drift_repositories.dart`: the vector cache table.
+- `lib/features/gaia/companion/gaia_debug_menu.dart`: the switch.

@@ -976,7 +976,7 @@ void main() {
       expect(placed.tags, ['dog', 'shots']);
       expect(placed.suggestedTopic, (name: 'Vet visits', parentId: 'pets'));
       expect(filing!.topics, [(id: 'pets', path: 'Pets')]);
-      expect(filing.suggested, 'Vet visits under Pets');
+      expect(filing.suggested, 'New topic: Vet visits under Pets');
       final read = (await memories.filing(saved.id))!;
       expect(read.topics, filing.topics);
       expect(read.suggested, filing.suggested);

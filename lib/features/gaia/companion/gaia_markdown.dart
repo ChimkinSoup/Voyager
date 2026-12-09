@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -19,6 +18,9 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:voyager/core/theme/app_fonts.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
+
+/// The accent's alpha behind inline code and inline math, alike.
+const _inlineTint = 0.1;
 
 /// A message's text rendered as Markdown (§9.5): the one renderer for the
 /// companion, the Gaia page and the phone. Selectable across its blocks,
@@ -105,11 +107,7 @@ class _GaiaMarkdownState extends State<GaiaMarkdown> {
               headingLine = _headingLine(node);
           }
         case RenderMetaData(metaData: final int block) when headingLine != null:
-          section = _section(
-            gaiaMarkdownBlocks(widget.text),
-            block,
-            headingLine,
-          );
+          section = _section(widget.text, block, headingLine);
       }
     }
     _target = GaiaMarkdownTarget(
@@ -232,7 +230,7 @@ class GaiaMarkdownTarget {
   /// This in a message of [text]: without a section that's all of it, which
   /// the message's own actions are for.
   GaiaMarkdownTarget inMessage(String text) =>
-      section != null && section == gaiaMarkdownBlocks(text.trim()).join('\n\n')
+      section != null && section == text.trim()
       ? GaiaMarkdownTarget(
           link: link,
           table: table,
@@ -342,7 +340,7 @@ List<Widget> _spaced(List<Widget> children, double gap) => [
 ];
 
 /// [text] cut into its top-level blocks: at a blank line before an
-/// unindented line, outside a fence. A list's items stay together, so it
+/// unindented line, and before an unindented heading, outside a fence. A list's items stay together, so it
 /// keeps its numbering, and an indented line stays with what it continues.
 ///
 /// A text with a link or footnote definition isn't cut: what refers to one
@@ -370,7 +368,8 @@ List<String> gaiaMarkdownBlocks(String text) {
     if (!started) {
       started = true;
       list = item;
-    } else if (blank && !line.startsWith(RegExp('[ \t]')) && !(list && item)) {
+    } else if (_heading.hasMatch(line) ||
+        blank && !line.startsWith(RegExp('[ \t]')) && !(list && item)) {
       blocks.add(lines.sublist(start, i).join('\n').trimRight());
       start = i;
       list = item;
@@ -384,6 +383,9 @@ List<String> gaiaMarkdownBlocks(String text) {
 }
 
 final _definition = RegExp(r'^ {0,3}\[[^\]\n]+\]:', multiLine: true);
+// A heading ends what's before it, blank line or not: a reply written as
+// headings over lists would otherwise be one block, rebuilt whole per chunk.
+final _heading = RegExp(r'^#{1,6}(?:[ \t]|$)');
 final _listItem = RegExp(r'^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)');
 final _fenceOpen = RegExp(r'^ {0,3}(`{3,}|~{3,})');
 
@@ -394,14 +396,24 @@ bool _fenceClose(String line, String fence) {
       trimmed.replaceAll(fence[0], '').trim().isEmpty;
 }
 
-/// The section of the heading at [line] of [blocks]' [block]: to the next of
-/// its level or above.
-String _section(List<String> blocks, int block, int line) {
+/// The section of the heading at [line] of [text]'s [block]: to the next of
+/// its level or above, as written.
+String _section(String text, int block, int line) {
+  final blocks = gaiaMarkdownBlocks(text);
+  final starts = <int>[];
+  var start = 0;
+  for (final source in blocks) {
+    start = text.indexOf(source, start);
+    starts.add(start);
+    start += source.length;
+  }
+  // Where [block]'s [line] starts in [text].
+  int offset(int block, int line) =>
+      starts[block] +
+      blocks[block].split('\n').take(line).fold(0, (n, l) => n + l.length + 1);
   int? level;
-  final parts = <String>[];
   for (var i = block; i < blocks.length; i++) {
     final from = i == block ? line : 0;
-    int? end;
     for (final node in _BlockState._parse(blocks[i])) {
       if (node is! md.Element) continue;
       final at = _headingLine(node);
@@ -410,16 +422,11 @@ String _section(List<String> blocks, int block, int line) {
       if (level == null) {
         level = its;
       } else if (its <= level) {
-        end = at;
-        break;
+        return text.substring(offset(block, line), offset(i, at)).trimRight();
       }
     }
-    final lines = const LineSplitter().convert(blocks[i]);
-    final part = lines.sublist(from, end).join('\n').trimRight();
-    if (part.isNotEmpty) parts.add(part);
-    if (end != null) break;
   }
-  return parts.join('\n\n');
+  return text.substring(offset(block, line)).trimRight();
 }
 
 /// The line of its block [node] starts on; null if it isn't a heading.
@@ -844,11 +851,13 @@ class _BlockState extends State<_Block> {
 
   /// A [_MathSyntax] element typeset, copying as written; as written if it
   /// doesn't parse. Scrolling sideways inside what's selected, if [scrolls]:
-  /// a selection the scrollable passes on loses the drag past it.
+  /// a selection the scrollable passes on loses the drag past it. In
+  /// [frame], if given, inside what's selected too.
   static Widget _math(
     md.Element math,
     TextStyle style, {
     bool scrolls = false,
+    Widget Function(Widget math)? frame,
   }) {
     final source = math.attributes['source']!;
     final display = math.attributes['display'] == 'true';
@@ -875,16 +884,20 @@ class _BlockState extends State<_Block> {
             ),
           )
         : measured;
+    final framed = frame?.call(shown) ?? shown;
     return typeset.parseError == null
-        ? _SelectableMath(source: source, child: shown)
-        : shown;
+        ? _SelectableMath(source: source, child: framed)
+        : framed;
   }
 
-  /// Inline [math] cut after each comma outside any brackets that a space
-  /// follows, each piece with the space after it: where a line too narrow
-  /// for it wraps, as a list like `\{P\}, \{Q\}` would in prose. Whole if
-  /// there's none, or a piece doesn't typeset alone. The pieces' sources
-  /// and spaces are the whole source, so a selection copies it as written.
+  /// Inline [math] cut where a line too narrow for it wraps: after each
+  /// comma outside any brackets that a space follows, as a list like
+  /// `\{P\}, \{Q\}` would in prose, and as KaTeX does, after each binary
+  /// operator or relation outside any braces, each piece's source with the
+  /// space after it. Display math only at its commas, scrolling as any
+  /// engine's does. Whole if there's no cut, or a piece doesn't typeset
+  /// alone. The pieces' sources are the whole source, so a selection copies
+  /// it as written.
   static final _texWord = RegExp('[a-zA-Z]+');
   static final _space = RegExp(r'\s+');
 
@@ -898,51 +911,173 @@ class _BlockState extends State<_Block> {
     'large', 'Large', 'LARGE', 'huge', 'Huge',
   };
 
-  static List<(md.Element, String)> _mathPieces(md.Element math) {
-    final whole = [(math, '')];
+  static const _texBins = {
+    'vee', 'wedge', 'lor', 'land', 'cup', 'cap', 'sqcup', 'sqcap', //
+    'uplus', 'setminus', 'pm', 'mp', 'times', 'div', 'cdot', 'ast', //
+    'star', 'circ', 'bullet', 'oplus', 'ominus', 'otimes', 'oslash', //
+    'odot', 'amalg', 'diamond', 'wr', 'dagger', 'ddagger', 'barwedge', //
+    'veebar', 'boxplus', 'boxminus', 'boxtimes', 'boxdot',
+  };
+
+  static const _texRels = {
+    'le', 'leq', 'ge', 'geq', 'ne', 'neq', 'lt', 'gt', 'leqslant', //
+    'geqslant', 'll', 'gg', 'equiv', 'approx', 'approxeq', 'sim', 'simeq', //
+    'cong', 'asymp', 'doteq', 'propto', 'coloneqq', 'in', 'notin', 'ni', //
+    'subset', 'subseteq', 'supset', 'supseteq', 'subsetneq', 'supsetneq', //
+    'sqsubseteq', 'sqsupseteq', 'prec', 'succ', 'preceq', 'succeq', //
+    'to', 'gets', 'rightarrow', 'leftarrow', 'leftrightarrow', //
+    'Rightarrow', 'Leftarrow', 'Leftrightarrow', 'longrightarrow', //
+    'longleftarrow', 'Longrightarrow', 'Longleftarrow', //
+    'longleftrightarrow', 'Longleftrightarrow', 'iff', 'implies', //
+    'impliedby', 'mapsto', 'models', 'vdash', 'dashv', 'perp', //
+    'parallel', 'mid', 'vDash', 'Vdash', 'nvDash', 'nvdash', 'nVdash', //
+    'nmid', 'nparallel', 'nsim', 'ncong', 'nless', 'ngtr', 'nleq', 'ngeq', //
+    'nsubseteq', 'nsupseteq', 'nprec', 'nsucc', 'nleftarrow', //
+    'nrightarrow', 'nLeftarrow', 'nRightarrow', 'nleftrightarrow', //
+    'nLeftrightarrow',
+  };
+
+  /// Neither a symbol nor a group: `\not` before a relation, and spacing.
+  static const _texNoAtom = {'not', 'quad', 'qquad'};
+
+  static List<md.Element> _mathPieces(md.Element math) {
+    final whole = [math];
     final source = math.attributes['source']!;
     final tex = math.textContent;
     final texStart = source.indexOf(tex);
-    final cuts = <(int, int)>[];
+    final inline = math.attributes['display'] != 'true';
+    // Where a piece ends, where the next starts, and if after an operator.
+    final cuts = <(int, int, bool)>[];
     var depth = 0;
+    // Braces, \left…\right and environments, which nothing cuts inside.
+    var group = 0;
+    // As TeX reads them outside any braces: a binary operator after nothing,
+    // an opening, punctuation or another operator, or before a relation, a
+    // closing or punctuation, is an ordinary symbol, as is one at the end:
+    // `-a`. A relation before another is one with it: `:=`.
+    var previous = _Atom.open;
+    (int, _Atom)? operator;
+    // A sign as the next symbol is a script's: `x^-1`.
+    var script = false;
+    void cut(int at) {
+      final gap = _space.matchAsPrefix(tex, at);
+      cuts.add((texStart + at, texStart + (gap?.end ?? at), true));
+    }
+
+    void atom(_Atom kind, int end) {
+      if (operator case (final at, final was)) {
+        final follows = was == _Atom.rel
+            ? kind != _Atom.rel
+            : !{_Atom.rel, _Atom.close, _Atom.punct}.contains(kind);
+        if (follows) cut(at);
+        operator = null;
+      }
+      final binary =
+          kind == _Atom.bin &&
+          !{_Atom.open, _Atom.punct, _Atom.bin, _Atom.rel}.contains(previous);
+      if (inline && (binary || kind == _Atom.rel)) operator = (end, kind);
+      previous = kind == _Atom.bin && !binary ? _Atom.ord : kind;
+    }
+
     for (var i = 0; i < tex.length; i++) {
-      switch (tex[i]) {
+      final char = tex[i];
+      if (char.trim().isEmpty) continue;
+      final top = group == 0 && !script;
+      if (group == 0) script = false;
+      switch (char) {
         case r'\':
           final word = _texWord.matchAsPrefix(tex, i + 1)?[0];
           // It acts on the rest of the group, so on pieces after a cut too.
           if (depth == 0 && _groupWide.contains(word)) return whole;
-          if (word == 'left' || word == 'begin') depth++;
-          if (word == 'right' || word == 'end') depth--;
-          if (word == null && i + 1 < tex.length) {
-            if (tex[i + 1] == '{') depth++;
-            if (tex[i + 1] == '}') depth--;
+          final end = i + 1 + (word?.length ?? 1);
+          if (word == 'left' || word == 'begin') {
+            if (top) atom(_Atom.open, end);
+            depth++;
+            group++;
+          } else if (word == 'right' || word == 'end') {
+            depth--;
+            group--;
+          } else if (word == null) {
+            if (i + 1 < tex.length) {
+              if (tex[i + 1] == '{') {
+                if (top) atom(_Atom.open, end);
+                depth++;
+              }
+              if (tex[i + 1] == '}') {
+                depth--;
+                if (top) atom(_Atom.close, end);
+              }
+            }
+          } else if (top && !_texNoAtom.contains(word)) {
+            atom(
+              _texBins.contains(word)
+                  ? _Atom.bin
+                  : _texRels.contains(word)
+                  ? _Atom.rel
+                  : _Atom.ord,
+              end,
+            );
           }
-          i += word?.length ?? 1;
-        case '{' || '(' || '[':
+          i = end - 1;
+        case '{':
+          if (top) atom(_Atom.ord, i + 1);
           depth++;
-        case '}' || ')' || ']':
+          group++;
+        case '}':
           depth--;
-        case ',' when depth == 0:
-          final gap = _space.matchAsPrefix(tex, i + 1);
-          if (gap != null) cuts.add((texStart + i + 1, texStart + gap.end));
+          group--;
+        case '(' || '[':
+          if (top) atom(_Atom.open, i + 1);
+          depth++;
+        case ')' || ']':
+          depth--;
+          if (top) atom(_Atom.close, i + 1);
+        case '^' || '_':
+          if (group == 0) script = true;
+        case ',':
+          if (top) atom(_Atom.punct, i + 1);
+          if (depth == 0) {
+            final gap = _space.matchAsPrefix(tex, i + 1);
+            if (gap != null) {
+              cuts.add((texStart + i + 1, texStart + gap.end, false));
+            }
+          }
+        case "'":
+          break;
+        default:
+          if (top) {
+            atom(switch (char) {
+              '+' || '-' || '*' => _Atom.bin,
+              '=' || '<' || '>' || ':' => _Atom.rel,
+              '!' || '?' => _Atom.close,
+              ';' => _Atom.punct,
+              _ => _Atom.ord,
+            }, i + 1);
+          }
       }
       if (depth < 0) return whole;
     }
     if (depth != 0 || cuts.isEmpty) return whole;
-    final pieces = <(md.Element, String)>[];
+    final pieces = <md.Element>[];
     var at = 0;
-    for (final (end, next) in [...cuts, (source.length, source.length)]) {
-      final pieceSource = source.substring(at, end);
+    for (final (end, next, after) in [
+      ...cuts,
+      (source.length, source.length, false),
+    ]) {
       final pieceTex = source
           .substring(max(at, texStart), min(end, texStart + tex.length))
           .trim();
-      if (Math.tex(pieceTex).parseError != null) return whole;
-      pieces.add((
-        md.Element('math', [md.Text(pieceTex)])
+      // Spaced each side as in the whole: last in its piece, an operator
+      // would be typeset as an ordinary symbol. Its space after it ends the
+      // piece, as the comma's one does.
+      final shown = after ? '$pieceTex{}' : pieceTex;
+      if (Math.tex(shown).parseError != null) return whole;
+      pieces.add(
+        md.Element('math', [md.Text(shown)])
           ..attributes['display'] = math.attributes['display']!
-          ..attributes['source'] = pieceSource,
-        source.substring(end, next),
-      ));
+          ..attributes['source'] = source.substring(at, next)
+          ..attributes['gap'] = after ? '' : '\u00A0',
+      );
       at = next;
     }
     return pieces;
@@ -954,19 +1089,21 @@ class _BlockState extends State<_Block> {
     TextStyle style,
   ) => Text.rich(TextSpan(children: _spans(context, nodes, style)));
 
-  /// h1 in gold; h2 in the text's colour; h3 to h6 in a periwinkle that
-  /// deepens a step at each level. Darker for a light background, where the
-  /// pale ones wouldn't show.
+  /// h1 in gold; h2 in the text's colour; h3 to h6 in matte hues drifting a
+  /// step a level from the accent's periwinkle through sky and teal to the
+  /// sky aurora's green, so the levels near or at body size tell apart and
+  /// still read in order. Darker for a light background, where the pale ones
+  /// wouldn't show.
   Widget _heading(BuildContext context, md.Element node, TextStyle style) {
     final light = Theme.of(context).brightness == Brightness.light;
-    final (gold, blues) = light ? _headingColorsOnLight : _headingColors;
+    final (gold, hues) = light ? _headingColorsOnLight : _headingColors;
     final color = switch (node.tag) {
       'h1' => gold,
       'h2' => style.color,
-      'h3' => blues[0],
-      'h4' => blues[1],
-      'h5' => blues[2],
-      _ => blues[3],
+      'h3' => hues[0],
+      'h4' => hues[1],
+      'h5' => hues[2],
+      _ => hues[3],
     };
     return Padding(
       padding: const EdgeInsets.only(top: 4),
@@ -982,23 +1119,23 @@ class _BlockState extends State<_Block> {
     );
   }
 
-  /// h1's gold, then h3 to h6's blues.
+  /// h1's gold, then h3 to h6's hues.
   static const _headingColors = (
     Color(0xFFE0B860),
     [
-      Color(0xFFA4C0FF),
-      Color(0xFF8CB0FC),
-      Color(0xFF769FF3),
-      Color(0xFF638FE8),
+      Color(0xFFB0B7EB),
+      Color(0xFF87C2DF),
+      Color(0xFF64CBBA),
+      Color(0xFF75CC8F),
     ],
   );
   static const _headingColorsOnLight = (
     Color(0xFF8A5F00),
     [
-      Color(0xFF2C4A8C),
-      Color(0xFF3558A8),
-      Color(0xFF4A6CC0),
-      Color(0xFF5F7FCC),
+      Color(0xFF3C4BAA),
+      Color(0xFF205A77),
+      Color(0xFF185E52),
+      Color(0xFF205F33),
     ],
   );
 
@@ -1196,7 +1333,9 @@ class _BlockState extends State<_Block> {
           final code = node.textContent;
           final codeStyle = style.copyWith(
             fontFamily: AppFonts.monoFamily,
-            backgroundColor: theme.colorScheme.primary.withValues(alpha: 0.1),
+            backgroundColor: theme.colorScheme.primary.withValues(
+              alpha: _inlineTint,
+            ),
           );
           final target = gaiaLinkTarget(code.trim());
           spans.add(
@@ -1229,49 +1368,69 @@ class _BlockState extends State<_Block> {
             }
           }
         case 'math':
-          for (final (piece, gap) in _mathPieces(node)) {
+          final pieces = _mathPieces(node);
+          for (final (i, piece) in pieces.indexed) {
+            final first = i == 0;
+            final last = i == pieces.length - 1;
             spans.add(
               WidgetSpan(
                 // On the text's baseline: centred, math with nothing below
                 // its baseline, like `$n$`, rode above the line.
                 alignment: PlaceholderAlignment.baseline,
                 baseline: TextBaseline.alphabetic,
-                // A faint accent behind it, as inline code has.
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    // At least as tall as the text, so `F` and `f` get
-                    // the same box: an empty line of it beside the math,
-                    // without the line height's leading.
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        SelectionContainer.disabled(
-                          child: Text(
-                            '',
-                            style: style,
-                            textHeightBehavior: const TextHeightBehavior(
-                              applyHeightToFirstAscent: false,
-                              applyHeightToLastDescent: false,
+                // A faint accent behind it, as inline code has. A cut
+                // math's pieces meet as one box: each but the last holds
+                // the space after it, and only the outer ends are rounded.
+                // All of it is what's selected: a drag along the line
+                // passes over `\dots`, whose glyphs sit on the baseline.
+                child: _math(
+                  piece,
+                  style,
+                  scrolls: true,
+                  frame: (math) => DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.primary.withValues(
+                        alpha: _inlineTint,
+                      ),
+                      borderRadius: BorderRadius.horizontal(
+                        left: first ? const Radius.circular(3) : Radius.zero,
+                        right: last ? const Radius.circular(3) : Radius.zero,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        left: first ? 2 : 0,
+                        right: last ? 2 : 0,
+                      ),
+                      // At least as tall as the text, so `F` and `f` get
+                      // the same box: a line of it beside the math, without
+                      // the line height's leading. Empty, or the space after
+                      // a piece, unbroken so it isn't trimmed.
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          // A piece still wider than the line scrolls, not
+                          // cut off.
+                          Flexible(child: math),
+                          SelectionContainer.disabled(
+                            child: Text(
+                              last ? '' : piece.attributes['gap']!,
+                              style: style,
+                              textHeightBehavior: const TextHeightBehavior(
+                                applyHeightToFirstAscent: false,
+                                applyHeightToLastDescent: false,
+                              ),
                             ),
                           ),
-                        ),
-                        // A piece still wider than the line scrolls, not
-                        // cut off.
-                        Flexible(child: _math(piece, style, scrolls: true)),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
             );
-            if (gap.isNotEmpty) spans.add(TextSpan(text: gap, style: style));
           }
         case 'br':
           spans.add(const TextSpan(text: '\n'));
@@ -1375,9 +1534,9 @@ class _BlockState extends State<_Block> {
 
   static const _headingScale = {
     'h1': 1.4,
-    'h2': 1.25,
-    'h3': 1.12,
-    'h4': 1.0,
+    'h2': 1.27,
+    'h3': 1.16,
+    'h4': 1.07,
     'h5': 1.0,
     'h6': 1.0,
   };
@@ -1565,6 +1724,11 @@ class _RenderMeasuredMath extends RenderProxyBox {
 
   @override
   double computeMaxIntrinsicHeight(double width) => _size.height;
+
+  /// As a table asks it, through a row that lines its math up by baseline.
+  @override
+  Size computeDryLayout(BoxConstraints constraints) =>
+      constraints.constrain(_size);
 
   @override
   void performLayout() {
@@ -2218,3 +2382,6 @@ List<TextSpan> _highlighted(
   ];
   return walk(nodes);
 }
+
+/// A symbol's class, as TeX spaces and breaks math by it.
+enum _Atom { ord, bin, rel, open, close, punct }

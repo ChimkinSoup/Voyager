@@ -2462,6 +2462,9 @@ class GaiaDraftsTable extends Table {
   /// `[GaiaFilePart]` as JSON.
   TextColumn get filesJson => text().withDefault(const Constant('[]'))();
 
+  /// `[GaiaPastePart]` as JSON.
+  TextColumn get pastesJson => text().withDefault(const Constant('[]'))();
+
   /// The new chat's draft only (`GaiaDraft.projectId`, `.temporary`).
   TextColumn get projectId => text().nullable()();
   BoolColumn get temporary => boolean().withDefault(const Constant(false))();
@@ -2672,7 +2675,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 209;
+  int get schemaVersion => 210;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -5045,6 +5048,15 @@ class AppDatabase extends _$AppDatabase {
           'gaia_drafts_table',
           gaiaDraftsTable,
           gaiaDraftsTable.tier,
+        );
+      }
+      if (from >= 169 && from < 210) {
+        // Long pastes kept with the draft as cards.
+        await _addColumnIfNotExists(
+          migrator,
+          'gaia_drafts_table',
+          gaiaDraftsTable,
+          gaiaDraftsTable.pastesJson,
         );
       }
     },

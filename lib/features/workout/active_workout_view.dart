@@ -384,27 +384,35 @@ class _HeaderStatusState extends State<_HeaderStatus> {
     final state = widget.state;
     final endsAt = state.restEndsAt;
     final remaining = endsAt?.difference(DateTime.now());
-    return Text.rich(
-      TextSpan(
-        text: '${state.completedCount} of ${state.logs.length} sets done',
-        children: [
-          if (remaining != null && remaining > Duration.zero)
-            TextSpan(
-              text: '  ·  Rest ${formatRestRemaining(remaining)}',
-              style: TextStyle(
-                color: theme.colorScheme.primary,
-                fontWeight: FontWeight.w700,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-        ],
-      ),
+    final style = theme.textTheme.labelLarge?.copyWith(
+      color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+    );
+    final done = Text(
+      '${state.completedCount} of ${state.logs.length} sets done',
       textAlign: TextAlign.center,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: theme.textTheme.labelLarge?.copyWith(
-        color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-      ),
+      style: style,
+    );
+    if (remaining == null || remaining <= Duration.zero) return done;
+    // The countdown takes a line of its own where the two don't fit side by
+    // side: a phone's header cut it to "…" (BUG-726).
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: VoyagerSpacing.md,
+      children: [
+        done,
+        Text(
+          'Rest ${formatRestRemaining(remaining)}',
+          maxLines: 1,
+          style: style?.copyWith(
+            color: theme.colorScheme.primary,
+            fontWeight: FontWeight.w700,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
     );
   }
 }

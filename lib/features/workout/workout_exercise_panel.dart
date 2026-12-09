@@ -99,7 +99,13 @@ class WorkoutExercisePanel extends ConsumerWidget {
           padding: horizontal
               ? const EdgeInsets.only(right: VoyagerSpacing.sm)
               : const EdgeInsets.only(bottom: VoyagerSpacing.sm),
-          child: _DraggableExerciseCard(exercise: exercise),
+          child: _DraggableExerciseCard(
+            exercise: exercise,
+            // A phone's strip scrolls sideways, and a card picked up by any
+            // swipe that started on it left only the gaps to scroll from
+            // (BUG-725). Toward the board is up, so only that lifts it.
+            dragAffinity: horizontal ? Axis.vertical : null,
+          ),
         ),
     ];
 
@@ -174,9 +180,12 @@ class _EmptyLibraryHint extends StatelessWidget {
 }
 
 class _DraggableExerciseCard extends ConsumerWidget {
-  const _DraggableExerciseCard({required this.exercise});
+  const _DraggableExerciseCard({required this.exercise, this.dragAffinity});
 
   final Exercise exercise;
+
+  /// The [Draggable.affinity]: null lifts the card on any movement.
+  final Axis? dragAffinity;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -198,6 +207,7 @@ class _DraggableExerciseCard extends ConsumerWidget {
       child: Builder(
         builder: (cardContext) => Draggable<ExerciseDragData>(
           data: ExerciseDragData(exercise),
+          affinity: dragAffinity,
           dragAnchorStrategy: pointerDragAnchorStrategy,
           feedback: _DragFeedback(label: exercise.name),
           childWhenDragging: Opacity(opacity: 0.35, child: card),

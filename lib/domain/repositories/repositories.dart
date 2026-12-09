@@ -814,11 +814,15 @@ abstract class PhotoSeriesRepository {
   Future<void> purgeExpiredRecords(DateTime now);
 
   /// Tombstones the live blobs no image can bring back: every image naming
-  /// them erased or purged. Unnamed blobs are let be until they are older
-  /// than the purge window — an image row may still be on its way. Their
+  /// them erased, or in the trash past the purge window ([purgeExpiredRecords]
+  /// keeps such an image until its blob is released). An unnamed blob is let
+  /// be, however old — an image row may still be on its way — until
+  /// [imagesPulledWholeAt], when the image collection was last pulled whole,
+  /// is a purge window past its last change: an image naming it would have
+  /// arrived by then. Null, never pulled whole, lets every one be. Their
   /// stamp is the purge cutoff, since their owner's window has already
   /// closed, so the next purge takes them. Returns how many.
-  Future<int> releaseBlobs(DateTime now);
+  Future<int> releaseBlobs(DateTime now, {DateTime? imagesPulledWholeAt});
 
   Future<List<VaultBlob>> listBlobs({bool includeDeleted = false});
   Future<VaultBlob?> getBlob(String id);

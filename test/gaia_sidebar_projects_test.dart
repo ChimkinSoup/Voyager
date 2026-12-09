@@ -203,8 +203,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     }
 
-    // The header's taps wait out its double click (which maximises), so
-    // the menu opens a frame late and needs its own second to grow.
+    // The menu needs its own second to grow.
     Future<void> openCrumb(String tooltip) async {
       await tester.tap(find.byTooltip(tooltip));
       await settle();

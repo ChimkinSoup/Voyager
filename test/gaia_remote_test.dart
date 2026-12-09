@@ -597,7 +597,7 @@ void main() {
     );
 
     test('an open card goes to the watcher at once, however recent the '
-        'last write, and comes off once decided', () async {
+        'last write, and stays there marked once decided (BUG-754)', () async {
       await beacon.setUser('u');
       final stop = phone.watch('c');
       await settle();
@@ -634,12 +634,13 @@ void main() {
         'c',
         (await doc(FirestoreCollections.gaiaLive, 'c'))!,
       );
-      expect(live.cards, isEmpty);
+      expect(live.cards.single.id, 'k');
+      expect(live.cards.single.state, GaiaCardState.accepted);
       stop();
     });
 
     test('past the day\'s write budget text stops, but a card still goes to '
-        'the watcher, and comes off once decided', () async {
+        'the watcher, and is marked once decided', () async {
       await beacon.setUser('u');
       final stop = phone.watch('c');
       await settle();
@@ -701,7 +702,7 @@ void main() {
         ),
       );
       await settle();
-      expect((await live()).cards, isEmpty);
+      expect((await live()).cards.single.state, GaiaCardState.accepted);
       stop();
     });
 

@@ -681,9 +681,11 @@ class GaiaBeaconService {
     final now = _clock().millisecondsSinceEpoch;
     final text = message.text;
     final status = gaiaLiveStatus(message, _clock());
+    // Decided ones too, so the watcher keeps them in place, marked, as the
+    // desktop does (BUG-754); it answers only the open ones.
     final cards = [
       for (final card in message.parts.whereType<GaiaCardPart>())
-        if (card.isOpen) card.toJson(),
+        card.toJson(),
     ];
     final cardsKey = gaiaCanonicalJson(cards);
     final last = _live[chatId];

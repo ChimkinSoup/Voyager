@@ -11,6 +11,7 @@ import 'package:voyager/data/database/app_database.dart';
 import 'package:voyager/data/repositories/drift_repositories.dart';
 import 'package:voyager/features/gaia/adapters/claude_code/claude_code_events.dart';
 import 'package:voyager/features/gaia/adapters/gaia_agent_runner.dart';
+import 'package:voyager/features/gaia/companion/gaia_attachments.dart';
 import 'package:voyager/features/gaia/usage/gaia_usage.dart';
 import 'package:voyager/features/gaia/companion/gaia_commands.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
@@ -1880,16 +1881,19 @@ void main() {
     });
 
     test(
-      'a cut-off reply is noted until the new try streams, then the note goes',
+      'a cut-off reply is noted, its text kept, until the new try streams, '
+      'then both go',
       () async {
         // Whether the reply was noted, as each change came: with no text
         // while it was, and gone by the end.
-        final seen = <(bool, String)>[];
+        final seen = <(bool, String, String?)>[];
         void record() {
           final reply = controller.messages.lastOrNull;
           if (reply == null || reply.role != GaiaMessageRole.assistant) return;
           final noted = controller.cutOff(reply.id);
-          if (seen.lastOrNull?.$1 != noted) seen.add((noted, _text(reply)));
+          if (seen.lastOrNull?.$1 != noted) {
+            seen.add((noted, _text(reply), controller.cutOffText(reply.id)));
+          }
         }
 
         controller.addListener(record);
@@ -1899,6 +1903,10 @@ void main() {
 
         expect(seen.where((s) => s.$1), hasLength(1));
         expect(seen.firstWhere((s) => s.$1).$2, isEmpty);
+        expect(
+          seen.firstWhere((s) => s.$1).$3,
+          endsWith('The derivatives of the geometric series give'),
+        );
         expect(seen.last.$1, isFalse);
         final reply = (await main.messages()).last;
         expect(controller.cutOff(reply.id), isFalse);
@@ -2880,6 +2888,33 @@ void main() {
       await controller.selectChat(chatId);
       expect(controller.draft.text, 'Half typed');
       expect(controller.pickedTier, GaiaTier.deep);
+    });
+
+    test('a long paste is kept and synced with its draft as a paste', () async {
+      final long = List.filled(kGaiaPasteChars, 'x').join();
+      controller.draft.text = 'See ';
+      controller.draft.text = 'See $long';
+      expect(controller.draft.text, 'See [pasted text 1]');
+      await saved();
+      final kept = (await main.repository.getDraft(GaiaDraft.newChatId))!;
+      expect(kept.text, 'See [pasted text 1]');
+      expect(kept.pastes.single.text, long);
+
+      final now = DateTime.now().toUtc().add(const Duration(seconds: 5));
+      await main.repository.upsertDraft(
+        GaiaDraft(
+          id: GaiaDraft.newChatId,
+          text: '[pasted text 1] there',
+          pastes: const [GaiaPastePart(label: 1, text: 'Theirs')],
+          createdAt: kept.createdAt,
+          updatedAt: now,
+          version: kept.version + 1,
+        ),
+      );
+      main.pipe.notify('drafts');
+      await settle();
+      expect(controller.draft.text, '[pasted text 1] there');
+      expect(controller.expandPastes(controller.draft.text), 'Theirs there');
     });
 
     test(
