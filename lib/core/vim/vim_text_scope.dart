@@ -319,6 +319,15 @@ class VimTextScope extends StatefulWidget {
             session.searchHighlightListenable.value.isEmpty);
   }
 
+  /// Whether the field in the scope around [context] is being typed into:
+  /// Vim is off, or in Insert mode.
+  static bool isTyping(BuildContext? context) {
+    final session = context
+        ?.findAncestorStateOfType<_VimTextScopeState>()
+        ?._session;
+    return session == null || session.mode == VimMode.insert;
+  }
+
   @override
   State<VimTextScope> createState() => _VimTextScopeState();
 }

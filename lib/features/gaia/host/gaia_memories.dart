@@ -591,6 +591,66 @@ class GaiaMemories {
     );
   }
 
+  /// A `memory_move_topic` call from [chatId]: the topic it's for, read as
+  /// `memory_propose` reads names, its path now, where it would go (null
+  /// for the top level) and its path there. Nothing is written: the user
+  /// applies it ([applyTopicMove]). Throws a [GaiaReadException] the agent
+  /// is shown.
+  Future<({String topicId, String from, String? parentId, String to})>
+  topicMoveOffer(String chatId, Map<String, Object?> arguments) async {
+    final tree = GaiaTopicTree(await _repository.listMemoryTopics());
+    final home = _home(tree, await _projectOf(chatId));
+    String find(String name) {
+      final found = tree.find(name);
+      if (found.isEmpty) {
+        throw GaiaReadException(
+          'No topic is called "$name". Its name or path is in the topic list '
+          'in your instructions.',
+        );
+      }
+      return _pickTopic(tree, home, found);
+    }
+
+    final topic = (arguments['topic'] as String? ?? '').trim();
+    if (topic.isEmpty) throw GaiaReadException('Name the topic to move.');
+    final topicId = find(topic);
+    final under = (arguments['under'] as String? ?? '').trim();
+    final parentId = under.isEmpty ? null : find(under);
+    if (tree.parentOf(topicId) == parentId) {
+      throw GaiaReadException('That changes nothing: the topic is there now.');
+    }
+    if (parentId != null && tree.subtree(topicId).contains(parentId)) {
+      throw GaiaReadException(
+        "A topic can't go under itself or one of its subtopics.",
+      );
+    }
+    return (
+      topicId: topicId,
+      from: tree.path(topicId).join(' › '),
+      parentId: parentId,
+      to: [
+        if (parentId != null) ...tree.path(parentId),
+        tree[topicId]!.name,
+      ].join(' › '),
+    );
+  }
+
+  /// A topic move card applied: topic [id] moved under [parentId] (the top
+  /// level for null), as [moveTopic] does. Throws a [GaiaReadException] when
+  /// either is gone since the offer, or the topic's path is no longer
+  /// [from], the card's "from" (moved or renamed since).
+  Future<void> applyTopicMove(String id, String? parentId, String from) async {
+    if (await _liveTopic(id) == null ||
+        (parentId != null && await _liveTopic(parentId) == null)) {
+      throw GaiaReadException('That topic, or where it was going, is gone.');
+    }
+    final tree = GaiaTopicTree(await _repository.listMemoryTopics());
+    if (tree.path(id).join(' › ') != from) {
+      throw GaiaReadException('That topic has changed since the offer.');
+    }
+    await moveTopic(id, parentId);
+  }
+
   /// A revision card's topic [changes] applied to memory [memoryId]
   /// (GAIA_SETTINGS_HLD.md §7.5): its new topics made, then each added or
   /// removed, as the `+ Topic` chip does. A topic gone since the offer (or
@@ -2076,10 +2136,11 @@ String _pickTopic(GaiaTopicTree tree, Set<String> home, Set<String> ids) =>
 
 /// What topic name or path [name] reads as, for `memory_propose` and
 /// `memory_revise` alike (GAIA_SETTINGS_HLD.md §7.5): a topic it fits
-/// ([_pickTopic]), or with none, a new topic under the deepest topic of its
-/// path that's there; the rest of the path is the new topic's name, so none
-/// of it is dropped. With none of it there, its own name at the root. Null
-/// for an empty name.
+/// ([_pickTopic]), or with none, a new topic named for the path's last
+/// part, under the deepest topic of its path that's there (no name holds a
+/// `›`, [gaiaTopicNameError]). With none of it there, at the root. Under a
+/// topic that's there, only the last part can be new: more missing throws a
+/// [GaiaReadException] the agent is shown. Null for an empty name.
 ({String? id, GaiaSuggestedTopic? offer})? _readTopicName(
   GaiaTopicTree tree,
   Set<String> home,
@@ -2089,7 +2150,7 @@ String _pickTopic(GaiaTopicTree tree, Set<String> home, Set<String> ids) =>
   if (found.isNotEmpty) return (id: _pickTopic(tree, home, found), offer: null);
   final parts = gaiaTopicPathParts(name);
   if (parts.isEmpty) return null;
-  var under = parts.length - 1;
+  var under = 0;
   var parent = const <String>{};
   for (var end = parts.length - 1; end > 0; end--) {
     parent = tree.find(parts.sublist(0, end).join(' › '));
@@ -2098,10 +2159,18 @@ String _pickTopic(GaiaTopicTree tree, Set<String> home, Set<String> ids) =>
       break;
     }
   }
+  if (under > 0 && parts.length - under > 1) {
+    final there = parts.sublist(0, under).join(' › ');
+    final first = parts.sublist(0, under + 1).join(' › ');
+    throw GaiaReadException(
+      'Only the last part of a topic path can be new. "$there" is the '
+      'deepest topic there, so offer "$first" instead.',
+    );
+  }
   return (
     id: null,
     offer: (
-      name: parts.sublist(under).join(' › '),
+      name: parts.last,
       parentId: parent.isEmpty ? null : _pickTopic(tree, home, parent),
     ),
   );
@@ -3139,6 +3208,14 @@ List<String> gaiaTopicPathParts(String text) => [
   for (final part in text.split(RegExp('[›>]')))
     if (part.trim().isNotEmpty) part.trim(),
 ];
+
+/// Why [name] can't name a topic, or null when it can: `›` and `>` split
+/// a path ([gaiaTopicPathParts]), so no name holds one.
+String? gaiaTopicNameError(String name) => name.trim().isEmpty
+    ? 'Give it a name.'
+    : name.contains(RegExp('[›>]'))
+    ? "A topic's name can't have > or › in it."
+    : null;
 
 class GaiaTopicTree {
   GaiaTopicTree(Iterable<GaiaMemoryTopic> topics)

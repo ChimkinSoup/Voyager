@@ -209,6 +209,13 @@ One picker for every "which topic" question: + Topic, Move under…, Merge into�
 (`CS246 › Assignments`), Enter takes the first, and typing a name that doesn't exist offers
 "New topic: …". Not a dropdown list of the tree.
 
+Typed as a path (`Personal info > Anime`, `>` or `›`, spaced or not), the new topic goes
+under the topic the rest of the path names; with no topic there, nothing new is offered. So
+no topic's name can hold `>` or `›`: the name dialogs, rename and New topic refuse them, and
+a path Gaia offers names its new topic for the last part, under the deepest topic there;
+with more than that last part missing under a topic that's there, the offer is refused
+(2026-12-08).
+
 ### 5.5 The inbox alert
 
 A chip in the header says how many memories are waiting for you once there are enough of
@@ -276,6 +283,9 @@ opens that chat in a split under the card, read-only), and the actions below.
   to the list.
 - **Topics on a proposed card** are edited as on the chat's memory card, and saved with
   Remember (`decideMemory`'s `topicIds`/`newTopic`).
+- **T on a proposed or remembered card** opens the topic picker with the card's topics
+  ticked: picking an unticked one adds it, picking a ticked one takes it out. A topic chip
+  taken out from the keyboard (Tab, Enter) gives the keys back to the deck.
 
 ## 7. Ask Gaia about a memory
 
@@ -430,6 +440,15 @@ that one, as with text rewrites today. Text-only revisions look and behave as be
   is; Ctrl+Z / U puts the memory, its topics and the card back; R with no open card does
   nothing; the hint shows R only when there's a card to apply.
 - Live, in gaiaqa on Claude Haiku and on Codex: Phase 8's "done when" (§10).
+
+### 7.6 Moving a topic (2026-12-08)
+
+`memory_move_topic {topic, under?, why?}` offers to move a topic, with its memories and
+subtopics, under another topic (by name or path) or to the top level. Like `memory_revise`,
+it's a card in the reply ("Move this topic?": the path now struck through over the path once
+moved), and the topic moves only when you apply it. The offer refuses an unknown topic, a
+move that changes nothing, and one under itself or a subtopic; Apply refuses a topic gone
+since. Before it, asking Gaia to put a topic under another did nothing: it had no tool for it.
 
 ## 8. Keys
 

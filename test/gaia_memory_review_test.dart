@@ -188,9 +188,20 @@ void main() {
           case 'keepApart':
             merges = [];
           case 'newTopic':
-            final made = topic('n${topics.length}', params['name']! as String);
+            final made = topic(
+              'n${topics.length}',
+              params['name']! as String,
+              parentId: params['parentId'] as String?,
+            );
             topics = [...topics, made];
             return made.id;
+          case 'removeMemoryTopic':
+            change(
+              id!,
+              (m) => m.copyWith(
+                topicIds: [...m.topicIds]..remove(params['topicId']),
+              ),
+            );
           case 'addMemoryTopic':
             change(
               id!,
@@ -534,8 +545,13 @@ void main() {
         _ => LogicalKeyboardKey.arrowRight,
       });
     }
-    // Then the pin suggestion, then the merge.
-    expect(inReview(find.text('Pin this?')), findsOneWidget);
+    // The divider, then the pin suggestion, then the merge.
+    expect(inReview(find.text('Next: 2 suggestions')), findsOneWidget);
+    expect(inReview(find.text('31 / 32')), findsOneWidget);
+    await key(tester, LogicalKeyboardKey.enter);
+    expect(inReview(find.text('Pin this to every chat?')), findsOneWidget);
+    expect(inReview(find.text('Already remembered')), findsOneWidget);
+    expect(inReview(find.text('31 / 32')), findsOneWidget);
     await key(tester, LogicalKeyboardKey.enter);
     expect(inReview(find.text('Merge these topics?')), findsOneWidget);
     await key(tester, LogicalKeyboardKey.enter);
@@ -577,6 +593,45 @@ void main() {
     expect(find.byType(GaiaMemoryReviewView), findsNothing);
     expect(controller.panel.open, isTrue);
     // The controller's drafts timer.
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('the divider is dealt only between new memories and '
+      'suggestions, → passes it, and it is skipped once no suggestion is '
+      'left', (tester) async {
+    memories = [
+      memory('p0', 'Fact 0', status: GaiaMemoryStatus.proposed),
+      memory('a1', 'I like tea'),
+    ];
+    pins = [(memory: memories.last, why: 'About you in general')];
+    final controller = await pump(tester);
+    await tester.tap(find.text('Review'));
+    await settle(tester);
+    expect(inReview(find.text('1 / 2')), findsOneWidget);
+    await key(tester, LogicalKeyboardKey.enter);
+    expect(inReview(find.text('Next: 1 suggestion')), findsOneWidget);
+    await key(tester, LogicalKeyboardKey.arrowRight);
+    expect(inReview(find.text('Pin this to every chat?')), findsOneWidget);
+
+    // Back past the pin, which is pinned elsewhere: the divider goes too.
+    await key(tester, LogicalKeyboardKey.arrowLeft);
+    expect(inReview(find.text('Next: 1 suggestion')), findsOneWidget);
+    pins = [];
+    await tester.runAsync(() => controller.writeMemories('memories'));
+    await settle(tester);
+    expect(inReview(find.text('Next: 1 suggestion')), findsNothing);
+    await key(tester, LogicalKeyboardKey.escape);
+
+    // Only suggestions: no divider.
+    memories = [memory('a1', 'I like tea')];
+    pins = [(memory: memories.last, why: 'About you in general')];
+    await tester.runAsync(() => controller.writeMemories('memories'));
+    await settle(tester);
+    await tester.tap(find.text('Review'));
+    await settle(tester);
+    expect(inReview(find.text('Pin this to every chat?')), findsOneWidget);
+    expect(inReview(find.text('1 / 1')), findsOneWidget);
+    await key(tester, LogicalKeyboardKey.escape);
     await tester.pump(const Duration(seconds: 2));
   });
 
@@ -1328,6 +1383,117 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
+  testWidgets('T finds nested topics by their parent, and a path typed '
+      'with > (spaced or not) makes the new topic under that parent; one '
+      'under no topic offers nothing new', (tester) async {
+    topics = [...topics, topic('t3', 'Exams', parentId: 't1')];
+    memories = [
+      memory('p0', 'Exam on Monday', status: GaiaMemoryStatus.proposed),
+    ];
+    await pump(tester);
+    await tester.tap(find.text('Review'));
+    await settle(tester);
+
+    await key(tester, LogicalKeyboardKey.keyT);
+    await tester.enterText(find.byType(EditableText).last, 'school');
+    await tester.pump();
+    expect(find.text('School'), findsWidgets);
+    expect(find.text('School › Exams'), findsOneWidget);
+
+    await tester.enterText(find.byType(EditableText).last, 'Nope > Maths');
+    await tester.pump();
+    expect(find.textContaining('New topic'), findsNothing);
+    // Already there by path: picked, not made again.
+    await tester.enterText(find.byType(EditableText).last, 'school>exams');
+    await tester.pump();
+    expect(find.textContaining('New topic'), findsNothing);
+
+    // Tab fills in the first topic's path, ready for a subtopic's name.
+    await tester.enterText(find.byType(EditableText).last, 'scho');
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    final field = tester.widget<EditableText>(find.byType(EditableText).last);
+    expect(field.controller.text, 'School › ');
+    expect(field.controller.selection.baseOffset, 'School › '.length);
+    // With nothing to fill in (a new topic first), Tab does nothing to it.
+    await tester.enterText(find.byType(EditableText).last, 'Zzz');
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(field.controller.text, 'Zzz');
+
+    await tester.enterText(find.byType(EditableText).last, 'School>Maths');
+    await tester.pump();
+    expect(find.text('New topic: School › Maths'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    final maths = topics.singleWhere((topic) => topic.name == 'Maths');
+    expect(maths.parentId, 't1');
+    expect(stored('p0')!.topicIds, [maths.id]);
+    // The controller's drafts timer.
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('T ticks the topics a card is in; one picked is taken out, '
+      'and the keys are the deck\'s after', (tester) async {
+    memories = [
+      memory(
+        'p0',
+        'Exam on Monday',
+        status: GaiaMemoryStatus.proposed,
+        topicIds: ['t1', 't2'],
+      ),
+    ];
+    await pump(tester);
+    await tester.tap(find.text('Review'));
+    await settle(tester);
+
+    await key(tester, LogicalKeyboardKey.keyT);
+    expect(find.text('✓'), findsNWidgets(2), reason: 'School and Schools');
+    await tester.enterText(find.byType(EditableText).last, 'Schools');
+    await tester.pump();
+    expect(find.textContaining('New topic'), findsNothing);
+    await key(tester, LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(stored('p0')!.topicIds, ['t1']);
+    expect(stored('p0')!.status, GaiaMemoryStatus.proposed);
+
+    await key(tester, LogicalKeyboardKey.enter);
+    expect(stored('p0')!.status, GaiaMemoryStatus.active);
+    // The controller's drafts timer.
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('a topic chip taken out from the keyboard gives the keys back '
+      'to the deck', (tester) async {
+    memories = [
+      memory(
+        'p0',
+        'Exam on Monday',
+        status: GaiaMemoryStatus.proposed,
+        topicIds: ['t1', 't2'],
+      ),
+    ];
+    await pump(tester);
+    await tester.tap(find.text('Review'));
+    await settle(tester);
+
+    final chip = inReview(find.text('School'));
+    while (!Focus.of(tester.element(chip)).hasPrimaryFocus) {
+      await key(tester, LogicalKeyboardKey.tab);
+    }
+    await key(tester, LogicalKeyboardKey.enter);
+    expect(stored('p0')!.topicIds, ['t2']);
+    expect(stored('p0')!.status, GaiaMemoryStatus.proposed);
+
+    // The deck's keys work again: D declines the card.
+    await key(tester, LogicalKeyboardKey.keyD);
+    expect(stored('p0'), isNull);
+    // The controller's drafts timer.
+    await tester.pump(const Duration(seconds: 2));
+  });
+
   testWidgets('with Vim, Esc in the topic picker goes to Normal; the next '
       'closes it with no topic added', (tester) async {
     memories = [
@@ -1340,15 +1506,15 @@ void main() {
     await settle(tester);
 
     await key(tester, LogicalKeyboardKey.keyT);
-    expect(find.text('Add to topic'), findsOneWidget);
+    expect(find.text('Find a topic, or name a new one'), findsOneWidget);
     await key(tester, LogicalKeyboardKey.escape);
     expect(find.text('NORMAL'), findsOneWidget);
-    expect(find.text('Add to topic'), findsOneWidget);
+    expect(find.text('Find a topic, or name a new one'), findsOneWidget);
 
     await key(tester, LogicalKeyboardKey.escape);
     // The dialog's closing transition.
     await settle(tester);
-    expect(find.text('Add to topic'), findsNothing);
+    expect(find.text('Find a topic, or name a new one'), findsNothing);
     expect(stored('p0')!.topicIds, isEmpty);
     expect(controller.review, isNotNull, reason: 'the review stays open');
     // The review's keys are back: Enter remembers the card.

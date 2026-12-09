@@ -266,6 +266,14 @@ String gaiaProjectMessageText(GaiaMessage message) {
             _ => 'dismissed',
           }})",
         );
+      case GaiaTopicMovePart(:final from, :final to, :final state):
+        lines.add(
+          "(Topic move offered: '$from' to '$to', ${switch (state) {
+            GaiaCardState.open => 'waiting',
+            GaiaCardState.accepted => 'moved',
+            _ => 'dismissed',
+          }})",
+        );
       default:
         break;
     }

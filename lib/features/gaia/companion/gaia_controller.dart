@@ -2416,6 +2416,48 @@ class GaiaController extends ChangeNotifier {
     return (answer['made'] as List? ?? const []).cast<String>();
   }
 
+  /// Topic move card [move] in [message] applied or dismissed: the topic
+  /// moved, and the card saying so. False, with a toast saying why, for one
+  /// refused.
+  Future<bool> decideTopicMove(
+    GaiaMessage message,
+    GaiaTopicMovePart move, {
+    required bool accept,
+  }) async {
+    try {
+      await _pipe.request('moveTopicCard', {
+        'chatId': message.chatId,
+        'cardId': move.id,
+        'topicId': move.topicId,
+        'parentId': move.parentId,
+        'from': move.from,
+        'accept': accept,
+      });
+    } on GaiaPipeException catch (error) {
+      _note(accept ? 'Not moved' : 'Not dismissed', error.message, error: true);
+      return false;
+    }
+    final decided = move.decided(
+      accept ? GaiaCardState.accepted : GaiaCardState.rejected,
+    );
+    final shown = _shown(message);
+    if (shown != null) {
+      _replace(
+        shown,
+        shown.copyWith(
+          parts: [
+            for (final p in shown.parts)
+              p is GaiaTopicMovePart && p.id == move.id ? decided : p,
+          ],
+          bumpVersion: false,
+          touch: false,
+        ),
+      );
+    }
+    if (accept && memoryList != null) await _loadMemories();
+    return true;
+  }
+
   /// Revision card [revision] in [message] open again as offered: the
   /// review's undo of R (§7.5).
   Future<void> reopenRevision(
@@ -10073,6 +10115,30 @@ class GaiaController extends ChangeNotifier {
                       "and yours; the memory changes only if they apply it."
                 : 'Offered. A card in the chat shows the user the change; '
                       'the memory changes only if they apply it.';
+          }
+          if (tool == 'memory_move_topic') {
+            final offer =
+                ((await _pipe.request('offerTopicMove', {
+                          'chatId': chatId,
+                          'arguments': arguments,
+                        }))!
+                        as Map)
+                    .cast<String, Object?>();
+            final why = (arguments['why'] as String? ?? '').trim();
+            onEvent(
+              GaiaMemoryOffered(
+                GaiaTopicMovePart(
+                  id: _uuid.v4(),
+                  topicId: offer['topicId']! as String,
+                  from: offer['from']! as String,
+                  to: offer['to']! as String,
+                  parentId: offer['parentId'] as String?,
+                  why: why.isEmpty ? null : why,
+                ),
+              ),
+            );
+            return 'Offered. A card in the chat shows the user the move; the '
+                'topic moves only if they apply it.';
           }
           return await _pipe.request(
                 isGaiaMemoryTool(tool)

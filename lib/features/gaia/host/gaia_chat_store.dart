@@ -108,6 +108,29 @@ Future<void> gaiaSetRevisionCard(
   }
 }
 
+/// Topic move card [cardId] in [chatId]'s messages set to [state] in
+/// [repository]: applied, or dismissed.
+Future<void> gaiaSetTopicMoveCard(
+  GaiaRepository repository,
+  String chatId,
+  String cardId,
+  GaiaCardState state,
+) async {
+  bool stale(GaiaPart part) =>
+      part is GaiaTopicMovePart && part.id == cardId && part.state != state;
+  for (final message in await repository.listMessages(chatId)) {
+    if (message.isDeleted || !message.parts.any(stale)) continue;
+    await repository.upsertMessage(
+      message.copyWith(
+        parts: [
+          for (final part in message.parts)
+            stale(part) ? (part as GaiaTopicMovePart).decided(state) : part,
+        ],
+      ),
+    );
+  }
+}
+
 /// Deletes project [projectId] (GAIA_PROJECTS_HLD.md §3.3). With
 /// [withChats] its chats go to the trash with it, at the same instant, so
 /// restoring it brings them back; without, they're let go, to no project.
@@ -899,7 +922,8 @@ class GaiaChatStore {
   /// erased text back. Its task ticks stay as stored: only [toggleCheck]
   /// changes them, from the companion or the Gaia page, as it streams too.
   /// So do its memory cards, once stored: only [setMemoryCards] changes them,
-  /// and its revision cards, which only [setRevisionCard] does.
+  /// and its revision cards, which only [setRevisionCard] does, and its
+  /// topic move cards, which only [setTopicMoveCard] does.
   /// Its chapter stays as stored too: only [setChapter] changes it.
   Future<GaiaMessage?> putMessage(GaiaMessage message) =>
       _serial(() => _putMessage(message));
@@ -1037,6 +1061,13 @@ class GaiaChatStore {
       topics: topics,
     ),
   );
+
+  /// [gaiaSetTopicMoveCard], one write at a time with the companion's.
+  Future<void> setTopicMoveCard(
+    String chatId,
+    String cardId,
+    GaiaCardState state,
+  ) => _serial(() => gaiaSetTopicMoveCard(_repository, chatId, cardId, state));
 
   /// Message [messageId]'s chapter set to [chapter], or unpinned for null
   /// (GAIA_CHAPTERS_HLD.md §3.1). Nothing for a message gone or deleted, nor

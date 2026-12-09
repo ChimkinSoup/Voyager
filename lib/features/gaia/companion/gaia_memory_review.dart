@@ -40,6 +40,12 @@ final class GaiaReviewPin extends GaiaReviewItem {
   final String why;
 }
 
+/// Where the inbox's new memories end and its suggestions about memories
+/// already remembered begin.
+final class GaiaReviewBreak extends GaiaReviewItem {
+  const GaiaReviewBreak();
+}
+
 /// Two topics to merge, as they were dealt: named so even once merged.
 final class GaiaReviewMerge extends GaiaReviewItem {
   const GaiaReviewMerge(this.from, this.into, this.why);
@@ -98,6 +104,7 @@ enum GaiaReviewKind {
   expired,
   topicMerge,
   topicRename,
+  divider,
   done,
 }
 
@@ -138,19 +145,27 @@ class GaiaMemoryReview extends ChangeNotifier {
   }
 
   /// The inbox: proposed memories, oldest first, then pin and merge
-  /// suggestions, then the weekly sweep's.
+  /// suggestions, then the weekly sweep's; a divider between the two when
+  /// there are both.
   factory GaiaMemoryReview.inbox(GaiaController controller) {
     final list = controller.memoryList!;
-    return GaiaMemoryReview._(controller, GaiaReviewDeck.inbox, 'the inbox', [
+    final proposed = [
       for (final memory in list.memories)
         if (memory.status == GaiaMemoryStatus.proposed)
           GaiaReviewMemory(memory.id),
+    ];
+    final suggested = [
       for (final pin in list.pins) GaiaReviewPin(pin.memory.id, pin.why),
       for (final merge in list.merges)
         GaiaReviewMerge(merge.from, merge.into, merge.why),
       for (final suggestion in list.suggestions)
         if (suggestion.kind != GaiaSuggestionKind.place)
           GaiaReviewSweep(suggestion),
+    ];
+    return GaiaMemoryReview._(controller, GaiaReviewDeck.inbox, 'the inbox', [
+      ...proposed,
+      if (proposed.isNotEmpty && suggested.isNotEmpty) const GaiaReviewBreak(),
+      ...suggested,
     ]);
   }
 
@@ -236,17 +251,38 @@ class GaiaMemoryReview extends ChangeNotifier {
   }
 
   /// A memory proposed from an Ask Gaia chat (§6.1): an inbox deck takes it
-  /// at its end.
+  /// at the end of its new memories, before the divider while that's still
+  /// ahead; past it, at the deck's end.
   void addProposal(String memoryId) {
     if (deck != GaiaReviewDeck.inbox ||
         items.any((item) => item is GaiaReviewMemory && item.id == memoryId)) {
       return;
     }
-    items.add(GaiaReviewMemory(memoryId));
+    // Outcomes are kept by place, so only a divider not yet passed (every
+    // decided card before it) can have one put in front of it.
+    final divider = items.indexWhere((item) => item is GaiaReviewBreak);
+    if (divider != -1 && index <= divider) {
+      items.insert(divider, GaiaReviewMemory(memoryId));
+    } else {
+      items.add(GaiaReviewMemory(memoryId));
+    }
     notifyListeners();
   }
 
   bool get finished => index >= items.length;
+
+  /// The card in front's place and the deck's size, as the header counts
+  /// them: the divider isn't a card. On it, the place is the next card's.
+  int get position =>
+      items.take(index).where((item) => item is! GaiaReviewBreak).length + 1;
+  int get total => items.where((item) => item is! GaiaReviewBreak).length;
+
+  /// The suggestions after the divider at [i] still to decide.
+  int suggestionsAfter(int i) => [
+    for (var j = i + 1; j < items.length; j++)
+      if (items[j] is! GaiaReviewMemory && card(j).kind != GaiaReviewKind.done)
+        j,
+  ].length;
   bool get canUndo => _decisions.isNotEmpty;
 
   /// The card whose decision Ctrl+Z undoes next.
@@ -338,6 +374,12 @@ class GaiaMemoryReview extends ChangeNotifier {
                 },
           why: suggestion.why,
           suggestion: live ?? suggestion,
+        );
+      case GaiaReviewBreak():
+        return of(
+          suggestionsAfter(i) > 0
+              ? GaiaReviewKind.divider
+              : GaiaReviewKind.done,
         );
     }
   }
@@ -941,7 +983,10 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
     final was = _now([memory.id]);
     _review.decide(GaiaReviewOutcome.filed, () async {
       final made = pick.topicId == null
-          ? await _controller.writeMemories('newTopic', {'name': pick.newName})
+          ? await _controller.writeMemories('newTopic', {
+                  'name': pick.newName,
+                  'parentId': ?pick.parentId,
+                })
                 as String
           : null;
       await _controller.writeMemories('addMemoryTopic', {
@@ -1047,7 +1092,7 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
         } else if (letter(LogicalKeyboardKey.keyE)) {
           action = () => _startEdit(memory!);
         } else if (letter(LogicalKeyboardKey.keyT)) {
-          action = () => unawaited(_addTopic(memory!));
+          action = () => unawaited(_editTopics(memory!));
         } else if (right) {
           action = () => _skip(GaiaReviewOutcome.skipped);
         }
@@ -1075,7 +1120,7 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
         } else if (letter(LogicalKeyboardKey.keyP)) {
           action = () => _togglePin(memory!);
         } else if (letter(LogicalKeyboardKey.keyT)) {
-          action = () => unawaited(_addTopic(memory!));
+          action = () => unawaited(_editTopics(memory!));
         }
       case GaiaReviewKind.pin:
         if (enter()) {
@@ -1158,7 +1203,7 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
         } else if (right) {
           action = () => _skip(GaiaReviewOutcome.skipped);
         }
-      case GaiaReviewKind.done:
+      case GaiaReviewKind.divider || GaiaReviewKind.done:
         if (enter() || right) action = review.forward;
     }
     if (action == null) return KeyEventResult.ignored;
@@ -1325,9 +1370,7 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
           ),
         ),
         Text(
-          review.finished
-              ? 'Done'
-              : '${review.index + 1} / ${review.items.length}',
+          review.finished ? 'Done' : '${review.position} / ${review.total}',
           style: GaiaType.label.copyWith(color: GaiaInk.muted),
         ),
         const SizedBox(width: 12),
@@ -1461,6 +1504,9 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
         (['Backspace'], 'keep'),
         (['→'], 'skip'),
       ],
+      GaiaReviewKind.divider => [
+        (['Enter', '→'], 'continue'),
+      ],
       GaiaReviewKind.done => [
         (['Enter', '→'], 'next'),
       ],
@@ -1537,9 +1583,19 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
       ),
       GaiaReviewKind.proposed => (Icons.bookmark_add_outlined, 'In the inbox'),
       GaiaReviewKind.remembered => (Icons.bookmark_outline, 'Remembered'),
-      GaiaReviewKind.pin => (Icons.push_pin_outlined, 'Pin this?'),
+      GaiaReviewKind.pin => (
+        Icons.push_pin_outlined,
+        'Pin this to every chat?',
+      ),
       GaiaReviewKind.merge => (Icons.merge, 'Merge these topics?'),
       GaiaReviewKind.unsorted => (Icons.inbox_outlined, 'Unsorted'),
+      GaiaReviewKind.divider => (
+        Icons.tips_and_updates_outlined,
+        switch (_review.suggestionsAfter(card.index)) {
+          1 => 'Next: 1 suggestion',
+          final n => 'Next: $n suggestions',
+        },
+      ),
       GaiaReviewKind.same ||
       GaiaReviewKind.conflict ||
       GaiaReviewKind.expired ||
@@ -1564,16 +1620,63 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
         },
       ),
     };
+    // A card that asks about what's already remembered, not a new memory:
+    // its question is the headline, and what it's about is set back under
+    // it.
+    final asks = switch (card.kind) {
+      GaiaReviewKind.pin ||
+      GaiaReviewKind.merge ||
+      GaiaReviewKind.same ||
+      GaiaReviewKind.conflict ||
+      GaiaReviewKind.expired ||
+      GaiaReviewKind.topicMerge ||
+      GaiaReviewKind.topicRename ||
+      GaiaReviewKind.divider => true,
+      _ => false,
+    };
     final editing = _editing;
+    final memoryText = memory == null
+        ? null
+        : MouseRegion(
+            cursor: card.kind == GaiaReviewKind.done
+                ? MouseCursor.defer
+                : SystemMouseCursors.text,
+            child: GestureDetector(
+              onTap: card.kind == GaiaReviewKind.done
+                  ? null
+                  : () => _startEdit(memory),
+              child: Text(
+                memory.text,
+                style: GaiaType.row.copyWith(
+                  color: card.kind == GaiaReviewKind.done
+                      ? GaiaInk.muted
+                      : asks
+                      ? GaiaInk.dim
+                      : GaiaInk.bright,
+                  fontSize: asks ? 15 : 16,
+                ),
+              ),
+            ),
+          );
     final body = <Widget>[
       Row(
         children: [
-          Icon(icon, size: 16, color: gaiaAstralGoldFor(theme.brightness)),
-          const SizedBox(width: 8),
+          Icon(
+            icon,
+            size: asks ? 18 : 16,
+            color: gaiaAstralGoldFor(theme.brightness),
+          ),
+          SizedBox(width: asks ? 10 : 8),
           Expanded(
             child: Text(
               kindLabel,
-              style: GaiaType.label.copyWith(color: GaiaInk.muted),
+              style: asks
+                  ? GaiaType.row.copyWith(
+                      color: GaiaInk.bright,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    )
+                  : GaiaType.label.copyWith(color: GaiaInk.muted),
             ),
           ),
           if (memory?.pinned ?? false)
@@ -1585,7 +1688,27 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
             ),
         ],
       ),
-      const SizedBox(height: 12),
+      if (asks && card.why != null) ...[
+        const SizedBox(height: 4),
+        Padding(
+          padding: const EdgeInsets.only(left: 28),
+          child: Text(
+            RegExp(r'[.!?…]$').hasMatch(card.why!) ? card.why! : '${card.why}.',
+            style: GaiaType.label.copyWith(color: GaiaInk.muted),
+          ),
+        ),
+      ],
+      if (card.kind == GaiaReviewKind.divider) ...[
+        const SizedBox(height: 4),
+        Padding(
+          padding: const EdgeInsets.only(left: 28),
+          child: Text(
+            "That's the new memories. These are about ones you already have.",
+            style: GaiaType.label.copyWith(color: GaiaInk.muted),
+          ),
+        ),
+      ],
+      SizedBox(height: asks ? 14 : 12),
       // What it updates, struck through above the new text (§27.3).
       if (replaced != null) ...[
         Text(
@@ -1598,7 +1721,9 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
         ),
         const SizedBox(height: 6),
       ],
-      if (card.suggestion case final suggestion?)
+      if (card.kind == GaiaReviewKind.divider)
+        const SizedBox.shrink()
+      else if (card.suggestion case final suggestion?)
         ..._sweepBody(card, suggestion, tree, still: still)
       else if (card.from != null)
         Text(
@@ -1613,31 +1738,24 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
           style: GaiaType.row.copyWith(color: GaiaInk.bright, fontSize: 16),
         )
       else if (memory != null)
-        MouseRegion(
-          cursor: card.kind == GaiaReviewKind.done
-              ? MouseCursor.defer
-              : SystemMouseCursors.text,
-          child: GestureDetector(
-            onTap: card.kind == GaiaReviewKind.done
-                ? null
-                : () => _startEdit(memory),
-            child: Text(
-              memory.text,
-              style: GaiaType.row.copyWith(
-                color: card.kind == GaiaReviewKind.done
-                    ? GaiaInk.muted
-                    : GaiaInk.bright,
-                fontSize: 16,
-              ),
-            ),
-          ),
-        )
+        card.kind == GaiaReviewKind.pin
+            ? _inset([
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    memoryText!,
+                    const SizedBox(height: 8),
+                    _source(memory),
+                  ],
+                ),
+              ])
+            : memoryText!
       else
         Text(
           'That memory is gone.',
           style: GaiaType.row.copyWith(color: GaiaInk.muted),
         ),
-      if (card.why case final why?) ...[
+      if (card.why case final why? when !asks) ...[
         const SizedBox(height: 6),
         Text(
           RegExp(r'[.!?…]$').hasMatch(why) ? why : '$why.',
@@ -1645,8 +1763,10 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
         ),
       ],
       if (memory != null && card.kind != GaiaReviewKind.merge) ...[
-        const SizedBox(height: 8),
-        _source(memory),
+        if (card.kind != GaiaReviewKind.pin) ...[
+          const SizedBox(height: 8),
+          _source(memory),
+        ],
         if (card.kind != GaiaReviewKind.done) ...[
           const SizedBox(height: 10),
           _chips(theme, tree, memory),
@@ -1682,6 +1802,34 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
     );
   }
 
+  /// What a card that asks about them shows of the [memories] already
+  /// remembered, each set back in a box of its own under the question, so
+  /// two read as two.
+  Widget _inset(List<Widget> memories) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        memories.length == 1
+            ? 'Already remembered'
+            : '${memories.length} separate memories, already remembered',
+        style: GaiaType.label.copyWith(color: GaiaInk.faint),
+      ),
+      for (final memory in memories) ...[
+        const SizedBox(height: 6),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          decoration: BoxDecoration(
+            color: GaiaInk.hover,
+            borderRadius: BorderRadius.circular(GaiaRadius.row),
+            border: Border.all(color: GaiaInk.hairline),
+          ),
+          child: memory,
+        ),
+      ],
+    ],
+  );
+
   /// A sweep card's body (§27.4): the memories it names, conflict's with
   /// their keys, same thing's merged text, a click editing it, or what a
   /// topic would become.
@@ -1703,12 +1851,12 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
         suggestion.kind == GaiaSuggestionKind.topicRename) {
       return [Text(gaiaSuggestionHeading(suggestion, tree), style: big)];
     }
-    return [
+    final rows = [
       for (final (i, id) in suggestion.memoryIds.indexed)
         if (memories.where((memory) => memory.id == id).firstOrNull
             case final memory?)
           Padding(
-            padding: const EdgeInsets.only(bottom: 6),
+            padding: EdgeInsets.only(bottom: open ? 0 : 6),
             child: Text.rich(
               TextSpan(
                 children: [
@@ -1727,11 +1875,16 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
                     ),
                 ],
               ),
-              style: suggestion.kind == GaiaSuggestionKind.same ? dim : big,
+              style: open || suggestion.kind == GaiaSuggestionKind.same
+                  ? dim
+                  : big,
             ),
           ),
+    ];
+    return [
+      if (open) _inset(rows) else ...rows,
       if (suggestion.kind == GaiaSuggestionKind.same) ...[
-        const SizedBox(height: 4),
+        SizedBox(height: open ? 10 : 4),
         Text(
           'As one memory:',
           style: GaiaType.label.copyWith(color: GaiaInk.muted),
@@ -1801,6 +1954,16 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
     );
   }
 
+  /// [tap] for a chip that goes once tapped: pressed from the keyboard, it
+  /// had the focus, so the deck gets its keys back.
+  VoidCallback _fromChip(VoidCallback tap) => () {
+    final focused = FocusManager.instance.primaryFocus?.context;
+    tap();
+    if (focused?.findAncestorWidgetOfExactType<GaiaTopicChip>() != null) {
+      _keys.requestFocus();
+    }
+  };
+
   /// Its topics, a click taking one out; the new topic offered; + Topic.
   Widget _chips(ThemeData theme, GaiaTopicTree tree, GaiaMemory memory) {
     final label = theme.textTheme.labelSmall?.copyWith(
@@ -1836,7 +1999,9 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
               tint: gaiaTopicTint(id, theme.brightness),
               tooltip: 'Remove from topic',
               removes: true,
-              onTap: () => write('removeMemoryTopic', {'topicId': id}),
+              onTap: _fromChip(
+                () => write('removeMemoryTopic', {'topicId': id}),
+              ),
             ),
         if (memory.suggestedTopic case final suggested?) ...[
           GaiaTopicChip(
@@ -1847,7 +2012,7 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
             tooltip: gaiaSuggestedTopicLabel(suggested, tree).startsWith('Move')
                 ? 'File it there'
                 : 'Make this topic and file it there',
-            onTap: () => write('acceptSuggestedTopic'),
+            onTap: _fromChip(() => write('acceptSuggestedTopic')),
           ),
           GaiaTopicChip(
             label: '✕',
@@ -1855,38 +2020,49 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
             background: background,
             tooltip: "Don't make it",
             removes: true,
-            onTap: () => write('dropSuggestedTopic'),
+            onTap: _fromChip(() => write('dropSuggestedTopic')),
           ),
         ],
         GaiaTopicChip(
           label: '+ Topic',
           style: label,
           background: background,
-          onTap: () => _addTopic(memory),
+          onTap: () => _editTopics(memory),
         ),
       ],
     );
   }
 
-  /// + Topic (or T): the topic picker, then added to what's picked, a new
-  /// topic made at the root first. The card stays in front.
-  Future<void> _addTopic(GaiaMemory memory) async {
+  /// + Topic (or T): the topic picker, its topics ticked; one picked is
+  /// taken out if ticked, else added to, a new topic made at the root
+  /// first. The card stays in front.
+  Future<void> _editTopics(GaiaMemory memory) async {
     final tree = GaiaTopicTree(_controller.memoryList!.topics);
     final pick = await showGaiaTopicPicker(
       context,
-      title: 'Add to topic',
-      topics: [
-        for (final line in gaiaTopicLines(tree))
-          if (!memory.topicIds.contains(line.id)) line,
-      ],
+      title: 'Topics',
+      topics: gaiaTopicLines(tree),
       newUnder: '',
+      ticked: memory.topicIds.toSet(),
     );
     if (mounted) _keys.requestFocus();
     if (pick == null) return;
+    if (memory.topicIds.contains(pick.topicId)) {
+      return _run(
+        () => _controller.writeMemories('removeMemoryTopic', {
+          'memoryId': memory.id,
+          'topicId': pick.topicId,
+        }),
+        "Couldn't save that",
+      );
+    }
     await _run(() async {
       final topicId =
           pick.topicId ??
-          await _controller.writeMemories('newTopic', {'name': pick.newName})
+          await _controller.writeMemories('newTopic', {
+                'name': pick.newName,
+                'parentId': ?pick.parentId,
+              })
               as String;
       await _controller.writeMemories('addMemoryTopic', {
         'memoryId': memory.id,
@@ -1932,14 +2108,16 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
               tint: gaiaTopicTint(id, theme.brightness),
               tooltip: 'Leave this topic out',
               removes: true,
-              onTap: () => _controller.changeSorted(memory.id, (
-                topicIds: [
-                  for (final other in placement.topicIds)
-                    if (other != id) other,
-                ],
-                suggested: placement.suggested,
-                tags: placement.tags,
-              )),
+              onTap: _fromChip(
+                () => _controller.changeSorted(memory.id, (
+                  topicIds: [
+                    for (final other in placement.topicIds)
+                      if (other != id) other,
+                  ],
+                  suggested: placement.suggested,
+                  tags: placement.tags,
+                )),
+              ),
             ),
         if (placement.suggested case final offer?)
           GaiaTopicChip(
@@ -1948,11 +2126,13 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
             background: background,
             tooltip: "Don't make it",
             removes: true,
-            onTap: () => _controller.changeSorted(memory.id, (
-              topicIds: placement.topicIds,
-              suggested: null,
-              tags: placement.tags,
-            )),
+            onTap: _fromChip(
+              () => _controller.changeSorted(memory.id, (
+                topicIds: placement.topicIds,
+                suggested: null,
+                tags: placement.tags,
+              )),
+            ),
           ),
       ],
     );
@@ -2191,6 +2371,9 @@ class _GaiaMemoryReviewViewState extends State<GaiaMemoryReviewView> {
             () => _decideSweep(GaiaReviewOutcome.kept, card.suggestion!),
           ),
           button('Skip', '→', () => _skip(GaiaReviewOutcome.skipped)),
+        ],
+        GaiaReviewKind.divider => [
+          button('Continue', 'Enter or →', _review.forward, main: true),
         ],
         GaiaReviewKind.done => const <Widget>[],
       },

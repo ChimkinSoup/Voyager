@@ -124,9 +124,13 @@ class GaiaMoonIcon extends StatelessWidget {
       message:
           '${_names[(phase * 8).round() % 8]}, '
           '${(moonLit(phase) * 100).round()}% lit',
-      child: CustomPaint(
-        size: Size.square(size),
-        painter: _painter(phase, model, gaiaMoonLook(context)),
+      // Its own layer: the sphere models work the moon out a pixel at a
+      // time, too slow to paint again with every animation beside it.
+      child: RepaintBoundary(
+        child: CustomPaint(
+          size: Size.square(size),
+          painter: _painter(phase, model, gaiaMoonLook(context)),
+        ),
       ),
     );
   }

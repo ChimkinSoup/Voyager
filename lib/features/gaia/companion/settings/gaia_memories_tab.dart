@@ -1996,28 +1996,35 @@ class _MemoryCardState extends State<_MemoryCard> {
   }
 
   /// + Topic: a topic picked, or a new one named, which is made under the
-  /// topic in view first.
+  /// topic in view first. The topics it's in are listed ticked, as the
+  /// review's T has them, so a path typed can start from one; picked, one
+  /// is taken out.
   Future<void> _addTopic() async {
     final tree = widget.tree;
     final pick = await showGaiaTopicPicker(
       context,
-      title: 'Add to topic',
-      topics: [
-        for (final line in gaiaTopicLines(tree))
-          if (!_memory.topicIds.contains(line.id)) line,
-      ],
+      title: 'Topics',
+      topics: gaiaTopicLines(tree),
       newUnder: widget.newUnder == null
           ? ''
           : tree.path(widget.newUnder!).join(' › '),
+      ticked: _memory.topicIds.toSet(),
     );
     if (pick == null) return;
+    if (_memory.topicIds.contains(pick.topicId)) {
+      await widget.write('removeMemoryTopic', {
+        'memoryId': _memory.id,
+        'topicId': pick.topicId,
+      });
+      return;
+    }
     var topicId = pick.topicId;
     if (pick.newName case final name?) {
       await widget.run(() async {
         topicId =
             await widget.controller.writeMemories('newTopic', {
                   'name': name,
-                  'parentId': ?widget.newUnder,
+                  'parentId': ?(pick.parentId ?? widget.newUnder),
                 })
                 as String?;
       }, 'No topic made');
@@ -2616,11 +2623,7 @@ class _ChatLinkState extends State<_ChatLink> {
 /// beside it, pointing down while what's under it shows. A click anywhere
 /// on its row flips it.
 class _FoldHeading extends StatefulWidget {
-  const _FoldHeading(
-    this.text, {
-    required this.shown,
-    required this.onTap,
-  });
+  const _FoldHeading(this.text, {required this.shown, required this.onTap});
 
   final String text;
   final bool shown;

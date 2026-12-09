@@ -1,0 +1,4 @@
+final repo = c.read(workoutRepositoryProvider);
+final ex = await repo.getExercise('seed-exercise-bench-press');
+final ents = [for (final en in await repo.getAllPlanEntries()) if (en.id == 'fbf11fec-2669-45b7-90f9-0bb4923cb5b9' || en.id == 'bb1bde6a-008c-44f8-95a3-1eb1e45dffa7') en];
+await restoreExercise(c, ExerciseDeletion(exercise: ex!, planEntries: ents));

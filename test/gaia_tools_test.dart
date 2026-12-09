@@ -71,6 +71,7 @@ void main() {
         'memory_search',
         'memory_propose',
         'memory_revise',
+        'memory_move_topic',
         'project_chats',
         'project_search',
         'project_read',

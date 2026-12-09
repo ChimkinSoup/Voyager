@@ -731,19 +731,29 @@ Every page phase also checks these, so they're not repeated below:
 - **Skipped/blocked:** see Status.
 
 ## Phase M17 — Workout
-- **Status:** Not Started
+- **Status:** Done, with gaps (2026-12-08 16:48–17:37, OnePlus 12R, debug build of `315552fe` + Juno's uncommitted Gaia edits (Workout code unchanged); qa-130, one cold re-login at 17:28). Bugs: BUG-722, BUG-727 (Major), BUG-723 … 726, 728 … 732, 734, 735 (Minor), BUG-733 (Cosmetic). Notes on BUG-198 and BUG-204 (both hold). One new §6b row (rest timer with the screen off). **Not covered:** a drag-to-close on the History/session sheets, Doze mid-rest, a rename through the library card's menu (the menu opened; Delete was run).
 - **Desktop reference:** P23.
 - **HLD docs:** WORKOUT_TRACKER.md
+- **Method:** touch through `phone.ps1` (`tap`, `long`, `swipe`, `type`, `text`, `key`), `vm.ps1 -Profile phone find` for targets, `phone.ps1 shot` downscaled, `phone_db.ps1` + Python for the DB. Device changes (font, size, rotation, airplane, clock) through a scratch `adb shell` wrapper. Starting data: qa-130 had no workout data; everything was made by touch.
 - **Part B:**
-  - [ ] The compact layout (`workout_page.dart:151`): plans (weekly vs cycle), day columns, the exercise library and detail view, prescriptions and the target editor sheet.
-  - [ ] **Active workout:** set entry by numeric keyboard, the rest timer. Then the phone's real case, **the rest timer with the screen off or the app backgrounded**: does it finish on time, does anything alert the user, and is the elapsed time right after resume (Dart timers stop while suspended)? Process death mid-workout: is the workout recoverable?
-  - [ ] The workout island stays above the page across bottom-bar switches and doesn't cover the bar (M2).
-  - [ ] History list/log/session views; lb/kg; workouts on the calendar.
-- **Owed from M10:** the **Dream Today** and **Workout Today** tiles on Analytics (here because they need workout data). Turn on Settings → "Show dream statistics in analytics" and "Show workout statistics in analytics":
-  - [ ] With one on, then both (5 and 6 tiles): the tiles fit at 361 dp and at font 1.3 (BUG-639).
-  - [ ] Each reads No, then Yes after a dream / a finished workout today; a blank dream stays No (BUG-103). Their detail popups agree with the tile.
-  - [ ] Left open across midnight, both go back to No (BUG-636's cause should make them stale). Turn both switches back off.
-- **Skipped/blocked:** —
+  - [x] The compact layout: Split (horizontal 190 dp columns, its timeline scrolls; cycle 4 → 5 → 4, anchor) is usable; the Week board is not (**BUG-722**, Major). Drag from the library onto Tue and onto Split Day 1 / Day 2 works, but the library row scrolls only from the gaps (**BUG-725**). Plan card: tap → detail view (best, sets, weight-per-set sparkline, volume heatmap, form cues; a typed cue saved); long-press → target editor (**BUG-723**: no touch route to "Edit sets and drops" / "Remove from day"); the target sheet under the keyboard → **BUG-724** (IME Done saves). Detail view rows → **BUG-730**. Library card long-press → Rename / Delete; Delete asks first, removes it from both plans (the dialog says logged sets are kept: 4 stayed), toast with Undo at the top (the harness's tap came ~5 s later and missed; restored by `restoreExercise` through `evalc.ps1`, `qa/steps/m17-restore-bench.dart.txt`). New exercise (+) with a 304-char name: saved whole, ellipsized in the library.
+  - [x] **Active workout:** Start today; the numeric keyboard and wheels; Complete set logged a 10×6 deviation; Finish with sets left asks "Finish with 3 sets left?" and Back closes that dialog. "Add exercise" mid-workout → **BUG-728**. Rest timer (15 s from the Settings slider): the island shows "0:05" with a ring; the expanded header hides it (**BUG-726**). **Backgrounded:** the countdown is right after resume (wall-clock `restEndsAt`), but the end makes no sound and posts no notification (**BUG-727**, Major). In the foreground the sound plays. [~] deferred (lock): screen off. **Process death** mid-workout (Home + `am kill`): the island came back with the same session, 3 of 4 sets intact.
+  - [x] The island stays above Journal, To-Do, Settings and Analytics across bottom-bar switches and doesn't cover the bar while collapsed; it covers the top bar's clock, weather and (resting) inbox, and the expanded panel covers the bottom bar (**BUG-729**).
+  - [x] History list ("Tue, Dec 8, 2026 · 4 of 7 sets · 150 lb", right: 60+45+45+0) and session view: edits save (12.5 lb, 99999 lb → 453.592 kg, "-3" → 3 reps); rows overflow (**BUG-730**); system Back closes the whole sheet (**BUG-731**), the ← returns to the list; hardware Esc closes the sheet. lb → kg: planner cards ("4 × 6 · 3.4 kg"), detail ("best 4.5 kg") follow; back to lb. Calendar: the dumbbell icon on Dec 8 (**BUG-733**).
+- **Owed from M10:**
+  - [x] Dream stats on: 5 tiles fit at 361 dp; both on: 6 tiles fit at 361 dp and at font 1.3 (BUG-639 holds).
+  - [x] Workout Today Yes after the finished workout; Dream Today No → a blank New dream (Back without typing) left no row and the tile stayed No (BUG-103 holds) → "M17 dream" with a body → Yes. Popups: Worked Out marks Dec 8, 1 day logged; Dream Logged current streak 1 day. Both agree with the tiles.
+  - [x] Across midnight (clock set to 23:59:45, auto time off): both read No within the app's next minute tick, the top-bar clock catching up at the same moment (BUG-636 holds). Clock restored; the "QA live alarm" sticky fired at the fake midnight and was acknowledged. Both switches turned back off (also the rest timer, calendar icon, and lb).
+- **Part C:** P23's Blocker/Major marked fixed: **BUG-198 holds** (input after the process-death restart); **BUG-204 holds** (cold re-login: starters re-seeded under fixed ids once Workout opened; everything identical to the snapshot). Notes on both entries.
+- **Five-dimension sweep:**
+  - D1 functional: Parts B and the M10 items.
+  - D2 data: every write read back from the pulled DB. Airplane mode: a cycle-length change saved locally (`pending_uploads_table` stays 0 for workout writes, as for Jobs) and was on the server after the cold re-login. Process death mid-workout (Part B). Cold re-login (Part C).
+  - D3 visual: 360×640 (Split fine), landscape (expanded shell, fine), tablet 800 dp (rail, full library column, fine), font 1.3 (fine) and 2.0 (**BUG-732**), Light spot-check (fine). Run log: RenderFlex overflows only (18 px day headers, 35 px target sheet, 101/69 px set rows, 2 px calendar cell, 1.1 px at font 1.3); no FATAL/ANR.
+  - D4 touch/Back/keyboard: BUG-723, 725, 731, 735. Back lowers the keyboard first, then closes dialogs and sheets. IME Done saves the target sheet and New exercise. Hardware Esc closes the History sheet. Ctrl+Tab not run (`input keycombination` isn't a chord on this phone).
+  - D5 failures: 304-char name, 99999 lb, negative reps, rapid taps on the cycle + (**BUG-734**), offline write, process death, the midnight crossing. [~] deferred (lock): screen off mid-rest. Doze not run.
+- **Test data (qa-130):** see PROGRESS.md §4.
+- **Leads (not logged):** in Light the "Start today" button loses its accent fill (it's a pale chip like the others); the delete toast's Undo sits at the top over the inbox button, and a late tap opens the inbox; Back on Workout leaves for Journal.
+- **Skipped/blocked:** see Status.
 
 ---
 

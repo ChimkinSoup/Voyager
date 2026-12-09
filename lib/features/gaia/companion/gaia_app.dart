@@ -5620,6 +5620,16 @@ class _MessageView extends StatelessWidget {
                     controller.decideRevision(message, part, accept: false),
                   ),
                 ),
+                GaiaTopicMovePart() => GaiaTopicMoveCard(
+                  key: ValueKey(part.id),
+                  move: part,
+                  onApply: () => unawaited(
+                    controller.decideTopicMove(message, part, accept: true),
+                  ),
+                  onDismiss: () => unawaited(
+                    controller.decideTopicMove(message, part, accept: false),
+                  ),
+                ),
                 // Only the user's messages carry attachments and context.
                 GaiaImagePart() ||
                 GaiaFilePart() ||
@@ -6472,6 +6482,15 @@ class _ComposerState extends State<_Composer> {
       _endBrowse();
     }
     unawaited(_takeCommands());
+    // Typing that changes nothing [build] reads from the draft rebuilds
+    // nothing here: the field redraws itself, and a rebuild of all of the
+    // composer on each key of a held one cost frames.
+    final stale =
+        _highlight != 0 ||
+        _reading ||
+        (_text.text.isEmpty && _paletteClosedFor != null) ||
+        (_unknownFor != null && _text.text != _unknownFor);
+    if (!stale && _draftKey() == _builtDraftKey) return;
     // The palette follows the draft, and the unknown command's line goes
     // once it changes. An emptied draft forgets an Esc, so `/` opens it again.
     setState(() {
@@ -6480,6 +6499,27 @@ class _ComposerState extends State<_Composer> {
       if (_text.text != _unknownFor) _unknown = _unknownFor = null;
       _reading = false;
     });
+  }
+
+  /// [_draftKey] as of the last build.
+  Object? _builtDraftKey;
+
+  /// All [build] reads from the draft's text: the palette's rows, whether
+  /// it's empty, and whether it's one that sends mid-reply rather than
+  /// showing the stop.
+  Object _draftKey() {
+    final text = _text.text;
+    return (
+      palette: [for (final item in _palette) item.name].join('\n'),
+      projects: _projectRows?.map((project) => project?.id).join('\n'),
+      empty: text.isEmpty,
+      draftEmpty: widget.controller.draftIsEmpty,
+      sendsMidReply:
+          gaiaBtwText(text) != null ||
+          gaiaQueueText(text) != null ||
+          gaiaRememberText(text) != null ||
+          gaiaBuiltinIn(text) == GaiaBuiltin.temp,
+    );
   }
 
   /// A draft image clicked: the annotation editor (§9.4).
@@ -7412,6 +7452,7 @@ class _ComposerState extends State<_Composer> {
 
   @override
   Widget build(BuildContext context) {
+    _builtDraftKey = _draftKey();
     final controller = widget.controller;
     final showing = controller.draining != null
         ? 'draining'

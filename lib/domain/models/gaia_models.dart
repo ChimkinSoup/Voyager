@@ -1428,6 +1428,19 @@ sealed class GaiaPart {
               GaiaMemoryStatus.active,
           pinned: json['pinned'] == true,
         ),
+        'topicMove' => GaiaTopicMovePart(
+          id: json['id']! as String,
+          topicId: json['topicId']! as String,
+          from: json['from']! as String,
+          to: json['to']! as String,
+          parentId: json['parentId'] as String?,
+          why: json['why'] as String?,
+          state:
+              GaiaCardState.values
+                  .where((state) => state.name == json['state'])
+                  .firstOrNull ??
+              GaiaCardState.open,
+        ),
         'revision' => GaiaRevisionPart(
           id: json['id']! as String,
           memoryId: json['memoryId']! as String,
@@ -2316,6 +2329,55 @@ class GaiaRevisionPart extends GaiaPart {
   };
 }
 
+/// Topic [topicId] moved under [parentId] (the top level for null), offered
+/// through `memory_move_topic` and shown in the agent's reply: [from], its
+/// path then, and [to], its path once moved, with [why]. No tool call waits
+/// on it. [GaiaCardState.open] until the user applies it
+/// ([GaiaCardState.accepted]) or dismisses it ([GaiaCardState.rejected]).
+class GaiaTopicMovePart extends GaiaPart {
+  const GaiaTopicMovePart({
+    required this.id,
+    required this.topicId,
+    required this.from,
+    required this.to,
+    this.parentId,
+    this.why,
+    this.state = GaiaCardState.open,
+  });
+
+  final String id;
+  final String topicId;
+  final String from;
+  final String to;
+  final String? parentId;
+  final String? why;
+  final GaiaCardState state;
+
+  bool get isOpen => state == GaiaCardState.open;
+
+  GaiaTopicMovePart decided(GaiaCardState state) => GaiaTopicMovePart(
+    id: id,
+    topicId: topicId,
+    from: from,
+    to: to,
+    parentId: parentId,
+    why: why,
+    state: state,
+  );
+
+  @override
+  Map<String, Object?> toJson() => {
+    'type': 'topicMove',
+    'id': id,
+    'topicId': topicId,
+    'from': from,
+    'to': to,
+    'parentId': ?parentId,
+    'why': ?why,
+    'state': state.name,
+  };
+}
+
 /// A memory recall gave the agent with a message (GAIA_MEMORY_TOPICS_HLD.md
 /// §4.4): its id, its text then, and its first topic's path then
 /// ("CS246 › Assignments"), null for Unsorted.
@@ -2422,7 +2484,8 @@ String? gaiaMemoriesPreamble(List<GaiaRecalledMemory> memories) {
 }
 
 /// [parts] with each memory card the user decided in [shown] as they did: a
-/// streaming reply's run still holds it open. Revision cards too.
+/// streaming reply's run still holds it open. Revision and topic move cards
+/// too.
 List<GaiaPart> gaiaKeepMemoryDecisions(
   List<GaiaPart> parts,
   List<GaiaPart> shown,
@@ -2435,12 +2498,17 @@ List<GaiaPart> gaiaKeepMemoryDecisions(
     for (final part in shown)
       if (part is GaiaRevisionPart && !part.isOpen) part.id: part,
   };
-  if (decided.isEmpty && revised.isEmpty) return parts;
+  final moved = {
+    for (final part in shown)
+      if (part is GaiaTopicMovePart && !part.isOpen) part.id: part,
+  };
+  if (decided.isEmpty && revised.isEmpty && moved.isEmpty) return parts;
   return [
     for (final part in parts)
       switch (part) {
         GaiaMemoryPart() => decided[part.memoryId] ?? part,
         GaiaRevisionPart() => revised[part.id] ?? part,
+        GaiaTopicMovePart() => moved[part.id] ?? part,
         _ => part,
       },
   ];
@@ -2449,7 +2517,7 @@ List<GaiaPart> gaiaKeepMemoryDecisions(
 /// [parts] with each memory card [stored] already has as [stored] has it:
 /// what came of a card is written only by deciding it, from the card or the
 /// memory inbox, so a streaming reply's run never writes it back open.
-/// Revision cards too.
+/// Revision and topic move cards too.
 List<GaiaPart> gaiaKeepMemoryCards(
   List<GaiaPart> parts,
   List<GaiaPart> stored,
@@ -2462,12 +2530,17 @@ List<GaiaPart> gaiaKeepMemoryCards(
     for (final part in stored)
       if (part is GaiaRevisionPart) part.id: part,
   };
-  if (kept.isEmpty && revised.isEmpty) return parts;
+  final moved = {
+    for (final part in stored)
+      if (part is GaiaTopicMovePart) part.id: part,
+  };
+  if (kept.isEmpty && revised.isEmpty && moved.isEmpty) return parts;
   return [
     for (final part in parts)
       switch (part) {
         GaiaMemoryPart() => kept[part.memoryId] ?? part,
         GaiaRevisionPart() => revised[part.id] ?? part,
+        GaiaTopicMovePart() => moved[part.id] ?? part,
         _ => part,
       },
   ];

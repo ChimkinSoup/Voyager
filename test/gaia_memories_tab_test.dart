@@ -511,9 +511,7 @@ void main() {
     // The strip's + Topic is first; the cards' follow in list order.
     await tester.tap(plus.last);
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Add to topic'), findsOneWidget);
-    // Not the topic it's in already: that's only its own chip, behind.
-    expect(find.text('School › CS246'), findsOneWidget);
+    expect(find.text('Topics'), findsWidgets);
     await tester.enterText(find.byType(EditableText).last, 'foo');
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -529,6 +527,33 @@ void main() {
     await settle(tester);
     expect(sent('newTopic').single, {'name': 'Exams'});
     expect(sent('addMemoryTopic').last['topicId'], 'new');
+
+    // The topics it's in are there, ticked: a path can start from one, and
+    // picking one takes it out.
+    requests.clear();
+    await tester.tap(plus.last);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(
+      find.byType(EditableText).last,
+      'School › CS246>Labs',
+    );
+    await tester.pump();
+    expect(find.text('New topic: School › CS246 › Labs'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(sent('newTopic').single, {'name': 'Labs', 'parentId': 't2'});
+
+    await tester.tap(plus.last);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(find.byType(EditableText).last, 'School › CS246');
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(sent('removeMemoryTopic').single, {
+      'memoryId': 'm1',
+      'topicId': 't2',
+    });
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('hover actions: Remember, Archive, pin with its refusal, and '

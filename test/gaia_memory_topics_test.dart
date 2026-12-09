@@ -689,6 +689,71 @@ void main() {
       expect((await repository.getMemoryTopic('cs246'))!.parentId, isNull);
     });
 
+    test('memory_move_topic offers a move by name or path, to a topic or the '
+        'top level; nowhere new, under itself or an unknown topic is '
+        'refused; applied, it moves, unless a topic is gone', () async {
+      final offer = await memories.topicMoveOffer('c1', {
+        'topic': 'University > CS246',
+        'under': 'C++',
+      });
+      expect(
+        (offer.topicId, offer.from, offer.parentId, offer.to),
+        ('cs246', 'University › CS246', 'cpp', 'C++ › CS246'),
+      );
+      final top = await memories.topicMoveOffer('c1', {'topic': 'Assignments'});
+      expect((top.parentId, top.to), (null, 'Assignments'));
+      for (final (arguments, says) in [
+        ({'topic': 'CS246', 'under': 'University'}, 'changes nothing'),
+        ({'topic': 'CS246', 'under': 'Assignments'}, 'under itself'),
+        ({'topic': 'Nope'}, 'No topic is called "Nope"'),
+        ({'topic': 'CS246', 'under': 'Nope'}, 'No topic is called "Nope"'),
+        ({'topic': ' '}, 'Name the topic'),
+      ]) {
+        await expectLater(
+          memories.topicMoveOffer('c1', arguments),
+          throwsA(
+            isA<GaiaReadException>().having(
+              (error) => error.message,
+              'message',
+              contains(says),
+            ),
+          ),
+          reason: '$arguments',
+        );
+      }
+      // Nothing written by the offer.
+      expect((await repository.getMemoryTopic('cs246'))!.parentId, 'uni');
+
+      // Moved since the offer: the card's "from" is stale, so nothing moves.
+      await expectLater(
+        memories.applyTopicMove('cs246', 'cpp', 'Elsewhere › CS246'),
+        throwsA(
+          isA<GaiaReadException>().having(
+            (error) => error.message,
+            'message',
+            contains('changed since'),
+          ),
+        ),
+      );
+      expect((await repository.getMemoryTopic('cs246'))!.parentId, 'uni');
+      await memories.applyTopicMove('cs246', 'cpp', 'University › CS246');
+      final tree = GaiaTopicTree(await repository.listMemoryTopics());
+      expect(tree.path('a1'), ['C++', 'CS246', 'Assignments']);
+      await memories.deleteTopic('uni');
+      await expectLater(
+        memories.applyTopicMove('a1', 'uni', 'C++ › CS246 › Assignments'),
+        throwsA(isA<GaiaReadException>()),
+      );
+    });
+
+    test('no topic name holds > or ›, which split a path', () {
+      expect(gaiaTopicNameError('Anime'), isNull);
+      expect(gaiaTopicNameError('TCP/IP'), isNull);
+      expect(gaiaTopicNameError('  '), isNotNull);
+      expect(gaiaTopicNameError('Personal>Anime'), isNotNull);
+      expect(gaiaTopicNameError('Personal › Anime'), isNotNull);
+    });
+
     test('a topic under a trashed one, shown at the root, moves to the root '
         "for real, so it doesn't follow it back from the trash", () async {
       final uni = (await repository.getMemoryTopic('uni'))!;
@@ -863,15 +928,26 @@ void main() {
       });
       expect((await memoryOf('Has a cat')).topicIds, ['project-p1', 'pets']);
       expect((await memoryOf('Has a cat')).suggestedTopic, isNull);
-      // Under the deepest topic of the path that's there, the rest kept.
-      await memories.propose('in1', {
-        'text': 'Biscuit had shots',
-        'topics': ['Pets › Vets › Shots'],
-      });
-      expect((await memoryOf('Biscuit had shots')).suggestedTopic, (
-        name: 'Vets › Shots',
-        parentId: 'pets',
-      ));
+      // Under a topic that's there, only the last part of a path can be
+      // new: with more missing, the offer is refused, saying what to offer.
+      for (final (path, says) in [
+        ('Pets > Vets>Shots', 'offer "Pets › Vets"'),
+      ]) {
+        await expectLater(
+          memories.propose('in1', {
+            'text': 'Biscuit had shots',
+            'topics': [path],
+          }),
+          throwsA(
+            isA<GaiaReadException>().having(
+              (error) => error.message,
+              'message',
+              contains(says),
+            ),
+          ),
+          reason: path,
+        );
+      }
       // A `/` is part of a name.
       await memories.propose('in1', {
         'text': 'Port 80 is HTTP',

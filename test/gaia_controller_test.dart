@@ -571,6 +571,37 @@ class _Main {
           topics: accept ? topics : null,
         );
         return {'made': applied.made, 'skipped': applied.skipped};
+      case 'offerTopicMove':
+        try {
+          final offer = await memories.topicMoveOffer(
+            params['chatId'] as String? ?? '',
+            (params['arguments']! as Map).cast(),
+          );
+          return {
+            'topicId': offer.topicId,
+            'from': offer.from,
+            'parentId': ?offer.parentId,
+            'to': offer.to,
+          };
+        } on GaiaReadException catch (error) {
+          throw GaiaPipeException(error.message);
+        }
+      case 'moveTopicCard':
+        if (params['accept'] == true) {
+          await memories.applyTopicMove(
+            params['topicId']! as String,
+            params['parentId'] as String?,
+            params['from']! as String,
+          );
+        }
+        await store.setTopicMoveCard(
+          params['chatId']! as String,
+          params['cardId']! as String,
+          params['accept'] == true
+              ? GaiaCardState.accepted
+              : GaiaCardState.rejected,
+        );
+        return null;
       case 'restoreMemory':
         final text = await memories.restore(params['memoryId']! as String);
         if (text == null) return null;
@@ -5643,6 +5674,56 @@ void main() {
       expect(now.topicIds, contains(units.id));
       runner.finish(controller.currentChatId!);
       await settle();
+    });
+
+    test('memory_move_topic puts a card in the reply; applied, the topic is '
+        'under its new parent, stored as moved; a move that changes nothing '
+        'is refused to the agent', () async {
+      final personal = await main.memories.newTopic('Personal info');
+      final anime = await main.memories.newTopic('Anime');
+      final tools = await hanging();
+      final same = await tools.call('memory_move_topic', {'topic': 'Anime'});
+      expect(same.text, contains('changes nothing'));
+      final offered = await tools.call('memory_move_topic', {
+        'topic': 'Anime',
+        'under': 'Personal info',
+        'why': 'A hobby',
+      });
+      expect(offered.text, contains('card'));
+      await settle();
+      final card = controller.messages.last.parts
+          .whereType<GaiaTopicMovePart>()
+          .single;
+      expect(
+        (card.from, card.to, card.parentId, card.why),
+        ('Anime', 'Personal info › Anime', personal.id, 'A hobby'),
+      );
+      expect(
+        await controller.decideTopicMove(
+          controller.messages.last,
+          card,
+          accept: true,
+        ),
+        isTrue,
+      );
+      expect(
+        (await main.repository.getMemoryTopic(anime.id))!.parentId,
+        personal.id,
+      );
+      expect(
+        controller.messages.last.parts
+            .whereType<GaiaTopicMovePart>()
+            .single
+            .state,
+        GaiaCardState.accepted,
+      );
+      runner.finish(controller.currentChatId!);
+      await settle();
+      final stored = (await main.messages()).last.parts
+          .whereType<GaiaTopicMovePart>()
+          .single;
+      expect(stored.state, GaiaCardState.accepted);
+      expect(GaiaPart.fromJson(stored.toJson()), isA<GaiaTopicMovePart>());
     });
 
     test('memory_revise with a wrong id, or the same text, is refused to '

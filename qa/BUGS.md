@@ -2328,6 +2328,7 @@ Entry format:
 - Actual: no click does anything, anywhere in the app: island tap, the expanded panel's collapse caret and Complete set, the nav rail (`qa/shots/p23-036-set3drop.png`, `p23-037-island-tap2.png`, `p23-040-click-test.png`, `p23-044-click-after-relaunch.png`). Ctrl+Tab does nothing either (`p23-045-key-after-relaunch.png`). Juno's own mouse clicks failed the same way. After Juno minimised the window it could not be restored: the taskbar button and Alt+Tab didn't bring it up, while Win32 reported it visible, not iconic, maximised. The process stays "Responding", the Dart VM answers evaluations, and the frame keeps painting (the clock ticks in PrintWindow captures). Voyager used ~1 core or more the whole time (490 s CPU in the first ~6.5 min after launch, then ~170 s in ~3.5 min, ~1 GB working set), against **0.15 cores** a minute later with no workout live. A `pointerRouter` global route hooked over the VM service logged **no pointer events at all** for a click during the stuck state; the first event it saw was the `PointerRemovedEvent` after the workout ended. A hit test at the island's position resolves to the island's InkWell, so nothing in Flutter covers it. It reproduced on two separate relaunches (23:23 and 23:34). Ending the workout over the VM service (`workoutSessionControllerProvider.notifier.finish()`) restored input **at once, without a restart**: the next rail click navigated (`p23-046-click-no-live.png`), and the CPU dropped.
 - Notes: the only way out is to end the workout, and that can't be done from the UI in this state (Finish needs a click), so a user is locked out of the whole app for as long as a workout is in progress, and the workout stays live across further restarts. Before the first restart, the same workout started in this session took clicks normally on every page. The steady CPU load points to something rebuilding or animating every frame in the restored-session path (candidates read, not proven: `WorkoutOverlay` publishes `topChromeInset` from a post-frame callback on every build, which rebuilds the toast overlay; the island's `AnimatedBuilder` on the rest controller), busy enough that Windows input (clicks, keys, the taskbar restore) never gets through while VM-service requests still do. Not checked: whether a workout started fresh (not restored) also raises CPU this much (measured below in this phase if possible), and whether it depends on the rest timer having run before the restart (it had, with a 15 s rest).
 - Notes (2026-10-10, confirmed and fixed in the working tree, uncommitted; verified in the running app, FV-37; qa-060): reproduced on a debug build (qa-060: seeded live workout, one set completed, `stop.ps1` → `launch.ps1`): a rail click did nothing and Voyager used 1.23 cores, all on the main thread. CPU samples showed `SchedulerBinding._ensureEventLoopCallback` re-posting `Timer.run` every turn. Cause: `WeatherChartTransitionWarmup` queues its plot-cache task at `Priority.idle` ~1 s after launch, and the scheduler holds a task below `Priority.animation` back for as long as any animation ticks, spinning a zero timer meanwhile. A workout restored at launch pulses its island's live dot forever (one transient callback), so the task never ran, and the spin on the platform thread (Windows runs the UI isolate there) starved the Win32 message loop: no input, no taskbar restore. A workout started later in a session didn't hit it because the task had already run. Proven in the stuck app by letting the scheduler run every priority over the VM service: CPU 0.25, the next click navigated (`fv37-06`). Fix: the task runs at `Priority.animation` (`weather_chart_transition_warmup.dart`). In the app after the fix: same restart → 0.29 cores, the rail click and the island respond (`fv37-07`, `fv37-08`). Taskbar restore wasn't re-tried (same message loop). Test: `weather_chart_warmup_scheduler_test.dart` (with the old priority it hangs in the same spin instead of failing).
+- Notes (2026-12-08, Mobile M17, OnePlus 12R, qa-130): **holds on the phone.** After process death mid-workout (Home + `am kill`) and relaunch, the island came back with the same session (`workout_plan_weekly_2_1796688000000000`, 3 of 4 sets intact) and the app took input normally: set entry, Finish, page switches.
 
 ### BUG-199 [Phase 23] Weight and reps can only be set with a mouse: the number wheels take no keyboard focus or keys, in the target editor, the sets-and-drops editor and the live workout
 - Severity: Minor
@@ -2385,6 +2386,7 @@ Entry format:
 - Notes: by design an untouched starter (version 0) is never uploaded (`ensureSeeded` writes with `recordLocalActivity: false`; Dev's full sync check skips such rows by name, `full_sync_check.dart`: "a wipe loses nothing the next seeding does not put back"). That assumption fails twice: `ensureSeeded` only seeds when the exercise table is completely empty, so one pulled exercise suppresses it; and seeds get fresh random ids, so even a re-seed wouldn't match the ids that plan entries and set logs reference. Placing a starter on a day or lifting it doesn't bump its version, so it stays "untouched". The Dev page's "Check, then quit (before a wipe)" would therefore report it safe to wipe. Every new user who plans with the starter library and doesn't edit targets is exposed on their second device.
 - Notes (2026-10-10, confirmed in code, fixed in the working tree, uncommitted; verified in the running app, FV-38; qa-062): per Juno, starters now work like the job stages: each is seeded under a fixed id (`seed-exercise-<name>`, `starterExerciseId`) at a fixed epoch, insert-or-ignore, on every device, so plan entries and set logs that name one resolve everywhere and the whole library comes back; untouched ones are never uploaded, and a starter's tombstone is never purged, so a deleted one stays deleted. A starter isn't seeded beside another row holding its name, and an untouched, unused fixed-id copy gives way to one (a pulled old-scheme starter). Devices from before the fix: an old random-id starter still exactly as seeded (version 0, default targets, its starter sort order) that a plan entry or set log uses is uploaded as a normal record (version 1; `workoutSeedProvider` pushes it); an unused one is replaced by its fixed-id seed. An exercise made in the library under a starter's name is left alone (it is saved at version 0 too, which the first build of this fix mistook for a seed; caught by `exercise_sets_inline_edit_test.dart`). Dev's full sync check drops the by-name exemption (untouched seeds are exempt by id) and the Dev tile runs the seeding before checking. In the app: fresh qa-062 seeded 18 `seed-exercise-*` rows; Pull-up / Plank / Deadlift / Lat Pulldown planned, Pull-up lifted (2 sets), workout finished; sync check `safeToWipe: true`; cold re-login → exercises, plan entries and set logs identical to the pre-wipe snapshot (SQLite), planner cards and library whole (`fx201-43`), History names every exercise (`fx201-44`). Migration simulated in the app: an old-scheme "Front Squat" (planned) and "Lunge" (unused) → Front Squat kept its id at version 1 and uploaded, Lunge swapped for its seed, sync check still safe. Not covered: two devices that each seeded their own random-id copies before the fix and both used the same starter keep both copies. Tests: `workout_test.dart` "BUG-204 …" (5).
 - Notes (2026-10-10, code-review follow-up, uncommitted; verified in the running app, FV-38 follow-up; qa-062): the first build of this fix could bring a deleted starter back: with the "empty table only" rule gone, a starter deleted on an old-scheme device whose tombstone had been purged (or erased from the Trash) was seeded again under its fixed id. The old-scheme cleanup now runs once, as the v141 schema migration (`moveStarterExercisesToFixedIds`, `app_database.dart`), which only runs on databases from before it: an in-use old starter goes to version 1 and is queued in the outbox; an unused one is replaced by its live seed; every other starter (held by another row under its name, edited, deleted, purged, or never seeded) gets a fixed-id tombstone at version 0, stamped now and queued, so the seed never appears beside the old row or after a delete, on any device (an edit of the seed elsewhere still outranks it). `ensureSeeded` is back to plain insert-or-ignore, with no per-launch scan. Seed checks are one helper, `isAppSeed` (`app_seeds.dart`), used by the restore and the full sync check, and the seed ids share one `seedSlug`. In the app on a real upgrade (rows planted by eval, `PRAGMA user_version = 140`, relaunch): old in-use "Back Squat" → version 1, `seed-exercise-back-squat` tombstone; "Face Pull" (no row) → tombstone; unused old "Calf Raise" → live seed at the epoch; outbox drained; cold re-login → one live Back Squat (the pulled tombstone beat the fresh seed), Face Pull deleted, the plan entry resolves. qa-062 also holds two "Front Squat" rows: from the first build's own in-app test, which uploaded an old one without the tombstone the migration now writes. Tests: `workout_test.dart` "BUG-204 …" (4, incl. "the v141 migration settles each starter …").
+- Notes (2026-12-08, Mobile M17, OnePlus 12R, qa-130): **holds on the phone.** Cold re-login (sign-out → `pm clear` → sign in) after planning and lifting untouched starters (Overhead Press on Split Day 2; Back Squat added to a live workout, its sets logged at 0 lb). Right after sign-in `exercises_table` held only the two uploaded rows (Bench Press, the new 304-char exercise), and the session and set logs arrived ~1 min later. Opening Workout seeded the starters under their fixed ids: 19 exercises, both plans, 3 plan entries, the session and its 7 set logs, and the form cue all identical to the pre-wipe snapshot (including a cycle-length change made in airplane mode).
 
 ### BUG-205 [Phase 23] Cosmetic: the kg weight wheel labels 1.25 kg steps as "1.3", "3.8" …; a 300-character exercise name fills the live view and pushes the other exercises out of its strip
 - Severity: Cosmetic
@@ -7264,3 +7266,104 @@ Entry format:
 - Actual: the New folder / New deck row overflows 84 px to the right (flutter run log: `Row` at `study_page.dart:806`, `_EmptyLibrary`).
 - Expected: the two buttons fit (stacked when they don't fit side by side).
 - Notes (fixed 2026-12-08, uncommitted): the two buttons sit in a centred `Wrap` (12 px apart either way) instead of a `Row`, so they stack when they don't fit side by side (`_EmptyLibrary`). Test: "BUG-721: at text scale 2.0 the empty library's buttons fit" (fails without the fix, overflowing 104 px). On the phone (qa-130, font 2.0 set before sign-in, Study opened while the first sync was still running): "Nothing here yet" with New folder above New deck, both centred and on screen (`fix721-01-empty-font2.0.png`). **Fixed and verified.**
+
+### BUG-722 [M17] The Week board is unreadable on a phone: seven 45 dp columns, no day names, cards show one letter
+- Severity: Major
+- Found: 2026-12-08, Mobile M17, OnePlus 12R portrait (361 dp), qa-130.
+- Steps: Workout → Week (the active weekly plan) with Bench Press planned on Tue.
+- Actual: the seven day columns share the 361 dp row (~45 dp each). Only "Fri" shows a day name; the rest are blank. Empty days read "Res/t" (broken across two lines). The planned card shows only "E". Every day header overflows by 18 px to the right, because the title plus the play button (`workout_day_column.dart:147`, a Row of an Expanded title and a 28 dp IconButton) doesn't fit 45 dp. During a live workout, today's header shows "1 …". The week plan can't be read or edited on the phone without switching to Split or landscape (`m17-02-planner.png`, `m17-60-cold-relogin-workout.png`).
+- Expected: the compact layout shows a week the user can read: for example a horizontal strip like Split's 190 dp columns, or a day list.
+- Notes: Split (`m17-07-split.png`) and landscape/tablet (`m17-58`, `m17-59`) are fine.
+
+### BUG-723 [M17] A plan card's "Edit sets and drops" and "Remove from day" can't be reached by touch
+- Severity: Minor
+- Found: 2026-12-08, Mobile M17, OnePlus 12R portrait (361 dp), qa-130.
+- Steps: Workout → long-press a planned card (Bench Press on Tue / Day 1).
+- Actual: the long-press opens the target editor sheet. The card's GestureDetector has its own `onLongPress` (`_PlanEntryCard` → `_edit`), and the ContextMenuRegion around it opens only when nothing inside claims the long-press, so its menu (Edit target everywhere / Edit sets and drops / Remove from day) never opens on touch (`m17-04-longpress-card.png`). A tap opens the detail view. Its Sets section edits the movement's sets everywhere, but nothing removes a card from one day.
+- Expected: every right-click action has a touch route: the long-press opens the menu, or the card has a ⋯ button.
+
+### BUG-724 [M17] The target editor sheet overflows under the keyboard and hides Cancel / Save
+- Severity: Minor
+- Found: 2026-12-08, Mobile M17, OnePlus 12R portrait (361 dp), qa-130.
+- Steps: long-press a planned card → the target editor sheet → tap a field (numeric keyboard up).
+- Actual: the sheet overflows by 35 px at the bottom; Cancel and Save are under the keyboard (`m17-05-target-edit.png`). The IME's Done key does save (4×6 at 7.5 lb → 3.4019 kg, version 1; `m17-06-target-enter.png`), and Back lowers the keyboard first.
+- Expected: the sheet scrolls or rises so its buttons stay above the keyboard.
+
+### BUG-725 [M17] The exercise library row scrolls only from the gaps between cards
+- Severity: Minor
+- Found: 2026-12-08, Mobile M17, OnePlus 12R portrait (361 dp), qa-130.
+- Steps: Workout (compact) → swipe sideways on the Exercises row to reach the later starters.
+- Actual: each library card is an immediate `Draggable`, so a sideways swipe that starts on a card picks the card up instead of scrolling. Only a swipe starting in the ~8 dp gap between cards scrolls (`m17-09-lib-scroll-gap.png`). Most of the 18 starters (and new exercises, added at the end) are hard to reach; on the phone only two cards show at a time.
+- Expected: a swipe scrolls the row; dragging a card onto a day needs a long-press (`LongPressDraggable` on touch).
+
+### BUG-726 [M17] The rest countdown is cut off in the island's expanded header on the phone
+- Severity: Minor
+- Found: 2026-12-08, Mobile M17, OnePlus 12R portrait (361 dp), qa-130.
+- Steps: Settings → rest timer on (15 s) → start today's workout → complete a set → expand the island.
+- Actual: the header "4 of 7 sets done · Rest 0:12" is ellipsized and the rest time shows only as "…" (`m17-21-resting-expanded.png`). The collapsed island shows "0:05" with a ring, so the countdown is only visible there. BUG-202's fix doesn't reach the 361 dp header.
+- Expected: the rest countdown stays visible in the expanded header (for example on its own line, or the set count shortened first).
+
+### BUG-727 [M17] The rest timer's end is silent when the app is in the background, and nothing notifies
+- Severity: Major
+- Found: 2026-12-08, Mobile M17, OnePlus 12R portrait (361 dp), qa-130.
+- Steps: rest timer 15 s on → complete a set → Home (or switch to another app) before the rest ends → wait.
+- Actual: when the rest ends nothing tells the user. The end sound (`AppSound.restTimerEnd` through audioplayers, from the controller's in-memory Timer) doesn't play: `dumpsys audio` logged "AudioHardening focus request … ignored for com.example.voyager". No notification is posted (0 Voyager notifications). Back in the app, the wall-clock countdown is right (`restEndsAt`), so elapsed time survives. With the app in the foreground the sound plays.
+- Expected: a phone user who leaves the app between sets gets an alert when the rest ends, e.g. a scheduled local notification with sound for `restEndsAt`, which also covers the screen-off case.
+- Notes: the screen-off case wasn't run (pattern lock), so it's in PROGRESS §6b. It would likely behave the same, since the timer is a Dart Timer.
+
+### BUG-728 [M17] "Add exercise" during a workout opens under the keyboard
+- Severity: Minor
+- Found: 2026-12-08, Mobile M17, OnePlus 12R portrait (361 dp), qa-130.
+- Steps: during a live workout, expand the island → Add exercise.
+- Actual: the picker's filter field autofocuses, the keyboard rises, and the sheet stays behind it. Only the keyboard and a strip of the sheet show until Back lowers the keyboard (`m17-24-picker.png`, `m17-25-picker-kbd-down.png`).
+- Expected: the picker sits above the keyboard (or doesn't autofocus the filter on a phone).
+
+### BUG-729 [M17] The workout island covers the top bar's clock, weather and inbox; its expanded panel covers the bottom bar
+- Severity: Minor
+- Found: 2026-12-08, Mobile M17, OnePlus 12R portrait (361 dp), qa-130.
+- Steps: start a workout, then switch between Journal, To-Do, More → Settings, Analytics; complete a set to start a rest.
+- Actual: the island stays on top on every page (good), but sits over the top bar's clock and weather pin. While resting it widens over the inbox button too (`m17-14-island-workout.png`, `m17-15-island-journal.png`, `m17-26-island-resting.png`). It doesn't cover the bottom bar while collapsed, but the expanded panel runs over the bottom bar's icons.
+- Expected: the island leaves the inbox button reachable, and the expanded panel stops above the bottom bar.
+
+### BUG-730 [M17] Set rows overflow in the history session view (101 px) and the exercise detail view (69 px)
+- Severity: Minor
+- Found: 2026-12-08, Mobile M17, OnePlus 12R portrait (361 dp), qa-130.
+- Steps: Workout → History → Dec 8 session. Separately, tap a planned card (detail view).
+- Actual: in the session view every set row overflows by 101 px to the right. The reps field is cut through its "reps" suffix, and the title wraps "Wor/kout" next to the date chip (`m17-35-session-view.png`, `m17-37-session-invalid.png`). In the detail view's Sets section every row overflows by 69 px and the drop-set chevron is pushed to the edge (`m17-39-detail.png`). Editing still works: 10 → 12.5 lb saved, 99999 lb saved as 453.592 kg, "-3" reps saved as 3.
+- Expected: the rows fit 361 dp (narrower fields, or the set label on its own line).
+- Notes: a set logged at 0 lb shows "—" in the session view, which reads like "no value"; maybe intended.
+
+### BUG-731 [M17] System Back from a history session closes the whole History sheet
+- Severity: Minor
+- Found: 2026-12-08, Mobile M17, OnePlus 12R portrait (361 dp), qa-130.
+- Steps: Workout → History → tap a session → system Back (gesture).
+- Actual: the History sheet closes entirely, back to the planner. The session view's on-screen ← returns to the History list.
+- Expected: Back steps back one level, like the ←.
+
+### BUG-732 [M17] At font size 2.0 the toolbar fills the page and the plan board is cut to a strip
+- Severity: Minor
+- Found: 2026-12-08, Mobile M17, OnePlus 12R portrait (361 dp), qa-130, system font size 2.0.
+- Steps: font size 2.0 → Workout (Split).
+- Actual: the toolbar wraps to five rows (Week/Split, Make active, cycle length, anchor, + Exercise / History, Start today). The day columns are left about 90 dp tall and the plan cards are cut mid-line ("Bench Press" half visible). The page doesn't scroll, so the cards can't be read (`m17-48-workout-font20.png`, `m17-49-workout-font20-scrolled.png`). At 1.3 it fits (`m17-47-workout-font13.png`).
+- Expected: the page scrolls, or the toolbar collapses, so the board keeps a usable height.
+
+### BUG-733 [M17] The calendar's workout icon pushes the day number out of its month cell
+- Severity: Cosmetic
+- Found: 2026-12-08, Mobile M17, OnePlus 12R portrait (361 dp), qa-130.
+- Steps: Settings → "Show workouts on the calendar" on → Calendar → Month, with a workout logged today.
+- Actual: in Dec 8's cell the dumbbell icon sits left of the day-number badge and pushes it past the cell edge. The header row overflows by 2 px (run log) and the "8" is half cut (`m17-51-calendar-workout.png`).
+- Expected: icon and day number fit the ~45 dp cell (smaller icon, or the icon below the number).
+
+### BUG-734 [M17] Near-simultaneous taps on the cycle length + lose increments
+- Severity: Minor
+- Found: 2026-12-08, Mobile M17, OnePlus 12R portrait (361 dp), qa-130.
+- Steps: Workout → Split → five taps on the cycle length's + within a few milliseconds of each other (five `phone.ps1 tap` calls started together).
+- Actual: the plan went 4 → 6 days while its version went up by 4, so four writes ran but two of them wrote the same length: each write takes the length the widget held, not the stored one. UI and DB agree afterwards (6). Three taps ~0.6 s apart counted correctly (6 → 9).
+- Expected: every tap counts (increment the stored value, or ignore taps while a write is pending).
+- Notes: adb taps this close together are faster than a person, so a fast double-tap is the realistic case.
+
+### BUG-735 [M17] Workout touch targets below 48 dp: cycle −/+ (25 dp) and the day column's play button (28 dp)
+- Severity: Minor
+- Found: 2026-12-08, Mobile M17, OnePlus 12R portrait (361 dp), qa-130.
+- Actual: the cycle length's − and + are 70 px (25 dp) wide; the day column's play button is 28×28 dp (`workout_day_column.dart` header IconButton).
+- Expected: 48 dp tap areas, as in the other fixed Mobile passes (BUG-428).

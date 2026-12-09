@@ -604,6 +604,117 @@ class _GaiaRevisionCardState extends State<GaiaRevisionCard> {
   }
 }
 
+/// A topic move the agent offered through `memory_move_topic`, in its
+/// reply, in [GaiaRevisionCard]'s look: the topic's path then, struck
+/// through, over its path once moved, with why. Open, with [onApply], Apply
+/// moves it and [onDismiss] drops it; nothing waits on it. Otherwise it's a
+/// record of what came of it.
+class GaiaTopicMoveCard extends StatelessWidget {
+  const GaiaTopicMoveCard({
+    super.key,
+    required this.move,
+    this.onApply,
+    this.onDismiss,
+  });
+
+  final GaiaTopicMovePart move;
+  final VoidCallback? onApply;
+  final VoidCallback? onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final accent = theme.colorScheme.primary;
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final answerable = move.isOpen && onApply != null;
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 520),
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: (answerable ? accent : theme.colorScheme.outlineVariant)
+              .withValues(alpha: answerable ? 0.7 : 0.4),
+        ),
+        color: accent.withValues(alpha: answerable ? 0.08 : 0.03),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.drive_file_move_outline,
+                size: 16,
+                color: gaiaAstralGoldFor(theme.brightness),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Move this topic?',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (move.why case final why?) ...[
+            const SizedBox(height: 4),
+            Text(
+              why,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.outline,
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Text(
+            move.from,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: muted,
+              decoration: TextDecoration.lineThrough,
+              decorationColor: muted,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(move.to, style: theme.textTheme.bodyMedium),
+          const SizedBox(height: 8),
+          if (answerable)
+            Row(
+              children: [
+                const Spacer(),
+                if (onDismiss != null)
+                  GaiaButton(
+                    label: 'Dismiss',
+                    onPressed: onDismiss,
+                    size: 28,
+                    color: theme.colorScheme.error,
+                  ),
+                const SizedBox(width: 8),
+                GaiaButton(label: 'Apply', onPressed: onApply, size: 28),
+              ],
+            )
+          else
+            Text(
+              switch (move.state) {
+                GaiaCardState.open => 'Not applied yet',
+                GaiaCardState.accepted => 'Moved',
+                _ => 'Dismissed',
+              },
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: move.state == GaiaCardState.rejected
+                    ? kGaiaStatusRose
+                    : muted,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Topic [id]'s own colour on its chips, the same every time, so a topic
 /// the memory is in reads apart from + Topic and the new topic offered.
 Color gaiaTopicTint(String id, Brightness brightness) {

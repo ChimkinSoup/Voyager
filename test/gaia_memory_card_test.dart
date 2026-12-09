@@ -366,7 +366,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('CS246 › A1'), findsOneWidget);
     expect(find.text('Unsorted'), findsOneWidget);
-    expect(find.textContaining('It may not have used them'), findsOneWidget);
+    expect(
+      find.byTooltip(
+        'Given to the agent with this message. It may not have used them.',
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Likes tea'));
     expect(opened, ['b']);
 
@@ -478,6 +483,61 @@ void main() {
     expect(find.byType(EditableText), findsNothing);
   });
 
+  testWidgets('a topic move card: the path now struck through over the '
+      'path once moved, Apply, Dismiss; decided, a record; it survives the '
+      'round trip', (tester) async {
+    const offered = GaiaTopicMovePart(
+      id: 'mv1',
+      topicId: 'anime',
+      from: 'Anime',
+      to: 'Personal info › Anime',
+      parentId: 'personal',
+      why: 'A hobby',
+    );
+    var applied = 0;
+    var dismissed = 0;
+    Future<void> show(GaiaTopicMovePart move) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: GaiaTopicMoveCard(
+            move: move,
+            onApply: () => applied++,
+            onDismiss: () => dismissed++,
+          ),
+        ),
+      ),
+    );
+    await show(offered);
+    expect(
+      tester.widget<Text>(find.text('Anime')).style?.decoration,
+      TextDecoration.lineThrough,
+    );
+    expect(find.text('Personal info › Anime'), findsOneWidget);
+    expect(find.text('A hobby'), findsOneWidget);
+    await tester.tap(find.text('Apply'));
+    await tester.tap(find.text('Dismiss'));
+    expect((applied, dismissed), (1, 1));
+
+    await show(offered.decided(GaiaCardState.accepted));
+    expect(find.text('Moved'), findsOneWidget);
+    expect(find.text('Apply'), findsNothing);
+
+    final back =
+        GaiaPart.fromJson(offered.decided(GaiaCardState.accepted).toJson())
+            as GaiaTopicMovePart;
+    expect(
+      (back.topicId, back.from, back.to, back.parentId, back.why, back.state),
+      (
+        'anime',
+        'Anime',
+        'Personal info › Anime',
+        'personal',
+        'A hobby',
+        GaiaCardState.accepted,
+      ),
+    );
+  });
+
   test("a revision card's topic changes survive the round trip, and one "
       'saved before them reads with none (GAIA_SETTINGS_HLD.md §7.5)', () {
     const offered = GaiaRevisionPart(
@@ -498,9 +558,7 @@ void main() {
       had: 1,
     );
     final back =
-        GaiaPart.fromJson(
-              offered.decided(GaiaCardState.accepted).toJson(),
-            )
+        GaiaPart.fromJson(offered.decided(GaiaCardState.accepted).toJson())
             as GaiaRevisionPart;
     expect(
       [
@@ -584,9 +642,7 @@ void main() {
     await tester.pump();
     expect(find.text('− Food'), findsOneWidget);
     await tester.tap(find.text('Apply'));
-    expect(applied, [
-      ('Assignment 3 is due Friday', 'Clubs, Food'),
-    ]);
+    expect(applied, [('Assignment 3 is due Friday', 'Clubs, Food')]);
 
     await show(
       offered.decided(

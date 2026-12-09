@@ -863,6 +863,7 @@ class GaiaTranscriptMessage extends ConsumerWidget {
               GaiaMemoryPart() => GaiaMemoryCard(memory: part),
               // Applied or dismissed on the desktop.
               GaiaRevisionPart() => GaiaRevisionCard(revision: part),
+              GaiaTopicMovePart() => GaiaTopicMoveCard(move: part),
               // Only the user's messages carry attachments and context.
               GaiaImagePart() ||
               GaiaFilePart() ||

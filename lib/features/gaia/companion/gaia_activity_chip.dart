@@ -273,51 +273,75 @@ class _GaiaRecallChipState extends State<GaiaRecallChip> {
                 color: scheme.onSurface.withValues(alpha: 0.12),
               ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+            // The note is only an icon in the corner, shown on hover, so it
+            // reads as neither a memory nor the reply.
+            child: Stack(
+              clipBehavior: Clip.none,
               children: [
-                // Given isn't used: Gaia can't tell what the reply relied on.
-                Text(
-                  'Given to the agent with this message. It may not have '
-                  'used them.',
-                  style: style,
-                ),
-                for (final memory in memories) ...[
-                  Divider(
-                    height: 13,
-                    thickness: 1,
-                    color: scheme.onSurface.withValues(alpha: 0.08),
-                  ),
-                  MouseRegion(
-                    cursor: widget.onOpen == null
-                        ? MouseCursor.defer
-                        : SystemMouseCursors.click,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: widget.onOpen == null
-                          ? null
-                          : () => widget.onOpen!(memory.id),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            memory.topic ?? 'Unsorted',
-                            style: style?.copyWith(fontWeight: FontWeight.w600),
+                Padding(
+                  padding: const EdgeInsets.only(right: 18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final (i, memory) in memories.indexed) ...[
+                        if (i > 0)
+                          Divider(
+                            height: 13,
+                            thickness: 1,
+                            color: scheme.onSurface.withValues(alpha: 0.08),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            memory.text,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: scheme.onSurface.withValues(alpha: 0.85),
+                        MouseRegion(
+                          cursor: widget.onOpen == null
+                              ? MouseCursor.defer
+                              : SystemMouseCursors.click,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: widget.onOpen == null
+                                ? null
+                                : () => widget.onOpen!(memory.id),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  memory.topic ?? 'Unsorted',
+                                  style: style?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  memory.text,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: scheme.onSurface.withValues(
+                                      alpha: 0.85,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                Positioned(
+                  top: -2,
+                  right: -4,
+                  // Given isn't used: Gaia can't tell what the reply relied on.
+                  child: Tooltip(
+                    message:
+                        'Given to the agent with this message. It may not have '
+                        'used them.',
+                    child: Icon(
+                      Icons.info_outline,
+                      size: 12,
+                      color: muted.withValues(alpha: 0.75),
                     ),
                   ),
-                ],
+                ),
               ],
             ),
           ),

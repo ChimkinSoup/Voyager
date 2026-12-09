@@ -1232,7 +1232,7 @@ class _TopicTreeState extends ConsumerState<_TopicTree> {
     }
   }
 
-  String? _named(String name) => name.trim().isEmpty ? 'Give it a name.' : null;
+  String? _named(String name) => gaiaTopicNameError(name);
 
   Future<void> _newTopic({String? parentId}) async {
     final name = await showPromptNameDialog(

@@ -531,6 +531,36 @@ const kGaiaToolDefinitions = <Map<String, Object?>>[
     },
   },
   {
+    'name': 'memory_move_topic',
+    'description':
+        "Offer to move one of the user's memory topics, with its memories "
+        'and subtopics, under another topic or to the top level. A card '
+        'shows the user the move; the topic moves only if they apply it. '
+        "To file a memory in a new subtopic, use memory_revise's addTopics "
+        'with a path instead.',
+    'inputSchema': {
+      'type': 'object',
+      'properties': {
+        'topic': {
+          'type': 'string',
+          'description':
+              'The topic to move, by name or path ("CS246 › Assignments").',
+        },
+        'under': {
+          'type': 'string',
+          'description':
+              'The topic to move it under, by name or path. Leave out to '
+              'move it to the top level.',
+        },
+        'why': {
+          'type': 'string',
+          'description': 'Why, in a few words, for the card.',
+        },
+      },
+      'required': ['topic'],
+    },
+  },
+  {
     'name': 'project_chats',
     'description':
         "List the other chats in this chat's project: each one's id, title, "

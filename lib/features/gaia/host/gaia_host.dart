@@ -104,7 +104,9 @@ const kGaiaNotificationBtwSeparator = '#btw:';
 /// `offerRevision {chatId, arguments}` (a `memory_revise` call's `{memoryId,
 /// was, text, why, topics, had}`), `reviseMemory {chatId, cardId, memoryId,
 /// text, topics, accept}` (`{made, skipped}`), `reopenRevision {chatId,
-/// cardId, text, topics}`,
+/// cardId, text, topics}`, `offerTopicMove {chatId, arguments}` (a
+/// `memory_move_topic` call's `{topicId, from, parentId, to}`),
+/// `moveTopicCard {chatId, cardId, topicId, parentId, from, accept}`,
 /// `projectTool {chatId, tool, arguments}` (a `project_*` tool's text),
 /// `routines` and `runs` (each one's JSON), `putRoutine {routine}` and `putRun
 /// {run}` (GAIA_ROUTINES_HLD.md §5), `jobTracker` (`{stages, seasons, urls}`,
@@ -2191,6 +2193,39 @@ class GaiaHost {
           topics: _topicChanges(params['topics']),
         );
         return null;
+      // `memory_move_topic`'s card: offered, then applied or dismissed.
+      case 'offerTopicMove':
+        try {
+          final offer = await _memoriesOrThrow().topicMoveOffer(
+            params['chatId'] as String? ?? '',
+            _map(params['arguments']),
+          );
+          return {
+            'topicId': offer.topicId,
+            'from': offer.from,
+            'parentId': ?offer.parentId,
+            'to': offer.to,
+          };
+        } on GaiaReadException catch (error) {
+          throw GaiaPipeException(error.message);
+        }
+      case 'moveTopicCard':
+        final accept = params['accept'] == true;
+        if (accept) {
+          await _readOrThrow(
+            () => _memoriesOrThrow().applyTopicMove(
+              params['topicId']! as String,
+              params['parentId'] as String?,
+              params['from']! as String,
+            ),
+          );
+        }
+        await store.setTopicMoveCard(
+          params['chatId']! as String,
+          params['cardId']! as String,
+          accept ? GaiaCardState.accepted : GaiaCardState.rejected,
+        );
+        return null;
       case 'archiveMemory':
         await _memoriesOrThrow().archive(params['memoryId']! as String);
         return null;
@@ -2240,12 +2275,17 @@ class GaiaHost {
         return null;
       case 'newTopic':
         final name = (params['name']! as String).trim();
-        if (name.isEmpty) throw GaiaPipeException('Give it a name.');
+        if (gaiaTopicNameError(name) case final error?) {
+          throw GaiaPipeException(error);
+        }
         return (await _memoriesOrThrow().newTopic(
           name,
           parentId: params['parentId'] as String?,
         )).id;
       case 'renameTopic':
+        if (gaiaTopicNameError(params['name']! as String) case final error?) {
+          throw GaiaPipeException(error);
+        }
         await _memoriesOrThrow().renameTopic(
           params['topicId']! as String,
           params['name']! as String,
