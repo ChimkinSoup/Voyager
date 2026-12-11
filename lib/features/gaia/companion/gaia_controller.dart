@@ -112,6 +112,7 @@ typedef _Draft = ({
   List<GaiaDraftImage> images,
   List<GaiaFilePart> files,
   List<GaiaPastePart> pastes,
+  List<GaiaQuotePart> quotes,
 });
 
 /// An account's login as the Setup tab checks it (GAIA_SETTINGS_HLD.md
@@ -414,6 +415,7 @@ class GaiaController extends ChangeNotifier {
   int _nextDraftLabel() => [
     gaiaNextImageLabel(messages),
     for (final image in draftImages) image.label + 1,
+    for (final image in _unnamedImages) image.label + 1,
     for (final image in arrivingImages) image.label + 1,
     for (final image
         in _unfetched[_keyOf(currentChatId)] ?? const <GaiaDraftImageRecord>[])
@@ -618,6 +620,56 @@ class GaiaController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Draft images whose token was deleted from the text: off the strip and
+  /// out of a send, but kept, file and all, for undo to bring back with
+  /// the token. Gone for good on a send or a change of chat.
+  final _unnamedImages = <GaiaDraftImage>[];
+
+  /// A typed edit, from [before] to [after]: each draft image whose token
+  /// it took out goes to [_unnamedImages]. Typed only: a draft emptied from
+  /// code, as a `/btw` does, keeps its images.
+  void imageTokensEdited(String before, String after) {
+    final gone = [
+      for (final image in draftImages)
+        if (before.contains(gaiaImageToken(image.label)) &&
+            !after.contains(gaiaImageToken(image.label)))
+          image,
+    ];
+    if (gone.isEmpty) return;
+    draftImages.removeWhere(gone.contains);
+    _unnamedImages.addAll(gone);
+    notifyListeners();
+  }
+
+  /// Brings back each of [_unnamedImages] whose token is in the draft
+  /// again, as an undo puts it.
+  void _followImageTokens() {
+    if (_unnamedImages.isEmpty) return;
+    final text = draft.text;
+    final back = [
+      for (final image in _unnamedImages)
+        if (text.contains(gaiaImageToken(image.label))) image,
+    ];
+    if (back.isEmpty) return;
+    _unnamedImages.removeWhere(back.contains);
+    for (final image in back) {
+      final at = draftImages.indexWhere((held) => held.label > image.label);
+      draftImages.insert(at < 0 ? draftImages.length : at, image);
+    }
+    notifyListeners();
+  }
+
+  /// Deletes [_unnamedImages]' files, once undo can't bring them back.
+  void _forgetUnnamedImages() {
+    for (final image in _unnamedImages) {
+      unawaited(_deleteQuietly(image.path));
+      if (image.preview case final preview?) {
+        unawaited(_deleteQuietly(preview));
+      }
+    }
+    _unnamedImages.clear();
+  }
+
   /// Takes [label] out of the draft, and its token with it.
   void removeDraftImage(int label) {
     for (final image in draftImages.where((image) => image.label == label)) {
@@ -658,6 +710,7 @@ class GaiaController extends ChangeNotifier {
 
   /// Hands the draft's images to a send, which owns them from then on.
   List<GaiaDraftImage> takeDraftImages() {
+    _forgetUnnamedImages();
     final images = [...draftImages];
     draftImages.clear();
     notifyListeners();
@@ -831,7 +884,7 @@ class GaiaController extends ChangeNotifier {
   }
 
   /// Messages attached to the draft as context, chips on it like
-  /// [windowContext]'s. They stay on it from one chat to another.
+  /// [windowContext]'s. Kept with their chat's draft, as its text is.
   final draftQuotes = <GaiaQuotePart>[];
 
   void attachMessage(GaiaMessage message, {String? part}) {
@@ -851,9 +904,10 @@ class GaiaController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Each chat's text, images and files while another chat is in view, by
-  /// [_keyOf] its chat. The one in view is [draft], [draftImages] and
-  /// [draftFiles]; quotes and the window go with whichever chat is in view.
+  /// Each chat's text, images, files and quotes while another chat is in
+  /// view, by [_keyOf] its chat. The one in view is [draft], [draftImages],
+  /// [draftFiles] and [draftQuotes]; the window goes with whichever chat is
+  /// in view.
   final _drafts = <String, _Draft>{};
 
   /// Each chat's [draftUndo] history while another chat is in view, by
@@ -914,6 +968,9 @@ class GaiaController extends ChangeNotifier {
   /// away for when its chat is back.
   void _viewChat(String? chatId) {
     if (chatId == currentChatId) return;
+    // Its undo steps hold the tokens of the images forgotten here.
+    final forgot = _unnamedImages.isNotEmpty;
+    _forgetUnnamedImages();
     _sentFrom = null;
     // A search's message left unreached isn't scrolled to later.
     revealing = null;
@@ -921,17 +978,21 @@ class GaiaController extends ChangeNotifier {
     _newChatCanControl = false;
     _newChatAuto = null;
     seeScreenWarning = false;
+    if (!forgot) {
     _draftHistories[_keyOf(currentChatId)] = draftUndo.saveHistory();
+    }
     if (pickedTier case final tier?) _tierPicks[_keyOf(currentChatId)] = tier;
     pickedTier = _tierPicks.remove(_keyOf(chatId));
     if (draft.text.isNotEmpty ||
         draftImages.isNotEmpty ||
-        draftFiles.isNotEmpty) {
+        draftFiles.isNotEmpty ||
+        draftQuotes.isNotEmpty) {
       _drafts[_keyOf(currentChatId)] = (
         text: draft.value.copyWith(composing: TextRange.empty),
         images: [...draftImages],
         files: [...draftFiles],
         pastes: [...draftPastes],
+        quotes: [...draftQuotes],
       );
     } else if (currentChatId == null) {
       // An empty new chat keeps no project to come back to.
@@ -947,8 +1008,11 @@ class GaiaController extends ChangeNotifier {
     draftPastes
       ..clear()
       ..addAll(next?.pastes ?? const []);
+    draftQuotes
+      ..clear()
+      ..addAll(next?.quotes ?? const []);
     currentChatId = chatId;
-    draft.value = next?.text ?? TextEditingValue.empty;
+    draft.load(next?.text ?? TextEditingValue.empty);
     final history = _draftHistories.remove(_keyOf(chatId));
     history == null ? draftUndo.reset() : draftUndo.restoreHistory(history);
     // For its btw chip (GAIA_BTW_HLD.md §8.2).
@@ -962,6 +1026,7 @@ class GaiaController extends ChangeNotifier {
           images: draftImages,
           files: draftFiles,
           pastes: draftPastes,
+          quotes: draftQuotes,
         )
       : _drafts[key] ??
             (
@@ -969,6 +1034,7 @@ class GaiaController extends ChangeNotifier {
               images: const [],
               files: const [],
               pastes: const [],
+              quotes: const [],
             );
 
   /// [_draftAt]'s other half.
@@ -977,6 +1043,7 @@ class GaiaController extends ChangeNotifier {
     final images = [...to.images];
     final files = [...to.files];
     final pastes = [...to.pastes];
+    final quotes = [...to.quotes];
     if (key == _keyOf(currentChatId)) {
       draftImages
         ..clear()
@@ -987,8 +1054,14 @@ class GaiaController extends ChangeNotifier {
       draftPastes
         ..clear()
         ..addAll(pastes);
-      draft.value = to.text;
-    } else if (to.text.text.isEmpty && images.isEmpty && files.isEmpty) {
+      draftQuotes
+        ..clear()
+        ..addAll(quotes);
+      draft.load(to.text);
+    } else if (to.text.text.isEmpty &&
+        images.isEmpty &&
+        files.isEmpty &&
+        quotes.isEmpty) {
       _drafts.remove(key);
     } else {
       _drafts[key] = (
@@ -996,6 +1069,7 @@ class GaiaController extends ChangeNotifier {
         images: images,
         files: files,
         pastes: pastes,
+        quotes: quotes,
       );
     }
     notifyListeners();
@@ -1031,6 +1105,14 @@ class GaiaController extends ChangeNotifier {
           if (!into.files.any((held) => p.equals(held.path, file.path))) file,
       ],
       pastes: [...into.pastes, ...pastes],
+      quotes: [
+        ...into.quotes,
+        for (final quote in moving.quotes)
+          if (!into.quotes.any(
+            (q) => q.role == quote.role && q.text == quote.text,
+          ))
+            quote,
+      ],
     );
   }
 
@@ -1127,7 +1209,10 @@ class GaiaController extends ChangeNotifier {
     ]..sort((a, b) => a.label.compareTo(b.label));
     // An empty new chat's project isn't kept, as leaving it forgets it.
     final empty =
-        held.text.text.isEmpty && images.isEmpty && held.files.isEmpty;
+        held.text.text.isEmpty &&
+        images.isEmpty &&
+        held.files.isEmpty &&
+        held.quotes.isEmpty;
     return GaiaDraft(
       id: key,
       text: held.text.text,
@@ -1142,6 +1227,7 @@ class GaiaController extends ChangeNotifier {
         for (final paste in held.pastes)
           if (held.text.text.contains(gaiaPasteToken(paste.label))) paste,
       ],
+      quotes: [...held.quotes],
       projectId: key == GaiaDraft.newChatId && !empty ? newChatProject : null,
       temporary: key == GaiaDraft.newChatId && newChatTemporary,
       tier: _pickAt(key),
@@ -1157,6 +1243,7 @@ class GaiaController extends ChangeNotifier {
     'images': [for (final image in kept.images) image.toJson()],
     'files': [for (final file in kept.files) file.toJson()],
     'pastes': [for (final paste in kept.pastes) paste.toJson()],
+    'quotes': [for (final quote in kept.quotes) quote.toJson()],
     'projectId': kept.projectId,
     'temporary': kept.temporary,
     'tier': kept.tier?.name,
@@ -1328,6 +1415,7 @@ class GaiaController extends ChangeNotifier {
       images: images,
       files: kept.files,
       pastes: kept.pastes,
+      quotes: kept.quotes,
     ));
     for (final record in arriving) {
       unawaited(_fetchDraftImage(key, record));
@@ -1338,6 +1426,8 @@ class GaiaController extends ChangeNotifier {
   /// of the companion's own, as every draft image is, and into [key]'s
   /// draft. One that doesn't come is let go here, into [_unfetched].
   Future<void> _fetchDraftImage(String key, GaiaDraftImageRecord record) async {
+    final token = gaiaImageToken(record.label);
+    final hadToken = _draftAt(key).text.text.contains(token);
     String? path;
     try {
       path =
@@ -1374,11 +1464,25 @@ class GaiaController extends ChangeNotifier {
       (_unfetched[key] ??= []).add(record);
     }
     final held = _draftAt(key);
+    // Its token deleted while it came: out of a send, as
+    // [imageTokensEdited] leaves an image whose token went.
+    if (image != null && hadToken && !held.text.text.contains(token)) {
+      if (key == _keyOf(currentChatId)) {
+        _unnamedImages.add(image);
+      } else {
+        unawaited(_deleteQuietly(image.path));
+        if (image.preview case final preview?) {
+          unawaited(_deleteQuietly(preview));
+        }
+      }
+      return;
+    }
     _setDraftAt(key, (
       text: held.text,
       images: [...held.images, ?image],
       files: held.files,
       pastes: held.pastes,
+      quotes: held.quotes,
     ));
   }
 
@@ -1387,6 +1491,7 @@ class GaiaController extends ChangeNotifier {
   void _ingested(String path, String mediaId) {
     for (final images in [
       draftImages,
+      _unnamedImages,
       for (final held in _drafts.values) held.images,
     ]) {
       final at = images.indexWhere((image) => image.path == path);
@@ -2865,6 +2970,7 @@ class GaiaController extends ChangeNotifier {
     void applyCapturable() => _window.setCapturable(debug.allowScreenshots);
     applyCapturable();
     debug.addListener(applyCapturable);
+    draft.addListener(_followImageTokens);
     draft.addListener(_draftsChanged);
     addListener(_draftsChanged);
     addListener(_followProbedHost);
@@ -3945,6 +4051,7 @@ class GaiaController extends ChangeNotifier {
           typed.images,
           typed.files,
           typed.pastes,
+          typed.quotes,
         );
         _pickToNewChat(current);
       }
@@ -4957,6 +5064,7 @@ class GaiaController extends ChangeNotifier {
       images: [...draftImages],
       files: [...draftFiles],
       pastes: [...draftPastes],
+      quotes: [...draftQuotes],
     );
     final tier = pickedTier;
     pickedTier = null;
@@ -4964,6 +5072,7 @@ class GaiaController extends ChangeNotifier {
     draftImages.clear();
     draftFiles.clear();
     draftPastes.clear();
+    draftQuotes.clear();
     draft.clear();
     newChat();
     if (tier != null) pickedTier = tier;
@@ -4979,11 +5088,11 @@ class GaiaController extends ChangeNotifier {
   /// under [GaiaDraft.stashId] as any draft is. Not while any of its images
   /// are still syncing, which a toast says.
   void stashDraft() {
-    // Quotes aren't kept with a draft, so they stay in view.
     if (!readyToSend() ||
         draft.text.trim().isEmpty &&
             draftImages.isEmpty &&
-            draftFiles.isEmpty) {
+            draftFiles.isEmpty &&
+            draftQuotes.isEmpty) {
       if (arrivingImages.isEmpty) {
         _note('Nothing to stash', 'Type something first.');
       }
@@ -5002,6 +5111,7 @@ class GaiaController extends ChangeNotifier {
     draftImages.clear();
     draftFiles.clear();
     draftPastes.clear();
+    draftQuotes.clear();
     draft.clear();
     // Its undo steps hold the text that just left, without its images.
     draftUndo.reset();
@@ -5049,6 +5159,7 @@ class GaiaController extends ChangeNotifier {
         images: stashed.images,
         files: stashed.files,
         pastes: stashed.pastes,
+        quotes: stashed.quotes,
       ), _nextDraftLabel()),
     );
     // Undone, the text would go without its images.
@@ -7826,6 +7937,9 @@ class GaiaController extends ChangeNotifier {
       );
     }
     if (aborted) return _note('Gaia is aborted', 'Rearm to ask.', error: true);
+    // The draft's quote chips go with it, and off the draft (§8.4).
+    final quotes = [...draftQuotes];
+    draftQuotes.clear();
     if (!_messages.containsKey(chat.id)) await _load(chat.id);
     final messages = [
       for (final message in _messages[chat.id] ?? const <GaiaMessage>[])
@@ -7866,6 +7980,7 @@ class GaiaController extends ChangeNotifier {
       id: _uuid.v4(),
       chatId: chat.id,
       question: question,
+      quotes: quotes,
       status: GaiaMessageStatus.streaming,
       anchorSeq: anchorSeq,
       deviceId: _deviceId,
@@ -7923,6 +8038,7 @@ class GaiaController extends ChangeNotifier {
           if (transcript.isNotEmpty) transcript,
           gaiaBtwPrompt(
             question,
+            quotes: quotes,
             earlier: chained ? const [] : earlier,
             asking: asking,
             answering: answering,
@@ -8478,7 +8594,7 @@ class GaiaController extends ChangeNotifier {
         chatId: forkId,
         seq: btw.anchorSeq + 1,
         role: GaiaMessageRole.user,
-        parts: [GaiaTextPart(btw.question)],
+        parts: [GaiaTextPart(btw.question), ...btw.quotes],
         status: GaiaMessageStatus.complete,
         createdAt: btw.createdAt,
         updatedAt: now,
@@ -9412,6 +9528,7 @@ class GaiaController extends ChangeNotifier {
           typed.images,
           typed.files,
           typed.pastes,
+              typed.quotes,
         );
           }
         }
@@ -9435,20 +9552,13 @@ class GaiaController extends ChangeNotifier {
           }
         }
       }
-      // Less any attached again meanwhile.
-      draftQuotes.insertAll(0, [
-        for (final quote in quotes)
-          if (!draftQuotes.any(
-            (q) => q.role == quote.role && q.text == quote.text,
-          ))
-            quote,
-      ]);
       _giveBack(
         isNew && about == null ? null : chatId,
         text,
         imagesBack,
         files,
         pastes,
+        quotes,
       );
       _reportRuns();
       _settleDrain();
@@ -11165,14 +11275,22 @@ class GaiaController extends ChangeNotifier {
   }
 
   /// A send that didn't happen: its [text] and [images] go back in
-  /// [chatId]'s draft, the text unless the user has typed again.
+  /// [chatId]'s draft, the text unless the user has typed again; its
+  /// [quotes] ahead of any attached there since.
   void _giveBack(
     String? chatId,
     String text,
     List<GaiaDraftImage> images,
     List<GaiaFilePart> files, [
     List<GaiaPastePart> pastes = const [],
+    List<GaiaQuotePart> quotes = const [],
   ]) {
+    List<GaiaQuotePart> withQuotes(List<GaiaQuotePart> had) => [
+      for (final quote in quotes)
+        if (!had.any((q) => q.role == quote.role && q.text == quote.text))
+          quote,
+      ...had,
+    ];
     if (chatId != currentChatId) {
       final had = _drafts[_keyOf(chatId)];
       final hadFiles = had?.files ?? const <GaiaFilePart>[];
@@ -11186,12 +11304,15 @@ class GaiaController extends ChangeNotifier {
           for (final file in files)
             if (!hadFiles.any((had) => p.equals(had.path, file.path))) file,
         ],
-        pastes: had == null || had.text.text.isEmpty
-            ? pastes
-            : had.pastes,
+        pastes: had == null || had.text.text.isEmpty ? pastes : had.pastes,
+        quotes: withQuotes(had?.quotes ?? const []),
       );
       return notifyListeners();
     }
+    final hadQuotes = withQuotes(draftQuotes);
+    draftQuotes
+      ..clear()
+      ..addAll(hadQuotes);
     if (draft.text.isEmpty) {
       // First: the text names them.
       draftPastes

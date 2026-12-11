@@ -99,4 +99,35 @@ void main() {
     // The height unpatched: the struts already keep these rows apart.
     expect(plain.height, moreOrLessEquals(49.24, epsilon: 0.01));
   });
+
+  testWidgets('a negative space pulls the next symbol back', (tester) async {
+    final plain = await typeset(tester, r'\mathrel{\vert=\vert}');
+    final kerned = await typeset(
+      tester,
+      r'\mathrel{\vert\mkern-8mu=\mkern-8mu\vert}',
+    );
+    // 16mu at 20px is 16 / 18 * 20 = 17.8px. A clamped kern took 0.
+    expect(plain.width - kerned.width, moreOrLessEquals(17.78, epsilon: 0.1));
+    final backed = await typeset(tester, r'a\!\!b');
+    final ab = await typeset(tester, 'ab');
+    expect(ab.width - backed.width, moreOrLessEquals(20 / 3, epsilon: 0.1));
+  });
+
+  testWidgets('a trailing negative space keeps the row as wide as its glyphs', (
+    tester,
+  ) async {
+    final f = await typeset(tester, 'f');
+    final trailing = await typeset(tester, r'f\!');
+    expect(trailing.width, moreOrLessEquals(f.width, epsilon: 0.01));
+    final twoTrailing = await typeset(tester, r'f\!\!');
+    expect(twoTrailing.width, moreOrLessEquals(f.width, epsilon: 0.01));
+  });
+
+  testWidgets('a leading negative space keeps the glyph at the row start', (
+    tester,
+  ) async {
+    final a = await typeset(tester, 'a');
+    final leading = await typeset(tester, r'\!a');
+    expect(leading.width, moreOrLessEquals(a.width, epsilon: 0.01));
+  });
 }

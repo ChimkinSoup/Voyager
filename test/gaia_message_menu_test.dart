@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/companion/gaia_app.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
+import 'package:voyager/features/gaia/companion/gaia_notch.dart';
 
 import 'fakes/gaia_fakes.dart';
 
@@ -15,8 +16,9 @@ void main() {
   Future<GaiaController> pump(
     WidgetTester tester,
     String asked,
-    String reply,
-  ) async {
+    String reply, {
+    List<GaiaQuotePart> quotes = const [],
+  }) async {
     tester.view.physicalSize = const Size(1000, 700);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -52,7 +54,10 @@ void main() {
               role: seq.isEven
                   ? GaiaMessageRole.user
                   : GaiaMessageRole.assistant,
-              parts: [GaiaTextPart(seq == 0 ? asked : reply)],
+              parts: [
+                GaiaTextPart(seq == 0 ? asked : reply),
+                if (seq == 0) ...quotes,
+              ],
               status: GaiaMessageStatus.complete,
               createdAt: at,
               updatedAt: at,
@@ -159,6 +164,155 @@ void main() {
     }
     expect(controller.draftQuotes, hasLength(2));
   }, variant: windows);
+
+  testWidgets('a selection across an equation survives a right-click off its '
+      'glyphs', (tester) async {
+    final controller = await pump(
+      tester,
+      'Question',
+      'Alpha beta\n\n\$\$\\frac{a}{b}\$\$\n\nZeta eta',
+    );
+    final alpha = tester.getRect(text('Alpha beta'));
+    final zeta = tester.getRect(text('Zeta eta'));
+    final drag = await tester.startGesture(
+      alpha.centerLeft + const Offset(2, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    await drag.moveTo(zeta.center);
+    await tester.pump(const Duration(milliseconds: 50));
+    await drag.up();
+    await settle(tester);
+    // Between the paragraphs, on the equation's line.
+    await rightClick(
+      tester,
+      Offset(alpha.left + 4, (alpha.bottom + zeta.top) / 2),
+    );
+    expect(find.text('Attach as context'), findsNothing);
+    await tester.tap(find.text('Attach selection'));
+    await settle(tester);
+    expect(controller.draftQuotes.single.text, startsWith('Alpha beta'));
+    expect(controller.draftQuotes.single.text, contains('frac'));
+  }, variant: windows);
+
+  testWidgets('a sent quote opens to the whole of it, and closes again', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      'Why?',
+      'Because.',
+      quotes: const [
+        GaiaQuotePart(
+          role: GaiaMessageRole.assistant,
+          text: 'First line\n\nThe rest',
+        ),
+      ],
+    );
+    final chip = find.text(
+      const GaiaQuotePart(
+        role: GaiaMessageRole.assistant,
+        text: 'First line\n\nThe rest',
+      ).label,
+    );
+    expect(text('The rest'), findsNothing);
+    await tester.tap(chip);
+    await settle(tester);
+    expect(text('The rest'), findsOneWidget);
+    await tester.tap(chip);
+    await settle(tester);
+    expect(text('The rest'), findsNothing);
+  });
+
+  testWidgets("an opened quote's selection gets Gaia's menu", (tester) async {
+    const quote = GaiaQuotePart(
+      role: GaiaMessageRole.assistant,
+      text: 'First line\n\nThe rest',
+    );
+    await pump(tester, 'Why?', 'Because.', quotes: const [quote]);
+    await tester.tap(find.text(quote.label));
+    await settle(tester);
+    final at = tester.getCenter(text('The rest'));
+    await doubleClick(tester, at);
+    await rightClick(tester, at);
+    expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+    expect(find.byType(GaiaMenu), findsOneWidget);
+  }, variant: windows);
+
+  testWidgets('a quote on the draft shows the whole of it on hover', (
+    tester,
+  ) async {
+    final controller = await pump(
+      tester,
+      'Asking',
+      [
+        'Answer',
+        for (var line = 1; line <= 5; line++) 'Line $line',
+      ].join('\n\n'),
+    );
+    controller.attachMessage(controller.messages.last);
+    await settle(tester);
+    // A few lines of it, trailing off.
+    const preview = 'Answer\nLine 1\nLine 2\nLine 3…';
+    expect(find.byTooltip(preview), findsOneWidget);
+    // Shown on hover: narrower than the window, centred on its chip.
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(find.text('Gaia: Answer')));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    final shown = tester.getRect(
+      find.ancestor(of: text(preview), matching: find.byType(Container)).first,
+    );
+    expect(shown.width, lessThanOrEqualTo(480));
+    expect(
+      shown.center.dx,
+      moreOrLessEquals(
+        tester
+            .getCenter(
+              find.ancestor(
+                of: find.text('Gaia: Answer'),
+                matching: find.byType(Tooltip),
+              ),
+            )
+            .dx,
+        epsilon: 1,
+      ),
+    );
+    await mouse.moveTo(Offset.zero);
+    await tester.pump(const Duration(seconds: 2));
+    // Zoomed in, still centred on its chip.
+    controller.zoom.step(1);
+    await tester.pump(const Duration(seconds: 1));
+    await mouse.moveTo(tester.getCenter(find.text('Gaia: Answer')));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    {
+      final shown = tester.getRect(
+        find
+            .ancestor(of: text(preview), matching: find.byType(Container))
+            .first,
+      );
+      expect(shown.width, lessThanOrEqualTo(480));
+      expect(
+        shown.center.dx,
+        moreOrLessEquals(
+          tester
+              .getCenter(
+                find.ancestor(
+                  of: find.text('Gaia: Answer'),
+                  matching: find.byType(Tooltip),
+                ),
+              )
+              .dx,
+          epsilon: 1,
+        ),
+      );
+    }
+    await mouse.moveTo(Offset.zero);
+    await tester.pump(const Duration(seconds: 2));
+  });
 
   testWidgets('a code block copies alone, elsewhere all of them', (
     tester,

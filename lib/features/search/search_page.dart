@@ -962,7 +962,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   }
 
   /// A result's snippet with its date beside it, or under it once large text
-  /// would leave the snippet a word a line beside the date (BUG-617).
+  /// would leave the snippet a word a line beside the date (BUG-617). On a
+  /// phone it always goes under: beside, it took a third of the width from
+  /// the snippet.
   ({Widget subtitle, Widget? trailing}) _snippetAndDate(
     BuildContext context, {
     required Widget snippet,
@@ -975,7 +977,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
       ),
     );
-    if (MediaQuery.textScalerOf(context).scale(10) <= 13) {
+    if (!context.isCompactWidth &&
+        MediaQuery.textScalerOf(context).scale(10) <= 13) {
       return (subtitle: snippet, trailing: dateText);
     }
     return (

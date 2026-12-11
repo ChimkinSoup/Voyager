@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/companion/gaia_markdown.dart';
+import 'package:voyager/features/gaia/companion/gaia_notch.dart';
 
 void main() {
   group('gaiaMarkdownBlocks', () {
@@ -208,6 +209,82 @@ void main() {
     }
   });
 
+  testWidgets('math grows with the text scaler, nonlinear too (BUG-759)', (
+    tester,
+  ) async {
+    Future<List<Size>> sizes(TextScaler scaler) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: VoyagerTheme.dark(),
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: scaler),
+            child: Scaffold(
+              body: SizedBox(
+                width: 600,
+                child: GaiaMarkdown(
+                  text:
+                      r'Inline $x^2 + y$ here.'
+                      '\n\n'
+                      r'$$x^2 + y$$',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      // As drawn: an inline span scales its math by a transform.
+      return [
+        for (final math in find.byType(Math).evaluate())
+          tester.getRect(find.byWidget(math.widget)).size,
+      ];
+    }
+
+    final plain = await sizes(TextScaler.noScaling);
+    expect(plain, isNotEmpty);
+    // Android's scaler leaves the deprecated textScaleFactor at 1; a linear
+    // one doesn't, and inline math once grew twice under it.
+    for (final scaler in [
+      const _ScaleOnly(1.3),
+      const TextScaler.linear(1.3),
+    ]) {
+      final scaled = await sizes(scaler);
+      for (final (i, size) in scaled.indexed) {
+        expect(size.width, moreOrLessEquals(plain[i].width * 1.3, epsilon: 1));
+      }
+    }
+  });
+
+  testWidgets('shown math takes a new text scale without being built anew '
+      '(BUG-759)', (tester) async {
+    Future<double> width(TextScaler scaler) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: VoyagerTheme.dark(),
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: scaler),
+            child: Scaffold(
+              body: SizedBox(
+                width: 600,
+                child: GaiaMarkdown(text: r'$$x^2 + y$$'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      return tester.getSize(find.byType(Math)).width;
+    }
+
+    final plain = await width(TextScaler.noScaling);
+    // As when the phone's font size changes with a chat open.
+    expect(
+      await width(const TextScaler.linear(1.3)),
+      moreOrLessEquals(plain * 1.3, epsilon: 1),
+    );
+  });
+
   group('a table with a column wider than 320', () {
     double tableWidth(WidgetTester tester) =>
         tester.getSize(find.byType(Table)).width;
@@ -358,7 +435,7 @@ void main() {
   String linkText(WidgetTester tester) =>
       links(tester).map((span) => span.text).join();
 
-  testWidgets('with no menu given, right-click shows the platform one', (
+  testWidgets("with no menu given, right-click shows Gaia's", (
     tester,
   ) async {
     await pump(tester, 'Some words to select.');
@@ -375,7 +452,8 @@ void main() {
     );
     await tester.pump();
     expect(tester.takeException(), isNull);
-    expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
+    expect(find.byType(GaiaMenu), findsOneWidget);
+    expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
     expect(find.text('Copy'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
@@ -418,12 +496,15 @@ void main() {
         kind: PointerDeviceKind.mouse,
       );
       await tester.pump();
+      // Gaia's menu takes clicks once its rows are in.
+      await tester.pump(const Duration(seconds: 1));
     }
 
     Future<String> copy(WidgetTester tester, String on, String item) async {
       await rightClick(tester, on);
       await tester.tap(find.text(item));
       await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
       return copied.removeLast();
     }
 
@@ -483,8 +564,10 @@ void main() {
           kind: PointerDeviceKind.mouse,
         );
         await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
         await tester.tap(find.text('Copy section'));
         await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
         expect(copied.last, '## Same\n\n$body');
       }
     }, variant: windows);
@@ -533,6 +616,7 @@ void main() {
         kind: PointerDeviceKind.mouse,
       );
       await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
       expect(find.text('Select all'), findsOneWidget);
       expect(find.text('Copy'), findsNothing);
       await tester.tap(find.text('Copy table'));
@@ -1268,6 +1352,26 @@ void main() {
       expect(find.byType(Math), findsNWidgets(4));
     });
 
+    testWidgets('no cut leaves a negative space leading a piece', (
+      tester,
+    ) async {
+      // Leading the next piece, it would hang off the line's start where the
+      // line wraps. A positive space may.
+      for (final (tex, count) in [
+        (r'$a = \!\! b + c$', 2),
+        (r'$a + \negthinspace b$', 1),
+        (r'$a + \mkern-8mu b$', 1),
+        (r'$a + \hspace{-0.3em} b$', 1),
+        (r'$a = {\! b}$', 1),
+        (r'$a, \! b$', 1),
+        (r'$\vert\mkern-8mu=\mkern-8mu\vert$', 1),
+        (r'$a = \, b$', 2),
+      ]) {
+        await pump(tester, tex);
+        expect(find.byType(Math), findsNWidgets(count), reason: tex);
+      }
+    });
+
     testWidgets('display math stays whole, scrolling', (tester) async {
       await pump(tester, r'$$a \vee b \vee c \wedge d = e$$', width: 120);
       expect(find.byType(Math), findsOneWidget);
@@ -1297,4 +1401,25 @@ void main() {
       expect(copied, written);
     });
   });
+}
+
+/// Scales as Android's nonlinear scaler does: by [scale] alone, with the
+/// deprecated textScaleFactor left at 1.
+class _ScaleOnly extends TextScaler {
+  const _ScaleOnly(this.factor);
+
+  final double factor;
+
+  @override
+  double scale(double fontSize) => fontSize * factor;
+
+  @override
+  double get textScaleFactor => 1;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _ScaleOnly && other.factor == factor;
+
+  @override
+  int get hashCode => factor.hashCode;
 }

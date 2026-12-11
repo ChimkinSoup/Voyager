@@ -431,6 +431,9 @@ class _ScratchOverlayState extends State<_ScratchOverlay>
     final before = widget.controller.fullText;
     widget.onClear();
     if (widget.controller.fullText == before) return;
+    // An earlier clear's Undo would put its older text back over whatever
+    // was typed since.
+    _clearToast?.dismiss();
     _clearToast = showVoyagerToast(
       context,
       message: 'Scratch pad cleared',

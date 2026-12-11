@@ -25,6 +25,7 @@ import 'package:voyager/features/workout/workout_day_column.dart';
 import 'package:voyager/features/workout/workout_exercise_panel.dart';
 import 'package:voyager/features/workout/workout_exercise_picker.dart';
 import 'package:voyager/features/workout/workout_history.dart';
+import 'package:voyager/features/workout/workout_island.dart';
 import 'package:voyager/features/workout/workout_overlay.dart';
 import 'package:voyager/features/workout/workout_page.dart';
 import 'package:voyager/features/workout/workout_session_controller.dart';
@@ -222,7 +223,7 @@ Finder _planCard() => find.descendant(
 void main() {
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
 
-  testWidgets('BUG-722: on a phone the week scrolls in readable columns', (
+  testWidgets('BUG-722: on a phone the week is a list of days down the page', (
     tester,
   ) async {
     await _phoneView(tester);
@@ -231,11 +232,37 @@ void main() {
 
     expect(tester.takeException(), isNull);
     final column = find.byType(WorkoutDayColumn).first;
-    expect(tester.getSize(column).width, 190);
+    expect(tester.getSize(column).width, greaterThan(300));
     expect(find.text('Mon'), findsOneWidget);
     expect(find.text('Tue'), findsOneWidget);
+    // A day with nothing planned is one line, so several fit on screen.
+    expect(
+      tester.getRect(find.text('Tue')).top,
+      greaterThan(tester.getRect(find.text('Mon')).bottom),
+    );
+    expect(tester.getSize(column).height, lessThan(80));
     final card = tester.renderObject<RenderParagraph>(_planCard());
     expect(card.didExceedMaxLines, isFalse);
+  });
+
+  testWidgets('on a phone, Week and Split boards mounted together share no '
+      'scroll controller', (tester) async {
+    await _phoneView(tester);
+    final (c, _) = await _container(tester);
+    await _pump(tester, c, const Scaffold(body: WorkoutPage()));
+
+    await tester.tap(find.text('Split'));
+    await _settle(tester);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Week'));
+    await _settle(tester);
+    expect(tester.takeException(), isNull);
+    // A second list on the route's controller makes its `position` throw
+    // "ScrollController attached to multiple scroll views".
+    final primary = PrimaryScrollController.maybeOf(
+      tester.element(find.byType(WorkoutPage)),
+    );
+    expect(primary?.positions.length ?? 0, lessThan(2));
   });
 
   testWidgets('BUG-723: a long press on a plan card opens its menu, whose '
@@ -424,6 +451,26 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('BUG-761: at font size 2.0 the island is no taller than at '
+      '1.3', (tester) async {
+    await _phoneView(tester);
+    final (c, _) = await _container(tester);
+    await _startWorkout(tester, c);
+    Future<double> islandHeight(double textScale) async {
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      await _pump(
+        tester,
+        c,
+        const Scaffold(body: Stack(children: [WorkoutOverlay()])),
+      );
+      return tester.getSize(find.byType(WorkoutIsland)).height;
+    }
+
+    // Capped as the status strip's other boxes are: at 2.0 it grew to about
+    // 60 dp, over the Workout toolbar's first row.
+    expect(await islandHeight(2), await islandHeight(1.3));
+  });
+
   testWidgets('BUG-730: a history session fits a phone, its title on one '
       'line', (tester) async {
     await _phoneView(tester);
@@ -498,7 +545,16 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(
-      tester.getSize(find.byType(WorkoutDayColumn).first).height,
+      tester
+          .getSize(
+            find
+                .ancestor(
+                  of: find.byType(WorkoutDayColumn).first,
+                  matching: find.byType(ListView),
+                )
+                .first,
+          )
+          .height,
       greaterThan(250),
     );
   });

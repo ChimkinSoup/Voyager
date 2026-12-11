@@ -1231,7 +1231,6 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
             ),
           ),
           child: _PanelColumn(
-            header: _PanelHeader(onClose: () => unawaited(_close())),
             // The fields and the subtasks scroll as one column. The fields
             // had a scroll view of their own capped at 60% of the panel, and
             // on a short panel, the keyboard up, that hid the image strip and
@@ -1267,6 +1266,15 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
     );
   }
 
+  /// The space above a control [height] tall that centres it on the title
+  /// field's first line: the field's 14 of top padding, then half a line of
+  /// its dense body text (line height ~1.0).
+  double _onTitleFirstLine(BuildContext context, double height) {
+    final fontSize = Theme.of(context).textTheme.bodyMedium?.fontSize ?? 14;
+    final line = MediaQuery.textScalerOf(context).scale(fontSize) * 1.05;
+    return math.max(0, 14 + line / 2 - height / 2);
+  }
+
   /// Everything above the subtask list, in one scrollable column.
   Widget _buildFields(ThemeData theme, Color listColor) {
     return Column(
@@ -1277,12 +1285,14 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
         // saved here, so it is the same action the row's own checkbox is —
         // including the deferred write and, on a repeating task, the roll
         // forward to the next occurrence. The box is scaled up slightly and
-        // centred on the title field, with the same 16px gap either side.
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+        // centred on the title's first line, with the same 16px gap either
+        // side; it and Close stay up there when a long title wraps.
+        Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox.square(
+              Padding(
+                padding: EdgeInsets.only(top: _onTitleFirstLine(context, 24)),
+                child: SizedBox.square(
                 dimension: 24,
                 child: FittedBox(
                   child: VoyagerCheckbox(
@@ -1291,6 +1301,7 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
                     onChanged: widget.onToggleCompleted,
                     padding: EdgeInsets.zero,
                   ),
+                ),
                 ),
               ),
               const SizedBox(width: 16),
@@ -1304,6 +1315,7 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
                       focusNode: _titleFocusNode,
                       textInputAction: TextInputAction.next,
                       onSubmitted: _onTitleSubmitted,
+                      softWrap: true,
                       onChanged: _scheduleTitleSave,
                       accentColor: listColor,
                       dense: true,
@@ -1342,9 +1354,29 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
                   ],
                 ),
               ),
+              // Close rides on the title's row and scrolls away with it: a bar
+              // of its own held nothing else, and stayed over the fields as
+              // they scrolled under it.
+              const SizedBox(width: 4),
+              Padding(
+                // A phone's 48 and a desktop's compact 40.
+                padding: EdgeInsets.only(
+                  top: _onTitleFirstLine(context, isAndroid ? 48 : 40),
+                ),
+                child: IconButton(
+                onPressed: () => unawaited(_close()),
+                tooltip: 'Close',
+                iconSize: 16,
+                // A fingertip's 48 on a phone (BUG-457). There Android Back
+                // (_handleSystemBack, BUG-448) is the always-available way back
+                // to the list; Close sits on the title row and scrolls with it.
+                visualDensity: isAndroid ? null : VisualDensity.compact,
+                constraints: isAndroid ? kMinTouchTarget : null,
+                icon: const Icon(PhosphorIconsRegular.x),
+                ),
+              ),
             ],
           ),
-        ),
         const SizedBox(height: 16),
         // The pill and the repeat toggle group on the left; "Reset due
         // date" is pushed to the right edge, so it reads as the row's
@@ -1521,6 +1553,7 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
                   dense: true,
                   contentPadding: _fieldContentPadding,
                   onSubmitted: (_) => _addSubtask(),
+                  softWrap: true,
                 ),
               ),
               const SizedBox(width: 8),
@@ -1592,20 +1625,15 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
   }
 }
 
-/// The panel's close row, its scrolling body and the "Created" line under it.
+/// The panel's scrolling body and the "Created" line under it.
 ///
 /// A landscape phone with the keyboard up leaves the panel too little height
-/// for the close row and the footer alone, which overflowed (BUG-455): below
-/// [_fullHeight] the footer gives up its room. The three are built by the
-/// panel and only placed here.
+/// for the footer alone, which overflowed (BUG-455): below [_fullHeight] the
+/// footer gives up its room. The two are built by the panel and only placed
+/// here.
 class _PanelColumn extends StatelessWidget {
-  const _PanelColumn({
-    required this.header,
-    required this.body,
-    required this.footer,
-  });
+  const _PanelColumn({required this.body, required this.footer});
 
-  final Widget header;
   final Widget body;
   final Widget footer;
 
@@ -1617,7 +1645,6 @@ class _PanelColumn extends StatelessWidget {
       builder: (context, constraints) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          header,
           Expanded(child: body),
           if (constraints.maxHeight >= _fullHeight) footer,
         ],
@@ -1656,39 +1683,6 @@ class _DueDateRow extends StatelessWidget {
         Expanded(child: controls),
         if (reset != null) ...[const SizedBox(width: 8), reset],
       ],
-    );
-  }
-}
-
-/// Close, and nothing else, matching the Jobs and Rankings editors.
-///
-/// The title is gone because the panel edits whatever row is selected, and the
-/// star and trash with it: both are on the row's own context menu, where an
-/// action on the task belongs, rather than one mis-aim from the close button.
-class _PanelHeader extends StatelessWidget {
-  const _PanelHeader({required this.onClose});
-
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-      child: Row(
-        children: [
-          const Spacer(),
-          IconButton(
-            onPressed: onClose,
-            tooltip: 'Close',
-            iconSize: 16,
-            // A fingertip's 48 on a phone, where this is the way back to the
-            // list (BUG-457).
-            visualDensity: isAndroid ? null : VisualDensity.compact,
-            constraints: isAndroid ? kMinTouchTarget : null,
-            icon: const Icon(PhosphorIconsRegular.x),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -1937,6 +1931,14 @@ class _SubtaskRowState extends State<_SubtaskRow>
                               cursorWidth: vim.overlayCaretWidth,
                               undoController: vim.undoController,
                               textInputAction: TextInputAction.done,
+                              // Wraps a long subtask, but stays one line of
+                              // text: Enter still submits, and a paste can't
+                              // break it in two.
+                              maxLines: null,
+                              keyboardType: TextInputType.text,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.singleLineFormatter,
+                              ],
                               scrollPadding: kVoyagerFieldScrollPadding,
                               scrollPhysics: const VoyagerFieldScrollPhysics(),
                               decoration: const InputDecoration(

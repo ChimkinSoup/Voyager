@@ -317,24 +317,36 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('BUG-699: on a phone the company and title read whole, and the '
-      'table scrolls sideways to the rest', (tester) async {
+  testWidgets('BUG-699: on a phone a row is company over title, with status '
+      'and date applied on screen beside them', (tester) async {
     await _pumpJobs(tester, applications: [_globex()]);
     expect(tester.takeException(), isNull);
+    expect(find.byType(JobsTableHeader), findsNothing);
     expect(_showsWhole(tester, _inRow('Globex QA')), isTrue);
+    expect(_showsWhole(tester, _inRow('Senior Engineer (Backend)')), isTrue);
+    final company = tester.getRect(_inRow('Globex QA'));
     expect(
-      tester.getSize(_inRow('Senior Engineer (Backend)')).width,
-      greaterThan(130),
+      tester.getRect(_inRow('Senior Engineer (Backend)')).top,
+      greaterThanOrEqualTo(company.bottom),
     );
-    final notesHeader = find.descendant(
-      of: find.byType(JobsTableHeader),
-      matching: find.text('Notes'),
+    final row = tester.getRect(find.byType(JobsTableRow));
+    for (final finder in [
+      find.descendant(
+        of: find.byType(JobsTableRow),
+        matching: find.textContaining(RegExp(r'\d{4}$')),
+      ),
+    ]) {
+      expect(_showsWhole(tester, finder), isTrue);
+      expect(tester.getRect(finder).right, lessThanOrEqualTo(row.right));
+    }
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is SingleChildScrollView &&
+            widget.scrollDirection == Axis.horizontal,
+      ),
+      findsNothing,
     );
-    expect(tester.getRect(notesHeader).left, greaterThan(_phone.width));
-    await tester.drag(_inRow('Globex QA'), const Offset(-600, 0));
-    await tester.pumpAndSettle();
-    expect(tester.getRect(notesHeader).right, lessThanOrEqualTo(_phone.width));
-    expect(_showsWhole(tester, notesHeader), isTrue);
   }, variant: android);
 
   testWidgets('BUG-699: a wide window still fits the table without scrolling', (

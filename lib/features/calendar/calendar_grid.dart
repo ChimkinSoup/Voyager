@@ -3,6 +3,7 @@ import 'dart:math' show max;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/theme/app_fonts.dart';
 import 'package:voyager/core/theme/palette_color.dart';
 import 'package:voyager/domain/models/calendar_models.dart';
@@ -450,6 +451,11 @@ class MonthTitleHeader extends StatelessWidget {
   final double? navCenterY;
 
   static const titleFontSize = 36.0;
+
+  /// [titleFontSize], or a size that leaves a phone's month grid the room: at
+  /// 36 the month name took more of the screen than a week of days.
+  static double titleFontSizeFor(BuildContext context) =>
+      context.isCompactWidth ? 24.0 : titleFontSize;
   static const navIconSize = 24.0;
   static const navTapSize = 32.0;
   static const navSpacing = 8.0;
@@ -507,7 +513,7 @@ class MonthTitleHeader extends StatelessWidget {
   }) {
     return morphTitleStyle ??
         Theme.of(context).textTheme.titleSmall!.copyWith(
-          fontSize: titleFontSize,
+          fontSize: titleFontSizeFor(context),
           color: calendarTitleAccentColor(context, accentColor: titleColor),
         );
   }

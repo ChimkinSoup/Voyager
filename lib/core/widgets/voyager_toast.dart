@@ -200,7 +200,7 @@ class VoyagerToast {
 /// what they just did, wrong for background work, which should name itself.
 ///
 /// [dwell] auto-dismisses the toast after that long. The countdown is held
-/// while the pointer is over the toast — an offer the user is still reading is
+/// while the pointer is over the toast, or a finger is on it — an offer the user is still reading is
 /// not one to take away — and restarts with [linger] once they move off, which
 /// is deliberately long enough to finish the sentence they were on rather than
 /// a token grace period.
@@ -462,6 +462,8 @@ class _VoyagerToastState extends State<_VoyagerToast>
   late final AnimationController _controller;
   Timer? _dwellTimer;
   var _hovering = false;
+  // Fingers on the card: touch screens have no hover (BUG-772).
+  var _pressing = 0;
   var _leaving = false;
   // Whether the message runs past [_kVisibleLines] and has to scroll.
   var _overflows = false;
@@ -523,7 +525,7 @@ class _VoyagerToastState extends State<_VoyagerToast>
   /// nothing else would re-apply the hold.
   Duration? _dwellNow() {
     if (widget.dwell == null) return null;
-    return _hovering ? _kMaxHoverHold : widget.dwell;
+    return _hovering || _pressing > 0 ? _kMaxHoverHold : widget.dwell;
   }
 
   @override
@@ -541,8 +543,19 @@ class _VoyagerToastState extends State<_VoyagerToast>
 
   void _handleHover(bool hovering) {
     _hovering = hovering;
+    _holdChanged();
+  }
+
+  /// A press holds the dwell as hover does, so on a phone a finger kept on
+  /// the card keeps an Undo offer up (BUG-772).
+  void _handlePress(int delta) {
+    _pressing = math.max(0, _pressing + delta);
+    _holdChanged();
+  }
+
+  void _holdChanged() {
     if (widget.dwell == null) return;
-    _restartDwell(hovering ? _kMaxHoverHold : widget.linger);
+    _restartDwell(_hovering || _pressing > 0 ? _kMaxHoverHold : widget.linger);
   }
 
   void _handleDismissRequested() {
@@ -608,12 +621,7 @@ class _VoyagerToastState extends State<_VoyagerToast>
     }
     // The repeat's "×N" beside the message.
     if (widget.count > 1) {
-      room -=
-          8 +
-          widthOf(
-            '×${widget.count}',
-            theme.textTheme.labelMedium,
-          );
+      room -= 8 + widthOf('×${widget.count}', theme.textTheme.labelMedium);
     }
     final longestWord = widget.message
         .split(RegExp(r'\s+'))
@@ -742,7 +750,12 @@ class _VoyagerToastState extends State<_VoyagerToast>
     card = MouseRegion(
       onEnter: (_) => _handleHover(true),
       onExit: (_) => _handleHover(false),
-      child: card,
+      child: Listener(
+        onPointerDown: (_) => _handlePress(1),
+        onPointerUp: (_) => _handlePress(-1),
+        onPointerCancel: (_) => _handlePress(-1),
+        child: card,
+      ),
     );
 
     Widget body = Center(

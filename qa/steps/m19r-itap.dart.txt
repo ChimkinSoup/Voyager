@@ -1,0 +1,1 @@
+final b = WidgetsBinding.instance; b.handlePointerEvent(PointerDownEvent(pointer: 93, position: Offset(28.0, 116.0))); await Future.delayed(const Duration(milliseconds: 80)); b.handlePointerEvent(PointerUpEvent(pointer: 93, position: Offset(28.0, 116.0))); debugPrint('ITAP back');

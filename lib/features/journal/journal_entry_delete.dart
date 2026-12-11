@@ -148,3 +148,37 @@ Future<void> restoreJournalEntry(
     container.read(journalEntryCacheInvalidatorProvider)();
   }
 }
+
+/// Takes away the blank entry the Journal page opened when a delete emptied
+/// the journal, once Undo has brought the deleted entry back (BUG-773).
+/// Erased rather than left in the Trash as an "Untitled" nobody wrote.
+///
+/// Only while nothing was written into it: a title, a body or an image keeps
+/// it. Returns whether it went.
+Future<bool> discardBlankJournalEntry(
+  ProviderContainer container,
+  String entryId,
+) async {
+  final entry = await container
+      .read(journalRepositoryProvider)
+      .getEntry(entryId);
+  if (entry == null || entry.deletedAt != null) return false;
+  if (entry.title.trim().isNotEmpty || entry.body.trim().isNotEmpty) {
+    return false;
+  }
+  final deletion = await softDeleteJournalEntry(container, entryId);
+  if (deletion == null) return false;
+  if (deletion.mediaDeletedAt != null) {
+    await restoreJournalEntry(container, deletion);
+    return false;
+  }
+  final trash = container.read(trashServiceProvider);
+  await trash.erase([
+    for (final item in await trash.list())
+      if (item.kind.collection == FirestoreCollections.journalEntries &&
+          item.id == entryId)
+        item,
+  ]);
+  container.read(journalEntryCacheInvalidatorProvider)();
+  return true;
+}

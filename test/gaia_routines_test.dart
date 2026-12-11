@@ -1169,6 +1169,21 @@ void main() {
         'picks': true,
       });
       expect(gaiaItemArguments('os_type', const {'text': 'x'}), {'text': 'x'});
+      // At x and y: added to unless told not to, since with no name to
+      // read back by, Ctrl+A in a document would wipe it.
+      expect(
+        gaiaItemArguments('os_type', const {'x': 4, 'y': 5, 'text': 'x'}),
+        {'x': 4, 'y': 5, 'text': 'x'},
+      );
+      expect(
+        gaiaItemArguments('os_type', const {
+          'x': 4,
+          'y': 5,
+          'text': 'x',
+          'append': false,
+        })['append'],
+        isFalse,
+      );
       expect(
         gaiaItemArguments('os_type', const {
           'name': 'A',
@@ -1181,6 +1196,7 @@ void main() {
         gaiaItemArguments('os_steps', const {
           'steps': [
             {'action': 'type', 'name': 'A', 'text': 'x'},
+            {'action': 'type', 'x': 4, 'y': 5, 'text': 'x'},
             {'action': 'click', 'name': 'B'},
           ],
         }),
@@ -1194,6 +1210,7 @@ void main() {
               'lines': true,
               'picks': true,
             },
+            {'action': 'type', 'x': 4, 'y': 5, 'text': 'x'},
             {'action': 'click', 'name': 'B'},
           ],
         },

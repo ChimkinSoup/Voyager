@@ -10,6 +10,7 @@ import 'package:voyager/core/widgets/voyager_text_field.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/companion/gaia_activity_chip.dart';
 import 'package:voyager/features/gaia/companion/gaia_card_view.dart';
+import 'package:voyager/features/gaia/companion/gaia_commands.dart';
 import 'package:voyager/features/gaia/companion/gaia_compacting.dart';
 import 'package:voyager/features/gaia/companion/gaia_memory_card.dart';
 import 'package:voyager/features/gaia/companion/gaia_markdown.dart';
@@ -20,6 +21,7 @@ import 'package:voyager/features/gaia/companion/gaia_steady_list.dart';
 import 'package:voyager/features/gaia/host/gaia_chat_store.dart';
 import 'package:voyager/features/gaia/host/gaia_host.dart';
 import 'package:voyager/features/gaia/page/gaia_providers.dart';
+import 'package:voyager/features/gaia/remote/gaia_push.dart';
 import 'package:voyager/features/gaia/remote/gaia_remote.dart';
 import 'package:voyager/features/gaia/remote/gaia_remote_client.dart';
 
@@ -93,9 +95,17 @@ class _GaiaRemoteChatPageState extends ConsumerState<GaiaRemoteChatPage> {
         if (_client case final client?) {
           _unwatch ??= client.watch(widget.chatId);
         }
+        // Only when it's in sight: a page kept under another route, or in a
+        // hidden shell branch, hasn't been seen.
+        if ((ModalRoute.of(context)?.isCurrent ?? true) &&
+            TickerMode.valuesOf(context).enabled) {
+          unawaited(GaiaPush.clear(widget.chatId));
+        }
       },
     );
     unawaited(_startWatching());
+    // What a push said about this chat is here now (BUG-756).
+    unawaited(GaiaPush.clear(widget.chatId));
   }
 
   Future<void> _startWatching() async {
@@ -188,6 +198,23 @@ class _GaiaRemoteChatPageState extends ConsumerState<GaiaRemoteChatPage> {
     }
   }
 
+  /// Whether [text] starts with one of Gaia's own commands (/btw,
+  /// /remember, …), which act in the desktop's composer: sent from here
+  /// they went as a prompt (BUG-766). Said in a snack bar, the draft kept.
+  bool _desktopOnly(String text) {
+    final word = RegExp(r'^/([\w-]+!?)(?=\s|$)').firstMatch(text)?.group(1);
+    final builtin = GaiaBuiltin.values
+        .where((builtin) => builtin.names.contains(word))
+        .firstOrNull;
+    if (builtin == null) return false;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('/${builtin.name} works in Gaia on your desktop.'),
+      ),
+    );
+    return true;
+  }
+
   /// The composer's send: the answer to an open question, the reason a
   /// permission or proposal is turned down, or else a message.
   Future<void> _submit(GaiaBeacon beacon, GaiaCardPart? card) async {
@@ -202,7 +229,7 @@ class _GaiaRemoteChatPageState extends ConsumerState<GaiaRemoteChatPage> {
       _composer.clear();
       return _answer(beacon, card, reject: true, text: text);
     }
-    if (text.isEmpty) return;
+    if (text.isEmpty || _desktopOnly(text)) return;
     _composer.clear();
     final isNew = _chat(ref.read(gaiaChatsProvider).valueOrNull ?? []) == null;
     await _send(
@@ -223,7 +250,7 @@ class _GaiaRemoteChatPageState extends ConsumerState<GaiaRemoteChatPage> {
   /// which syncs and goes once a beacon drains it, or from the Queue tab.
   Future<void> _queueOffline() async {
     final text = _composer.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty || _desktopOnly(text)) return;
     _composer.clear();
     final repository = ref.read(gaiaRepositoryProvider);
     final last = (await repository.listQueue())
@@ -383,8 +410,14 @@ class _GaiaRemoteChatPageState extends ConsumerState<GaiaRemoteChatPage> {
     final projects = ref.watch(gaiaProjectsProvider).valueOrNull ?? const [];
     final projectId = chat == null ? _newProjectId : chat.projectId;
     final project = projects.where((p) => p.id == projectId).firstOrNull;
+    // Under the phone shell's status strip, which takes the status bar's
+    // inset already (BUG-758); over the shell, from a push, it doesn't.
+    final primary =
+        Navigator.of(context) == Navigator.of(context, rootNavigator: true);
     return Scaffold(
+      primary: primary,
       appBar: AppBar(
+        primary: primary,
         title: Row(
           children: [
             if (project != null || projects.isNotEmpty)
@@ -546,6 +579,12 @@ class _GaiaRemoteChatPageState extends ConsumerState<GaiaRemoteChatPage> {
                             style: muted,
                           )
                         : _Composer(
+                            commands:
+                                ref
+                                    .watch(gaiaSettingsProvider)
+                                    .valueOrNull
+                                    ?.commands ??
+                                const [],
                             controller: _composer,
                             beaconName: beacon.name,
                             tier: _tier ?? chat?.tier,
@@ -576,6 +615,7 @@ class _GaiaRemoteChatPageState extends ConsumerState<GaiaRemoteChatPage> {
 
 class _Composer extends StatelessWidget {
   const _Composer({
+    this.commands = const [],
     required this.controller,
     required this.beaconName,
     required this.tier,
@@ -586,6 +626,8 @@ class _Composer extends StatelessWidget {
     required this.onStop,
   });
 
+  /// The user's, for the `/` palette.
+  final List<GaiaCommand> commands;
   final TextEditingController controller;
   final String beaconName;
   final GaiaTier? tier;
@@ -597,22 +639,29 @@ class _Composer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    // At a large font the tier beside the field left it about 135 dp, a
+    // syllable a line (BUG-769): there the tier goes above the field.
+    final tierAbove = MediaQuery.textScalerOf(context).scale(1) >= 1.5;
+    final tierPicker = PopupMenuButton<GaiaTier>(
+      tooltip: 'Tier',
+      initialValue: tier,
+      onSelected: onTier,
+      itemBuilder: (_) => [
+        for (final tier in GaiaTier.values)
+          PopupMenuItem(value: tier, child: Text(tier.label)),
+      ],
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: 6,
+          vertical: tierAbove ? 4 : 12,
+        ),
+        child: Text(tier?.label ?? 'Auto'),
+      ),
+    );
+    final row = Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        PopupMenuButton<GaiaTier>(
-          tooltip: 'Tier',
-          initialValue: tier,
-          onSelected: onTier,
-          itemBuilder: (_) => [
-            for (final tier in GaiaTier.values)
-              PopupMenuItem(value: tier, child: Text(tier.label)),
-          ],
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
-            child: Text(tier?.label ?? 'Auto'),
-          ),
-        ),
+        if (!tierAbove) tierPicker,
         Expanded(
           child: VoyagerTextField(
             controller: controller,
@@ -635,6 +684,85 @@ class _Composer extends StatelessWidget {
           icon: const Icon(PhosphorIconsFill.paperPlaneRight),
         ),
       ],
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Palette(controller: controller, commands: commands, onTier: onTier),
+        if (tierAbove)
+          Align(alignment: Alignment.centerLeft, child: tierPicker),
+        row,
+      ],
+    );
+  }
+}
+
+/// The `/` palette (BUG-755): the user's commands, which the desktop
+/// expands, and the tiers, which go as this composer's tier. Gaia's own
+/// commands act on the desktop's composer, so they aren't offered here.
+class _Palette extends StatelessWidget {
+  const _Palette({
+    required this.controller,
+    required this.commands,
+    required this.onTier,
+  });
+
+  final TextEditingController controller;
+  final List<GaiaCommand> commands;
+  final void Function(GaiaTier tier) onTier;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder(
+      valueListenable: controller,
+      builder: (context, value, _) {
+        final token = gaiaPaletteToken(value);
+        if (token == null) return const SizedBox.shrink();
+        final items = filterGaiaPalette([
+          for (final item in gaiaPaletteItems(commands))
+            // A command expands only as the whole message.
+            if (item.tier != null || (item.command != null && token.whole))
+              item,
+        ], token.query);
+        if (items.isEmpty) return const SizedBox.shrink();
+        final theme = Theme.of(context);
+        void pick(GaiaPaletteItem item) {
+          final tier = item.tier;
+          final put = tier == null ? '/${item.name} ' : '';
+          controller.value = TextEditingValue(
+            text: value.text.replaceRange(token.start, token.end, put),
+            selection: TextSelection.collapsed(
+              offset: token.start + put.length,
+            ),
+          );
+          if (tier != null) onTier(tier);
+        }
+
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 220),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.only(bottom: 4),
+            children: [
+              for (final item in items)
+                ListTile(
+                  dense: true,
+                  title: Text('/${item.name}'),
+                  subtitle: Text(
+                    item.description,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  onTap: () => pick(item),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

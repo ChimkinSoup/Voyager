@@ -255,36 +255,23 @@ class _JobsPageState extends ConsumerState<JobsPage>
                         return LayoutBuilder(
                           builder: (context, constraints) {
                             // On a phone the columns can't share the width
-                            // out readably: each keeps a readable width and
-                            // the table scrolls sideways (BUG-699).
-                            final compactWidths = context.isCompactWidth
-                                ? jobCompactColumnWidths(
-                                    measures,
-                                    columns: columns,
-                                    textScaler: MediaQuery.textScalerOf(
-                                      context,
-                                    ),
-                                  )
-                                : null;
-                            final compactExtent = compactWidths == null
-                                ? null
-                                : jobTableExtent(compactWidths, columns);
-                            final scrolls =
-                                compactExtent != null &&
-                                compactExtent > constraints.maxWidth;
-                            final widths = scrolls
-                                ? compactWidths!
-                                : jobColumnWidths(
-                                    measures,
-                                    tableWidth: constraints.maxWidth,
-                                    columns: columns,
-                                  );
-                            final table = Column(
+                            // out readably (BUG-699): each row is two lines
+                            // instead, and there's no header to label them.
+                            // A narrow desktop window keeps the table, whose
+                            // columns still fit it (BUG-181).
+                            final stacked = context.isCompactWidth && isAndroid;
+                            final widths = jobColumnWidths(
+                              measures,
+                              tableWidth: constraints.maxWidth,
+                              columns: columns,
+                            );
+                            return Column(
                               children: [
-                                JobsTableHeader(
-                                  columns: columns,
-                                  widths: widths,
-                                ),
+                                if (!stacked)
+                                  JobsTableHeader(
+                                    columns: columns,
+                                    widths: widths,
+                                  ),
                                 Expanded(
                                   child: ListView.builder(
                                     itemCount: rows.length,
@@ -293,6 +280,7 @@ class _JobsPageState extends ConsumerState<JobsPage>
                                       return JobsTableRow(
                                         key: ValueKey(application.id),
                                         application: application,
+                                        stacked: stacked,
                                         columns: columns,
                                         widths: widths,
                                         color: colors.of(application.company),
@@ -346,14 +334,6 @@ class _JobsPageState extends ConsumerState<JobsPage>
                                   ),
                                 ),
                               ],
-                            );
-                            if (!scrolls) return table;
-                            return SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: SizedBox(
-                                width: compactExtent,
-                                child: table,
-                              ),
                             );
                           },
                         );

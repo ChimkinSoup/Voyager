@@ -2373,7 +2373,8 @@ void main() {
       expect(find.textContaining('2 / 2'), findsOneWidget);
       expect(find.text("Can't be opened"), findsOneWidget);
       final date = DateFormat.yMMMd().format(_today());
-      expect(find.textContaining('$date  +'), findsOneWidget);
+      expect(find.text(date), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^\+')), findsOneWidget);
 
       container.read(secureVaultSessionProvider.notifier).lock();
       await tester.pump();
@@ -2973,6 +2974,46 @@ void main() {
       container.read(secureVaultSessionProvider.notifier).lock();
       await _settle(tester);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets("BUG-762/763: on a phone Playback's caption stays in the "
+        "frame, and Compare's quick picks share a line", (tester) async {
+      await loadRealFonts(tester);
+      final container = await _container(tester);
+      await _unlock(tester, container);
+      final series = await _seed(tester, container, daysAgo: const [400, 0]);
+      await _pumpDetail(tester, container, series.id);
+      tester.view.physicalSize = phone;
+      await _settle(tester);
+
+      await tester.tap(find.text('Playback'));
+      await _drain(tester);
+      final frame = tester.getRect(
+        find
+            .ancestor(
+              of: find.byType(AlignedPhotoFrame),
+              matching: find.byType(AspectRatio),
+            )
+            .first,
+      );
+      final elapsed = find.textContaining('+');
+      expect(tester.getRect(elapsed).right, lessThanOrEqualTo(frame.right));
+
+      await tester.tap(find.text('Compare'));
+      await _drain(tester);
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getRect(find.widgetWithText(GlassButton, 'Previous')).top,
+        tester.getRect(find.widgetWithText(GlassButton, 'First')).top,
+      );
+      // Overlay's slider takes no line in the other modes.
+      expect(find.byType(Slider), findsNothing);
+      await tester.tap(find.text('Overlay'));
+      await _drain(tester);
+      expect(find.byType(Slider), findsOneWidget);
+
+      container.read(secureVaultSessionProvider.notifier).lock();
+      await _settle(tester);
+    });
   });
 }
 

@@ -41,6 +41,35 @@
           ]
         }
       }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:74426781900:android:337d80952b67918551b269",
+        "android_client_info": {
+          "package_name": "com.example.voyager.qa"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "74426781900-4vjcp49digr6bjitfjjnkqu35grauug2.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDR_fRIvxgs2baeNqBOmJIWiZALM-rkuo8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "74426781900-4vjcp49digr6bjitfjjnkqu35grauug2.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
     }
   ],
   "configuration_version": "1"

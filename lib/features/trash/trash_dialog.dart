@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/soft_delete/soft_delete_toast.dart';
 import 'package:voyager/core/widgets/confirm_dialog.dart';
 import 'package:voyager/core/widgets/context_menu.dart';
@@ -173,8 +174,32 @@ class _TrashDialogState extends ConsumerState<_TrashDialog> {
               if (feature == null || item.kind.feature == feature) item,
           ];
     final features = {for (final item in all ?? const []) item.kind.feature};
+    // A phone gets the screen: inside the desktop's fixed box the chips took
+    // four rows and the list two, and at a large font it ran under Close
+    // (BUG-770). The chips then scroll sideways in one row.
+    final compact = context.isCompactWidth;
+    final chips = [
+      SelectorPill(
+        label: 'All',
+        isActive: feature == null,
+        fillWhenActive: true,
+        onTap: () => setState(() => _feature = null),
+      ),
+      for (final option in TrashFeature.values)
+        if (features.contains(option) || option == feature)
+          SelectorPill(
+            icon: trashFeatureIcon(option),
+            label: option.label,
+            isActive: option == feature,
+            fillWhenActive: true,
+            onTap: () => setState(() => _feature = option),
+          ),
+    ];
 
     return AlertDialog(
+      insetPadding: compact
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 24)
+          : null,
       // Wraps the button under the title at phone width, where the Row
       // squeezed "Trash" to "Tras / h" (BUG-426).
       title: Wrap(
@@ -196,37 +221,29 @@ class _TrashDialogState extends ConsumerState<_TrashDialog> {
             ),
         ],
       ),
-      contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+      contentPadding: EdgeInsets.fromLTRB(
+        compact ? 12 : 24,
+        12,
+        compact ? 12 : 24,
+        0,
+      ),
       content: SizedBox(
         width: 600,
-        height: 480,
+        // In the dialog's Flexible, so the content takes what the title and
+        // Close leave.
+        height: compact ? double.infinity : 480,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (features.length > 1 || feature != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    SelectorPill(
-                      label: 'All',
-                      isActive: feature == null,
-                      fillWhenActive: true,
-                      onTap: () => setState(() => _feature = null),
-                    ),
-                    for (final option in TrashFeature.values)
-                      if (features.contains(option) || option == feature)
-                        SelectorPill(
-                          icon: trashFeatureIcon(option),
-                          label: option.label,
-                          isActive: option == feature,
-                          fillWhenActive: true,
-                          onTap: () => setState(() => _feature = option),
-                        ),
-                  ],
-                ),
+                child: compact
+                    ? SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(spacing: 8, children: chips),
+                      )
+                    : Wrap(spacing: 8, runSpacing: 8, children: chips),
               ),
             Expanded(
               child: shown == null
@@ -249,6 +266,9 @@ class _TrashDialogState extends ConsumerState<_TrashDialog> {
                         final compact = constraints.maxWidth < 420;
                         final now = DateTime.now().toUtc();
                         return ListView(
+                          // Not the status bar's inset, which left a blank
+                          // band above the first row on a phone (BUG-770).
+                          padding: EdgeInsets.zero,
                           children: [
                             for (final item in shown)
                               _row(item, now: now, compact: compact),

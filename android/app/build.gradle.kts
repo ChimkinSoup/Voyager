@@ -31,6 +31,14 @@ android {
     }
 
     buildTypes {
+        // Debug and profile builds install beside the release build as their own
+        // app, so qa test runs never touch the data of the release app Juno uses.
+        debug {
+            applicationIdSuffix = ".qa"
+        }
+        getByName("profile") {
+            applicationIdSuffix = ".qa"
+        }
         release {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.

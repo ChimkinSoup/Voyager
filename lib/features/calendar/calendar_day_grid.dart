@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/motion/motion.dart';
 import 'package:voyager/core/theme/app_fonts.dart';
 import 'package:voyager/core/utils/calendar_days.dart';
@@ -1181,6 +1182,16 @@ class CalendarWorkoutIcon extends StatelessWidget {
   }
 }
 
+/// An event title's [size] and side [inset], a step smaller on a phone: a
+/// month cell there is ~50px wide, and a 9px title with 4px either side
+/// showed four letters of it. Never under the 6px floor of
+/// [calendarMonthEventFontSize].
+double calendarEventTitleSize(BuildContext context, double size) =>
+    context.isCompactWidth ? math.max(size * 0.8, math.min(size, 6.0)) : size;
+
+double calendarEventTitleInset(BuildContext context, double inset) =>
+    context.isCompactWidth ? inset / 2 : inset;
+
 /// Shortest month event bar whose title is still legible (an 8px label in
 /// [calendarMonthEventFontSize]). A cell too short for more bars of this
 /// height shows fewer, and the "+N" badge counts the rest.
@@ -1893,7 +1904,9 @@ class _MorphDayEventStackState extends State<MorphDayEventStack> {
           ? Align(
               alignment: Alignment.centerLeft,
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 4 * expandT),
+                padding: EdgeInsets.symmetric(
+                  horizontal: calendarEventTitleInset(context, 4) * expandT,
+                ),
                 child: Opacity(
                   opacity: textOpacity,
                   child: Text(
@@ -1901,7 +1914,9 @@ class _MorphDayEventStackState extends State<MorphDayEventStack> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppFonts.style(
-                      fontSize: eventFontSize * expandT.clamp(0.6, 1.0),
+                      fontSize:
+                          calendarEventTitleSize(context, eventFontSize) *
+                          expandT.clamp(0.6, 1.0),
                       height: 1,
                       color: calendarEventLabelColor(color, hollow: done),
                     ),
@@ -2553,7 +2568,9 @@ class CalendarDayEventBar extends StatelessWidget {
                 hollow: done,
               ),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+                padding: EdgeInsets.symmetric(
+                  horizontal: calendarEventTitleInset(context, 4),
+                ),
                 alignment: Alignment.centerLeft,
                 child: showTitle ?? isStart
                     ? Text(
@@ -2561,7 +2578,7 @@ class CalendarDayEventBar extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppFonts.style(
-                          fontSize: fontSize,
+                          fontSize: calendarEventTitleSize(context, fontSize),
                           height: 1,
                           color: calendarEventLabelColor(
                             eventColor,

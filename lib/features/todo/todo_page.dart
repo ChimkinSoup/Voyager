@@ -2608,6 +2608,7 @@ class _TodoPageState extends ConsumerState<TodoPage>
             controller: _taskController,
             focusNode: _taskFocusNode,
             accentColor: accent,
+            softWrap: true,
             onSubmitted: (_) => _addTask(),
             // Keep the keyboard on Enter: tasks are entered back to back, and
             // letting go until the write lands dropped whatever was typed
@@ -3398,7 +3399,11 @@ class _TodoPageState extends ConsumerState<TodoPage>
                     // contract is load-bearing: this subtree is the page's
                     // entire sort/filter/group result.
                     list: Padding(
-                      padding: const EdgeInsets.all(12),
+                      // Narrower on a phone, and nothing above the header:
+                      // the shell's strip is right there already.
+                      padding: context.isCompactWidth
+                          ? const EdgeInsets.fromLTRB(8, 0, 8, 8)
+                          : const EdgeInsets.all(12),
                       child: _TodoListColumn(
                         header: _TodoScopeHeader(
                           lists: lists,
@@ -4434,7 +4439,7 @@ class _TaskRowState extends State<_TaskRow> with TickerProviderStateMixin {
         onTap: () => unawaited(_handleToggle(!_displayCompleted)),
         child: Padding(
           key: _checkboxKey,
-          padding: const EdgeInsets.all(10),
+          padding: EdgeInsets.all(context.isCompactWidth ? 8 : 10),
           child: AnimatedBuilder(
             animation: _animController,
             builder: (context, _) => Transform.scale(
@@ -4498,10 +4503,10 @@ class _TaskRowState extends State<_TaskRow> with TickerProviderStateMixin {
         behavior: HitTestBehavior.opaque,
         onTap: widget.onStar,
         child: Padding(
-          padding: const EdgeInsets.all(8),
+          padding: EdgeInsets.all(context.isCompactWidth ? 6 : 8),
           child: Icon(
             starred ? PhosphorIconsFill.star : PhosphorIconsRegular.star,
-            size: 24,
+            size: context.isCompactWidth ? 20 : 24,
             color: starred
                 ? (listColor ?? Theme.of(context).colorScheme.primary)
                 : null,
@@ -4650,6 +4655,7 @@ class _TaskRowState extends State<_TaskRow> with TickerProviderStateMixin {
     final strikeColor = Theme.of(
       context,
     ).colorScheme.onSurface.withValues(alpha: 0.55);
+    final compact = context.isCompactWidth;
     return SizeTransition(
       sizeFactor: _exitSize,
       alignment: AlignmentDirectional.topStart,
@@ -4686,14 +4692,15 @@ class _TaskRowState extends State<_TaskRow> with TickerProviderStateMixin {
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Padding(
-                        padding: const EdgeInsets.only(left: 8.0),
+                        padding: EdgeInsets.only(left: compact ? 4 : 8),
                         child: _buildCheckbox(listColor),
                       ),
                       Expanded(
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 10,
-                            horizontal: 12,
+                          // A phone row gives its width to the title.
+                          padding: EdgeInsets.symmetric(
+                            vertical: compact ? 8 : 10,
+                            horizontal: compact ? 6 : 12,
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -4728,8 +4735,6 @@ class _TaskRowState extends State<_TaskRow> with TickerProviderStateMixin {
                                                     context,
                                                   ).colorScheme.primary)
                                               .withValues(alpha: 0.28),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
                                 ],

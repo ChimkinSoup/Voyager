@@ -42,7 +42,7 @@ final _pending = <String, Completer<Map<String, dynamic>>>{};
 
 final _phone = Platform.environment['VOYAGER_QA_PROFILE'] == 'phone';
 final _adb = '${Platform.environment['LOCALAPPDATA']}\\Android\\Sdk\\platform-tools\\adb.exe';
-const _package = 'com.example.voyager';
+const _package = 'com.example.voyager.qa';
 
 /// Where the app writes a result file for us to read.
 String _appPath(String name) => _phone

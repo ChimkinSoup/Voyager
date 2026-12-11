@@ -257,46 +257,6 @@ Map<JobColumn, double> jobColumnWidths(
   }
 }
 
-/// The least each free-text column gets on a phone, at the default text
-/// size: enough for a company or a role to read (BUG-699).
-const _compactColumnMinWidth = <JobColumn, double>{
-  JobColumn.company: 110,
-  JobColumn.title: 150,
-  JobColumn.season: 90,
-  JobColumn.notes: 120,
-};
-
-/// Each shown column's width on a phone (BUG-699): Date applied and Status
-/// sized to what they show, as in [jobColumnWidths], and each free-text column
-/// at a readable width rather than a share of a screen too narrow for all
-/// seven. The table scrolls sideways when that is wider than the screen.
-Map<JobColumn, double> jobCompactColumnWidths(
-  JobColumnMeasures measures, {
-  required List<JobColumn> columns,
-  required TextScaler textScaler,
-}) {
-  // Android grows large text less than linearly, so the factor is read off a
-  // real size rather than taken as the setting.
-  final textScale = textScaler.scale(12) / 12;
-  final widths = Map.of(measures.content);
-  for (final column in columns) {
-    if (column == JobColumn.color || widths.containsKey(column)) continue;
-    widths[column] = math.max(
-      measures.floors[column]!,
-      _compactColumnMinWidth[column]! * textScale,
-    );
-  }
-  return widths;
-}
-
-/// How wide a table laid out at [widths] is, its gutters and padding included.
-double jobTableExtent(Map<JobColumn, double> widths, List<JobColumn> columns) =>
-    _rowHorizontalPadding * 2 +
-    _warningColumnWidth +
-    (columns.contains(JobColumn.color) ? _colorColumnWidth : 0) +
-    _archiveColumnWidth +
-    widths.values.fold<double>(0, (sum, width) => sum + width);
-
 class JobsTableHeader extends StatelessWidget {
   const JobsTableHeader({
     super.key,
@@ -446,7 +406,12 @@ class JobsTableRow extends StatelessWidget {
     required this.onTap,
     required this.onStatusTap,
     required this.menuItems,
+    this.stacked = false,
   });
+
+  /// A phone's two-line row: company over title on the left, status over
+  /// date applied on the right, in place of the columns (see [_stackedRow]).
+  final bool stacked;
 
   final JobApplication application;
   final List<JobColumn> columns;
@@ -502,7 +467,7 @@ class JobsTableRow extends StatelessWidget {
                 ? BoxConstraints(minHeight: kMinTouchTarget.minHeight)
                 : null,
             padding: EdgeInsets.symmetric(
-              horizontal: _rowHorizontalPadding,
+              horizontal: stacked ? 12 : _rowHorizontalPadding,
               vertical: isAndroid ? 0 : 9,
             ),
             decoration: BoxDecoration(
@@ -517,7 +482,9 @@ class JobsTableRow extends StatelessWidget {
                 ),
               ),
             ),
-            child: Row(
+            child: stacked
+                ? _stackedRow(context)
+                : Row(
               children: [
                 SizedBox(
                   width: _warningColumnWidth,
@@ -530,57 +497,173 @@ class JobsTableRow extends StatelessWidget {
                             PhosphorIconsRegular.warningCircle,
                             size: 14,
                             color: theme.colorScheme.tertiary,
+                                ),
+                              )
+                            : null,
+                      ),
+                      if (columns.contains(JobColumn.color))
+                        SizedBox(
+                          width: _colorColumnWidth,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: color,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
                           ),
-                        )
-                      : null,
-                ),
-                if (columns.contains(JobColumn.color))
-                  SizedBox(
-                    width: _colorColumnWidth,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Container(
-                        width: 10,
-                        height: 10,
-                        decoration: BoxDecoration(
-                          color: color,
-                          shape: BoxShape.circle,
                         ),
-                      ),
-                    ),
-                  ),
-                for (final column in columns)
-                  if (column != JobColumn.color)
-                    SizedBox(
-                      width: widths[column],
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: _cellGap),
-                        child: _cell(context, column),
-                      ),
-                    ),
-                SizedBox(
-                  width: _archiveColumnWidth,
-                  child: isArchived
-                      ? Tooltip(
-                          message: seasonNames.isEmpty
-                              ? 'Archived'
-                              : 'Archived — ${seasonNames.join(', ')}',
-                          child: Icon(
-                            PhosphorIconsRegular.archive,
-                            size: 13,
-                            color: theme.colorScheme.onSurfaceVariant
-                                .withValues(alpha: 0.7),
+                      for (final column in columns)
+                        if (column != JobColumn.color)
+                          SizedBox(
+                            width: widths[column],
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: _cellGap),
+                              child: _cell(context, column),
+                            ),
                           ),
-                        )
-                      : null,
-                ),
-              ],
-            ),
+                      SizedBox(
+                        width: _archiveColumnWidth,
+                        child: isArchived
+                            ? Tooltip(
+                                message: seasonNames.isEmpty
+                                    ? 'Archived'
+                                    : 'Archived — ${seasonNames.join(', ')}',
+                                child: Icon(
+                                  PhosphorIconsRegular.archive,
+                                  size: 13,
+                                  color: theme.colorScheme.onSurfaceVariant
+                                      .withValues(alpha: 0.7),
+                                ),
+                              )
+                            : null,
+                      ),
+                    ],
+                  ),
           ),
         ),
       ),
     );
   }
+
+  /// The row on a phone. A table there showed company and title and cut the
+  /// status off at the edge, with date, seasons and notes a sideways scroll
+  /// away; this keeps what tells applications apart (company, title, where
+  /// each stands and when it went in) on screen. Seasons and notes are in the
+  /// panel a tap opens.
+  Widget _stackedRow(BuildContext context) {
+    final theme = Theme.of(context);
+    final showColor = columns.contains(JobColumn.color);
+    final showStatus = columns.contains(JobColumn.status);
+    final showDate = columns.contains(JobColumn.dateApplied);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          if (showColor)
+            Container(
+              width: 10,
+              height: 10,
+              margin: const EdgeInsets.only(right: 10),
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Flexible(child: _cell(context, JobColumn.company)),
+                    if (isDuplicate)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 4),
+                        child: Icon(
+                          PhosphorIconsRegular.warningCircle,
+                          size: 13,
+                          color: theme.colorScheme.tertiary,
+                        ),
+                      ),
+                    if (isArchived)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 4),
+                          child: Icon(
+                            PhosphorIconsRegular.archive,
+                          size: 12,
+                          color: theme.colorScheme.onSurfaceVariant.withValues(
+                            alpha: 0.7,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  application.title,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          if (showStatus || showDate) ...[
+            const SizedBox(width: 8),
+            // Status and date share one tap area, a fingertip's height, that
+            // edits the status in place (BUG-709) as the capsule does in the
+            // table. Each is left out when its column is hidden.
+            Builder(
+              builder: (pillContext) => InkWell(
+                onTap: showStatus ? () => onStatusTap(pillContext) : null,
+                borderRadius: BorderRadius.circular(VoyagerTheme.fieldRadius),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: kMinTouchTarget.minHeight,
+                    maxWidth: 140,
+        ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (showStatus) _statusCapsule(theme),
+                      if (showStatus && showDate) const SizedBox(height: 3),
+                      if (showDate)
+                        Text(
+                          _dateLabel(application),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _statusCapsule(ThemeData theme) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    decoration: BoxDecoration(
+      color: statusColor.withValues(alpha: 0.18),
+      borderRadius: BorderRadius.circular(VoyagerTheme.fieldRadius),
+      border: Border.all(color: statusColor.withValues(alpha: 0.45)),
+    ),
+    child: Text(
+      _statusLabel(application),
+      style: theme.textTheme.labelSmall,
+      overflow: TextOverflow.ellipsis,
+    ),
+  );
 
   /// [child] centred in a 48 dp tall tap area on a phone, as is elsewhere.
   static Widget _touchHeight(Widget child) => isAndroid
@@ -625,28 +708,7 @@ class JobsTableRow extends StatelessWidget {
               builder: (pillContext) => InkWell(
                 onTap: () => onStatusTap(pillContext),
                 borderRadius: BorderRadius.circular(VoyagerTheme.fieldRadius),
-                child: _touchHeight(
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(
-                        VoyagerTheme.fieldRadius,
-                      ),
-                      border: Border.all(
-                        color: statusColor.withValues(alpha: 0.45),
-                      ),
-                    ),
-                    child: Text(
-                      _statusLabel(application),
-                      style: theme.textTheme.labelSmall,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
+                child: _touchHeight(_statusCapsule(theme)),
               ),
             ),
           ),

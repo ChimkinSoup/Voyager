@@ -23,7 +23,7 @@ $common = @(
   'cmd uimode night yes',
   'cmd connectivity airplane-mode disable', 'svc wifi enable', 'svc data enable',
   'dumpsys deviceidle unforce', 'dumpsys battery reset',
-  'am set-inactive com.example.voyager false',
+  'am set-inactive com.example.voyager.qa false',
   'settings put global always_finish_activities 0',
   'settings put global auto_time 1', 'settings put global auto_time_zone 1'
 )

@@ -11,6 +11,7 @@ import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/dev/dev_flags.dart';
 import 'package:voyager/core/layout/touch_target.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/motion/motion.dart';
 import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/soft_delete/soft_delete_toast.dart';
@@ -74,9 +75,10 @@ class FinancePage extends ConsumerWidget {
         tooltip: 'Log transaction',
         onPressed: openNewTransaction,
         icon: const Icon(PhosphorIconsRegular.plus),
-        width: 56,
-        height: 56,
-        borderRadius: BorderRadius.circular(28),
+        // Smaller on a phone, where it sat over a third of a card.
+        width: context.isCompactWidth ? 44 : 56,
+        height: context.isCompactWidth ? 44 : 56,
+        borderRadius: BorderRadius.circular(context.isCompactWidth ? 22 : 28),
         elevation: 3,
       ),
       body: transactionsAsync.when(
@@ -785,7 +787,11 @@ class _FinanceViewState extends ConsumerState<_FinanceView> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= _kSplitBreakpoint;
-        final horizontal = wide ? 20.0 : 16.0;
+        final horizontal = wide
+            ? 20.0
+            : context.isCompactWidth
+            ? 8.0
+            : 16.0;
 
         // On a phone the card and the tabs took over a third of the screen
         // in portrait and most of it in landscape (BUG-651). There the card
@@ -807,7 +813,7 @@ class _FinanceViewState extends ConsumerState<_FinanceView> {
         final header = Padding(
           padding: EdgeInsets.fromLTRB(
             horizontal,
-            squeezed ? 8 : 20,
+            squeezed || context.isCompactWidth ? 8 : 20,
             horizontal,
             8,
           ),

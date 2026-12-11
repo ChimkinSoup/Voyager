@@ -9887,51 +9887,71 @@ class DriftGaiaRepository implements GaiaRepository {
     GaiaMessage message, {
     bool recordLocalActivity = true,
   }) async {
-    await _db.transaction(() async {
-      await _db
-          .into(_db.gaiaMessagesTable)
-          .insertOnConflictUpdate(_gaiaMessageCompanion(message));
-      // The search row follows the message: rewritten with its text, gone
-      // with its tombstone or an erase. Not while it streams, written every
-      // second: the write that ends the run indexes it.
-      if (message.status == GaiaMessageStatus.streaming && !message.isDeleted) {
-        return;
-      }
-      // Under the message row's own rowid, which the upsert above keeps, so
-      // finding it is a rowid lookup rather than a scan of the UNINDEXED
-      // message_id.
-      final rowId =
-          (await _db
-                  .customSelect(
-                    'SELECT rowid AS r FROM gaia_messages_table WHERE id = ?',
-                    variables: [Variable.withString(message.id)],
-                    readsFrom: {_db.gaiaMessagesTable},
-                  )
-                  .getSingle())
-              .read<int>('r');
-      await _db.customUpdate(
-        'DELETE FROM gaia_message_search WHERE rowid = ?',
-        variables: [Variable.withInt(rowId)],
-        updates: {_db.gaiaMessageSearch},
-        updateKind: UpdateKind.delete,
-      );
-      final text = message.text;
-      if (!message.isDeleted && text.trim().isNotEmpty) {
-        await _db.customInsert(
-          'INSERT INTO gaia_message_search (rowid, body, message_id, chat_id) '
-          'VALUES (?, ?, ?, ?)',
-          variables: [
-            Variable.withInt(rowId),
-            Variable.withString(text),
-            Variable.withString(message.id),
-            Variable.withString(message.chatId),
-          ],
-          updates: {_db.gaiaMessageSearch},
-        );
-      }
-    });
+    await _db.transaction(() => _writeMessage(message));
     if (recordLocalActivity && message.status != GaiaMessageStatus.streaming) {
       _syncedWrites?.notifyOne(FirestoreCollections.gaiaMessages, message);
+    }
+  }
+
+  @override
+  Future<void> upsertMessages(List<GaiaMessage> messages) async {
+    await _db.transaction(() async {
+      for (final message in messages) {
+        await _writeMessage(message);
+      }
+    });
+    // Uploaded one by one, as [upsertMessage] does: a batch of large
+    // messages could pass Firestore's request limit.
+    for (final message in messages) {
+      if (message.status != GaiaMessageStatus.streaming) {
+        _syncedWrites?.notifyOne(FirestoreCollections.gaiaMessages, message);
+      }
+    }
+  }
+
+  /// [message]'s row and search row written, inside the caller's
+  /// transaction.
+  Future<void> _writeMessage(GaiaMessage message) async {
+    await _db
+        .into(_db.gaiaMessagesTable)
+        .insertOnConflictUpdate(_gaiaMessageCompanion(message));
+    // The search row follows the message: rewritten with its text, gone
+    // with its tombstone or an erase. Not while it streams, written every
+    // second: the write that ends the run indexes it.
+    if (message.status == GaiaMessageStatus.streaming && !message.isDeleted) {
+      return;
+    }
+    // Under the message row's own rowid, which the upsert above keeps, so
+    // finding it is a rowid lookup rather than a scan of the UNINDEXED
+    // message_id.
+    final rowId =
+        (await _db
+                .customSelect(
+                  'SELECT rowid AS r FROM gaia_messages_table WHERE id = ?',
+                  variables: [Variable.withString(message.id)],
+                  readsFrom: {_db.gaiaMessagesTable},
+                )
+                .getSingle())
+            .read<int>('r');
+    await _db.customUpdate(
+      'DELETE FROM gaia_message_search WHERE rowid = ?',
+      variables: [Variable.withInt(rowId)],
+      updates: {_db.gaiaMessageSearch},
+      updateKind: UpdateKind.delete,
+    );
+    final text = message.text;
+    if (!message.isDeleted && text.trim().isNotEmpty) {
+      await _db.customInsert(
+        'INSERT INTO gaia_message_search (rowid, body, message_id, chat_id) '
+        'VALUES (?, ?, ?, ?)',
+        variables: [
+          Variable.withInt(rowId),
+          Variable.withString(text),
+          Variable.withString(message.id),
+          Variable.withString(message.chatId),
+        ],
+        updates: {_db.gaiaMessageSearch},
+      );
     }
   }
 
@@ -10264,6 +10284,9 @@ class DriftGaiaRepository implements GaiaRepository {
             ),
             pastesJson: Value(
               jsonEncode([for (final paste in draft.pastes) paste.toJson()]),
+            ),
+            quotesJson: Value(
+              jsonEncode([for (final quote in draft.quotes) quote.toJson()]),
             ),
             projectId: Value(draft.projectId),
             temporary: Value(draft.temporary),
@@ -10817,6 +10840,11 @@ class DriftGaiaRepository implements GaiaRepository {
               sessionJson: Value(
                 btw.session == null ? null : jsonEncode(btw.session!.toJson()),
               ),
+              quotesJson: Value(
+                btw.quotes.isEmpty
+                    ? null
+                    : jsonEncode([for (final q in btw.quotes) q.toJson()]),
+              ),
               createdAt: Value(btw.createdAt),
               updatedAt: Value(btw.updatedAt),
               version: Value(btw.version),
@@ -10894,6 +10922,9 @@ GaiaBtw _mapGaiaBtw(GaiaBtwTableData row) => GaiaBtw(
   session: row.sessionJson == null
       ? null
       : GaiaBtwSession.fromJson(jsonDecode(row.sessionJson!)),
+  quotes: row.quotesJson == null
+      ? const []
+      : gaiaQuotesFromJson(jsonDecode(row.quotesJson!)),
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
   version: row.version,
@@ -10962,6 +10993,7 @@ GaiaDraft _mapGaiaDraft(GaiaDraftsTableData row) => GaiaDraft(
   images: gaiaDraftImagesFromJson(jsonDecode(row.imagesJson)),
   files: gaiaDraftFilesFromJson(jsonDecode(row.filesJson)),
   pastes: gaiaDraftPastesFromJson(jsonDecode(row.pastesJson)),
+  quotes: gaiaQuotesFromJson(jsonDecode(row.quotesJson)),
   projectId: row.projectId,
   temporary: row.temporary,
   tier: gaiaTierFromName(row.tier),

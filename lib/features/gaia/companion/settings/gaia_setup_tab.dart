@@ -10,6 +10,7 @@ import 'package:voyager/features/gaia/adapters/gaia_clis.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_commands.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
+import 'package:voyager/features/gaia/companion/gaia_notch.dart';
 import 'package:voyager/features/gaia/companion/gaia_orb_materials.dart';
 import 'package:voyager/features/gaia/companion/gaia_settings_panel.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
@@ -601,6 +602,7 @@ class _CheckRow extends StatelessWidget {
                         Flexible(
                           child: SelectableText(
                             command,
+                            contextMenuBuilder: gaiaTextMenu,
                             style: GaiaType.label.copyWith(
                               fontFamily: AppFonts.monoFamily,
                               color: GaiaInk.muted,

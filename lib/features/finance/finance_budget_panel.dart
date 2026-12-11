@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
@@ -38,7 +39,7 @@ class BudgetPanel extends ConsumerWidget {
     final daysLeft = daysInMonth(now.year, now.month) - now.day;
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(context.isCompactWidth ? 12 : 16),
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerHighest.withValues(
           alpha: 0.25,
@@ -70,9 +71,11 @@ class BudgetPanel extends ConsumerWidget {
               GlassButton(
                 icon: const Icon(PhosphorIconsRegular.plus, size: 16),
                 dense: true,
-                // A fingertip's 48 on a phone (BUG-656).
-                width: isAndroid ? 48 : null,
-                height: isAndroid ? 48 : null,
+                // 32 on a phone, under BUG-656's 48 by choice: at 48 they were the
+                // largest things in their cards. A smaller target, for a quieter
+                // header.
+                width: isAndroid ? 32 : null,
+                height: isAndroid ? 32 : null,
                 tooltip: 'Add budget',
                 onPressed: () => showBudgetModal(context, ref),
               ),

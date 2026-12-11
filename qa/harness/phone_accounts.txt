@@ -5,3 +5,4 @@ iqdUEDgy1bOtlcW7wEFxpEfh6ih1  # voyager-qa-128@example.com (gaiaqa)
 fSiJzg0VfaXblFWl5CQgqIrRf7O2  # voyager-qa-129@example.com (M0)
 GNz1oPNeuCWFIfVmupXnIwm3tMO2  # voyager-qa-130@example.com (M1, 2026-11-24)
 ORvQaTxoXjRgfHalQdGxnYQj2yJ2  # voyager-qa-131@example.com
+P2f1egmKEXXjHW4LtQskAzVD56P2  # voyager-qa-132@example.com

@@ -354,6 +354,14 @@ class FakeClaudeRunner
 
   final _active = <String, Completer<GaiaTurnResult>>{};
 
+  /// Each hanging turn's listener, which [play] plays more events to.
+  final _listeners = <String, void Function(GaiaAgentEvent event)>{};
+
+  /// Plays [event] to [chatId]'s hanging turn, as its CLI streams on.
+  void play(String chatId, ClaudeEvent event) {
+    if (gaiaEventOf(event) case final event?) _listeners[chatId]!(event);
+  }
+
   @override
   Future<GaiaTurnResult> send({
     required String chatId,
@@ -402,6 +410,7 @@ class FakeClaudeRunner
     if (turns.isEmpty) throw StateError('no scripted turn for "$prompt"');
     final events = turns.removeAt(0);
     final turn = _active[chatId] = Completer<GaiaTurnResult>();
+    _listeners[chatId] = onEvent;
     String? sessionModel;
     var compacted = false;
     for (final event in events) {

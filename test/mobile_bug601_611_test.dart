@@ -148,6 +148,12 @@ void main() {
 
   final android = TargetPlatformVariant.only(TargetPlatform.android);
 
+  // Add event on a phone, where it is its "+" icon alone.
+  final addEvent = find.widgetWithIcon(
+    OutlinedButton,
+    PhosphorIconsRegular.plus,
+  );
+
   testWidgets('BUG-601: the import dialog fits a phone with the keyboard up', (
     tester,
   ) async {
@@ -229,7 +235,8 @@ void main() {
   ) async {
     await _pumpPage(tester);
     await _switchTo(tester, 'Week');
-    expect(tester.getRect(find.text('Add event')).right, lessThan(361 - 16));
+    // On a phone Add event is its "+" alone, inside the 8 dp page margin.
+    expect(tester.getRect(addEvent).right, lessThanOrEqualTo(361 - 8));
     await _unmount(tester);
   }, variant: android);
 
@@ -248,7 +255,7 @@ void main() {
     );
     expect(
       tester.getRect(december.first).bottom,
-      closeTo(_phone.height - 16, 0.5),
+      closeTo(_phone.height - 8, 0.5),
     );
     await _unmount(tester);
   }, variant: android);
@@ -366,7 +373,7 @@ void main() {
   ) async {
     final overflows = await collectOverflows(() async {
       await _pumpPage(tester);
-      await tester.tap(find.text('Add event'));
+      await tester.tap(addEvent);
       await settle(tester);
       _raiseKeyboard(tester);
       await settle(tester);
@@ -399,7 +406,7 @@ void main() {
     tester,
   ) async {
     await _pumpPage(tester);
-    await tester.tap(find.text('Add event'));
+    await tester.tap(addEvent);
     await settle(tester);
     await tester.tap(
       find.descendant(
@@ -421,7 +428,7 @@ void main() {
     tester,
   ) async {
     await _pumpPage(tester);
-    await tester.tap(find.text('Add event'));
+    await tester.tap(addEvent);
     await settle(tester);
     await tester.tap(find.byTooltip('All day (on)'));
     await settle(tester);
@@ -449,7 +456,7 @@ void main() {
       (tester) async {
         final (db, _) = await _pumpPage(tester);
         final repo = DriftCalendarRepository(db);
-        await tester.tap(find.text('Add event'));
+        await tester.tap(addEvent);
         await settle(tester);
         final title = find.descendant(
           of: find.byType(CalendarEventPanel),

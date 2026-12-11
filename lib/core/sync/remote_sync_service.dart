@@ -513,6 +513,16 @@ class RemoteSyncService {
     required String after,
   }) {
     final session = _charOpRegistry.session(collection, documentId);
+    // The editor is still fetching the log. A session seeded from the
+    // on-screen text now would hold characters at positions only this device
+    // has: typing anchored on them sorts before the whole document everywhere
+    // else, and the log, folded in when it lands, sits beside the seed — the
+    // text twice. The edit is recorded against the log once it arrives.
+    final key = documentKey(collection, documentId);
+    if (session == null && _preparingSessions.containsKey(key)) {
+      (_editsAwaitingLog[key] ??= []).add((before: before, after: after));
+      return;
+    }
     final current = session?.text;
     // The editor catching up to text the session already holds — a pull it
     // has absorbed, re-seeded into the field — is not an edit.
@@ -1476,13 +1486,42 @@ class RemoteSyncService {
     }
   }
 
+  /// Editors fetching their document's log, by [documentKey]: their edits
+  /// wait in [_editsAwaitingLog] and their uploads wait for the fetch.
+  final Map<String, Future<void>> _preparingSessions = {};
+
+  /// The edits an editor made while its document's log was being fetched,
+  /// in order: each is one contiguous edit, as [_rebaseEdit] needs.
+  final Map<String, List<({String before, String after})>> _editsAwaitingLog =
+      {};
+
   Future<void> prepareEditingSession({
     required String collection,
     required String documentId,
     required String initialText,
-  }) async {
-    if (_charOpRegistry.session(collection, documentId) != null) return;
+  }) {
+    if (_charOpRegistry.session(collection, documentId) != null) {
+      return Future.value();
+    }
+    final key = documentKey(collection, documentId);
+    return _preparingSessions[key] ??=
+        _prepareEditingSession(
+          collection: collection,
+          documentId: documentId,
+          initialText: initialText,
+        ).whenComplete(() {
+          _preparingSessions.remove(key);
+          // A failed fetch leaves its typing here; the next open starts from
+          // the editor's text, not this.
+          _editsAwaitingLog.remove(key);
+        });
+  }
 
+  Future<void> _prepareEditingSession({
+    required String collection,
+    required String documentId,
+    required String initialText,
+  }) async {
     // Opening an entry is the one moment the whole operation log is already
     // being read, so the compaction check below costs no extra round-trip.
     final rawOps = await _syncRepository.listOperations(documentId);
@@ -1496,13 +1535,14 @@ class RemoteSyncService {
       _syncEngine.ensureSequenceAbove(op.sequence);
     }
     final ops = _charMerger.mergeOperations(const [], rawOps);
-    // The caller can keep editing while the remote op-log is being fetched, in
-    // which case recordTextChange has already opened a session seeded from the
-    // on-screen text. Loading the (now outdated) remote chain over the top
-    // would discard those pending ops and leave the session diffing against a
-    // stale baseline, so leave the live session alone — same as the fast-path
-    // bail-out above.
-    if (_charOpRegistry.session(collection, documentId) != null) return;
+    final typed = _editsAwaitingLog.remove(documentKey(collection, documentId));
+    // Another path opened a session from the log while this one fetched it —
+    // an upload recovering lost operations. It is anchored, so the typing is
+    // recorded against it, as any edit to a session that moved on is.
+    if (_charOpRegistry.session(collection, documentId) != null) {
+      if (typed != null) _replayEditsAwaitingLog(collection, documentId, typed);
+      return;
+    }
 
     if (ops.isNotEmpty) {
       _charOpRegistry.loadSession(
@@ -1540,7 +1580,8 @@ class RemoteSyncService {
         // nothing of this device's own missing from the log, the editor takes
         // the log's text now; otherwise the pull below works out what this
         // device owes, and the next keystroke brings the editor up.
-        if (_containsInOrder(loaded.text, initialText)) {
+        // Typed while the log loaded, the replay below brings it up instead.
+        if (typed == null && _containsInOrder(loaded.text, initialText)) {
           _pendingTextMergeBuffer.catchUpEditor(
             collection: collection,
             documentId: documentId,
@@ -1588,8 +1629,41 @@ class RemoteSyncService {
         markSeedsAsPending: true,
       );
     }
+    // The session now spells the text the editor opened on, or the log's
+    // text where that is ahead; what was typed since goes on top, an edit
+    // at a time.
+    if (typed != null) _replayEditsAwaitingLog(collection, documentId, typed);
 
     unawaited(_compactInBackground(collection, documentId, rawOps));
+  }
+
+  /// Records [edits], typed while the log loaded, against the session, each
+  /// re-applied onto its text where that differs, then shows the editor the
+  /// session's text if it lacks any of it.
+  void _replayEditsAwaitingLog(
+    String collection,
+    String documentId,
+    List<({String before, String after})> edits,
+  ) {
+    for (final (:before, :after) in edits) {
+      final current = _charOpRegistry.session(collection, documentId)!.text;
+      if (current != before && current == after) continue;
+      _charOpRegistry.recordTextChange(
+        collection: collection,
+        documentId: documentId,
+        clientId: deviceId,
+        before: current,
+        after: current == before
+            ? after
+            : _rebaseEdit(onto: current, before: before, after: after),
+      );
+    }
+    _pendingTextMergeBuffer.catchUpEditor(
+      collection: collection,
+      documentId: documentId,
+      editorText: edits.last.after,
+      sessionText: _charOpRegistry.session(collection, documentId)!.text,
+    );
   }
 
   bool isDocumentEditing(String collection, String documentId) {
@@ -6112,6 +6186,7 @@ class RemoteSyncService {
     required String collection,
     required String documentId,
     required Map<String, dynamic> payload,
+    Future<Map<String, dynamic>?> Function()? rebuildPayload,
   }) async {
     // An erased row goes out through the one path that also clears its log.
     // Uploading it here would append this device's pending operations — the
@@ -6119,6 +6194,19 @@ class RemoteSyncService {
     if (isErasedPayload(payload)) {
       await _publishErasure(collection, documentId, payload);
       return;
+    }
+    // Typing done while the editor fetched the log becomes operations only
+    // when the fetch lands; sent before then, the text went up without them.
+    final preparing = _preparingSessions[documentKey(collection, documentId)];
+    if (preparing != null) {
+      await preparing.catchError((Object _) {});
+      // [payload] was built before the wait; the operations taken below
+      // include typing saved during it, so the text has to be as new.
+      payload = await rebuildPayload?.call() ?? payload;
+      if (isErasedPayload(payload)) {
+        await _publishErasure(collection, documentId, payload);
+        return;
+      }
     }
     final charOps = _charOpRegistry.takePendingOps(collection, documentId);
     _markSelfEcho(collection, documentId, payload);
@@ -6154,12 +6242,18 @@ class RemoteSyncService {
     JournalEntry entry, {
     bool bumpVersion = false,
   }) {
+    Map<String, dynamic> toPayload(JournalEntry entry) =>
+        journalEntryToFirestore(
+          bumpVersion ? entry.copyWith(bumpVersion: true) : entry,
+        );
     return _uploadCrdtDocumentNow(
       collection: FirestoreCollections.journalEntries,
       documentId: entry.id,
-      payload: journalEntryToFirestore(
-        bumpVersion ? entry.copyWith(bumpVersion: true) : entry,
-      ),
+      payload: toPayload(entry),
+      rebuildPayload: () async {
+        final latest = await _journalRepository.getEntry(entry.id);
+        return latest == null ? null : toPayload(latest);
+      },
     );
   }
 
@@ -6169,12 +6263,17 @@ class RemoteSyncService {
     DreamEntry entry, {
     bool bumpVersion = false,
   }) {
+    Map<String, dynamic> toPayload(DreamEntry entry) => dreamEntryToFirestore(
+      bumpVersion ? entry.copyWith(bumpVersion: true) : entry,
+    );
     return _uploadCrdtDocumentNow(
       collection: FirestoreCollections.dreamEntries,
       documentId: entry.id,
-      payload: dreamEntryToFirestore(
-        bumpVersion ? entry.copyWith(bumpVersion: true) : entry,
-      ),
+      payload: toPayload(entry),
+      rebuildPayload: () async {
+        final latest = await _dreamRepository.getEntry(entry.id);
+        return latest == null ? null : toPayload(latest);
+      },
     );
   }
 
@@ -6301,16 +6400,21 @@ class RemoteSyncService {
   }
 
   Future<void> _uploadTodoTaskNow(TodoTask task, {bool bumpVersion = false}) {
+    // As-is unless a bump is asked for, like [_uploadJournalEntryNow]:
+    // `copyWith` stamps `updatedAt`, so the server copy looked newer than
+    // the row at the same version and won tie-breaks against later local
+    // edits that don't bump.
+    Map<String, dynamic> toPayload(TodoTask task) => todoTaskToFirestore(
+      bumpVersion ? task.copyWith(bumpVersion: true) : task,
+    );
     return _uploadCrdtDocumentNow(
       collection: FirestoreCollections.todoTasks,
       documentId: task.id,
-      // As-is unless a bump is asked for, like [_uploadJournalEntryNow]:
-      // `copyWith` stamps `updatedAt`, so the server copy looked newer than
-      // the row at the same version and won tie-breaks against later local
-      // edits that don't bump.
-      payload: todoTaskToFirestore(
-        bumpVersion ? task.copyWith(bumpVersion: true) : task,
-      ),
+      payload: toPayload(task),
+      rebuildPayload: () async {
+        final latest = await _findTodoTask(task.id);
+        return latest == null ? null : toPayload(latest);
+      },
     );
   }
 

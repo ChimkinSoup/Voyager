@@ -433,10 +433,12 @@ void main() {
     await _addTxn(tester, container, 'Rent', today, tags: const ['home']);
     await _addTxn(tester, container, 'Pizza', today, tags: const ['food']);
     await _pump(tester, container);
+    // The section "+" buttons are a fixed 32 box now: at 48 they were
+    // the largest things in their cards.
     for (final tip in ['Add subscription', 'Add budget']) {
       final size = tester.getSize(find.byTooltip(tip));
-      expect(size.width, greaterThanOrEqualTo(48), reason: tip);
-      expect(size.height, greaterThanOrEqualTo(48), reason: tip);
+      expect(size.width, 32, reason: tip);
+      expect(size.height, 32, reason: tip);
     }
     await tester.tap(find.text('Analytics'));
     await _settle(tester);

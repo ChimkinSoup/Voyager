@@ -260,7 +260,15 @@ class _CompactShell extends StatelessWidget {
     return Column(
       children: [
         SafeArea(bottom: false, child: _CompactStatusStrip(accent: accent)),
-        Expanded(child: SafeArea(top: false, bottom: false, child: child)),
+        // The strip has already taken the status bar's inset: left in, every
+        // list that pads itself by default added it again under the strip.
+        Expanded(
+          child: MediaQuery.removePadding(
+            context: context,
+            removeTop: true,
+            child: SafeArea(top: false, bottom: false, child: child),
+          ),
+        ),
       ],
     );
   }
@@ -578,8 +586,12 @@ class _ConnectivityIndicator extends ConsumerWidget {
                       : () => unawaited(connectivity.retryNow()),
                   customBorder: const CircleBorder(),
                   child: Padding(
-                    // A full 48 px target for a finger; the same 20 px icon.
-                    padding: EdgeInsets.all(touch ? 14 : 4),
+                    // A 48 px wide target for a finger, as tall as the
+                    // phone's 40 px status strip; the same 20 px icon.
+                    padding: EdgeInsets.symmetric(
+                      horizontal: touch ? 14 : 4,
+                      vertical: touch ? 10 : 4,
+                    ),
                     // Dimmed while the check is out, so a click visibly does
                     // something even when the answer is "still offline".
                     child: AnimatedOpacity(

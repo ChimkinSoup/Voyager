@@ -224,7 +224,8 @@ dependency_overrides:
   # gap (`\dfrac` rows overlapped). VOYAGER PATCH in lib/src/ast/nodes/
   # left_right.dart, matrix.dart, equation_array.dart,
   # lib/src/render/layout/eqn_array.dart and, so `\not\models` typesets,
-  # lib/src/parser/tex/functions/katex_ext/not.dart.
+  # lib/src/parser/tex/functions/katex_ext/not.dart. Math typeset again at a
+  # new text scale takes its new size (lib/src/ast/syntax_tree.dart, BUG-759).
   flutter_math_fork:
     path: third_party/flutter_math_fork-0.7.4
 

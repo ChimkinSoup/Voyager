@@ -480,9 +480,18 @@ class _CalendarWeekMorphPillBody extends StatelessWidget {
     final base = DefaultTextStyle.of(context).style;
     final style = TextStyle.lerp(
       base.merge(
-        AppFonts.style(fontSize: monthFontSize, height: 1, color: labelColor),
+        AppFonts.style(
+          fontSize: calendarEventTitleSize(context, monthFontSize),
+          height: 1,
+          color: labelColor,
+        ),
       ),
-      base.merge(TextStyle(fontSize: 10, color: labelColor)),
+      base.merge(
+        TextStyle(
+          fontSize: calendarEventTitleSize(context, 10),
+          color: labelColor,
+        ),
+      ),
       styleT,
     );
     return DecoratedBox(
@@ -499,9 +508,13 @@ class _CalendarWeekMorphPillBody extends StatelessWidget {
                   opacity: titleOpacity,
                   child: Padding(
                     padding: EdgeInsets.lerp(
-                      const EdgeInsets.symmetric(horizontal: 4),
                       EdgeInsets.symmetric(
-                        horizontal: constraints.maxWidth < 24 ? 2 : 6,
+                        horizontal: calendarEventTitleInset(context, 4),
+                      ),
+                      EdgeInsets.symmetric(
+                        horizontal: constraints.maxWidth < 24
+                            ? 2
+                            : calendarEventTitleInset(context, 6),
                         vertical: 4,
                       ),
                       styleT,

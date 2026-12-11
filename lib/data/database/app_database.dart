@@ -2386,6 +2386,9 @@ class GaiaBtwTable extends Table {
   /// `GaiaBtwSession` as JSON: its own CLI session, for forking it; null
   /// for none.
   TextColumn get sessionJson => text().nullable()();
+
+  /// Its quotes' parts as a JSON list; null for none.
+  TextColumn get quotesJson => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
   IntColumn get version => integer().withDefault(const Constant(0))();
@@ -2464,6 +2467,9 @@ class GaiaDraftsTable extends Table {
 
   /// `[GaiaPastePart]` as JSON.
   TextColumn get pastesJson => text().withDefault(const Constant('[]'))();
+
+  /// `[GaiaQuotePart]` as JSON.
+  TextColumn get quotesJson => text().withDefault(const Constant('[]'))();
 
   /// The new chat's draft only (`GaiaDraft.projectId`, `.temporary`).
   TextColumn get projectId => text().nullable()();
@@ -2675,7 +2681,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 210;
+  int get schemaVersion => 211;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -5057,6 +5063,24 @@ class AppDatabase extends _$AppDatabase {
           'gaia_drafts_table',
           gaiaDraftsTable,
           gaiaDraftsTable.pastesJson,
+        );
+      }
+      if (from >= 191 && from < 211) {
+        // Quotes a side question was asked with (GAIA_BTW_HLD.md §8.4).
+        await _addColumnIfNotExists(
+          migrator,
+          'gaia_btw_table',
+          gaiaBtwTable,
+          gaiaBtwTable.quotesJson,
+        );
+      }
+      if (from >= 169 && from < 211) {
+        // Quote chips kept with each chat's draft.
+        await _addColumnIfNotExists(
+          migrator,
+          'gaia_drafts_table',
+          gaiaDraftsTable,
+          gaiaDraftsTable.quotesJson,
         );
       }
     },

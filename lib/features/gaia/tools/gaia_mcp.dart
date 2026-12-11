@@ -743,8 +743,9 @@ const kGaiaToolDefinitions = <Map<String, Object?>>[
     'description':
         'Type text, at most 2000 characters, into a named control, which is '
         'clicked first, or with none, into whatever has focus. A named '
-        "field's text is added to unless append is false, which replaces it "
-        "and reads it back: a mismatch stops with what the field holds (in a "
+        "field's text, or one's at x and y, is added to unless append is "
+        "false, which replaces it, and reads a named one back: a mismatch "
+        "stops with what the field holds (in a "
         "routine's item chat, replacing is the default); empty text replacing "
         'it clears it. Name the field, by '
         'its label if it has no name; read a long form once with offscreen, and fields out of '
@@ -1053,7 +1054,8 @@ const _append = <String, Object?>{
   'append': {
     'type': 'boolean',
     'description':
-        'For type into a named field: true adds to its text, false replaces '
+        'For type into a named field, or one at x and y: true adds to its '
+        'text, false replaces '
         "it. Adds by default, except in a routine's item chat.",
   },
 };

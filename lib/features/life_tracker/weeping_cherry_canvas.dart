@@ -3,7 +3,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, visibleForTesting;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:voyager/core/motion/ambient_clock.dart';
@@ -390,9 +391,10 @@ class _WeepingCherryCanvasState extends State<WeepingCherryCanvas>
   _Scene? _scene;
   Timer? _resizeSettle;
 
-  /// Whether [_scene] was baked for the other brightness. Re-baking is a few
-  /// hundred milliseconds on the UI thread, so a theme change made while the
-  /// tree is out of sight waits until it's next in sight.
+  /// Whether [_scene] was baked for the other brightness or another size.
+  /// Re-baking is a few hundred milliseconds on the UI thread, so a theme
+  /// change or resize made while the tree is out of sight waits until it's
+  /// next in sight.
   var _sceneStale = false;
   _Palette get _palette =>
       widget.brightness == Brightness.light ? _dayPalette : _nightPalette;
@@ -551,6 +553,7 @@ class _WeepingCherryCanvasState extends State<WeepingCherryCanvas>
   }
 
   _Scene _bake(Size size, double dpr) {
+    weepingCherryBakeCount++;
     _sceneStale = false;
     return _Scene.bake(
       _geometry,
@@ -576,6 +579,13 @@ class _WeepingCherryCanvasState extends State<WeepingCherryCanvas>
       // Baking is a few hundred milliseconds of blur and path work, so a
       // window drag keeps the old bake (stretched) and re-bakes once it stops.
       _resizeSettle?.cancel();
+      // Out of sight (a hidden shell page), it waits to be shown. The soft
+      // keyboard resizes every page, so a hidden tree re-baked on each field
+      // tap, freezing the page being typed in.
+      if (!_subscribed) {
+        _sceneStale = true;
+        return scene;
+      }
       _resizeSettle = Timer(const Duration(milliseconds: 250), () {
         if (!mounted) return;
         setState(() {
@@ -620,6 +630,10 @@ class _WeepingCherryCanvasState extends State<WeepingCherryCanvas>
     );
   }
 }
+
+/// How many scenes every [WeepingCherryCanvas] has baked, for tests.
+@visibleForTesting
+int weepingCherryBakeCount = 0;
 
 /// Where [treePoint] (in tree space) lands on a [WeepingCherryCanvas] of
 /// [size] — for laying things over the painting.

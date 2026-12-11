@@ -8,6 +8,7 @@ import 'package:voyager/core/theme/app_fonts.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_controls.dart';
+import 'package:voyager/features/gaia/companion/gaia_notch.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
 
 /// [text]'s size as a paste's card says it: its lines, or its characters
@@ -237,6 +238,7 @@ class _PastePreviewState extends State<_PastePreview> {
                     borderRadius: BorderRadius.circular(GaiaRadius.row),
                   ),
                   child: SelectionArea(
+                    contextMenuBuilder: gaiaSelectionMenu,
                     child: ListView.builder(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,

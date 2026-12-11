@@ -952,8 +952,10 @@ off the last faint particles.
 
 As built (2026-10-28): right-clicking a message offers **Attach as
 context**, which puts it on the draft as a quote chip beside the window's
-(§15.4). Several can be attached, from any chat; they stay on the draft
-when the chat changes. Each is copied into the message as a `quote` part
+(§15.4). Several can be attached, from any chat. Since 2026-12-11 they're
+kept with their chat's draft, as its text and images are: saved, synced,
+put away when another chat is in view and back with their chat, and moved
+by `/new`, `/stash` and `/stash-pop` with the rest. Each is copied into the message as a `quote` part
 (its text and who wrote it, not its images), shown as a chip on the sent
 message, and goes to the agent as a `<quoted_message>` block ahead of the
 prompt, framed as context (§5.3). Handoffs carry it as a `Quoted (…)` line.
@@ -1525,6 +1527,71 @@ own app, closing a menu there, is theirs. Switching windows no longer stops a ru
 a press in the pinned window while it's in front does, with the same latch. The
 Stop button, Revoke and Abort are unchanged, and the Stop button is the stop while
 the user is in another app.
+
+### 15.8 Asking for screen access (proposed 2026-12-10)
+
+**Status: draft, not built.** Today an `os_*` call in a chat without the grant is
+refused ("The user hasn't turned on …"), the agent ends its turn asking the user to
+press the eye and the hand, and the user has to send another message to carry on. In
+"Rebind Obsidian Ctrl+B sidebar toggle" that cost a whole round trip: Gaia knew what to
+do, asked which binding to use, then stopped on the refusal.
+
+**Proposal: a refused call raises an access card instead of failing.** When a running
+turn's `os_*` call finds its grant off (the first `check()` in `_osRead`, and
+`_checkControl` in `gaia_host.dart`), and Gaia isn't aborted, the call waits on an
+**access card** in the chat. It uses the blocking-card mechanism of §10, so the hold,
+the raised MCP timeout and the `pending:<id>` fallback are `ask_user`'s (§10.1).
+- **Allow:** the grant is turned on through the store's usual paths (`setCanControl`,
+  *can see screen*, `setAuto`), so the border, the notch and Revoke work as when it's
+  turned on by hand. Then the call runs and the turn carries on.
+- **Not now:** the call returns today's refusal, with "the user declined" added. No
+  other card is raised for the rest of that turn, so an agent that keeps retrying can't
+  keep asking the user.
+- Abort voids the card, and while Gaia is aborted a refused call gets no card. Turning
+  a grant off mid-call (Revoke, or `check()` after a read) still refuses, as now. The
+  card only covers a grant that was off before the call.
+
+**What it asks for, and how:**
+- **A read asks for *can see screen*.** The card shows the one-line warning that
+  turning it on shows anyway (§15.6).
+- **An action asks for *can control*, and for *can see screen* with it if that's off.**
+  Gaia can't check what it did without reading the screen. The chat in Obsidian
+  shows why: a blind Ctrl+P typed into the user's note.
+- **Ask or Auto:** an action card offers both, as the hand menu does
+  (GAIA_AUTONOMY_HLD.md §4), with Ask first. Ctrl+Enter allows in Ask. Auto has no key,
+  so a stray key can't reach it, and the first Auto on a device still shows its consent
+  notice.
+- **The card says what the call was:** for example "Gaia wants to press Ctrl+, in
+  Obsidian", taken from the call's arguments and target window. A bare "allow screen
+  access?" would give the user nothing to decide on.
+- **Esc is Not now.**
+
+**Where it can be answered.** Grants are per chat and per device (§15.6). The card
+grants on the device whose screen it is, the one running the turn. On the phone it
+shows with a push, but only Not now is offered there. To allow, the user goes to that
+computer. Granting control of a desktop from a phone, with no one there to see the
+border or press Esc, is a different decision and is left out.
+
+**Instructions.** GAIA.md tells agents to call the `os_*` tool they need, not to ask
+the user to press the eye or the hand first. The tools' descriptions in `gaia_mcp.dart`
+say a call without the grant asks the user, and may come back refused.
+
+**Alternatives considered:**
+- **A `request_screen_access` tool the agent calls.** It could ask before the first
+  attempt and give its reason. But the agent has to learn it and may skip it, and the
+  text Gaia writes before the call usually gives the reason already. Add it only if
+  cards raised by refusals turn out to lack context.
+- **`ask_user` with a "grant" option.** The answer is only text, so the grant would
+  still need wiring, and the agent would be the one claiming the user said yes. Not
+  this one.
+- **Turning on the grants when a chat's first message mentions the screen.** That is a
+  guess, and it hands out access the user never chose. Not this one.
+
+**Open questions:**
+- Routine item chats (GAIA_ROUTINES_HLD.md) run with no one watching. Should a refused
+  call there stop the item as it does now, rather than holding the run on a card?
+- Should "Allow" offer "for this chat" only, as now, or also "for this turn"? A grant
+  for the turn is narrower, but it is a new kind of grant for the store and for Revoke.
 
 ---
 
@@ -2413,6 +2480,11 @@ Phase 7 as built (2026-10-31):
   whether it's on battery, where the lid still sleeps it. **A dev profile
   never sleeps, shuts down or changes the power plan**: it logs what it
   would do.
+- **The phone's `/` palette (2026-12-09, BUG-755)** lists the tiers and the
+  user's own commands, filtered as the desktop's is: a tier sets the chat's
+  tier chip, a command goes as `/name` for the beacon to expand. Gaia's own
+  commands (`/new`, `/btw`, `/project` …) act on the desktop's composer and
+  windows, so the phone leaves them out.
 - **Also fixed:** the phone's More sheet overflowed on a 1080×2400 phone,
   leaving Gaia (and Settings) unreachable; it now scrolls.
 - **Checked** with tests (`gaia_remote_test.dart`: signing, pairing, trust,

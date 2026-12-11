@@ -88,6 +88,7 @@ class StudyRichText extends StatelessWidget {
       );
     }
 
+    final mathSize = effectiveStyle.fontSize ?? 14;
     final spans = <InlineSpan>[];
     var cursor = 0;
     for (final match in matches) {
@@ -117,6 +118,11 @@ class StudyRichText extends StatelessWidget {
               tex,
               mathStyle: MathStyle.text,
               textStyle: effectiveStyle,
+              // By the text scaler, as the text around it is: Math reads the
+              // deprecated textScaleFactor, which the phone shell's scaler
+              // leaves at the system's.
+              textScaleFactor:
+                  MediaQuery.textScalerOf(context).scale(mathSize) / mathSize,
               onErrorFallback: (_) => Text('\$$tex\$', style: effectiveStyle),
             ),
           ),

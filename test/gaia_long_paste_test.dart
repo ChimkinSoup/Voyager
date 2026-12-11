@@ -7,6 +7,7 @@ import 'package:voyager/features/gaia/companion/gaia_app.dart';
 import 'package:voyager/features/gaia/companion/gaia_attachments.dart';
 import 'package:voyager/features/gaia/companion/gaia_commands.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
+import 'package:voyager/features/gaia/companion/gaia_image_thumb.dart';
 import 'package:voyager/features/gaia/companion/gaia_paste_card.dart';
 import 'package:voyager/features/gaia/companion/gaia_text_field.dart';
 
@@ -63,6 +64,111 @@ void main() {
       expect(runs, ['123456']);
       expect(controller.text, 'a[P]b');
       expect(controller.selection, const TextSelection.collapsed(offset: 4));
+    });
+
+    group('deletes a token whole', () {
+      GaiaDraftController at(String text) =>
+          GaiaDraftController((_) => null)..text = text;
+
+      test('backspace after it', () {
+        final controller = at('see [pasted text 1] ok');
+        controller.value = const TextEditingValue(
+          text: 'see [pasted text 1 ok',
+          selection: TextSelection.collapsed(offset: 18),
+        );
+        expect(controller.text, 'see  ok');
+        expect(controller.selection, const TextSelection.collapsed(offset: 4));
+      });
+
+      test('Delete before it', () {
+        final controller = at('see [image 2]');
+        controller.value = const TextEditingValue(
+          text: 'see image 2]',
+          selection: TextSelection.collapsed(offset: 4),
+        );
+        expect(controller.text, 'see ');
+      });
+
+      test('but not a stray [ backspaced just before it', () {
+        final controller = at('[[image 1] hi');
+        controller.value = const TextEditingValue(
+          text: '[image 1] hi',
+          selection: TextSelection.collapsed(offset: 0),
+        );
+        expect(controller.text, '[image 1] hi');
+      });
+
+      test('a word deleted back into it', () {
+        final controller = at('[pasted text 1] 12');
+        controller.value = const TextEditingValue(
+          text: '[pasted text ',
+          selection: TextSelection.collapsed(offset: 13),
+        );
+        expect(controller.text, '');
+      });
+
+      test('a selection cut across it, replaced by typing', () {
+        final controller = at('ab [image 1] cd');
+        controller.value = const TextEditingValue(
+          text: 'abxage 1] cd',
+          selection: TextSelection.collapsed(offset: 3),
+        );
+        expect(controller.text, 'abx cd');
+        expect(controller.selection, const TextSelection.collapsed(offset: 3));
+      });
+
+      test('typing inside it goes in after it', () {
+        final controller = at('a [image 1] b');
+        controller.value = const TextEditingValue(
+          text: 'a [imxage 1] b',
+          selection: TextSelection.collapsed(offset: 6),
+        );
+        expect(controller.text, 'a [image 1]x b');
+        expect(controller.selection, const TextSelection.collapsed(offset: 12));
+      });
+
+      test('a long paste inside it becomes a card after it', () {
+        final controller = GaiaDraftController(
+          (_) => null,
+          collapse: (run) => run == '123456' ? '[P]' : null,
+        )..text = '[image 1]';
+        controller.value = const TextEditingValue(
+          text: '[ima123456ge 1]',
+          selection: TextSelection.collapsed(offset: 10),
+        );
+        expect(controller.text, '[image 1][P]');
+        expect(controller.selection, const TextSelection.collapsed(offset: 12));
+      });
+
+      test('a selection across it replaced by a longer text', () {
+        final controller = at('ab [image 1] cd');
+        controller.value = const TextEditingValue(
+          text: 'ab [imhello there cd',
+          selection: TextSelection.collapsed(offset: 17),
+        );
+        expect(controller.text, 'ab hello there cd');
+        expect(controller.selection, const TextSelection.collapsed(offset: 14));
+      });
+
+      test('leaves deletions beside it, and a new text, alone', () {
+        final controller = at('[image 1] ab');
+        controller.text = '[image 1]b';
+        expect(controller.text, '[image 1]b');
+        controller.text = '[image 2] x';
+        expect(controller.text, '[image 2] x');
+      });
+
+      test("another chat's draft loads as it is, whatever it shares with "
+          'the one before', () {
+        final controller = at('see [image 1] now');
+        controller.load(
+          const TextEditingValue(
+            text: 'see [i',
+            selection: TextSelection.collapsed(offset: 6),
+          ),
+        );
+        expect(controller.text, 'see [i');
+      });
     });
   });
 
@@ -412,6 +518,94 @@ void main() {
       expect(find.byType(GaiaPasteCard), findsOneWidget);
       await tester.pump(const Duration(seconds: 2));
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+    testWidgets(
+      'an image goes with its typed token, and undo brings both back',
+      (tester) async {
+        final controller = await pump(tester);
+        await tester.runAsync(() async {
+          await controller.attachImage(Uint8List.fromList([1, 2, 3]));
+          // The undo history's pause, on the real clock this ran on.
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+        });
+        await tester.pump();
+        expect(controller.draft.text, '[image 1] ');
+        expect(find.byType(GaiaImageThumb), findsOneWidget);
+        // Past the undo history's pause, so each edit is a step.
+        await tester.pump(const Duration(seconds: 1));
+
+        // Typing inside the token neither breaks it nor loses the image.
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: '[imaQge 1] ',
+            selection: TextSelection.collapsed(offset: 5),
+          ),
+        );
+        await tester.pump();
+        expect(controller.draft.text, '[image 1]Q ');
+        expect(controller.draftImages, hasLength(1));
+        await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+        await tester.pump(const Duration(seconds: 1));
+        expect(controller.draft.text, '[image 1] ');
+        expect(controller.draftImages, hasLength(1));
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.end);
+        await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+        await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+        await tester.pump(const Duration(seconds: 2));
+        expect(controller.draft.text, isEmpty);
+        expect(controller.draftImages, isEmpty);
+        expect(find.byType(GaiaImageThumb), findsNothing);
+
+        for (var i = 0; i < 5; i++) {
+          if (controller.draft.text.contains('[image 1]')) break;
+          controller.draftUndo.undo();
+          await tester.pump();
+        }
+        await tester.pump();
+        expect(controller.draftImages.single.label, 1);
+        expect(find.byType(GaiaImageThumb), findsOneWidget);
+
+        // A draft emptied from code, as a /btw does, keeps its images.
+        controller.draft.clear();
+        await tester.pump();
+        expect(controller.draftImages, hasLength(1));
+        await tester.pump(const Duration(seconds: 2));
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+
+    testWidgets(
+      "an image whose token went is forgotten with the chat's undo steps",
+      (tester) async {
+        final controller = await pump(tester);
+        await tester.runAsync(() async {
+          await controller.attachImage(Uint8List.fromList([1, 2, 3]));
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+        });
+        await tester.pump(const Duration(seconds: 1));
+        await tester.sendKeyEvent(LogicalKeyboardKey.end);
+        await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+        await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+        await tester.pump(const Duration(seconds: 2));
+        expect(controller.draft.text, isEmpty);
+
+        // Away, its file is deleted; back, undo can't name it again.
+        await tester.runAsync(() => controller.selectChat('c2'));
+        await tester.pump();
+        await tester.runAsync(() => controller.selectChat('c1'));
+        await tester.pump();
+        for (var i = 0; i < 5; i++) {
+          if (controller.draft.text.contains('[image 1]')) break;
+          controller.draftUndo.undo();
+          await tester.pump();
+        }
+        expect(controller.draft.text, isNot(contains('[image 1]')));
+        expect(controller.draftImages, isEmpty);
+        await tester.pump(const Duration(seconds: 2));
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
 
     testWidgets('pastes go with their draft to another chat and back', (
       tester,

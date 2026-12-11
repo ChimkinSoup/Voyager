@@ -420,37 +420,67 @@ class _RunToastsState extends State<_RunToasts> {
 /// A floater's: no sidebar, so its chat starts at the window's edge.
 final _noSidebar = ValueNotifier(0.0);
 
-class _GaiaShell extends StatelessWidget {
+class _GaiaShell extends StatefulWidget {
   const _GaiaShell({required this.controller});
 
   final GaiaController controller;
 
   @override
+  State<_GaiaShell> createState() => _GaiaShellState();
+}
+
+class _GaiaShellState extends State<_GaiaShell> {
+  GaiaController get controller => widget.controller;
+
+  /// What the window showed before the crop overlay, kept under it.
+  var _underCrop = GaiaMode.small;
+
+  @override
   Widget build(BuildContext context) {
-    gaiaToastLeft = controller.layout == GaiaMode.window
+    final capture = controller.layout == GaiaMode.overlay
+        ? controller.cropping
+        : null;
+    if (capture == null) _underCrop = controller.layout;
+    return Stack(
+      children: [
+        _UnderCrop(
+          hidden: capture != null,
+          onBack: controller.focusComposer,
+          child: _content(
+            context,
+            capture == null ? controller.layout : _underCrop,
+          ),
+        ),
+        if (capture != null)
+          Positioned.fill(
+            // A Material for its hint's text style, as the chat's Scaffold
+            // gives.
+            child: Material(
+              type: MaterialType.transparency,
+              child: GaiaCropOverlay(
+                key: ValueKey(capture.path),
+                path: capture.path,
+                pixelWidth: capture.frame.width,
+                onDone: controller.finishCrop,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _content(BuildContext context, GaiaMode layout) {
+    gaiaToastLeft = layout == GaiaMode.window
         ? controller.sidebar.edge
         : _noSidebar;
-    if (controller.cropping case final capture?
-        when controller.layout == GaiaMode.overlay) {
-      // A Material for its hint's text style, as the chat's Scaffold gives.
-      return Material(
-        type: MaterialType.transparency,
-        child: GaiaCropOverlay(
-          key: ValueKey(capture.path),
-          path: capture.path,
-          pixelWidth: capture.frame.width,
-          onDone: controller.finishCrop,
-        ),
-      );
-    }
-    if (controller.layout == GaiaMode.pickUp) {
+    if (layout == GaiaMode.pickUp) {
       return _PickUpPill(controller: controller);
     }
     // A routine run's side panel (GAIA_ROUTINES_HLD.md §11).
-    if (controller.layout == GaiaMode.panel) {
+    if (layout == GaiaMode.panel) {
       return Scaffold(body: GaiaRoutinePanel(controller: controller));
     }
-    final floater = controller.layout != GaiaMode.window;
+    final floater = layout != GaiaMode.window;
     // In the Gaia window, floating over the dimmed sidebar and chat
     // (GAIA_SETTINGS_HLD.md §2.2), which are kept as they were underneath.
     final panelShown = !floater && controller.panel.open;
@@ -692,6 +722,59 @@ class _GaiaShell extends StatelessWidget {
       ),
     );
   }
+}
+
+/// [child] while [hidden], kept built under the crop overlay as it was:
+/// at its size before the overlay, so neither its build nor its layout is
+/// done again. Built afresh after each crop, a long reply full of equations
+/// took a second or more to come back. [onBack] as the overlay goes, whose
+/// focus it took.
+class _UnderCrop extends StatefulWidget {
+  const _UnderCrop({
+    required this.hidden,
+    required this.onBack,
+    required this.child,
+  });
+
+  final bool hidden;
+  final VoidCallback onBack;
+  final Widget child;
+
+  @override
+  State<_UnderCrop> createState() => _UnderCropState();
+}
+
+class _UnderCropState extends State<_UnderCrop> {
+  Size? _size;
+
+  @override
+  void didUpdateWidget(_UnderCrop oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.hidden && !widget.hidden) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => widget.onBack());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Offstage(
+    offstage: widget.hidden,
+    child: TickerMode(
+      enabled: !widget.hidden,
+      child: ExcludeFocus(
+        excluding: widget.hidden,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            if (!widget.hidden || _size == null) _size = constraints.biggest;
+            final size = _size!;
+            return MediaQuery(
+              data: MediaQuery.of(context).copyWith(size: size),
+              child: SizedBox.fromSize(size: size, child: widget.child),
+            );
+          },
+        ),
+      ),
+    ),
+  );
 }
 
 /// The settings panel (GAIA_SETTINGS_HLD.md §2.2), floating over the dimmed
@@ -5406,10 +5489,15 @@ class _MessageView extends StatelessWidget {
                           ),
                           const SizedBox(height: 6),
                         ],
+                        // Each opens to the whole quote on a click.
                         for (final quote in quotes) ...[
-                          _ContextChip(
-                            label: quote.label,
-                            icon: Icons.format_quote,
+                          GaiaQuoteReveal(
+                            text: quote.text,
+                            alignment: CrossAxisAlignment.end,
+                            chip: _ContextChip(
+                              label: quote.label,
+                              icon: Icons.format_quote,
+                            ),
                           ),
                           const SizedBox(height: 6),
                         ],
@@ -6779,7 +6867,8 @@ class _ComposerState extends State<_Composer> {
     if (item.builtin
         case GaiaBuiltin.remember || GaiaBuiltin.queue || GaiaBuiltin.btw) {
       // What else the draft held becomes what's remembered, queued, or asked
-      // beside the chat. `/btw` with nothing else opens the panel.
+      // beside the chat. `/btw` with nothing else, no quote chip either,
+      // opens the panel.
       _cutToken();
       // Picked again over a draft it already starts, it comes off.
       final draft = _text.text.trimLeft();
@@ -6792,7 +6881,9 @@ class _ComposerState extends State<_Composer> {
         );
         return;
       }
-      if (item.builtin == GaiaBuiltin.btw && _text.text.trim().isEmpty) {
+      if (item.builtin == GaiaBuiltin.btw &&
+          _text.text.trim().isEmpty &&
+          controller.draftQuotes.isEmpty) {
         _used(item.name);
         _record('/${item.name}');
         await _runBuiltin(GaiaBuiltin.btw);
@@ -7904,13 +7995,21 @@ class _ComposerState extends State<_Composer> {
                                           label: about.label,
                                           icon: Icons.bookmark_outline,
                                         ),
+                                      // A click takes it off, so hovering
+                                      // is what shows the whole quote.
                                       for (final quote
                                           in controller.draftQuotes)
-                                        _ContextChip(
-                                          label: quote.label,
-                                          icon: Icons.format_quote,
-                                          onRemove: () => controller
-                                              .removeDraftQuote(quote),
+                                        Tooltip(
+                                          message: _quotePreview(quote.text),
+                                          constraints: const BoxConstraints(
+                                            maxWidth: 480,
+                                          ),
+                                          child: _ContextChip(
+                                            label: quote.label,
+                                            icon: Icons.format_quote,
+                                            onRemove: () => controller
+                                                .removeDraftQuote(quote),
+                                          ),
                                         ),
                                     ],
                                   ),
@@ -7950,6 +8049,20 @@ class _ComposerState extends State<_Composer> {
                                   onPaste: _paste,
                                   undoController: controller.draftUndo,
                                   lists: true,
+                                  // A typed edit that takes an image's token
+                                  // out takes the image too.
+                                  inputFormatters: [
+                                    TextInputFormatter.withFunction((
+                                      before,
+                                      after,
+                                    ) {
+                                      controller.imageTokensEdited(
+                                        before.text,
+                                        after.text,
+                                      );
+                                      return after;
+                                    }),
+                                  ],
                                   onAddWord: (word) =>
                                       unawaited(controller.addWord(word)),
                                   // The tier picker's notch, opening rightwards from the
@@ -8411,6 +8524,16 @@ class _ContextChip extends StatelessWidget {
       child: chip,
     );
   }
+}
+
+/// A draft quote's hover: more of it than its chip shows, a few lines at
+/// most, trailing off where it's cut.
+String _quotePreview(String text) {
+  final lines = text.split('\n').where((line) => line.trim().isNotEmpty);
+  var shown = lines.take(4).join('\n');
+  final cut = lines.length > 4 || shown.length > 240;
+  if (shown.length > 240) shown = shown.substring(0, 240);
+  return cut ? '${shown.trimRight()}…' : shown;
 }
 
 /// 84000 as "84k", a whole million as "1M".

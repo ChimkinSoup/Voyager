@@ -1,0 +1,1 @@
+final repository = c.read(gaiaRepositoryProvider); final current = await repository.getChat('7a8970d0-7d49-44c5-9465-9650890381f8'); await repository.upsertChat(current!.copyWith(drain: false)); debugPrint('DRAINOFF ' + current.title);

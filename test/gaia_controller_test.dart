@@ -2918,6 +2918,49 @@ void main() {
     });
 
     test(
+      'each chat keeps its own quotes, kept and synced with its draft',
+      () async {
+        runner.turns.addAll(claudeFixtureTurns('single_turn.jsonl'));
+        await controller.send('Hi');
+        await settle();
+        final first = controller.currentChatId!;
+        final reply = controller.messages.last;
+        controller.attachMessage(reply, part: 'the first');
+
+        controller.newChat();
+        expect(controller.draftQuotes, isEmpty);
+        controller.attachMessage(reply, part: 'for a new one');
+        await saved();
+        final kept = (await main.repository.getDraft(first))!;
+        expect(kept.text, isEmpty);
+        expect(kept.deletedAt, isNull);
+        expect(kept.quotes.single.text, 'the first');
+
+        await controller.selectChat(first);
+        expect(controller.draftQuotes.single.text, 'the first');
+        controller.newChat();
+        expect(controller.draftQuotes.single.text, 'for a new one');
+
+        // Another device's replaces it.
+        final ours = (await main.repository.getDraft(GaiaDraft.newChatId))!;
+        await main.repository.upsertDraft(
+          GaiaDraft(
+            id: GaiaDraft.newChatId,
+            quotes: const [
+              GaiaQuotePart(role: GaiaMessageRole.user, text: 'Theirs'),
+            ],
+            createdAt: ours.createdAt,
+            updatedAt: DateTime.now().toUtc().add(const Duration(seconds: 5)),
+            version: ours.version + 1,
+          ),
+        );
+        main.pipe.notify('drafts');
+        await settle();
+        expect(controller.draftQuotes.single.text, 'Theirs');
+      },
+    );
+
+    test(
       "the new chat's /temp is kept with its draft with no text, its "
       'project only with text, and both synced in from another device',
       () async {
@@ -4644,7 +4687,7 @@ void main() {
     );
 
     test(
-      '/stash with only a quote stashes nothing, and the quote stays',
+      '/stash with only a quote stashes it, and /stash-pop brings it back',
       () async {
         final at = DateTime.utc(2026, 10, 28);
         controller.attachMessage(
@@ -4663,11 +4706,11 @@ void main() {
         controller.toasts.listen(toasts.add);
         controller.stashDraft();
         await settle();
-        expect(toasts.single.title, 'Nothing to stash');
-        expect(controller.draftQuotes, hasLength(1));
+        expect(toasts.single.title, 'Draft stashed');
+        expect(controller.draftQuotes, isEmpty);
         controller.popStash();
         await settle();
-        expect(toasts.last.title, 'Nothing stashed');
+        expect(controller.draftQuotes.single.text, 'Use a mutex.');
       },
     );
 

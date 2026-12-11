@@ -769,15 +769,17 @@ typedef GaiaItemEnd = ({GaiaRunItemStatus status, String reason});
 
 /// [arguments] of an item chat's [tool] with `os_type` into a named field
 /// replacing its text unless the step says append (GAIA_ROUTINES_HLD.md
-/// §15.5); other chats add to it by default. A line break in it is a new
-/// line, never Enter (`lines`, BUG-504), and a box that takes a choice from
-/// a list isn't typed into (`picks`, BUG-503).
+/// §15.5); one at x and y, and other chats, add to it by default. A line
+/// break in it is a new line, never Enter (`lines`, BUG-504), and a box that
+/// takes a choice from a list isn't typed into (`picks`, BUG-503).
 Map<String, Object?> gaiaItemArguments(
   String tool,
   Map<String, Object?> arguments,
 ) {
   Map<String, Object?> replacing(Map<String, Object?> step) =>
       step['name'] == null
+      // One at x and y adds unless told not to: with no name to read back,
+      // Ctrl+A in a document would wipe it.
       ? step
       : {
           ...step,

@@ -311,9 +311,9 @@ class GaiaChatStore {
       _serial(() async {
         if (await _repository.getChat(chat.id) != null) return;
         await _repository.upsertChat(chat.copyWith(version: 1));
-        for (final message in messages) {
-          await _repository.upsertMessage(message.copyWith(version: 1));
-        }
+        await _repository.upsertMessages([
+          for (final message in messages) message.copyWith(version: 1),
+        ]);
       });
 
   /// A rewind of [chatId] (GAIA_REWIND_HLD.md §4), all at once: the
@@ -336,9 +336,9 @@ class GaiaChatStore {
       return;
     }
     await _repository.upsertChat(fork.copyWith(version: 1));
-    for (final message in copies) {
-      await _repository.upsertMessage(message.copyWith(version: 1));
-    }
+    await _repository.upsertMessages([
+      for (final message in copies) message.copyWith(version: 1),
+    ]);
     await _erase(dropped);
     await _repository.upsertChat(
       chat.copyWith(
@@ -861,6 +861,7 @@ class GaiaChatStore {
         images: draft.images,
         files: draft.files,
         pastes: draft.pastes,
+        quotes: draft.quotes,
         projectId: draft.projectId,
         temporary: draft.temporary,
         tier: draft.tier,
@@ -901,6 +902,7 @@ class GaiaChatStore {
     images: draft.images,
     files: draft.files,
     pastes: draft.pastes,
+    quotes: draft.quotes,
     projectId: draft.projectId,
     temporary: draft.temporary,
     tier: draft.tier,

@@ -1661,12 +1661,14 @@ class GaiaOsControl {
           await _click(window, step, point!, plain: true);
           await Future<void>.delayed(_settle);
         }
-        // Into a named field only once it holds the focus (BUG-493).
-        await _checkFocus(window, text: step.name != null);
+        // A field's text is replaced, named or at x and y: selected after the
+        // click, in this same step, which a click would undo
+        // (GAIA_ROUTINES_HLD.md §15.5).
+        final replace = step.aimed && !step.append;
+        // Into a named field, or one replaced, only once it holds the focus
+        // (BUG-493).
+        await _checkFocus(window, text: step.name != null || replace);
         active.throwIfStopped();
-        // A named field's text is replaced: selected after the click, in this
-        // same step, which a click would undo (GAIA_ROUTINES_HLD.md §15.5).
-        final replace = step.name != null && !step.append;
         if (replace) {
           await _waitForModifiers(active);
           _inFront(window);
@@ -1678,7 +1680,10 @@ class GaiaOsControl {
         } else {
           await _type(window, step.text!, active);
         }
-        if (replace) await _checkTyped(window, step, point!);
+        // Read back by its name; one at x and y has none to find it by.
+        if (replace && step.name != null) {
+          await _checkTyped(window, step, point!);
+        }
       case _Action.pick:
         var at = point!;
         // Workday's skills box holds its chips, the first over its middle: a
@@ -4341,12 +4346,12 @@ class GaiaOsControl {
         }
       case _Action.type:
         final text = step.text;
-        // Empty clears a named field, whose text is replaced (BUG-523).
-        if (text == null ||
-            text.isEmpty && (step.name == null || step.append)) {
+        // Empty clears a field, named or at x and y, whose text is replaced
+        // (BUG-523).
+        if (text == null || text.isEmpty && (!step.aimed || step.append)) {
           throw GaiaReadException(
-            'os_type needs text, or a name to clear that field with empty '
-            'text.',
+            'os_type needs text, or a name or x and y to clear that field '
+            'with empty text.',
           );
         }
         if (text.length > _maxText) {

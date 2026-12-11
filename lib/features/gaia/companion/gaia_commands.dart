@@ -499,7 +499,93 @@ class GaiaDraftController extends TextEditingController {
   final String? Function(String run)? collapse;
 
   @override
-  set value(TextEditingValue next) => super.value = _collapsed(next);
+  set value(TextEditingValue next) =>
+      super.value = _collapsed(_loading ? next : _wholeTokens(next));
+
+  bool _loading = false;
+
+  /// Puts in [next] as a whole new text, another chat's draft say: not an
+  /// edit of the text before it for [_wholeTokens] to widen.
+  void load(TextEditingValue next) {
+    _loading = true;
+    try {
+      value = next;
+    } finally {
+      _loading = false;
+    }
+  }
+
+  /// [next] kept from breaking a `[pasted text N]` or `[image N]`. A
+  /// deletion that cuts into one widens to the whole token: a backspace
+  /// after one, a Delete before one, a word deleted or a selection cut
+  /// across one takes it all, as its card goes, rather than leaving half
+  /// its name. Typing inside one goes in after it instead.
+  TextEditingValue _wholeTokens(TextEditingValue next) {
+    final was = text;
+    final now = next.text;
+    final shortest = min(was.length, now.length);
+    var start = 0;
+    while (start < shortest && was.codeUnitAt(start) == now.codeUnitAt(start)) {
+      start++;
+    }
+    var end = 0;
+    while (end < shortest - start &&
+        was.codeUnitAt(was.length - 1 - end) ==
+            now.codeUnitAt(now.length - 1 - end)) {
+      end++;
+    }
+    final inserted = now.substring(start, now.length - end);
+    // A whole new text (another chat's draft, say) isn't an edit to widen.
+    if (inserted.contains('[') || inserted.contains(']')) return next;
+    if (start == was.length - end) {
+      for (final pattern in _tokens) {
+        for (final match in pattern.allMatches(was)) {
+          if (match.start < start && start < match.end) {
+            final caret = match.end + inserted.length;
+            return TextEditingValue(
+              text: was.replaceRange(match.end, match.end, inserted),
+              selection: TextSelection.collapsed(offset: caret),
+            );
+          }
+        }
+      }
+      return next;
+    }
+    var cutStart = start;
+    var cutEnd = was.length - end;
+    // A run deleted from among its like, as the first of two `[`, could
+    // have gone from any of their places; the prefix match takes the last,
+    // which may be inside a token. One place outside every token keeps it.
+    if (inserted.isEmpty) {
+      bool inToken(int from, int to) => _tokens.any(
+        (pattern) => pattern
+            .allMatches(was)
+            .any((match) => match.start < to && match.end > from),
+      );
+      for (var from = cutStart, to = cutEnd; ; from--, to--) {
+        if (!inToken(from, to)) return next;
+        if (from == 0 || was.codeUnitAt(from - 1) != was.codeUnitAt(to - 1)) {
+          break;
+        }
+      }
+    }
+    for (final pattern in _tokens) {
+      for (final match in pattern.allMatches(was)) {
+        if (match.start < cutEnd && match.end > cutStart) {
+          cutStart = min(cutStart, match.start);
+          cutEnd = max(cutEnd, match.end);
+        }
+      }
+    }
+    if (cutStart == start && cutEnd == was.length - end) return next;
+    final caret = cutStart + inserted.length;
+    return TextEditingValue(
+      text: was.replaceRange(cutStart, cutEnd, inserted),
+      selection: TextSelection.collapsed(offset: caret),
+    );
+  }
+
+  static final _tokens = [gaiaPasteTokenPattern, gaiaImageTokenPattern];
 
   TextEditingValue _collapsed(TextEditingValue next) {
     final collapse = this.collapse;

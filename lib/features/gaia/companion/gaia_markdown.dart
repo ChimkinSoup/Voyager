@@ -17,6 +17,7 @@ import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:voyager/core/theme/app_fonts.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
+import 'package:voyager/features/gaia/companion/gaia_notch.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
 
 /// The accent's alpha behind inline code and inline math, alike.
@@ -48,8 +49,9 @@ class GaiaMarkdown extends StatefulWidget {
   /// Null where the checkboxes can't be ticked.
   final ValueChanged<int>? onCheck;
 
-  /// The selection's right-click menu, given what was right-clicked; the
-  /// platform's, with its [GaiaMarkdownTarget.actions], when null.
+  /// The selection's right-click menu, given what was right-clicked; Gaia's
+  /// (the platform's on a phone), with its [GaiaMarkdownTarget.actions],
+  /// when null.
   final Widget Function(
     BuildContext,
     SelectableRegionState,
@@ -127,20 +129,7 @@ class _GaiaMarkdownState extends State<GaiaMarkdown> {
     if (widget.contextMenuBuilder case final builder?) {
       return builder(context, state, target);
     }
-    return AdaptiveTextSelectionToolbar.buttonItems(
-      anchors: state.contextMenuAnchors,
-      buttonItems: [
-        for (final action in target.actions)
-          ContextMenuButtonItem(
-            label: action.label,
-            onPressed: () {
-              action.onPressed();
-              state.hideToolbar();
-            },
-          ),
-        ...state.contextMenuButtonItems,
-      ],
-    );
+    return _selectionMenu(context, state, target.actions);
   }
 
   @override
@@ -299,9 +288,48 @@ class _GaiaSelectableLinesState extends State<GaiaSelectableLines> {
 
   @override
   Widget build(BuildContext context) => SelectionArea(
+    contextMenuBuilder: _selectionMenu,
     child: SelectionContainer(delegate: _selection, child: widget.child),
   );
 }
+
+/// A selection's right-click menu: Gaia's, with [actions] first; the
+/// platform's on a phone, where a remote chat shows Gaia's text.
+Widget _selectionMenu(
+  BuildContext context,
+  SelectableRegionState state, [
+  List<({String label, IconData icon, VoidCallback onPressed})> actions =
+      const [],
+]) => switch (defaultTargetPlatform) {
+  TargetPlatform.windows ||
+  TargetPlatform.macOS ||
+  TargetPlatform.linux => gaiaSelectionMenu(
+    context,
+    state,
+    first: [
+      for (final action in actions)
+        GaiaMenuItem(
+          label: action.label,
+          icon: action.icon,
+          onPressed: action.onPressed,
+        ),
+    ],
+  ),
+  _ => AdaptiveTextSelectionToolbar.buttonItems(
+    anchors: state.contextMenuAnchors,
+    buttonItems: [
+      for (final action in actions)
+        ContextMenuButtonItem(
+          label: action.label,
+          onPressed: () {
+            action.onPressed();
+            state.hideToolbar();
+          },
+        ),
+      ...state.contextMenuButtonItems,
+    ],
+  ),
+};
 
 /// Whether [block] shows the same [checks] as it was built with, among the
 /// [count] tasks it has; all after its first, for the last block's null.
@@ -588,6 +616,19 @@ class _LineSelection extends StaticSelectionContainerDelegate {
     return super.handleSelectionEdgeUpdate(event);
   }
 
+  /// All of it while something in it is selected, so a right-click anywhere
+  /// on it keeps the selection for the menu to take. Flutter keeps it only on
+  /// a selected glyph's box: the gap between lines, a line's end or an
+  /// equation cleared it first.
+  @override
+  SelectionGeometry getSelectionGeometry() {
+    final geometry = super.getSelectionGeometry();
+    if (geometry.status != SelectionStatus.uncollapsed || !hasSize) {
+      return geometry;
+    }
+    return geometry.copyWith(selectionRects: [Offset.zero & containerSize]);
+  }
+
   @override
   SelectedContent? getSelectedContent() {
     final parts = [
@@ -852,11 +893,13 @@ class _BlockState extends State<_Block> {
   /// A [_MathSyntax] element typeset, copying as written; as written if it
   /// doesn't parse. Scrolling sideways inside what's selected, if [scrolls]:
   /// a selection the scrollable passes on loses the drag past it. In
-  /// [frame], if given, inside what's selected too.
+  /// [frame], if given, inside what's selected too. [inSpan] for math in a
+  /// line of text, whose span scales it with the text already.
   static Widget _math(
     md.Element math,
     TextStyle style, {
     bool scrolls = false,
+    bool inSpan = false,
     Widget Function(Widget math)? frame,
   }) {
     final source = math.attributes['source']!;
@@ -874,7 +917,24 @@ class _BlockState extends State<_Block> {
     );
     final measured = _MeasuredMath(
       id: (math.textContent, display, style),
-      child: typeset,
+      // By the text scaler, as text is: Math reads the deprecated
+      // textScaleFactor, which Android's nonlinear scaler leaves at 1
+      // (BUG-759).
+      child: Builder(
+        builder: (context) {
+          final size = upright.fontSize ?? 14;
+          return Math(
+            ast: typeset.ast,
+            parseError: typeset.parseError,
+            mathStyle: typeset.mathStyle,
+            textStyle: upright,
+            onErrorFallback: typeset.onErrorFallback,
+            textScaleFactor: inSpan
+                ? 1
+                : MediaQuery.textScalerOf(context).scale(size) / size,
+          );
+        },
+      ),
     );
     final shown = scrolls
         ? _MathBaseline(
@@ -900,6 +960,13 @@ class _BlockState extends State<_Block> {
   /// it as written.
   static final _texWord = RegExp('[a-zA-Z]+');
   static final _space = RegExp(r'\s+');
+
+  /// A negative space, its amount and all when it's unbraced.
+  static final _negativeSpace = RegExp(
+    r'\\(?:!|neg(?:thin|med|thick)space(?![a-zA-Z])'
+    r'|(?:mkern|kern|mskip|hskip)\s*-\s*[\d.]+\s*[a-z]{2}'
+    r'|hspace\*?(?=\s*\{\s*-))',
+  );
 
   /// TeX's infix fractions and its switches, which reach to the end of the
   /// group they're in.
@@ -964,6 +1031,20 @@ class _BlockState extends State<_Block> {
       cuts.add((texStart + at, texStart + (gap?.end ?? at), true));
     }
 
+    // A negative space pulls back what follows it, so no cut goes just
+    // before it: leading a piece, it would hang off the line's start when
+    // the line wraps there.
+    void glue(int at) {
+      operator = null;
+      if (cuts.lastOrNull case (
+        _,
+        final next,
+        false,
+      ) when next == texStart + at) {
+        cuts.removeLast();
+      }
+    }
+
     void atom(_Atom kind, int end) {
       if (operator case (final at, final was)) {
         final follows = was == _Atom.rel
@@ -986,6 +1067,11 @@ class _BlockState extends State<_Block> {
       if (group == 0) script = false;
       switch (char) {
         case r'\':
+          if (_negativeSpace.matchAsPrefix(tex, i) case final negative?) {
+            glue(i);
+            i = negative.end - 1;
+            continue;
+          }
           final word = _texWord.matchAsPrefix(tex, i + 1)?[0];
           // It acts on the rest of the group, so on pieces after a cut too.
           if (depth == 0 && _groupWide.contains(word)) return whole;
@@ -1020,6 +1106,8 @@ class _BlockState extends State<_Block> {
           }
           i = end - 1;
         case '{':
+          final inside = _space.matchAsPrefix(tex, i + 1)?.end ?? i + 1;
+          if (_negativeSpace.matchAsPrefix(tex, inside) != null) glue(i);
           if (top) atom(_Atom.ord, i + 1);
           depth++;
           group++;
@@ -1387,6 +1475,7 @@ class _BlockState extends State<_Block> {
                   piece,
                   style,
                   scrolls: true,
+                  inSpan: true,
                   frame: (math) => DecoratedBox(
                     decoration: BoxDecoration(
                       color: theme.colorScheme.primary.withValues(
@@ -1534,11 +1623,11 @@ class _BlockState extends State<_Block> {
 
   static const _headingScale = {
     'h1': 1.4,
-    'h2': 1.27,
-    'h3': 1.16,
-    'h4': 1.07,
+    'h2': 1.34,
+    'h3': 1.26,
+    'h4': 1.14,
     'h5': 1.0,
-    'h6': 1.0,
+    'h6': 0.92,
   };
 
   static const _bullets = ['•', '◦', '▪'];

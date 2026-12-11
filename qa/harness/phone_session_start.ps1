@@ -54,4 +54,4 @@ try { "build: $(git log -1 --oneline)"; 'lib changes:'; git status --short lib/ 
 Start-Sleep 5   # the startup pull writes settings_table
 $uri = & (Join-Path $h 'phone_db.ps1')
 python -c "import sqlite3,sys; print('settings (want dark,1,0,15.0):', sqlite3.connect(sys.argv[1],uri=True).execute('select theme_mode, geometric_wave_scatter_mode, geometric_wave_enabled, geometric_texture_scale from settings_table where id=1').fetchone())" $uri
-"error log: app_flutter/voyager_errors.log is $("$(& $adb shell 'run-as com.example.voyager sh -c ''wc -c < app_flutter/voyager_errors.log''')".Trim()) bytes (read only what this session appends)"
+"error log: app_flutter/voyager_errors.log is $("$(& $adb shell 'run-as com.example.voyager.qa sh -c ''wc -c < app_flutter/voyager_errors.log''')".Trim()) bytes (read only what this session appends)"

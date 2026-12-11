@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/utils/calendar_days.dart';
 import 'package:voyager/core/widgets/glass_button.dart';
@@ -230,36 +231,35 @@ class _PhotoSeriesCompareState extends ConsumerState<PhotoSeriesCompare> {
     };
 
     final stacked = MediaQuery.textScalerOf(context).scale(14) > 14 * 1.2;
+    final compact = context.isCompactWidth;
+    final aPicker = _CheckInPicker(
+      label: 'A',
+      frames: frames,
+      selected: a,
+      onSelected: (id) => setState(() => _aId = id),
+    );
+    final quickPicksRow = Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(right: 2),
+          child: Text('Set A to', style: caption),
+        ),
+        for (final (label, target) in quickPicks)
+          GlassButton(
+            onPressed: target == null
+                ? null
+                : () => setState(() => _aId = target.checkIn.id),
+            label: label,
+            dense: true,
+          ),
+      ],
+    );
     final aSide = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _CheckInPicker(
-          label: 'A',
-          frames: frames,
-          selected: a,
-          onSelected: (id) => setState(() => _aId = id),
-        ),
-        const SizedBox(height: 6),
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(right: 2),
-              child: Text('Set A to', style: caption),
-            ),
-            for (final (label, target) in quickPicks)
-              GlassButton(
-                onPressed: target == null
-                    ? null
-                    : () => setState(() => _aId = target.checkIn.id),
-                label: label,
-                dense: true,
-              ),
-          ],
-        ),
-      ],
+      children: [aPicker, const SizedBox(height: 6), quickPicksRow],
     );
     final elapsed = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -355,36 +355,38 @@ class _PhotoSeriesCompareState extends ConsumerState<PhotoSeriesCompare> {
                     // Named and read out, as Playback's fps (BUG-298). Its
                     // room kept in every mode, so the slider, taller than
                     // the mode buttons, doesn't push the rows below down
-                    // when Overlay brings it.
-                    Visibility(
-                      visible: _mode == PhotoCompareMode.overlay,
-                      maintainSize: true,
-                      maintainAnimation: true,
-                      maintainState: true,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text('B over A', style: theme.textTheme.bodySmall),
-                          SizedBox(
-                            width: 180,
-                            child: Slider(
-                              value: _opacity,
-                              semanticFormatterCallback: (value) =>
-                                  'B ${(value * 100).round()}%',
-                              onChanged: (value) =>
-                                  setState(() => _opacity = value),
+                    // when Overlay brings it; not on a phone, where it's a
+                    // line of its own, empty in the other modes (BUG-763).
+                    if (!compact || _mode == PhotoCompareMode.overlay)
+                      Visibility(
+                        visible: _mode == PhotoCompareMode.overlay,
+                        maintainSize: true,
+                        maintainAnimation: true,
+                        maintainState: true,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('B over A', style: theme.textTheme.bodySmall),
+                            SizedBox(
+                              width: 180,
+                              child: Slider(
+                                value: _opacity,
+                                semanticFormatterCallback: (value) =>
+                                    'B ${(value * 100).round()}%',
+                                onChanged: (value) =>
+                                    setState(() => _opacity = value),
+                              ),
                             ),
-                          ),
-                          SizedBox(
-                            width: 36,
-                            child: Text(
-                              '${(_opacity * 100).round()}%',
-                              style: theme.textTheme.bodySmall,
+                            SizedBox(
+                              width: 36,
+                              child: Text(
+                                '${(_opacity * 100).round()}%',
+                                style: theme.textTheme.bodySmall,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
                   ],
                 ),
                 if (shownAngles.length > 1)
@@ -424,7 +426,21 @@ class _PhotoSeriesCompareState extends ConsumerState<PhotoSeriesCompare> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [aSide, elapsed, bPicker],
               )
-            else
+            // On a phone the half under A held one quick pick a line: they
+            // go under both pickers (BUG-763).
+            else if (compact) ...[
+              Row(
+                children: [
+                  Expanded(child: aPicker),
+                  elapsed,
+                  Expanded(
+                    child: Align(alignment: Alignment.topRight, child: bPicker),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              quickPicksRow,
+            ] else
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

@@ -898,6 +898,9 @@ abstract class GaiaRepository {
     bool recordLocalActivity = true,
   });
 
+  /// [messages] written in one transaction, as a fork copies a chat's.
+  Future<void> upsertMessages(List<GaiaMessage> messages);
+
   /// Marks every message left streaming as [status]: the companion that
   /// streamed them is gone, and their runs with it. Returns them as written.
   Future<List<GaiaMessage>> endStreaming(GaiaMessageStatus status);

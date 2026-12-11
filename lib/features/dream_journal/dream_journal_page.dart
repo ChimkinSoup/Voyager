@@ -41,6 +41,7 @@ import 'package:voyager/core/widgets/confirm_dialog.dart';
 import 'package:voyager/core/widgets/context_menu.dart';
 import 'package:voyager/core/widgets/contextual_popover.dart';
 import 'package:voyager/core/widgets/datetime_selector_popover.dart';
+import 'package:voyager/core/widgets/drag_reveal_throttle.dart';
 import 'package:voyager/core/widgets/glass_button.dart';
 import 'package:voyager/core/widgets/labeled_text_field.dart';
 import 'package:voyager/core/widgets/resizable_pane_divider.dart';
@@ -162,6 +163,10 @@ class _DreamJournalPageState extends ConsumerState<_DreamJournalView> {
 
   String? _selectedEntryId;
   DreamEntry? _selectedEntry;
+
+  /// The editor's size on a phone with the soft keyboard down: its height is
+  /// what it keeps while the keyboard is up, scrolling under it.
+  Size? _editorRestSize;
 
   /// Dreams deleted here that the entries provider may still be handing back,
   /// each mapped to the `updatedAt` this page's own soft delete stamped.
@@ -1509,7 +1514,7 @@ class _DreamJournalPageState extends ConsumerState<_DreamJournalView> {
     final local = entry.entryDate.toLocal();
     final datePill = Builder(
       builder: (buttonContext) => SelectorPill(
-        dense: false,
+        dense: compact,
         ellipsize: isAndroid,
         isActive: _isDatePickerOpen,
         label:
@@ -1523,59 +1528,97 @@ class _DreamJournalPageState extends ConsumerState<_DreamJournalView> {
     // above the body need, and the body's Expanded collapsed to nothing
     // (BUG-385). Below the floor the editor scrolls instead, so the header
     // rows move away and the caret is scrolled into view.
+    //
+    // On a phone the soft keyboard doesn't shrink the editor either, as in the
+    // journal: it keeps the height it had with the keyboard down and scrolls
+    // under it, so typing pushes the rows above the body off the top while the
+    // caret stays in view, rather than squeezing the body box.
     final editorColumn = LayoutBuilder(
-      builder: (context, constraints) => SingleChildScrollView(
+      builder: (context, constraints) {
+        final view = View.of(context);
+        final keyboard = view.viewInsets.bottom / view.devicePixelRatio;
+        final keyboardUp = keyboard > 0;
+        if (!keyboardUp) _editorRestSize = constraints.biggest;
+        // Not measured at this width (opened with the keyboard already up,
+        // or turned under it): the height the keyboard took is added back.
+        final restHeight = _editorRestSize?.width == constraints.maxWidth
+            ? _editorRestSize!.height
+            : constraints.maxHeight + keyboard;
+        final floor = compact && keyboardUp
+            ? math.max(restHeight, DreamSplitLayout.minEditorHeight)
+            : DreamSplitLayout.minEditorHeight;
+        return SingleChildScrollView(
         primary: false,
+          child: DragRevealThrottle(
         child: SizedBox(
-          height: math.max(
-            constraints.maxHeight,
-            DreamSplitLayout.minEditorHeight,
-          ),
+              height: math.max(constraints.maxHeight, floor),
           child: Padding(
-            padding: DreamSplitLayout.editorPadding,
+                // A phone's editor gives its width and height to the body, as the
+                // journal's does.
+                padding: compact
+                    ? const EdgeInsets.fromLTRB(8, 4, 8, 8)
+                    : DreamSplitLayout.editorPadding,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (compact)
-                  CompactBackBar(
-                    label: 'Dreams',
-                    onBack: () => unawaited(_closeCompactEditor()),
-                  ),
-                Focus(
-                  onKeyEvent: (node, event) {
-                    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-                    if (event.logicalKey == LogicalKeyboardKey.tab &&
-                        !HardwareKeyboard.instance.isShiftPressed) {
-                      _bodyFocusNode.requestFocus();
-                      return KeyEventResult.handled;
-                    }
-                    return KeyEventResult.ignored;
-                  },
-                  child: LabeledTextField(
-                    label: 'Title',
-                    controller: _titleController,
-                    focusNode: _titleFocusNode,
-                    textInputAction: TextInputAction.next,
-                    accentColor: accent,
-                    onChanged: (_) => _scheduleBodySave(),
-                    // Enter leaves the title the same way Tab does, matching the
-                    // journal page. No flush here on purpose: focus is staying
-                    // inside the same dream, and [_handleTitleFocusChanged] already
-                    // flushes on the blur this causes.
-                    onSubmitted: (_) => _bodyFocusNode.requestFocus(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
                   children: [
-                    if (isAndroid)
-                      // With Add images beside it the pill gives up width
-                      // before the row overflows a narrow window.
+                    Row(
+                      children: [
+                        // On a phone the way back shares the title's line instead
+                        // of taking one.
+                        if (compact)
+                          CompactBackBar(
+                            label: 'Dreams',
+                            onBack: () => unawaited(_closeCompactEditor()),
+                          ),
                       Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: datePill,
+                          child: Focus(
+                            onKeyEvent: (node, event) {
+                              if (event is! KeyDownEvent) {
+                                return KeyEventResult.ignored;
+                              }
+                              if (event.logicalKey == LogicalKeyboardKey.tab &&
+                                  !HardwareKeyboard.instance.isShiftPressed) {
+                                _bodyFocusNode.requestFocus();
+                                return KeyEventResult.handled;
+                              }
+                              return KeyEventResult.ignored;
+                            },
+                            child: LabeledTextField(
+                              label: 'Title',
+                              controller: _titleController,
+                              focusNode: _titleFocusNode,
+                              textInputAction: TextInputAction.next,
+                              accentColor: accent,
+                              onChanged: (_) => _scheduleBodySave(),
+                              // Enter leaves the title the same way Tab does, matching the
+                              // journal page. No flush here on purpose: focus is staying
+                              // inside the same dream, and [_handleTitleFocusChanged] already
+                              // flushes on the blur this causes.
+                              onSubmitted: (_) => _bodyFocusNode.requestFocus(),
+                              // A slim line in body-sized type on a phone: it's written
+                              // once, the body is where the room is wanted.
+                              dense: compact,
+                              showLabel: !compact,
+                              allowShortHeight: compact,
+                              contentPadding: compact
+                                  ? const EdgeInsets.all(10)
+                                  : null,
+                            ),
+                          ),
                         ),
+                      ],
+                    ),
+                    SizedBox(height: compact ? 6 : 12),
+                    Row(
+                      children: [
+                        if (isAndroid)
+                          // With Add images beside it the pill gives up width
+                          // before the row overflows a narrow window.
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: datePill,
+                            ),
                       )
                     else ...[
                       datePill,
@@ -1584,27 +1627,43 @@ class _DreamJournalPageState extends ConsumerState<_DreamJournalView> {
                     if (isAndroid)
                       IconButton(
                         tooltip: 'Add images',
-                        // 48 rather than the theme's 40 (BUG-439).
-                        constraints: kMinTouchTarget,
+                            // 48 rather than the theme's 40 (BUG-439), but 36
+                            // by choice on a phone's editor (and Delete beside
+                            // it): a smaller target, so the rows go to the body.
+                            constraints: compact
+                                ? const BoxConstraints.tightFor(
+                                    width: 36,
+                                    height: 36,
+                                  )
+                                : kMinTouchTarget,
+                            padding: compact ? EdgeInsets.zero : null,
                         onPressed: () => unawaited(_addImages(entry.id)),
                         icon: Icon(
                           PhosphorIconsRegular.imageSquare,
                           // A pale accent on the light theme's cream (BUG-424).
                           color: themedLabelInk(Theme.of(context), accent),
+                            ),
+                          ),
+                        IconButton(
+                          tooltip: 'Delete dream',
+                          constraints: compact
+                              ? const BoxConstraints.tightFor(
+                                  width: 36,
+                                  height: 36,
+                                )
+                              : isAndroid
+                              ? kMinTouchTarget
+                              : null,
+                          padding: compact ? EdgeInsets.zero : null,
+                          onPressed: () => unawaited(_deleteEntry(entry)),
+                          icon: Icon(
+                            PhosphorIconsRegular.trash,
+                            color: Theme.of(context).colorScheme.error,
+                          ),
                         ),
-                      ),
-                    IconButton(
-                      tooltip: 'Delete dream',
-                      constraints: isAndroid ? kMinTouchTarget : null,
-                      onPressed: () => unawaited(_deleteEntry(entry)),
-                      icon: Icon(
-                        PhosphorIconsRegular.trash,
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+                      ],
                     ),
-                  ],
-                ),
-                const SizedBox(height: 12),
+                    SizedBox(height: compact ? 6 : 12),
                 Expanded(
                   // The journal body's paste and drop (see `_withImages` in
                   // journal_page.dart). An image is content, so it writes a held
@@ -1627,15 +1686,17 @@ class _DreamJournalPageState extends ConsumerState<_DreamJournalView> {
                         scrollPastEnd: _fanHasImages
                             ? MediaFanStack.tallest + DreamStickyNote.edgeInset
                             : DreamStickyNote.collapsedReach,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
 
     return Stack(
@@ -2208,6 +2269,11 @@ class _DreamBodyEditorState extends ConsumerState<_DreamBodyEditor> {
       scrollPastEnd: widget.scrollPastEnd,
       keyboardType: TextInputType.multiline,
       cursorColor: widget.accentColor,
+      // A size down on a phone, as the journal's body is, so more of the
+      // dream is on screen.
+      style: context.isCompactWidth
+          ? Theme.of(context).textTheme.bodyMedium
+          : null,
       onChanged: _handleChanged,
       hintText: 'Describe your dream... use #tags to mark themes',
       decoration: const InputDecoration(

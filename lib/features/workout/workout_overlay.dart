@@ -160,9 +160,15 @@ class _WorkoutOverlayState extends ConsumerState<WorkoutOverlay>
                             ? _compactBellClearance
                             : VoyagerSpacing.lg,
                       ),
-                      child: WorkoutIsland(
-                        key: _islandKey,
-                        onTap: controller.expand,
+                      // Capped as the strip's other fixed boxes are
+                      // (BUG-397): past it the island grew out of the strip
+                      // over the page's first row (BUG-761).
+                      child: MediaQuery.withClampedTextScaling(
+                        maxScaleFactor: compact ? 1.3 : double.infinity,
+                        child: WorkoutIsland(
+                          key: _islandKey,
+                          onTap: controller.expand,
+                        ),
                       ),
                     ),
                   ),

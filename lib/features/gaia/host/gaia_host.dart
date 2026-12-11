@@ -61,7 +61,7 @@ typedef GaiaRun = ({String chatId, String title});
 const kGaiaNotificationKeyPrefix = 'gaia:';
 
 /// After the chat's id in a side question's notification key: the btw's.
-const kGaiaNotificationBtwSeparator = '#btw:';
+const kGaiaNotificationBtwSeparator = '|btw:';
 
 /// The main instance's half of Gaia (GAIA_HLD.md §3.2): launches the resident
 /// companion and relaunches it if it dies, owns Gaia's hotkeys and the Abort

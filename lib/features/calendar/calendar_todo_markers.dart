@@ -626,7 +626,9 @@ class CalendarWeekEventBlock extends StatelessWidget {
                 width: totalWidth,
                 height: constraints.maxHeight,
                 padding: EdgeInsets.symmetric(
-                  horizontal: totalWidth < 24 ? 2 : 6,
+                  horizontal: totalWidth < 24
+                      ? 2
+                      : calendarEventTitleInset(context, 6),
                   vertical: 4,
                 ),
                 child: showText
@@ -635,7 +637,7 @@ class CalendarWeekEventBlock extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: calendarEventTitleSize(context, 10),
                           color: calendarEventLabelColor(color, hollow: done),
                         ),
                       )

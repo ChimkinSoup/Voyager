@@ -6,7 +6,7 @@
 $ErrorActionPreference = 'Stop'
 $adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
 $env:ANDROID_SERIAL = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'phone_serial.txt') -TotalCount 1).Trim()
-$package = 'com.example.voyager'
+$package = 'com.example.voyager.qa'
 $out = Join-Path (Split-Path -Parent $PSScriptRoot) 'logs\phone_db'
 New-Item -ItemType Directory -Force $out | Out-Null
 foreach ($name in 'voyager.sqlite', 'voyager.sqlite-wal', 'voyager.sqlite-shm') {

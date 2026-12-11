@@ -20,6 +20,7 @@ import 'package:voyager/core/dev/journal_debug_logger.dart';
 import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/motion/motion.dart';
 import 'package:voyager/core/widgets/compact_back_bar.dart';
+import 'package:voyager/core/widgets/drag_reveal_throttle.dart';
 import 'package:voyager/features/shell/shell_back_interceptor.dart';
 import 'package:voyager/core/constants/journal_constants.dart';
 import 'package:voyager/core/media/widgets/media_attach.dart';
@@ -110,6 +111,10 @@ const double _journalEditorMinHeight = 440;
 /// clears the widest label the formatter can produce — measured at 183.3px in
 /// `labelLarge` — plus the pill's own 8px of horizontal padding a side.
 const double _journalDatePillMinWidth = 200;
+
+/// The phone editor's icon buttons: 36 square, so the mood slider and the
+/// weather, date, images and delete controls share one line.
+const _compactEditorIcon = BoxConstraints.tightFor(width: 36, height: 36);
 
 class JournalPage extends ConsumerStatefulWidget {
   const JournalPage({super.key});
@@ -208,6 +213,14 @@ class _JournalPageState extends ConsumerState<JournalPage> {
   /// an entry already selected (the desktop shell's auto-select) without that
   /// selection dragging the user straight into the editor.
   var _compactShowingEditor = false;
+
+  /// The editor's height on a phone with the soft keyboard down: what it
+  /// keeps while the keyboard is up, scrolling under it.
+  double? _editorRestHeight;
+
+  /// The editor's width when [_editorRestHeight] was taken: a rotation or
+  /// resize with the keyboard up makes that height stale.
+  double? _editorRestWidth;
   VoidCallback? _removeBackInterceptor;
 
   late final Future<void> Function() _lifecycleFlushCallback;
@@ -914,39 +927,40 @@ class _JournalPageState extends ConsumerState<JournalPage> {
 
   /// [fromUnfiledEdit]: see [_fileUnfiledEdit]. The entry then takes the
   /// title, body, mood and weather already on screen, and focus stays put.
-  Future<void> _createEntry({bool fromUnfiledEdit = false}) async {
-    if (!mounted) return;
+  ///
+  /// Completes with the new entry's id, or null when none was made.
+  Future<String?> _createEntry({bool fromUnfiledEdit = false}) async {
+    if (!mounted) return null;
 
     final journals = ref.read(journalsProvider).value;
     if (journals == null) {
-      await _createEntryWhenReady(fromUnfiledEdit: fromUnfiledEdit);
-      return;
+      return _createEntryWhenReady(fromUnfiledEdit: fromUnfiledEdit);
     }
-    _createEntryOptimistic(journals, fromUnfiledEdit: fromUnfiledEdit);
+    return _createEntryOptimistic(journals, fromUnfiledEdit: fromUnfiledEdit);
   }
 
-  Future<void> _createEntryWhenReady({required bool fromUnfiledEdit}) async {
+  Future<String?> _createEntryWhenReady({required bool fromUnfiledEdit}) async {
     final repo = ref.read(journalRepositoryProvider);
     var journals = await repo.listJournals();
-    if (!mounted) return;
+    if (!mounted) return null;
     // Only an account with no journal at all gets the built-in one. Making it
     // next to the others would bring back a "Journal" the user deleted.
     if (journals.isEmpty) {
       await _ensureDefaultJournal();
-      if (!mounted) return;
+      if (!mounted) return null;
       journals = await repo.listJournals();
     }
-    if (!mounted || journals.isEmpty) return;
-    _createEntryOptimistic(journals, fromUnfiledEdit: fromUnfiledEdit);
+    if (!mounted || journals.isEmpty) return null;
+    return _createEntryOptimistic(journals, fromUnfiledEdit: fromUnfiledEdit);
   }
 
-  void _createEntryOptimistic(
+  String? _createEntryOptimistic(
     List<Journal> journals, {
     bool fromUnfiledEdit = false,
   }) {
-    if (!mounted) return;
+    if (!mounted) return null;
     // Something was opened while the journals loaded; the edit went to it.
-    if (fromUnfiledEdit && _selectedEntryId != null) return;
+    if (fromUnfiledEdit && _selectedEntryId != null) return null;
 
     final id = newId();
     var unfiledBody = '';
@@ -955,7 +969,7 @@ class _JournalPageState extends ConsumerState<JournalPage> {
       // keystroke landing as a delete clears the selection. That keystroke
       // belongs to the old entry, so no blank one is made for it.
       final filed = _editorKey.currentState?.fileUnfiledText(id);
-      if (filed == null) return;
+      if (filed == null) return null;
       unfiledBody = filed;
     }
 
@@ -1040,6 +1054,7 @@ class _JournalPageState extends ConsumerState<JournalPage> {
     });
 
     unawaited(seeded.then((_) => _finalizeNewEntry(entry, settings)));
+    return id;
   }
 
   /// Fills in the fields a new entry can only learn asynchronously.
@@ -2111,10 +2126,16 @@ class _JournalPageState extends ConsumerState<JournalPage> {
   /// whatever row took its place (see [_selectReplacementForRemovedEntry]), so
   /// restoring without re-selecting would put the entry back into the list and
   /// leave the editor on the wrong one.
+  ///
+  /// [placeholder] is the blank entry the delete opened in an emptied journal
+  /// (see [_replaceEmptiedJournalEntry]). With the deleted entry back it has
+  /// no reason to be there, so it goes too unless something was written in
+  /// it (BUG-773).
   Future<void> _undoEntryDelete(
     ProviderContainer container,
-    JournalEntryDeletion deletion,
-  ) async {
+    JournalEntryDeletion deletion, {
+    Future<String?>? placeholder,
+  }) async {
     try {
       await restoreJournalEntry(container, deletion);
     } finally {
@@ -2129,6 +2150,29 @@ class _JournalPageState extends ConsumerState<JournalPage> {
         setState(() => _optimisticallyHiddenEntryIds.remove(deletion.entry.id));
         _invalidateJournalEntryCaches();
       }
+    }
+    // Guarded so a placeholder that failed to be created, or to be discarded,
+    // still leaves the restored entry opened below.
+    try {
+      final placeholderId = await placeholder;
+      if (placeholderId != null) {
+        // What was typed into it is still in the editor's debounce.
+        if (mounted && _selectedEntryId == placeholderId) {
+          await _flushActiveEntryEdits(refreshList: false);
+        }
+        final discarded = await discardBlankJournalEntry(
+          container,
+          placeholderId,
+        );
+        if (discarded && mounted) {
+          setState(() {
+            _removePendingEntry(placeholderId);
+            _optimisticallyHiddenEntryIds.add(placeholderId);
+          });
+        }
+      }
+    } catch (error) {
+      _logJournal('UNDO_DELETE_PLACEHOLDER_FAILED', details: '$error');
     }
     if (!mounted) return;
     // Waited on before the entry is opened. [build]'s auto-select takes the
@@ -2180,12 +2224,13 @@ class _JournalPageState extends ConsumerState<JournalPage> {
     final emptied = _selectReplacementForRemovedEntry(entry);
     _removePendingEntry(entry.id);
     _invalidateJournalEntryCaches();
-    if (emptied) _replaceEmptiedJournalEntry(entry);
+    final placeholder = emptied ? _replaceEmptiedJournalEntry(entry) : null;
     if (deletion == null) return;
     showSoftDeleteUndoToast(
       overlay: overlay,
       message: deletedMessage(entry.title, fallback: 'entry'),
-      restore: () => _undoEntryDelete(container, deletion),
+      restore: () =>
+          _undoEntryDelete(container, deletion, placeholder: placeholder),
     );
   }
 
@@ -2266,10 +2311,12 @@ class _JournalPageState extends ConsumerState<JournalPage> {
   /// leaves plenty still listed and a blank entry appearing would be a
   /// non-sequitur — which is also why switching into that view never creates
   /// one.
-  void _replaceEmptiedJournalEntry(JournalEntry entry) {
-    if (_viewAllJournals) return;
-    if (entry.journalId == allJournalEntriesScope) return;
-    unawaited(_createEntry());
+  ///
+  /// Completes with the blank entry's id, or null when none was opened.
+  Future<String?> _replaceEmptiedJournalEntry(JournalEntry entry) async {
+    if (_viewAllJournals) return null;
+    if (entry.journalId == allJournalEntriesScope) return null;
+    return _createEntry();
   }
 
   Future<void> _deleteEntryItem(JournalEntry entry) async {
@@ -2299,12 +2346,13 @@ class _JournalPageState extends ConsumerState<JournalPage> {
     }
     _removePendingEntry(entry.id);
     _invalidateJournalEntryCaches();
-    if (emptied) _replaceEmptiedJournalEntry(entry);
+    final placeholder = emptied ? _replaceEmptiedJournalEntry(entry) : null;
     if (deletion == null) return;
     showSoftDeleteUndoToast(
       overlay: overlay,
       message: deletedMessage(entry.title, fallback: 'entry'),
-      restore: () => _undoEntryDelete(container, deletion),
+      restore: () =>
+          _undoEntryDelete(container, deletion, placeholder: placeholder),
     );
   }
 
@@ -2994,72 +3042,122 @@ class _JournalPageState extends ConsumerState<JournalPage> {
                       // body's Expanded collapsed to nothing (BUG-385). Below
                       // the floor the editor scrolls instead, so the header
                       // rows move away and the caret is scrolled into view.
+                      //
+                      // On a phone the soft keyboard doesn't shrink the editor
+                      // either: it keeps the height it had with the keyboard
+                      // down and scrolls under it instead, so typing pushes
+                      // the rows above the body off the top while the caret
+                      // stays in view, rather than squeezing the body box.
                       child: LayoutBuilder(
-                        builder: (context, constraints) => SingleChildScrollView(
+                        builder: (context, constraints) {
+                          final keyboardUp =
+                              View.of(context).viewInsets.bottom > 0;
+                          if (constraints.maxWidth != _editorRestWidth) {
+                            _editorRestWidth = constraints.maxWidth;
+                            _editorRestHeight = null;
+                          }
+                          if (!keyboardUp) {
+                            _editorRestHeight = constraints.maxHeight;
+                          }
+                          final floor = compact && keyboardUp
+                              ? math.max(
+                                  _editorRestHeight ?? 0,
+                                  _journalEditorMinHeight,
+                                )
+                              : _journalEditorMinHeight;
+                          return SingleChildScrollView(
                           primary: false,
+                            child: DragRevealThrottle(
                           child: SizedBox(
-                            height: math.max(
-                              constraints.maxHeight,
-                              _journalEditorMinHeight,
-                            ),
+                                height: math.max(constraints.maxHeight, floor),
                             child: Padding(
-                              padding: JournalEntryListLayout.editorPadding,
+                                  padding: compact
+                                      ? const EdgeInsets.fromLTRB(8, 4, 8, 8)
+                                      : JournalEntryListLayout.editorPadding,
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  if (compact)
-                                    CompactBackBar(
-                                      label: 'Entries',
-                                      onBack: () =>
-                                          unawaited(_closeCompactEditor()),
-                                    ),
                                   Padding(
-                                    padding: const EdgeInsets.only(
+                                        // On a phone the way back shares the
+                                        // title's line instead of taking one.
+                                        padding: compact
+                                            ? const EdgeInsets.only(bottom: 6)
+                                            : const EdgeInsets.only(
                                       top: 8,
                                       bottom: 12,
                                     ),
-                                    child: Stack(
-                                      clipBehavior: Clip.none,
-                                      alignment: Alignment.centerRight,
+                                        child: Row(
                                       children: [
-                                        Focus(
-                                          onKeyEvent: (node, event) {
-                                            if (event is! KeyDownEvent) {
-                                              return KeyEventResult.ignored;
-                                            }
-                                            if (event.logicalKey ==
-                                                    LogicalKeyboardKey.tab &&
-                                                !HardwareKeyboard
-                                                    .instance
-                                                    .isShiftPressed) {
-                                              _submitTitleAndFocusBody();
-                                              return KeyEventResult.handled;
-                                            }
-                                            return KeyEventResult.ignored;
-                                          },
-                                          // Same padding as the body box below, so the
-                                          // two read as one column: text starts 14px in
-                                          // from the left border and sits the same
-                                          // distance under the top one. That runs under
-                                          // Material's 48px minimum at desktop density,
-                                          // and the decorator's own re-centring left the
-                                          // Vim overlay 2px above the text — see
-                                          // [LabeledTextField.allowShortHeight].
-                                          child: LabeledTextField(
-                                            label: 'Title',
-                                            controller: _titleController,
-                                            focusNode: _titleFocusNode,
-                                            textInputAction:
-                                                TextInputAction.next,
-                                            accentColor: accentColor,
-                                            allowShortHeight: true,
-                                            contentPadding:
-                                                const EdgeInsets.fromLTRB(
-                                                  14,
-                                                  14,
-                                                  40,
-                                                  14,
+                                            if (compact)
+                                              CompactBackBar(
+                                                label: 'Entries',
+                                                onBack: () => unawaited(
+                                                  _closeCompactEditor(),
                                                 ),
+                                              ),
+                                            Expanded(
+                                              child: Stack(
+                                                clipBehavior: Clip.none,
+                                                alignment:
+                                                    Alignment.centerRight,
+                                                children: [
+                                                  Focus(
+                                                    onKeyEvent: (node, event) {
+                                                      if (event
+                                                          is! KeyDownEvent) {
+                                                        return KeyEventResult
+                                                            .ignored;
+                                                      }
+                                                      if (event.logicalKey ==
+                                                              LogicalKeyboardKey
+                                                                  .tab &&
+                                                          !HardwareKeyboard
+                                                              .instance
+                                                              .isShiftPressed) {
+                                                        _submitTitleAndFocusBody();
+                                                        return KeyEventResult
+                                                            .handled;
+                                                      }
+                                                      return KeyEventResult
+                                                          .ignored;
+                                                    },
+                                                    // Same padding as the body box below, so the
+                                                    // two read as one column: text starts 14px in
+                                                    // from the left border and sits the same
+                                                    // distance under the top one. That runs under
+                                                    // Material's 48px minimum at desktop density,
+                                                    // and the decorator's own re-centring left the
+                                                    // Vim overlay 2px above the text — see
+                                                    // [LabeledTextField.allowShortHeight].
+                                                    child: LabeledTextField(
+                                                      label: 'Title',
+                                                      controller:
+                                                          _titleController,
+                                                      focusNode:
+                                                          _titleFocusNode,
+                                                      textInputAction:
+                                                          TextInputAction.next,
+                                                      accentColor: accentColor,
+                                                      allowShortHeight: true,
+                                                      // A phone's title is a slim
+                                                      // line in body-sized type: it's
+                                                      // written once, the body is where
+                                                      // the room is wanted.
+                                                      dense: compact,
+                                                      showLabel: !compact,
+                                                      contentPadding: compact
+                                                          ? const EdgeInsets.fromLTRB(
+                                                              10,
+                                                              10,
+                                                              36,
+                                                              10,
+                                                            )
+                                                          : const EdgeInsets.fromLTRB(
+                                                              14,
+                                                              14,
+                                                              40,
+                                                              14,
+                                                            ),
                                             onChanged: (value) {
                                               _metadataDirty = true;
                                               _listTitlePreview.value = value;
@@ -3080,100 +3178,107 @@ class _JournalPageState extends ConsumerState<JournalPage> {
                                           ),
                                       ],
                                     ),
-                                  ),
-                                  // Always on screen, even with nothing selected.
-                                  // Deleting the last entry in a journal used to
-                                  // take the whole row with it, so the mood bar,
-                                  // weather, date and trash vanished and the body
-                                  // box grew into the gap; now it stays put showing
-                                  // the defaults a new entry would carry.
-                                  // [_deleteEntry] and [_changeEntryDateAndTime]
-                                  // both return early with no selection, so the two
-                                  // live controls simply do nothing there.
-                                  // Pinned to the mood slider's own height. The
-                                  // slider is 48 tall and ignores visual density,
-                                  // while every other control in the row is an
-                                  // icon button that does not: on desktop those
-                                  // shrink to 40, so hiding the mood bar took 8px
-                                  // out of the row and slid the body box up with
-                                  // it. The floor holds the row still whichever
-                                  // toggles are off.
-                                  LayoutBuilder(
-                                    builder: (context, constraints) {
-                                      // A pale journal colour on the light
-                                      // theme's cream read at 1.2:1 (BUG-424).
-                                      final controlInk = themedLabelInk(
-                                        Theme.of(context),
-                                        accentColor,
-                                      );
-                                      final moodBar = <Widget>[
-                                        Text(
-                                          'Mood',
-                                          style: TextStyle(color: controlInk),
+                                            ),
+                                          ],
                                         ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: MoodGradientSlider(
-                                            value: _mood,
-                                            accent: controlInk,
-                                            onChanged: (value) {
-                                              setState(() {
-                                                _mood = value;
-                                                _metadataDirty = true;
-                                              });
-                                              _scheduleMetadataSave();
-                                            },
-                                          ),
-                                        ),
-                                      ];
-                                      // [fitDate] lets the date pill shrink and
-                                      // ellipsize, for a line the controls hold
-                                      // alone: at a half-screen width even they
-                                      // overflow with the pill held at its floor.
-                                      // It needs the bounded width a Flexible gives,
-                                      // so it stays off beside the slider's Expanded.
-                                      List<Widget> controls({
-                                        required bool fitDate,
-                                      }) => [
-                                        if (showWeatherPicker) ...[
-                                          PopupMenuButton<
-                                            VoyagerMenuCatalogEntry
-                                          >(
-                                            tooltip: 'Weather',
-                                            icon: Icon(
-                                              _weatherData(_weatherIcon),
-                                              color: controlInk,
+                                      ),
+                                      // Always on screen, even with nothing selected.
+                                      // Deleting the last entry in a journal used to
+                                      // take the whole row with it, so the mood bar,
+                                      // weather, date and trash vanished and the body
+                                      // box grew into the gap; now it stays put showing
+                                      // the defaults a new entry would carry.
+                                      // [_deleteEntry] and [_changeEntryDateAndTime]
+                                      // both return early with no selection, so the two
+                                      // live controls simply do nothing there.
+                                      // Pinned to the mood slider's own height. The
+                                      // slider is 48 tall and ignores visual density,
+                                      // while every other control in the row is an
+                                      // icon button that does not: on desktop those
+                                      // shrink to 40, so hiding the mood bar took 8px
+                                      // out of the row and slid the body box up with
+                                      // it. The floor holds the row still whichever
+                                      // toggles are off.
+                                      LayoutBuilder(
+                                        builder: (context, constraints) {
+                                          // A pale journal colour on the light
+                                          // theme's cream read at 1.2:1 (BUG-424).
+                                          final controlInk = themedLabelInk(
+                                            Theme.of(context),
+                                            accentColor,
+                                          );
+                                          final moodBar = <Widget>[
+                                            Text(
+                                              'Mood',
+                                              style: TextStyle(
+                                                color: controlInk,
+                                              ),
                                             ),
-                                            padding: EdgeInsets.zero,
-                                            constraints: const BoxConstraints(
-                                              minWidth: 40,
-                                              minHeight: 40,
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: MoodGradientSlider(
+                                                value: _mood,
+                                                accent: controlInk,
+                                                onChanged: (value) {
+                                                  setState(() {
+                                                    _mood = value;
+                                                    _metadataDirty = true;
+                                                  });
+                                                  _scheduleMetadataSave();
+                                                },
+                                              ),
                                             ),
-                                            // The theme's edge is the app accent;
-                                            // this menu belongs to the journal.
-                                            shape: VoyagerMenuTheme.shape(
-                                              accentColor,
-                                            ),
-                                            onSelected: (entry) {
-                                              setState(() {
-                                                _weatherIcon =
-                                                    entry.weatherIconValue;
-                                                _metadataDirty = true;
-                                              });
-                                              _scheduleMetadataSave();
-                                            },
-                                            itemBuilder: (context) =>
-                                                buildCatalogMenu(
-                                                  context,
-                                                  from: weatherMenuEntries,
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 20,
-                                                        vertical: 14,
-                                                      ),
+                                          ];
+                                          // [fitDate] lets the date pill shrink and
+                                          // ellipsize, for a line the controls hold
+                                          // alone: at a half-screen width even they
+                                          // overflow with the pill held at its floor.
+                                          // It needs the bounded width a Flexible gives,
+                                          // so it stays off beside the slider's Expanded.
+                                          List<Widget> controls({
+                                            required bool fitDate,
+                                          }) => [
+                                            if (showWeatherPicker) ...[
+                                              PopupMenuButton<
+                                                VoyagerMenuCatalogEntry
+                                              >(
+                                                tooltip: 'Weather',
+                                                icon: Icon(
+                                                  _weatherData(_weatherIcon),
+                                                  color: controlInk,
                                                 ),
+                                                padding: EdgeInsets.zero,
+                                                constraints: compact
+                                                    ? _compactEditorIcon
+                                                    : const BoxConstraints(
+                                                        minWidth: 40,
+                                                        minHeight: 40,
+                                                      ),
+                                                // The theme's edge is the app accent;
+                                                // this menu belongs to the journal.
+                                                shape: VoyagerMenuTheme.shape(
+                                                  accentColor,
+                                                ),
+                                                onSelected: (entry) {
+                                                  setState(() {
+                                                    _weatherIcon =
+                                                        entry.weatherIconValue;
+                                                    _metadataDirty = true;
+                                                  });
+                                                  _scheduleMetadataSave();
+                                                },
+                                                itemBuilder: (context) =>
+                                                    buildCatalogMenu(
+                                                      context,
+                                                      from: weatherMenuEntries,
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 20,
+                                                            vertical: 14,
                                           ),
-                                          const SizedBox(width: 8),
+                                                    ),
+                                              ),
+                                              SizedBox(width: compact ? 2 : 8),
                                         ],
                                         Flexible(
                                           fit: FlexFit.loose,
@@ -3186,159 +3291,206 @@ class _JournalPageState extends ConsumerState<JournalPage> {
                                                   _selectedEntry?.entryDate
                                                       .toLocal() ??
                                                   DateTime.now();
-                                              final label =
-                                                  '${DateFormat.yMMMd().format(date)} at ${formatTime12Hour(date)}';
+                                                  // Just the day on a phone; the
+                                                  // time is in the picker it opens.
+                                                  final label = compact
+                                                      ? DateFormat.MMMd()
+                                                            .format(date)
+                                                      : '${DateFormat.yMMMd().format(date)} at ${formatTime12Hour(date)}';
                                               // A floor rather than a fixed width: it
                                               // holds the row still across every label
                                               // the formatter can produce, and a label
                                               // pushed past it by text scaling still
                                               // gets the room instead of overflowing.
                                               return ConstrainedBox(
-                                                constraints: const BoxConstraints(
-                                                  minWidth:
-                                                      _journalDatePillMinWidth,
+                                                    constraints: BoxConstraints(
+                                                      minWidth: compact
+                                                          ? 0
+                                                          : _journalDatePillMinWidth,
+                                                    ),
+                                                    child: SelectorPill(
+                                                      dense: compact,
+                                                      ellipsize: fitDate,
+                                                      isActive:
+                                                          _isDatePickerOpen,
+                                                      label: label,
+                                                      accentColor: accentColor,
+                                                      onTap: () =>
+                                                          _changeEntryDateAndTime(
+                                                            ctx,
+                                                          ),
+                                                    ),
+                                                  );
+                                                },
+                                              ),
+                                            ),
+                                            SizedBox(width: compact ? 2 : 8),
+                                            if (_selectedEntry != null &&
+                                                ref
+                                                    .watch(devSettingsProvider)
+                                                    .showJournalRemotePullButton) ...[
+                                              IconButton(
+                                                tooltip:
+                                                    'Compare remote DB value',
+                                                onPressed: () =>
+                                                    _pullAndCompareRemoteValue(
+                                                      _selectedEntry!,
+                                                    ),
+                                                icon: const Icon(
+                                                  PhosphorIconsRegular
+                                                      .cloudArrowDown,
                                                 ),
-                                                child: SelectorPill(
-                                                  dense: false,
-                                                  ellipsize: fitDate,
-                                                  isActive: _isDatePickerOpen,
-                                                  label: label,
-                                                  accentColor: accentColor,
-                                                  onTap: () =>
-                                                      _changeEntryDateAndTime(
-                                                        ctx,
                                                       ),
+                                              const SizedBox(width: 8),
+                                            ],
+                                            if (isAndroid &&
+                                                _selectedEntry != null) ...[
+                                              IconButton(
+                                                tooltip: 'Add images',
+                                                constraints: compact
+                                                    ? _compactEditorIcon
+                                                    : null,
+                                                padding: compact
+                                                    ? EdgeInsets.zero
+                                                    : null,
+                                                onPressed: () => _addImages(
+                                                  _selectedEntry!.id,
                                                 ),
-                                              );
-                                            },
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        if (_selectedEntry != null &&
-                                            ref
-                                                .watch(devSettingsProvider)
-                                                .showJournalRemotePullButton) ...[
-                                          IconButton(
-                                            tooltip: 'Compare remote DB value',
-                                            onPressed: () =>
-                                                _pullAndCompareRemoteValue(
-                                                  _selectedEntry!,
+                                                icon: Icon(
+                                                  PhosphorIconsRegular
+                                                      .imageSquare,
+                                                  color: controlInk,
                                                 ),
-                                            icon: const Icon(
-                                              PhosphorIconsRegular
-                                                  .cloudArrowDown,
+                                              ),
+                                              SizedBox(width: compact ? 2 : 8),
+                                            ],
+                                            IconButton(
+                                              tooltip: 'Delete entry',
+                                              constraints: compact
+                                                  ? _compactEditorIcon
+                                                  : null,
+                                              padding: compact
+                                                  ? EdgeInsets.zero
+                                                  : null,
+                                              onPressed: _deleteEntry,
+                                              icon: Icon(
+                                                PhosphorIconsRegular.trash,
+                                                color: Theme.of(
+                                                  context,
+                                                ).colorScheme.error,
+                                              ),
                                             ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                        ],
-                                        if (isAndroid &&
-                                            _selectedEntry != null) ...[
-                                          IconButton(
-                                            tooltip: 'Add images',
-                                            onPressed: () =>
-                                                _addImages(_selectedEntry!.id),
-                                            icon: Icon(
-                                              PhosphorIconsRegular.imageSquare,
-                                              color: controlInk,
+                                          ];
+                                          Widget line(
+                                            List<Widget> children, {
+                                            MainAxisAlignment alignment =
+                                                MainAxisAlignment.start,
+                                          }) => ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                              minHeight:
+                                                  kMinInteractiveDimension,
                                             ),
+                                            child: Row(
+                                              mainAxisAlignment: alignment,
+                                              children: children,
                                           ),
-                                          const SizedBox(width: 8),
+                                          );
+                                          // Right-aligned rather than led by a Spacer,
+                                          // which would take a flex share away from the
+                                          // date pill and squeeze it even when it fits.
+                                          Widget controlsLine() => line(
+                                            controls(fitDate: true),
+                                            alignment: MainAxisAlignment.end,
+                                          );
+                                          // Too narrow to share a line (a half-screen
+                                          // window beside a wide entry list): the
+                                          // controls cannot shrink, so the slider was
+                                          // squeezed to nothing and the row still
+                                          // overflowed. It takes a line of its own.
+                                          // A phone gets one slim line: the
+                                          // slider takes what the controls leave,
+                                          // and the word "Mood" goes, the
+                                          // gradient being label enough.
+                                          if (compact) {
+                                            return SizedBox(
+                                              height: 40,
+                                              child: Row(
+                                                children: [
+                                                  if (showMoodBar)
+                                                    moodBar.last
+                                                  else
+                                                    const Spacer(),
+                                                  ...controls(fitDate: false),
+                                                ],
+                                              ),
+                                            );
+                                          }
+                                          if (showMoodBar &&
+                                              constraints.maxWidth <
+                                                  _journalMetadataRowMinWidth +
+                                                      (isAndroid &&
+                                                              _selectedEntry !=
+                                                                  null
+                                                          ? _journalAddImagesWidth
+                                                          : 0)) {
+                                            return Column(
+                                              children: [
+                                                line(moodBar),
+                                                controlsLine(),
                                         ],
-                                        IconButton(
-                                          tooltip: 'Delete entry',
-                                          onPressed: _deleteEntry,
-                                          icon: Icon(
-                                            PhosphorIconsRegular.trash,
-                                            color: Theme.of(
-                                              context,
-                                            ).colorScheme.error,
+                                            );
+                                          }
+                                          // With the mood bar hidden the slider's
+                                          // Expanded goes with it, so the controls are
+                                          // right-aligned — otherwise the date pill and
+                                          // trash slide left into the empty space
+                                          // instead of staying where they always are.
+                                          if (!showMoodBar) {
+                                            return controlsLine();
+                                          }
+                                          return line([
+                                            ...moodBar,
+                                            const SizedBox(width: 12),
+                                            ...controls(fitDate: false),
+                                          ]);
+                                        },
                                           ),
+                                      SizedBox(height: compact ? 6 : 12),
+                                      Expanded(
+                                        child: _PlainJournalEditor(
+                                          key: _editorKey,
+                                          entry: _selectedEntry,
+                                          focusNode: _bodyFocusNode,
+                                          accentColor: accentColor,
+                                          onDraftChanged: _updateBodyDraft,
+                                          onScheduleBodySave: _scheduleBodySave,
+                                          waitForFlush: () => _flushInProgress,
+                                          onDebugLog: (event, {details}) =>
+                                              _logJournal(
+                                                event,
+                                                details: details,
                                         ),
-                                      ];
-                                      Widget line(
-                                        List<Widget> children, {
-                                        MainAxisAlignment alignment =
-                                            MainAxisAlignment.start,
-                                      }) => ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          minHeight: kMinInteractiveDimension,
                                         ),
-                                        child: Row(
-                                          mainAxisAlignment: alignment,
-                                          children: children,
-                                        ),
-                                      );
-                                      // Right-aligned rather than led by a Spacer,
-                                      // which would take a flex share away from the
-                                      // date pill and squeeze it even when it fits.
-                                      Widget controlsLine() => line(
-                                        controls(fitDate: true),
-                                        alignment: MainAxisAlignment.end,
-                                      );
-                                      // Too narrow to share a line (a half-screen
-                                      // window beside a wide entry list): the
-                                      // controls cannot shrink, so the slider was
-                                      // squeezed to nothing and the row still
-                                      // overflowed. It takes a line of its own.
-                                      if (showMoodBar &&
-                                          constraints.maxWidth <
-                                              _journalMetadataRowMinWidth +
-                                                  (isAndroid &&
-                                                          _selectedEntry != null
-                                                      ? _journalAddImagesWidth
-                                                      : 0)) {
-                                        return Column(
-                                          children: [
-                                            line(moodBar),
-                                            controlsLine(),
-                                          ],
-                                        );
-                                      }
-                                      // With the mood bar hidden the slider's
-                                      // Expanded goes with it, so the controls are
-                                      // right-aligned — otherwise the date pill and
-                                      // trash slide left into the empty space
-                                      // instead of staying where they always are.
-                                      if (!showMoodBar) return controlsLine();
-                                      return line([
-                                        ...moodBar,
-                                        const SizedBox(width: 12),
-                                        ...controls(fitDate: false),
-                                      ]);
-                                    },
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Expanded(
-                                    child: _PlainJournalEditor(
-                                      key: _editorKey,
-                                      entry: _selectedEntry,
-                                      focusNode: _bodyFocusNode,
-                                      accentColor: accentColor,
-                                      onDraftChanged: _updateBodyDraft,
-                                      onScheduleBodySave: _scheduleBodySave,
-                                      waitForFlush: () => _flushInProgress,
-                                      onDebugLog: (event, {details}) =>
-                                          _logJournal(event, details: details),
-                                    ),
-                                  ),
-                                  if (showEntryQuote && _selectedEntry != null)
-                                    _EntryQuote(
-                                      quote: _selectedEntry!.customQuote,
-                                      drawing: _quotePendingEntryIds.contains(
-                                        _selectedEntry!.id,
                                       ),
-                                      onTap: _editQuote,
-                                      // On a phone at a large font size a long
-                                      // quote took most of the editor from the
-                                      // body (BUG-423); its whole text is a tap
-                                      // away in the quote editor.
-                                      maxLines: compact ? 2 : null,
+                                      if (showEntryQuote &&
+                                          _selectedEntry != null)
+                                        _EntryQuote(
+                                          quote: _selectedEntry!.customQuote,
+                                          drawing: _quotePendingEntryIds
+                                              .contains(_selectedEntry!.id),
+                                          onTap: _editQuote,
+                                          // Close under the body and the editor's
+                                          // full width on a phone, so a whole
+                                          // quote takes as few lines as it can.
+                                          dense: compact,
+                                        ),
+                                          ],
+                                  ),
                                     ),
-                                ],
                               ),
                             ),
-                          ),
-                        ),
+                          );
+                        },
                       ),
                     ),
                 ],
@@ -3351,14 +3503,17 @@ class _JournalPageState extends ConsumerState<JournalPage> {
     return Stack(
       children: [
         content,
+        // Not over a phone's editor, where its strip took a margin from
+        // the body: the entry list is where it is looked at.
+        if (!(context.isCompactWidth && _compactShowingEditor))
         Positioned.fill(
           child: OnThisDayOverlay(
             today: ref.watch(journalTodayProvider),
             journalId: _viewAllJournals ? null : entryListScope,
             ready: !entriesLoading,
             onOpen: (id) => unawaited(_openMemory(id)),
+            ),
           ),
-        ),
       ],
     );
   }
@@ -3598,13 +3753,15 @@ class _EntryQuote extends StatelessWidget {
     required this.quote,
     required this.drawing,
     required this.onTap,
-    this.maxLines,
+    this.dense = false,
   });
 
   final String? quote;
 
-  /// Null shows the whole quote.
-  final int? maxLines;
+  /// Sits close under the body instead of leaving room for the Vim prompt,
+  /// and takes the editor's whole width so a long quote wraps onto as few
+  /// lines as it can.
+  final bool dense;
 
   /// The entry's quote is still being drawn: the placeholder keeps its space
   /// but isn't shown, so a new entry never flashes "Add a quote".
@@ -3620,21 +3777,26 @@ class _EntryQuote extends StatelessWidget {
     final quoteLine = Padding(
       // Room for the Vim `/` prompt, which hangs about 36px below the editor:
       // in a narrow window the right-aligned quote reaches under it (BUG-019).
-      padding: const EdgeInsets.only(top: 32),
+      padding: EdgeInsets.only(top: dense ? 2 : 32),
       child: Align(
         alignment: Alignment.centerRight,
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(12),
           child: Padding(
-            padding: const EdgeInsets.all(8),
+            padding: EdgeInsets.all(dense ? 4 : 8),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 320),
+              constraints: BoxConstraints(
+                maxWidth: dense ? double.infinity : 320,
+              ),
               child: VoyagerProseText(
                 placeholder ? 'Add a quote' : text,
                 textAlign: TextAlign.right,
-                maxLines: maxLines,
-                overflow: maxLines == null ? null : TextOverflow.ellipsis,
+                // On a phone at a large font size a long quote took most of
+                // the editor from the body (BUG-423); its whole text is a tap
+                // away in the quote editor.
+                maxLines: dense ? 3 : null,
+                overflow: dense ? TextOverflow.ellipsis : null,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   fontStyle: FontStyle.italic,
                   color: Theme.of(
@@ -4088,6 +4250,10 @@ class _PlainJournalEditorState extends ConsumerState<_PlainJournalEditor> {
               ? MediaFanStack.tallest + 8
               : 0,
           keyboardType: TextInputType.multiline,
+          // A size down on a phone, so a screen holds more of the entry.
+          style: context.isCompactWidth
+              ? Theme.of(context).textTheme.bodyMedium
+              : null,
           cursorColor: widget.accentColor,
           onChanged: _handleChanged,
           hintText: 'Start writing...',

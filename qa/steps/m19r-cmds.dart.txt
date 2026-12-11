@@ -1,0 +1,1 @@
+final client = (await c.read(gaiaRemoteClientProvider.future))!; final s = await client.firestore.collection('users/' + client.uid + '/gaia_commands').get(); var mine = 0; for (final d in s.docs) { if (d.data()['fromDevice'] == client.deviceId) mine++; } debugPrint('CMDS total=' + s.docs.length.toString() + ' mine=' + mine.toString());

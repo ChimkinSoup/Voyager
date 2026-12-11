@@ -10,6 +10,7 @@ import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/sound/app_sounds.dart';
 import 'package:voyager/core/constants/calendar_constants.dart';
@@ -63,6 +64,11 @@ import 'package:voyager/features/todo/todo_list_actions.dart';
 /// style, so the whole closed trigger is ~125px; the rest is headroom
 /// for user-named calendars. Anything longer ellipsises in place.
 const double _calendarScopeSlotWidth = 170;
+
+/// The phone toolbar's icon buttons: a 36 box, a little under the compact
+/// density's 40, so the picker, its two icons and today's date share a line.
+/// Under the 48 of BUG-656 / BUG-439 by choice: a smaller target for one row.
+const _compactToolbarIcon = BoxConstraints.tightFor(width: 36, height: 36);
 
 /// The largest text the toolbar's fixed-height controls hold.
 const double _maxToolbarTextScale = 1.3;
@@ -1601,6 +1607,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
             : null,
         tooltip: _goToTodayTooltip(),
         visualDensity: VisualDensity.compact,
+        constraints: context.isCompactWidth ? _compactToolbarIcon : null,
         icon: const Icon(PhosphorIconsRegular.clock),
       ),
     );
@@ -1628,9 +1635,11 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
       mainAxisSize: MainAxisSize.min,
       children: [
         // A fixed slot, so the gear beside it does not slide around as
-        // scopes of different name lengths are selected.
-        SizedBox(
-          width: _calendarScopeSlotWidth,
+        // scopes of different name lengths are selected. Flexible so a
+        // narrow phone narrows the slot rather than overflowing the row.
+        Flexible(
+          child: SizedBox(
+            width: context.isCompactWidth ? 120 : _calendarScopeSlotWidth,
           child: Align(
             alignment: Alignment.centerLeft,
             child: ScopeSwitcher<String?>(
@@ -1647,17 +1656,18 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
                 const ScopeSwitcherItem<String?>(
                   value: null,
                   label: 'All calendars',
-                ),
-                for (final calendar in calendars)
-                  ScopeSwitcherItem<String?>(
-                    value: calendar.id,
-                    label: calendar.name,
-                    color: paletteColor(
-                      calendar.colorValue ?? primary.toARGB32(),
-                      context,
-                    ),
                   ),
+                  for (final calendar in calendars)
+                    ScopeSwitcherItem<String?>(
+                      value: calendar.id,
+                      label: calendar.name,
+                      color: paletteColor(
+                        calendar.colorValue ?? primary.toARGB32(),
+                        context,
+                      ),
+                    ),
               ],
+              ),
             ),
           ),
         ),
@@ -1666,6 +1676,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
           tooltip: 'Manage calendars',
           iconSize: 18,
           visualDensity: VisualDensity.compact,
+          constraints: context.isCompactWidth ? _compactToolbarIcon : null,
           onPressed: () => unawaited(_openCalendarManageSheet()),
           icon: const Icon(PhosphorIconsRegular.gear),
         ),
@@ -1673,6 +1684,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
           tooltip: 'Import events',
           iconSize: 18,
           visualDensity: VisualDensity.compact,
+          constraints: context.isCompactWidth ? _compactToolbarIcon : null,
           onPressed: () => unawaited(
             showCalendarImportDialog(
               context,
@@ -3255,130 +3267,197 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
     // Groups rather than one Row: when a narrow window cannot hold them on one
     // line (a half-screen snap), the right-hand ones drop to lines of their
     // own instead of overflowing.
-    final toolbar = _CalendarToolbar(
-      children: [
-        // A Wrap, so on a phone the calendar picker drops below
-        // the view switch instead of overflowing (BUG-390).
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            _buildViewModeSelector(
-              weekStartsMonday,
-              accentColor: calendarAccentColor,
-            ),
-            _buildGoToTodayButton(weekStartsMonday),
-            const SizedBox(width: 8),
-            _buildCalendarSelector(context, calendars),
-          ],
+    final compact = context.isCompactWidth;
+    // Stays put whichever period is on screen, so paging
+    // ahead still shows where "now" is.
+    // A faint accent wash at the toolbar controls' height and
+    // corner radius, so it reads as one of them.
+    final todayChip = Container(
+      height: compact ? 30 : 34,
+      padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 14),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+        border: Border.all(
+          color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.35),
         ),
-        // Stays put whichever period is on screen, so paging
-        // ahead still shows where "now" is.
-        // A faint accent wash at the toolbar controls' height and
-        // corner radius, so it reads as one of them.
-        Container(
-          height: 34,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            color: Theme.of(
-              context,
-            ).colorScheme.primary.withValues(alpha: 0.12),
-            border: Border.all(
-              color: Theme.of(
-                context,
-              ).colorScheme.primary.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(VoyagerTheme.fieldRadius),
+      ),
+      // Hugs the text; an aligned Container would take the
+      // whole toolbar width.
+      child: Center(
+        widthFactor: 1,
+        child: Text(
+          _todayFormat.format(today),
+          style:
+              (compact
+                      ? Theme.of(context).textTheme.labelMedium
+                      : Theme.of(context).textTheme.titleSmall)
+                  ?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    // Darkened in light like Add event's label
+                    // (BUG-214).
+                    color: themedLabelInk(
+                      Theme.of(context),
+                      Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+        ),
+      ),
+    );
+    final periodHeader = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (ref.watch(devSettingsProvider).showCalendarInstantViewSwitch) ...[
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Instant Switch:',
+                style: TextStyle(fontSize: 10, color: Colors.grey),
+              ),
+              const SizedBox(width: 4),
+              GlassButton(
+                onPressed: () => _instantSwitchToWeekView(weekStartsMonday),
+                label: 'W',
+                dense: true,
+              ),
+              const SizedBox(width: 4),
+              GlassButton(
+                onPressed: () => _instantSwitchToMonthView(weekStartsMonday),
+                label: 'M',
+                dense: true,
+              ),
+              const SizedBox(width: 4),
+              GlassButton(
+                onPressed: _instantSwitchToYearView,
+                label: 'Y',
+                dense: true,
+              ),
+            ],
+          ),
+          const SizedBox(width: 8),
+        ],
+        if (_isWeekMorphing)
+          _buildMorphFocusHeader(context, weekStartsMonday)
+        else if (_mode != CalendarViewMode.month && _dayViewDate == null)
+          _buildFocusHeader(context, weekStartsMonday),
+        // Off a phone, where the header is centred on a line of its own.
+        if (!compact) const SizedBox(width: 8),
+      ],
+    );
+    // Outlined in the view selector's style rather than a
+    // filled plate, so it sits with the rest of the
+    // toolbar; tinted like the selected calendar.
+    final addEvent = Builder(
+      key: _addEventButtonKey,
+      builder: (_) {
+        final style = OutlinedButton.styleFrom(
+          // Light darkens a pale tint to read on cream
+          // (BUG-214).
+          foregroundColor: themedLabelInk(
+            Theme.of(context),
+            calendarAccentColor ?? Theme.of(context).colorScheme.primary,
             ),
+          elevation: 0,
+          // The view selector's height.
+          fixedSize: const Size.fromHeight(34),
+          visualDensity: VisualDensity.compact,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(VoyagerTheme.fieldRadius),
           ),
-          // Hugs the text; an aligned Container would take the
-          // whole toolbar width.
-          child: Center(
-            widthFactor: 1,
-            child: Text(
-              _todayFormat.format(today),
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w600,
-                // Darkened in light like Add event's label
-                // (BUG-214).
-                color: themedLabelInk(
-                  Theme.of(context),
-                  Theme.of(context).colorScheme.primary,
+        );
+        return ExcludeFocus(
+          // Just the "+" on a phone, where the label cost the toolbar
+          // a line of its own.
+          child: compact
+              ? Semantics(
+                  label: 'Add event',
+                  child: OutlinedButton(
+                    style: style.copyWith(
+                      fixedSize: const WidgetStatePropertyAll(Size.square(34)),
+                      minimumSize: const WidgetStatePropertyAll(
+                        Size.square(34),
+                      ),
+                      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+                    ),
+                    onPressed: _addEvent,
+                    child: const Icon(PhosphorIconsRegular.plus, size: 18),
+                  ),
+                )
+              : OutlinedButton.icon(
+                  style: style,
+                  onPressed: _addEvent,
+                  icon: const Icon(PhosphorIconsRegular.plus, size: 16),
+                  label: const Text('Add event'),
                 ),
-              ),
-            ),
-          ),
-        ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (ref
-                .watch(devSettingsProvider)
-                .showCalendarInstantViewSwitch) ...[
-              Row(
-                mainAxisSize: MainAxisSize.min,
+        );
+      },
+    );
+    final showPeriodHeader =
+        _isWeekMorphing ||
+        (_mode != CalendarViewMode.month && _dayViewDate == null) ||
+        ref.watch(devSettingsProvider).showCalendarInstantViewSwitch;
+    // On a phone, two lines in place of three or four: the view switch with
+    // Add event, then the calendar picker with today's date. The week and
+    // year headers take a third only in those views.
+    final Widget toolbar = compact
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Add event drops below the view switch rather than
+              // overflowing when a narrow phone can't hold both (BUG-390).
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                runSpacing: 6,
                 children: [
-                  const Text(
-                    'Instant Switch:',
-                    style: TextStyle(fontSize: 10, color: Colors.grey),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildViewModeSelector(
+                        weekStartsMonday,
+                        accentColor: calendarAccentColor,
+                      ),
+                      _buildGoToTodayButton(weekStartsMonday),
+                    ],
                   ),
-                  const SizedBox(width: 4),
-                  GlassButton(
-                    onPressed: () => _instantSwitchToWeekView(weekStartsMonday),
-                    label: 'W',
-                    dense: true,
-                  ),
-                  const SizedBox(width: 4),
-                  GlassButton(
-                    onPressed: () =>
-                        _instantSwitchToMonthView(weekStartsMonday),
-                    label: 'M',
-                    dense: true,
-                  ),
-                  const SizedBox(width: 4),
-                  GlassButton(
-                    onPressed: _instantSwitchToYearView,
-                    label: 'Y',
-                    dense: true,
-                  ),
+                  addEvent,
                 ],
               ),
-              const SizedBox(width: 8),
-            ],
-            if (_isWeekMorphing)
-              _buildMorphFocusHeader(context, weekStartsMonday)
-            else if (_mode != CalendarViewMode.month && _dayViewDate == null)
-              _buildFocusHeader(context, weekStartsMonday),
-            const SizedBox(width: 8),
-          ],
-        ),
-        // Outlined in the view selector's style rather than a
-        // filled plate, so it sits with the rest of the
-        // toolbar; tinted like the selected calendar.
-        Builder(
-          key: _addEventButtonKey,
-          builder: (_) => ExcludeFocus(
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                // Light darkens a pale tint to read on cream
-                // (BUG-214).
-                foregroundColor: themedLabelInk(
-                  Theme.of(context),
-                  calendarAccentColor ?? Theme.of(context).colorScheme.primary,
-                ),
-                elevation: 0,
-                // The view selector's height.
-                fixedSize: const Size.fromHeight(34),
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(VoyagerTheme.fieldRadius),
-                ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Flexible(child: _buildCalendarSelector(context, calendars)),
+                  const SizedBox(width: 8),
+                  todayChip,
+                ],
               ),
-              onPressed: _addEvent,
-              icon: const Icon(PhosphorIconsRegular.plus, size: 16),
-              label: const Text('Add event'),
-            ),
-          ),
-        ),
+              if (showPeriodHeader) ...[
+                const SizedBox(height: 6),
+                Center(child: periodHeader),
+              ],
+            ],
+          )
+        : _CalendarToolbar(
+            children: [
+              // A Wrap, so in a narrow window the calendar picker drops
+              // below the view switch instead of overflowing (BUG-390).
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _buildViewModeSelector(
+                    weekStartsMonday,
+                    accentColor: calendarAccentColor,
+                  ),
+                  _buildGoToTodayButton(weekStartsMonday),
+            const SizedBox(width: 8),
+                  _buildCalendarSelector(context, calendars),
+          ],
+              ),
+              todayChip,
+              periodHeader,
+              addEvent,
       ],
     );
     final area = eventsAsync.when(
@@ -3430,6 +3509,11 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
       error: (e, _) => Center(child: Text('$e')),
     );
 
+    // A phone's grid reaches nearly to the screen edges: the card inside it
+    // already has its own padding.
+    final gridPadding = compact
+        ? const EdgeInsets.fromLTRB(4, 0, 4, 8)
+        : const EdgeInsets.fromLTRB(16, 0, 16, 16);
     return CalendarKeyboardShortcuts(
       navigateLeftKey: settings.calendarNavigateLeftKey,
       navigateRightKey: settings.calendarNavigateRightKey,
@@ -3444,7 +3528,9 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
             controller: _pageScrollController,
             slivers: [
               SliverPadding(
-                padding: const EdgeInsets.all(16),
+                padding: compact
+                    ? const EdgeInsets.fromLTRB(8, 4, 8, 8)
+                    : const EdgeInsets.all(16),
                 sliver: SliverToBoxAdapter(
                   // The controls are a fixed 34px tall.
                   child: MediaQuery.withClampedTextScaling(
@@ -3460,10 +3546,10 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
                   final room =
                       constraints.viewportMainAxisExtent -
                       constraints.precedingScrollExtent -
-                      16 -
+                      gridPadding.bottom -
                       precisionErrorTolerance;
                   return SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    padding: gridPadding,
                     sliver: SliverToBoxAdapter(
                       child: SizedBox(
                         height: max(calendarMinAreaHeight, room),
@@ -3521,7 +3607,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
     titleColor: accentColor,
   );
   final monthTitle = Theme.of(context).textTheme.titleSmall!.copyWith(
-    fontSize: MonthTitleHeader.titleFontSize,
+    fontSize: MonthTitleHeader.titleFontSizeFor(context),
     color: color,
   );
   return (yearMonth, monthTitle);

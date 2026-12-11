@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hotkey_manager/hotkey_manager.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/layout/compact_text_scaler.dart';
 import 'package:voyager/core/platform/app_tray.dart';
 import 'package:voyager/core/caps_lock/caps_lock_indicator_scope.dart';
 import 'package:voyager/core/dev/perf_stall_logger.dart';
@@ -550,39 +551,41 @@ class _VoyagerAppState extends ConsumerState<VoyagerApp>
       builder: (context, child) {
         // Above the Navigator, so every route's snackbars go through it and
         // into the notification history.
-        return RecordingScaffoldMessenger(
-          child: TooltipVisibility(
-            visible: false,
-            // Wraps the Navigator, so dialogs and popovers — which mount into
-            // its overlay — see the same Vim setting as the page behind them.
-            child: VimEnabledScope(
-              enabled: vimEnabled,
-              child: CapsLockIndicatorScope(
-                enabled: capsLockIndicator,
-                child: AutocorrectEnabledScope(
-                  data: autocorrectScope,
-                  child: SnippetEnabledScope(
-                    data: snippetScope,
-                    // Lets a field's right-click quick-add reach the full
-                    // settings dialog without core importing features — see
-                    // [SnippetSettingsLauncher].
-                    child: SnippetSettingsLauncher(
-                      open: showSnippetsDialog,
-                      child: DefaultTextStyle(
-                        style: AppFonts.style(
-                          color: theme.colorScheme.onSurface,
-                        ),
-                        child: FloaterHost(
-                          child: Stack(
-                            children: [
-                              const _AppBackground(),
-                              RepaintBoundary(
-                                child: child ?? const SizedBox.shrink(),
-                              ),
-                              // Inside the floater host, so a floater that has
-                              // the window never shows the main app's stickies.
-                              const ReminderStickyStack(),
-                            ],
+        return CompactTextScale(
+          child: RecordingScaffoldMessenger(
+            child: TooltipVisibility(
+              visible: false,
+              // Wraps the Navigator, so dialogs and popovers — which mount into
+              // its overlay — see the same Vim setting as the page behind them.
+              child: VimEnabledScope(
+                enabled: vimEnabled,
+                child: CapsLockIndicatorScope(
+                  enabled: capsLockIndicator,
+                  child: AutocorrectEnabledScope(
+                    data: autocorrectScope,
+                    child: SnippetEnabledScope(
+                      data: snippetScope,
+                      // Lets a field's right-click quick-add reach the full
+                      // settings dialog without core importing features — see
+                      // [SnippetSettingsLauncher].
+                      child: SnippetSettingsLauncher(
+                        open: showSnippetsDialog,
+                        child: DefaultTextStyle(
+                          style: AppFonts.style(
+                            color: theme.colorScheme.onSurface,
+                          ),
+                          child: FloaterHost(
+                            child: Stack(
+                              children: [
+                                const _AppBackground(),
+                                RepaintBoundary(
+                                  child: child ?? const SizedBox.shrink(),
+                                ),
+                                // Inside the floater host, so a floater that has
+                                // the window never shows the main app's stickies.
+                                const ReminderStickyStack(),
+                              ],
+                            ),
                           ),
                         ),
                       ),

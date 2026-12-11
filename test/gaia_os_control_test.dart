@@ -4382,6 +4382,21 @@ void main() {
           fixes.plan('chat', 'card2', 'os_type', {'text': ''}),
           throwsA(isA<GaiaReadException>()),
         );
+        // One at x and y is replaced too, so empty text clears it.
+        await fixes.plan('chat', 'card3', 'os_type', {
+          'x': 10,
+          'y': 10,
+          'text': '',
+          'append': false,
+        });
+        await expectLater(
+          fixes.plan('chat', 'card4', 'os_type', {
+            'x': 10,
+            'y': 10,
+            'text': '',
+          }),
+          throwsA(isA<GaiaReadException>()),
+        );
       });
 
       test('nothing is selected or typed when the focus after the click is no '
@@ -4427,6 +4442,52 @@ void main() {
           expect(pressed(VK_CONTROL), isFalse);
         });
       }
+
+      test('a field at x and y is replaced too when append is false, as an '
+          'Obsidian filter box holding an earlier search', () async {
+        final result = await go('os_type', {
+          'x': 20,
+          'y': 20,
+          'text': 'left sidebar',
+          'append': false,
+        });
+        expect(result['stopped'], isNull);
+        // Clicked, then selected, then typed.
+        expect(backend.calls.first.first, isA<GaiaMouseEvent>());
+        final select = backend.sent.indexOf(
+          const GaiaKeyEvent(0x41, up: false),
+        );
+        expect(select, greaterThan(-1));
+        expect(pressed(VK_CONTROL), isTrue);
+        expect(
+          backend.sent.indexWhere((e) => e is GaiaUnicodeEvent),
+          greaterThan(select),
+        );
+
+        // Not where the click left no text box: nothing selected or typed.
+        backend
+          ..sent.clear()
+          ..editableFocus = false;
+        final refused = await go('os_type', {
+          'x': 20,
+          'y': 20,
+          'text': 'left sidebar',
+          'append': false,
+        });
+        expect(refused['stopped'], contains("isn't a text box"));
+        expect(pressed(0x41), isFalse);
+        expect(backend.sent.whereType<GaiaUnicodeEvent>(), isEmpty);
+      });
+
+      test('a field at x and y keeps its text with append unset', () async {
+        final result = await go('os_type', {
+          'x': 20,
+          'y': 20,
+          'text': 'left sidebar',
+        });
+        expect(result['stopped'], isNull);
+        expect(pressed(VK_CONTROL), isFalse);
+      });
 
       test('a reformatted phone number matches on its digits', () async {
         backend.matches = [_field(text: '')];

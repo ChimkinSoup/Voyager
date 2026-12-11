@@ -33,6 +33,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
@@ -1027,11 +1028,15 @@ class ClaudeCodeRunner
       await for (final project in projects.list()) {
         final file = File(p.join(project.path, '$sessionId.jsonl'));
         if (!await file.exists()) continue;
-        // A line cut off mid-character by a kill is only that line's loss.
-        final lines = await file.readAsLines(
-          encoding: const Utf8Codec(allowMalformed: true),
-        );
-        return [for (final line in lines) ?_entry(line)];
+        // Off the UI isolate: a long chat's session runs to many MB.
+        final path = file.path;
+        return await Isolate.run(() {
+          // A line cut off mid-character by a kill is only that line's loss.
+          final lines = File(
+            path,
+          ).readAsLinesSync(encoding: const Utf8Codec(allowMalformed: true));
+          return [for (final line in lines) ?_entry(line)];
+        });
       }
     } on FileSystemException catch (error) {
       debugPrint('[gaia] Claude Code session $sessionId unread: $error');

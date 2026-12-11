@@ -131,157 +131,243 @@ $form.Add_Shown({ $other.Show(); $form.Activate(); [Console]::Out.WriteLine('SHO
     },
   );
 
-  test(
-    'clicks, types, chords and stops on a real window',
-    () async {
-      final process = await Process.start('powershell', [
-        '-NoProfile',
-        '-STA',
-        '-Command',
-        probe,
-      ]);
-      final lines = <String>[];
-      process.stdout
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .listen(lines.add);
-      addTearDown(process.kill);
-      String lastText() =>
-          lines.lastWhere((l) => l.startsWith('TEXT:'), orElse: () => '');
-      Future<void> until(bool Function() done, String what) async {
-        for (var i = 0; i < 100 && !done(); i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 100));
-        }
-        expect(
-          done(),
-          isTrue,
-          reason: 'waiting for $what; last: ${jsonEncode(lastText())}',
-        );
+  test('clicks, types, chords and stops on a real window', () async {
+    final process = await Process.start('powershell', [
+      '-NoProfile',
+      '-STA',
+      '-Command',
+      probe,
+    ]);
+    final lines = <String>[];
+    process.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(lines.add);
+    addTearDown(process.kill);
+    String lastText() =>
+        lines.lastWhere((l) => l.startsWith('TEXT:'), orElse: () => '');
+    Future<void> until(bool Function() done, String what) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
       }
-
-      await until(() => lines.contains('SHOWN'), 'the window');
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-      final hwnd = FindWindow(nullptr, 'Gaia control probe'.toNativeUtf16());
-      expect(hwnd, isNot(0));
-      SetForegroundWindow(hwnd);
-      await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(
-        GetForegroundWindow(),
-        hwnd,
-        reason: 'Windows kept the foreground elsewhere: nothing was sent.',
+        done(),
+        isTrue,
+        reason: 'waiting for $what; last: ${jsonEncode(lastText())}',
       );
+    }
 
-      final control = GaiaOsControl(
-        companionPid: () => -1,
-        exclusions: () => const [],
-        vaultUnlocked: () => false,
-      );
-      Future<void> check() async {}
+    await until(() => lines.contains('SHOWN'), 'the window');
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    final hwnd = FindWindow(nullptr, 'Gaia control probe'.toNativeUtf16());
+    expect(hwnd, isNot(0));
+    SetForegroundWindow(hwnd);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(
+      GetForegroundWindow(),
+      hwnd,
+      reason: 'Windows kept the foreground elsewhere: nothing was sent.',
+    );
 
-      // A named control, clicked first; then text with a line break and an emoji.
-      var card = await control.plan('chat', 'type', 'os_type', {
-        'name': 'Notes',
-        'text': 'hello\nworld 😀',
-      });
-      final typed = (card['steps']! as List).single as Map;
-      expect(typed['resolved'], isTrue, reason: '${typed['label']}');
-      var result = await control.run('type', once: true, check: check);
-      expect(result['stopped'], isNull);
-      await until(() => lastText().contains('hello|world 😀'), 'the text');
+    final control = GaiaOsControl(
+      companionPid: () => -1,
+      exclusions: () => const [],
+      vaultUnlocked: () => false,
+    );
+    Future<void> check() async {}
 
-      // A chord: select all, and type over it.
-      await control.plan('chat', 'steps', 'os_steps', {
-        'steps': [
-          {'action': 'key', 'keys': 'Ctrl+A'},
-          {'action': 'type', 'text': 'replaced'},
-        ],
-      });
-      result = await control.run('steps', once: true, check: check);
-      expect(result['stopped'], isNull);
-      await until(() => lastText().startsWith('TEXT:replaced:'), 'the chord');
-      expect(lines, contains('CTRL+A'));
+    // A named control, clicked first; then text with a line break and an emoji.
+    var card = await control.plan('chat', 'type', 'os_type', {
+      'name': 'Notes',
+      'text': 'hello\nworld 😀',
+    });
+    final typed = (card['steps']! as List).single as Map;
+    expect(typed['resolved'], isTrue, reason: '${typed['label']}');
+    var result = await control.run('type', once: true, check: check);
+    expect(result['stopped'], isNull);
+    await until(() => lastText().contains('hello|world 😀'), 'the text');
 
-      // A click on a named button.
-      await control.plan('chat', 'click', 'os_click', {
-        'name': 'Save',
-        'type': 'Button',
-      });
-      result = await control.run('click', once: true, check: check);
-      expect(result['stopped'], isNull);
-      await until(() => lines.contains('CLICKED'), 'the click');
+    // A chord: select all, and type over it.
+    await control.plan('chat', 'steps', 'os_steps', {
+      'steps': [
+        {'action': 'key', 'keys': 'Ctrl+A'},
+        {'action': 'type', 'text': 'replaced'},
+      ],
+    });
+    result = await control.run('steps', once: true, check: check);
+    expect(result['stopped'], isNull);
+    await until(() => lastText().startsWith('TEXT:replaced:'), 'the chord');
+    expect(lines, contains('CTRL+A'));
 
-      // Never into a sensitive field, by name or by focus.
-      await expectLater(
-        control.plan('chat', 'secret', 'os_type', {
-          'name': 'Password',
-          'text': 'hunter2',
-        }),
-        throwsA(anything),
-      );
-      await control.plan('chat', 'focus', 'os_click', {'name': 'Password'});
-      await control.run('focus', once: true, check: check);
-      await control.plan('chat', 'typed', 'os_type', {'text': 'hunter2'});
-      result = await control.run('typed', once: true, check: check);
-      expect(result['stopped'], contains('never types'));
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      expect(lastText(), endsWith(':SECRET:'));
+    // A click on a named button.
+    await control.plan('chat', 'click', 'os_click', {
+      'name': 'Save',
+      'type': 'Button',
+    });
+    result = await control.run('click', once: true, check: check);
+    expect(result['stopped'], isNull);
+    await until(() => lines.contains('CLICKED'), 'the click');
 
-      // Stopped mid-text, as Abort does: fewer than all of it, and no keys down.
-      await control.plan('chat', 'click2', 'os_click', {'name': 'Notes'});
-      await control.run('click2', once: true, check: check);
-      await control.plan('chat', 'long', 'os_type', {'text': 'y' * 190});
-      final running = control.run('long', once: true, check: check);
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-      control.stop('Gaia is aborted.');
-      result = await running;
-      expect(result['stopped'], 'Gaia is aborted.');
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      final ys = RegExp('y').allMatches(lastText()).length;
-      expect(ys, inExclusiveRange(0, 190), reason: 'stopped mid-text');
-      expect(GetAsyncKeyState(VK_CONTROL) & 0x8000, 0);
-      expect(GetAsyncKeyState(VK_SHIFT) & 0x8000, 0);
-      expect(GetAsyncKeyState(VK_MENU) & 0x8000, 0);
+    // Never into a sensitive field, by name or by focus.
+    await expectLater(
+      control.plan('chat', 'secret', 'os_type', {
+        'name': 'Password',
+        'text': 'hunter2',
+      }),
+      throwsA(anything),
+    );
+    await control.plan('chat', 'focus', 'os_click', {'name': 'Password'});
+    await control.run('focus', once: true, check: check);
+    await control.plan('chat', 'typed', 'os_type', {'text': 'hunter2'});
+    result = await control.run('typed', once: true, check: check);
+    expect(result['stopped'], contains('never types'));
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(lastText(), endsWith(':SECRET:'));
 
-      // Esc pressed mid-text, seen the way a real press is. Held longer than a
-      // look (20 ms), and let go before the next step.
-      void escape({required bool up}) {
-        final input = calloc<INPUT>();
-        input.ref.type = INPUT_KEYBOARD;
-        input.ref.ki
-          ..wVk = VK_ESCAPE
-          ..dwFlags = up ? KEYEVENTF_KEYUP : 0;
-        SendInput(1, input, sizeOf<INPUT>());
-        free(input);
+    // Stopped mid-text, as Abort does: fewer than all of it, and no keys down.
+    await control.plan('chat', 'click2', 'os_click', {'name': 'Notes'});
+    await control.run('click2', once: true, check: check);
+    await control.plan('chat', 'long', 'os_type', {'text': 'y' * 190});
+    final running = control.run('long', once: true, check: check);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    control.stop('Gaia is aborted.');
+    result = await running;
+    expect(result['stopped'], 'Gaia is aborted.');
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    final ys = RegExp('y').allMatches(lastText()).length;
+    expect(ys, inExclusiveRange(0, 190), reason: 'stopped mid-text');
+    expect(GetAsyncKeyState(VK_CONTROL) & 0x8000, 0);
+    expect(GetAsyncKeyState(VK_SHIFT) & 0x8000, 0);
+    expect(GetAsyncKeyState(VK_MENU) & 0x8000, 0);
+
+    // Esc pressed mid-text, seen the way a real press is. Held longer than a
+    // look (20 ms), and let go before the next step.
+    void escape({required bool up}) {
+      final input = calloc<INPUT>();
+      input.ref.type = INPUT_KEYBOARD;
+      input.ref.ki
+        ..wVk = VK_ESCAPE
+        ..dwFlags = up ? KEYEVENTF_KEYUP : 0;
+      SendInput(1, input, sizeOf<INPUT>());
+      free(input);
+    }
+
+    await control.plan('chat', 'esc', 'os_type', {'text': 'z' * 190});
+    final stopping = control.run('esc', once: true, check: check);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    escape(up: false);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    escape(up: true);
+    result = await stopping;
+    expect(result['stopped'], contains('Esc'));
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    final zs = RegExp('z').allMatches(lastText()).length;
+    expect(zs, inExclusiveRange(0, 190), reason: 'stopped mid-text');
+
+    // Another window in front: the run stops, and sends nothing.
+    await control.plan('chat', 'after', 'os_key', {'keys': 'A'});
+    final other = FindWindow(nullptr, 'Gaia control other'.toNativeUtf16());
+    expect(other, isNot(0));
+    SetForegroundWindow(other);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(GetForegroundWindow(), other);
+    final before = lastText();
+    result = await control.run('after', once: true, check: check);
+    expect(result['stopped'], contains('changed'));
+    expect(result['ran'], 0);
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(lastText(), before);
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('a field at x and y is added to, or replaced with append false, as an '
+      'Obsidian filter box holding an earlier search', () async {
+    final process = await Process.start('powershell', [
+      '-NoProfile',
+      '-STA',
+      '-Command',
+      probe,
+    ]);
+    final lines = <String>[];
+    process.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(lines.add);
+    addTearDown(process.kill);
+    String lastText() =>
+        lines.lastWhere((l) => l.startsWith('TEXT:'), orElse: () => '');
+    Future<void> until(bool Function() done, String what) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
       }
+      expect(
+        done(),
+        isTrue,
+        reason: 'waiting for $what; last: ${jsonEncode(lastText())}',
+      );
+    }
 
-      await control.plan('chat', 'esc', 'os_type', {'text': 'z' * 190});
-      final stopping = control.run('esc', once: true, check: check);
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-      escape(up: false);
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-      escape(up: true);
-      result = await stopping;
-      expect(result['stopped'], contains('Esc'));
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      final zs = RegExp('z').allMatches(lastText()).length;
-      expect(zs, inExclusiveRange(0, 190), reason: 'stopped mid-text');
+    await until(() => lines.contains('SHOWN'), 'the window');
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    final hwnd = FindWindow(nullptr, 'Gaia control probe'.toNativeUtf16());
+    expect(hwnd, isNot(0));
+    SetForegroundWindow(hwnd);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(
+      GetForegroundWindow(),
+      hwnd,
+      reason: 'Windows kept the foreground elsewhere: nothing was sent.',
+    );
 
-      // Another window in front: the run stops, and sends nothing.
-      await control.plan('chat', 'after', 'os_key', {'keys': 'A'});
-      final other = FindWindow(nullptr, 'Gaia control other'.toNativeUtf16());
-      expect(other, isNot(0));
-      SetForegroundWindow(other);
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-      expect(GetForegroundWindow(), other);
-      final before = lastText();
-      result = await control.run('after', once: true, check: check);
-      expect(result['stopped'], contains('changed'));
-      expect(result['ran'], 0);
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      expect(lastText(), before);
-    },
-    timeout: const Timeout(Duration(minutes: 2)),
-  );
+    final control = GaiaOsControl(
+      companionPid: () => -1,
+      exclusions: () => const [],
+      vaultUnlocked: () => false,
+    );
+    Future<void> check() async {}
+    final notes = gaiaScanWindow(
+      hwnd,
+      browser: false,
+      text: false,
+      find: (name: 'Notes', type: null),
+    )!.matches.single;
+    final x = (notes.left + notes.right) ~/ 2;
+    final y = (notes.top + notes.bottom) ~/ 2;
+
+    // The earlier search.
+    await control.plan('chat', 'first', 'os_type', {
+      'name': 'Notes',
+      'text': 'bold',
+    });
+    var result = await control.run('first', once: true, check: check);
+    expect(result['stopped'], isNull);
+    await until(() => lastText().startsWith('TEXT:bold:'), 'the search');
+
+    // At x and y, append unset: added to.
+    await control.plan('chat', 'add', 'os_type', {
+      'x': x,
+      'y': y,
+      'text': ' more',
+    });
+    result = await control.run('add', once: true, check: check);
+    expect(result['stopped'], isNull);
+    await until(() => lastText().startsWith('TEXT:bold more:'), 'the add');
+    expect(lines, isNot(contains('CTRL+A')));
+
+    // At x and y, append false: replaced.
+    await control.plan('chat', 'replace', 'os_type', {
+      'x': x,
+      'y': y,
+      'text': 'left sidebar',
+      'append': false,
+    });
+    result = await control.run('replace', once: true, check: check);
+    expect(result['stopped'], isNull);
+    await until(
+      () => lastText().startsWith('TEXT:left sidebar:'),
+      'the replace',
+    );
+    expect(lines, contains('CTRL+A'));
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   test(
     'brings the target up from behind Gaia, and then acts (BUG-337)',
@@ -559,9 +645,9 @@ $form.Add_Shown({ $other.Show(); $form.Activate(); [Console]::Out.WriteLine('SHO
       expect(result['stopped'], isNotNull);
       expect(GetForegroundWindow(), isNot(hwnd));
       await Future<void>.delayed(const Duration(milliseconds: 400));
-      final typed = RegExp('y').allMatches(
-        lines.lastWhere((l) => l.startsWith('TEXT:')),
-      ).length;
+      final typed = RegExp(
+        'y',
+      ).allMatches(lines.lastWhere((l) => l.startsWith('TEXT:'))).length;
       expect(typed, inExclusiveRange(0, 190));
       await expectLater(
         act('os_key', {'keys': 'A'}),
@@ -619,8 +705,7 @@ $form.Add_Shown({ $other.Show(); $form.Activate(); [Console]::Out.WriteLine('SHO
       expect(opened['stopped'], isNull);
       final dialog = FindWindow(nullptr, 'Gaia control dialog'.toNativeUtf16());
       await until(
-        () =>
-            FindWindow(nullptr, 'Gaia control dialog'.toNativeUtf16()) != 0,
+        () => FindWindow(nullptr, 'Gaia control dialog'.toNativeUtf16()) != 0,
         'the dialog',
       );
       await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -640,7 +725,10 @@ $form.Add_Shown({ $other.Show(); $form.Activate(); [Console]::Out.WriteLine('SHO
       await Future<void>.delayed(const Duration(milliseconds: 300));
       expect(stops, 0);
       expect((await act('os_click', {'name': 'Save'}))['stopped'], isNull);
-      await until(() => lines.contains('CLICKED'), 'the click back in the main');
+      await until(
+        () => lines.contains('CLICKED'),
+        'the click back in the main',
+      );
       expect((await act('os_key', {'keys': 'Esc'}))['stopped'], isNull);
       await Future<void>.delayed(const Duration(milliseconds: 300));
       expect(stops, 0);
@@ -671,7 +759,15 @@ $f.Add_Shown({ [Console]::Out.WriteLine('SHOWN'); [Console]::Out.Flush() })
       );
       await toFront(hwnd);
       await toFront(standin);
-      SetWindowPos(hwnd, standin, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+      SetWindowPos(
+        hwnd,
+        standin,
+        0,
+        0,
+        0,
+        0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+      );
       final auto = GaiaOsControl(
         companionPid: () => gaia.pid,
         exclusions: () => const [],

@@ -79,6 +79,13 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
   String? _selected;
   final _focus = FocusNode(debugLabel: 'Side questions');
   final _list = ScrollController();
+  late final _answer = _FollowController(
+    () => _following && _current(_btws)?.status == GaiaMessageStatus.streaming,
+  );
+
+  /// At the answer's end, as it streams on, it stays there, as the chat
+  /// does; scrolled up from it, it's left where it is.
+  var _following = true;
 
   /// The btw last shown on each chat, which it opens at again.
   final _lastViewed = <String, String>{};
@@ -98,6 +105,7 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
     unawaited(_opens.cancel());
     _focus.dispose();
     _list.dispose();
+    _answer.dispose();
     // Not while the tree is torn down, which the chip's rebuild would be.
     if (_openOn != null) {
       scheduleMicrotask(() {
@@ -124,6 +132,7 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
       }
       _openOn = _controller.currentChatId;
       _selected = at ?? _lastViewed[_openOn];
+      _following = true;
     });
     _controller.btwPanelOpen = true;
     // Its keys work at once, as the dialog's did.
@@ -146,7 +155,10 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
   }
 
   void _select(String id) {
-    setState(() => _selected = id);
+    setState(() {
+      _selected = id;
+      _following = true;
+    });
     _reveal();
   }
 
@@ -467,11 +479,20 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
             child: ScrollConfiguration(
               behavior: behavior.copyWith(scrollbars: false),
               child: GaiaScrollFade(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(8, picker == null ? 8 : 0, 8, 4),
-                  child: ScrollConfiguration(
-                    behavior: behavior,
-                    child: _card(current, answer, accent),
+                child: NotificationListener<ScrollUpdateNotification>(
+                  onNotification: _follow,
+                  child: SingleChildScrollView(
+                    controller: _answer,
+                    padding: EdgeInsets.fromLTRB(
+                      8,
+                      picker == null ? 8 : 0,
+                      8,
+                      4,
+                    ),
+                    child: ScrollConfiguration(
+                      behavior: behavior,
+                      child: _card(current, answer, accent),
+                    ),
                   ),
                 ),
               ),
@@ -540,6 +561,15 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
     );
   }
 
+  /// Whether it's at the answer's end, which a scroll decides; its code
+  /// blocks' own scrolls aside.
+  bool _follow(ScrollUpdateNotification notification) {
+    if (notification.depth == 0) {
+      _following = notification.metrics.extentAfter < 4;
+    }
+    return false;
+  }
+
   /// The answer in an inset card, headed by its question in bold accent, so
   /// the question never reads as part of the answer.
   Widget _card(GaiaBtw btw, Widget answer, Color accent) => Container(
@@ -553,6 +583,12 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
       children: [
+        for (final quote in btw.quotes)
+          GaiaQuoteReveal(
+            text: quote.text,
+            fill: true,
+            chip: _QuoteChip(quote.label),
+          ),
         Text(
           btw.question,
           style: TextStyle(
@@ -607,6 +643,157 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
         GaiaMessageStatus.cancelled => 'Stopped.',
         _ => null,
       };
+}
+
+/// One of a side question's quotes on its card, as a message's chip.
+class _QuoteChip extends StatelessWidget {
+  const _QuoteChip(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 420),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(GaiaRadius.chip),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            Icon(Icons.format_quote, size: 12, color: accent),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(
+                  context,
+                ).textTheme.labelSmall?.copyWith(color: accent),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A sent quote's [chip], which opens under it to the whole quote, typeset
+/// as the reply it came from was, and closes on a second click.
+class GaiaQuoteReveal extends StatefulWidget {
+  const GaiaQuoteReveal({
+    super.key,
+    required this.text,
+    required this.chip,
+    this.alignment = CrossAxisAlignment.start,
+    this.fill = false,
+  });
+
+  final String text;
+  final Widget chip;
+
+  /// Which side the chip and the opened quote keep to.
+  final CrossAxisAlignment alignment;
+
+  /// Whether the opened quote takes the whole width, as on a btw card,
+  /// rather than only its longest line's.
+  final bool fill;
+
+  @override
+  State<GaiaQuoteReveal> createState() => _GaiaQuoteRevealState();
+}
+
+class _GaiaQuoteRevealState extends State<GaiaQuoteReveal> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: widget.alignment,
+      children: [
+        MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _open = !_open),
+            child: widget.chip,
+          ),
+        ),
+        if (_open)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            // Clipped rather than given a radius: a one-sided border can't
+            // take one, and the clip curves the bar's ends with the box.
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(GaiaRadius.row),
+              child: Container(
+                width: widget.fill ? double.infinity : null,
+                padding: const EdgeInsets.fromLTRB(10, 4, 8, 4),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.06),
+                  border: Border(
+                    left: BorderSide(
+                      color: accent.withValues(alpha: 0.6),
+                      width: 2,
+                    ),
+                  ),
+                ),
+                child: GaiaMarkdown(text: widget.text),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// The answer's scroll, which stays at the end as the answer grows while
+/// [follow] says. Put right in layout, as the chat's list is
+/// ([GaiaSteadyList]): from a frame callback the grown answer would already
+/// have been painted past the end for a frame.
+class _FollowController extends ScrollController {
+  _FollowController(this.follow);
+
+  final bool Function() follow;
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) => _FollowPosition(
+    follow,
+    physics: physics,
+    context: context,
+    oldPosition: oldPosition,
+  );
+}
+
+class _FollowPosition extends ScrollPositionWithSingleContext {
+  _FollowPosition(
+    this.follow, {
+    required super.physics,
+    required super.context,
+    super.oldPosition,
+  });
+
+  final bool Function() follow;
+
+  @override
+  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    if (hasPixels && pixels != maxScrollExtent && follow()) {
+      correctPixels(maxScrollExtent);
+    }
+    return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+  }
 }
 
 /// A side question in the list: its question on one line, with a spinner while it's answered. It lights under the mouse,
@@ -668,6 +855,8 @@ class _RowState extends State<_Row> {
           child: Row(
             spacing: 8,
             children: [
+              if (btw.quotes.isNotEmpty)
+                const Icon(Icons.format_quote, size: 14, color: _muted),
               Expanded(child: question),
               if (btw.status == GaiaMessageStatus.streaming) ...[
                 if (widget.elsewhere)

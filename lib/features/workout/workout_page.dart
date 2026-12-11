@@ -638,7 +638,7 @@ class _DayBoard extends ConsumerWidget {
     );
     final todayIndex = plan.dayIndexForDate(ref.watch(todayProvider(0)));
 
-    Widget columnFor(int dayIndex) {
+    Widget columnFor(int dayIndex, {bool fitContent = false}) {
       final dayEntries = [
         for (final entry in entries)
           if (entry.dayIndex == dayIndex) entry,
@@ -652,6 +652,7 @@ class _DayBoard extends ConsumerWidget {
         exercisesById: exercisesById,
         unit: unit,
         isToday: plan.isActive && dayIndex == todayIndex,
+        fitContent: fitContent,
         // Every start records today, whichever column it came from: doing
         // Friday's workout on a Wednesday is a Wednesday workout.
         onStart: dayEntries.isEmpty || live
@@ -667,7 +668,9 @@ class _DayBoard extends ConsumerWidget {
     }
 
     // Seven columns in a phone's width are ~45 dp each, too narrow for a day
-    // name or a card (BUG-722), so a phone scrolls the week as it does a split.
+    // name or a card (BUG-722). Side by side at a readable width, a phone saw
+    // two days at once, mostly empty "Rest" space, so a phone lists the days
+    // down the page instead, each as tall as what's planned on it.
     final compact = context.isCompactWidth;
     if (plan.mode == WorkoutPlanMode.weekly && !compact) {
       return Row(
@@ -685,6 +688,17 @@ class _DayBoard extends ConsumerWidget {
     final days = plan.mode == WorkoutPlanMode.weekly
         ? _weekOrder
         : [for (var i = 0; i < plan.dayCount; i++) i];
+    if (compact) {
+      return ListView.separated(
+        // Both boards are mounted while VoyagerCrossfadeIndex fades between
+        // them; two primary lists would share one PrimaryScrollController.
+        primary: false,
+        padding: EdgeInsets.zero,
+        itemCount: days.length,
+        separatorBuilder: (_, _) => const SizedBox(height: VoyagerSpacing.xs),
+        itemBuilder: (context, i) => columnFor(days[i], fitContent: true),
+      );
+    }
     return ListView.separated(
       scrollDirection: Axis.horizontal,
       itemCount: days.length,

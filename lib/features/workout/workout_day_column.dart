@@ -42,6 +42,7 @@ class WorkoutDayColumn extends ConsumerStatefulWidget {
     required this.unit,
     this.isToday = false,
     this.onStart,
+    this.fitContent = false,
   });
 
   final String planId;
@@ -59,6 +60,10 @@ class WorkoutDayColumn extends ConsumerStatefulWidget {
   /// Null when this day can't be started right now (nothing planned, or a
   /// workout is already live).
   final VoidCallback? onStart;
+
+  /// As tall as its cards, for a phone's list of days, instead of filling a
+  /// column's height: a rest day is then one line with "Rest" beside its name.
+  final bool fitContent;
 
   @override
   ConsumerState<WorkoutDayColumn> createState() => _WorkoutDayColumnState();
@@ -110,44 +115,85 @@ class _WorkoutDayColumnState extends ConsumerState<WorkoutDayColumn> {
               width: active ? 1.5 : 1,
             ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _header(theme, accent),
-              const SizedBox(height: VoyagerSpacing.sm),
-              Expanded(
-                child: widget.entries.isEmpty
-                    ? _EmptyDayHint(active: active)
-                    : ListView.separated(
-                        padding: EdgeInsets.zero,
-                        itemCount: widget.entries.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(height: VoyagerSpacing.xs),
-                        itemBuilder: (context, i) => KeyedSubtree(
-                          key: i == widget.entries.length - 1
-                              ? _lastCardKey
-                              : null,
-                          child: _dropAbove(
-                            widget.entries[i],
-                            accent,
-                            _PlanEntryCard(
-                              entry: widget.entries[i],
-                              exercise: widget
-                                  .exercisesById[widget.entries[i].exerciseId],
-                              unit: widget.unit,
-                            ),
+          child: widget.fitContent
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _header(
+                      theme,
+                      accent,
+                      emptyHint: active || widget.entries.isEmpty
+                          ? _EmptyDayHint(active: active)
+                          : null,
+                    ),
+                    for (var i = 0; i < widget.entries.length; i++) ...[
+                      SizedBox(
+                        height: i == 0 ? VoyagerSpacing.sm : VoyagerSpacing.xs,
+                      ),
+                      KeyedSubtree(
+                        key: i == widget.entries.length - 1
+                            ? _lastCardKey
+                            : null,
+                        child: _dropAbove(
+                          widget.entries[i],
+                          accent,
+                          _PlanEntryCard(
+                            entry: widget.entries[i],
+                            exercise: widget
+                                .exercisesById[widget.entries[i].exerciseId],
+                            unit: widget.unit,
                           ),
                         ),
                       ),
-              ),
-            ],
-          ),
+                    ],
+                    // Room to drop below the last card while a drag is over
+                    // the day: the card padding alone is too thin to hit, and
+                    // a card from this day only goes last from down here.
+                    if (active && widget.entries.isNotEmpty)
+                      const SizedBox(height: 48),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _header(theme, accent),
+                    const SizedBox(height: VoyagerSpacing.sm),
+                    Expanded(
+                      child: widget.entries.isEmpty
+                          ? _EmptyDayHint(active: active)
+                          : ListView.separated(
+                              padding: EdgeInsets.zero,
+                              itemCount: widget.entries.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: VoyagerSpacing.xs),
+                              itemBuilder: (context, i) => KeyedSubtree(
+                                key: i == widget.entries.length - 1
+                                    ? _lastCardKey
+                                    : null,
+                                child: _dropAbove(
+                                  widget.entries[i],
+                                  accent,
+                                  _PlanEntryCard(
+                                    entry: widget.entries[i],
+                                    exercise:
+                                        widget.exercisesById[widget
+                                            .entries[i]
+                                            .exerciseId],
+                                    unit: widget.unit,
+                                  ),
+                                ),
+                              ),
+                            ),
+                    ),
+                  ],
+                ),
         );
       },
     );
   }
 
-  Widget _header(ThemeData theme, Color accent) {
+  Widget _header(ThemeData theme, Color accent, {Widget? emptyHint}) {
     return Row(
       children: [
         Expanded(
@@ -180,6 +226,7 @@ class _WorkoutDayColumnState extends ConsumerState<WorkoutDayColumn> {
             ],
           ),
         ),
+        ?emptyHint,
         if (widget.onStart != null)
           IconButton(
             onPressed: widget.onStart,

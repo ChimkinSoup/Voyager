@@ -294,6 +294,55 @@ void main() {
     },
   );
 
+  // A 320 dp phone, and the toolbar's largest text scale.
+  for (final (width, scale) in const [
+    (320.0, 1.0),
+    (320.0, 1.3),
+    (361.0, 1.3),
+  ]) {
+    testWidgets(
+      'the phone Calendar toolbar fits ${width.toInt()} dp at text scale $scale',
+      semanticsEnabled: false,
+      (tester) async {
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await loadRealFonts(tester);
+        tester.view.physicalSize = Size(width, 680);
+        tester.view.devicePixelRatio = 1.0;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        final (db, container) = await openHarnessContainer();
+        final settings = DriftSettingsRepository(db);
+        await settings.saveSettings(
+          (await settings.getSettings()).copyWith(
+            devShowCalendarInstantViewSwitch: false,
+          ),
+        );
+        container.invalidate(settingsProvider);
+        await container.read(settingsProvider.future);
+        final page = shellDestinations
+            .firstWhere((d) => d.path == '/calendar')
+            .page;
+        final found = await collectOverflows(() async {
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: MaterialApp(
+                theme: VoyagerTheme.forMode(AppThemeMode.dark),
+                home: Scaffold(body: page),
+              ),
+            ),
+          );
+          await settle(tester);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(seconds: 1));
+        });
+        container.dispose();
+        await db.close();
+        expect(found, isEmpty);
+      },
+    );
+  }
+
   for (final destination in shellDestinations) {
     testWidgets(
       '${destination.label} fits every width down to the minimum window',

@@ -1937,7 +1937,12 @@ class _AppearPreviewState extends State<_AppearPreview> {
                           .withValues(alpha: 0.92),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: GaiaAppearPart(child: SelectableText(text)),
+                    child: GaiaAppearPart(
+                      child: SelectableText(
+                        text,
+                        contextMenuBuilder: gaiaTextMenu,
+                      ),
+                    ),
                   ),
               ],
             ),

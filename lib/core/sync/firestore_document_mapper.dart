@@ -4572,6 +4572,7 @@ Map<String, dynamic> gaiaBtwToFirestore(GaiaBtw btw) => {
   'adapter': btw.adapter,
   'account': btw.account,
   'session': btw.session?.toJson(),
+  'quotes': gaiaQuotesToFirestore(btw.quotes),
   'createdAt': _dateToFirestoreRequired(btw.createdAt),
   'updatedAt': _dateToFirestoreRequired(btw.updatedAt),
   'version': btw.version,
@@ -4583,6 +4584,24 @@ const gaiaBtwQuestionBytes = 100 * 1024;
 
 /// The most of a side question's error that syncs.
 const gaiaBtwErrorBytes = 16 * 1024;
+
+/// The most of a side question's or a draft's quotes, all together, that
+/// syncs: with a side question's answer, question and error it stays under
+/// Firestore's 1 MiB document limit.
+const gaiaQuotesBytes = 64 * 1024;
+
+/// [quotes] for Firestore, cut to share [gaiaQuotesBytes] in order.
+List<Map<String, Object?>> gaiaQuotesToFirestore(List<GaiaQuotePart> quotes) {
+  var left = gaiaQuotesBytes;
+  final synced = <Map<String, Object?>>[];
+  for (final quote in quotes) {
+    if (left <= 0) break;
+    final text = gaiaCutToBytes(quote.text, left);
+    left -= utf8.encode(text).length;
+    synced.add({...quote.toJson(), 'text': text});
+  }
+  return synced;
+}
 
 /// [text] cut to at most [bytes] UTF-8 bytes, never inside a character.
 String gaiaCutToBytes(String text, int bytes) {
@@ -4652,6 +4671,11 @@ GaiaBtw mergeGaiaBtwFromRemote(
     adapter: data['adapter'] as String?,
     account: data['account'] as String?,
     session: GaiaBtwSession.fromJson(data['session']) ?? local?.session,
+    // Never changed once asked: the local ones, which the synced copy may
+    // have cut.
+    quotes: !isErasedPayload(data) && (local?.quotes.isNotEmpty ?? false)
+        ? local!.quotes
+        : gaiaQuotesFromJson(data['quotes']),
     createdAt:
         parseFirestoreDate(data['createdAt']) ??
         local?.createdAt ??
@@ -4916,6 +4940,7 @@ Map<String, dynamic> gaiaDraftToFirestore(GaiaDraft draft) => {
   'images': [for (final image in draft.images) image.toJson()],
   'files': [for (final file in draft.files) file.toJson()],
   'pastes': [for (final paste in draft.pastes) paste.toJson()],
+  'quotes': gaiaQuotesToFirestore(draft.quotes),
   'projectId': draft.projectId,
   'temporary': draft.temporary,
   'tier': draft.tier?.name,
@@ -4948,6 +4973,7 @@ GaiaDraft mergeGaiaDraftFromRemote(
     images: gaiaDraftImagesFromJson(data['images']),
     files: gaiaDraftFilesFromJson(data['files']),
     pastes: gaiaDraftPastesFromJson(data['pastes']),
+    quotes: gaiaQuotesFromJson(data['quotes']),
     projectId: data['projectId'] as String?,
     temporary: data['temporary'] as bool? ?? false,
     tier: gaiaTierFromName(data['tier']),

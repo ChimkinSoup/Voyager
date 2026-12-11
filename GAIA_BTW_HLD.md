@@ -36,6 +36,7 @@ per btw.
 | `id` | uuid v4 (`newId()`), also sent as the btw prompt's stream-json `uuid` |
 | `chatId` | the chat it was asked in |
 | `question` | text only (§8.4) |
+| `quotes` | the draft's quote chips it took (§8.4), as messages' `quote` parts; none for most |
 | `answer` | the reply's text, Markdown; empty while it streams |
 | `status` | `streaming` / `complete` / `error` / `cancelled`, as messages |
 | `error` | why it failed |
@@ -369,8 +370,15 @@ in this design (§11).
 
 ### 8.4 What a btw takes
 
-Text only. Attachments, `/this` and `$CLIPBOARD`-style expansion aren't applied. If the
-draft has attachments, they stay in the composer for the next real send.
+Text, and the draft's quote chips. Attachments, `/this` and `$CLIPBOARD`-style expansion aren't
+applied. If the draft has attachments, they stay in the composer for the next real send.
+
+**Quotes.** A btw takes every quote chip on the draft (**Attach selection**, **Attach section**,
+**Attach as context**) and clears them from it. A quote is a pointer at part of a chat, not
+outside context, so it fits a btw. Each goes ahead of the question as the same
+`<quoted_message>` block a message's does, and as a `Quoted (…)` line with the question when a
+later btw is told of earlier ones (§4.1). The card shows them as chips above the question,
+and a row with any has a quote mark. Forking the btw puts them on its question as `quote` parts.
 
 ## 9. Search and memory
 

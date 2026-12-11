@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/motion/motion.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/utils/keyboard_focus_utils.dart';
@@ -431,7 +432,8 @@ class _HubContentState extends ConsumerState<_HubContent> {
 
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+        // Half the margin on a phone, whose width is wanted for the cards.
+        padding: EdgeInsets.all(context.isCompactWidth ? 12 : 24),
         child: Column(
           children: [
             const _StudyStatsHeader(),

@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
+import 'package:voyager/core/widgets/drag_reveal_throttle.dart';
 import 'package:voyager/core/widgets/tag_highlighted_text_field.dart';
 import 'package:voyager/data/database/app_database.dart';
 import 'package:voyager/data/remote/in_memory_sync.dart';
@@ -133,4 +134,65 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await _frames(tester, 40);
   });
+
+  testWidgets(
+    'dreams: a phone editor opened with the keyboard already up keeps its '
+    'keyboard-down height',
+    (tester) async {
+      tester.view.physicalSize = const Size(361, 649);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await loadRealFonts(tester);
+      final db = AppDatabase.inMemory();
+      addTearDown(db.close);
+      final now = DateTime.now().toUtc();
+      await DriftDreamRepository(db).upsertEntry(
+        DreamEntry(
+          id: 'dream-0',
+          title: 'A dream',
+          body: '',
+          entryDate: DateTime(2026, 10, 14, 9, 1).toUtc(),
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          syncRepositoryProvider.overrideWithValue(InMemorySyncRepository()),
+          weatherApiClientProvider.overrideWithValue(FakeWeatherApiClient()),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: VoyagerTheme.dark(),
+            home: const Scaffold(body: DreamJournalPage()),
+          ),
+        ),
+      );
+      await _frames(tester, 12);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await _frames(tester);
+      await tester.tap(find.text('A dream').first);
+      await _frames(tester, 12);
+
+      final editor = find
+          .descendant(
+            of: find.byType(DragRevealThrottle),
+            matching: find.byType(SizedBox),
+          )
+          .first;
+      final withKeyboard = tester.getSize(editor).height;
+      tester.view.resetViewInsets();
+      await _frames(tester);
+      final rest = tester.getSize(editor).height;
+      expect(withKeyboard, moreOrLessEquals(rest, epsilon: 1));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _frames(tester, 40);
+    },
+  );
 }

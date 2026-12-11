@@ -153,11 +153,12 @@ String gaiaHandoffPreamble({
 /// cleared, oldest first, as many of the newest as fit in
 /// [kGaiaBtwHistoryChars], each whole; then, asked mid-reply, the message
 /// [asking] being answered and the reply [answering] so far; then
-/// [question]. [inside]: the btw's session has [asking] and [answering]
+/// [question], after its [quotes]. [inside]: the btw's session has [asking] and [answering]
 /// up to its last finished tool call (§5.1), so only the reply's text is
 /// told.
 String gaiaBtwPrompt(
   String question, {
+  List<GaiaQuotePart> quotes = const [],
   List<GaiaBtw> earlier = const [],
   GaiaMessage? asking,
   GaiaMessage? answering,
@@ -167,7 +168,11 @@ String gaiaBtwPrompt(
   var budget = kGaiaBtwHistoryChars;
   for (final btw in earlier.reversed) {
     if (btw.isDeleted || btw.status != GaiaMessageStatus.complete) continue;
-    final pair = 'Q: ${btw.question.trim()}\nA: ${btw.answer.trim()}';
+    final asked = [
+      for (final quote in btw.quotes) quote.transcript,
+      btw.question.trim(),
+    ].join('\n');
+    final pair = 'Q: $asked\nA: ${btw.answer.trim()}';
     if (pair.length > budget) break;
     budget -= pair.length;
     kept.insert(0, pair);
@@ -226,13 +231,15 @@ String gaiaBtwPrompt(
     }
     buffer.writeln();
   }
-  buffer
-    ..writeln(
-      'Now answer this side question briefly. You have no tools; answer from '
-      "what you know and what's in this conversation. It won't be added to "
-      'the conversation.',
-    )
-    ..write(question.trim());
+  buffer.writeln(
+    'Now answer this side question briefly. You have no tools; answer from '
+    "what you know and what's in this conversation. It won't be added to "
+    'the conversation.',
+  );
+  for (final quote in quotes) {
+    buffer.writeln(quote.preamble);
+  }
+  buffer.write(question.trim());
   return buffer.toString();
 }
 

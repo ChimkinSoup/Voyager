@@ -206,6 +206,21 @@ void main() {
     expect(await repository.getChat('missing'), isNull);
   });
 
+  test('a fork stores its copies, searchable, and uploads each', () async {
+    final copies = [
+      for (var seq = 0; seq < 300; seq++)
+        _message('f$seq', seq, chatId: 'f1', text: 'kiwi $seq'),
+    ];
+    await store.forkChat(_chat('f1'), copies);
+    expect(await store.messages('f1'), hasLength(300));
+    expect(await repository.searchChatIds('kiwi'), {'f1'});
+    expect(uploads, [
+      '${FirestoreCollections.gaiaChats}/f1',
+      for (final copy in copies)
+        '${FirestoreCollections.gaiaMessages}/${copy.id}',
+    ]);
+  });
+
   test('a chat the companion re-sends is left as stored', () async {
     await store.createChat(_chat('c1'));
     final stored = (await repository.getChat('c1'))!;

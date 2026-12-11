@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/constants/leetcode_constants.dart';
 import 'package:voyager/core/constants/neetcode150.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/widgets/voyager_scroll_view.dart';
 import 'package:voyager/domain/models/enums.dart';
@@ -38,14 +39,18 @@ class LeetCodeProgressRings extends ConsumerWidget {
     }
     final totalSolved = problems.length;
     final neetSolved = countNeetCode150Matches(problems.map((p) => p.title));
+    // Smaller on a phone, where at full size Hard was off the screen: the
+    // total and the three tiers fit its width, and NeetCode scrolls in.
+    final compact = context.isCompactWidth;
+    final gap = SizedBox(width: compact ? 8 : 16);
 
     return VoyagerScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 16),
       child: Row(
         children: [
           _RingTile(
-            size: 132,
+            size: compact ? 104 : 132,
             progress: counts == null || counts.total == 0
                 ? 0
                 : totalSolved / counts.total,
@@ -57,21 +62,21 @@ class LeetCodeProgressRings extends ConsumerWidget {
             onTap: () => launchUrl(Uri.parse(kLeetCodeProblemsetUrl)),
             tooltip: 'Open LeetCode problemset',
           ),
-          const SizedBox(width: 16),
+          gap,
           for (final d in LeetCodeDifficulty.values) ...[
             _RingTile(
-              size: 96,
+              size: compact ? 76 : 96,
               progress: _progressFor(d, counts, solvedByDifficulty[d] ?? 0),
               color: colorForLeetCodeDifficulty(d),
               label:
                   '${solvedByDifficulty[d] ?? 0}${counts == null ? '' : '/${_totalFor(d, counts)}'}',
               caption: labelForLeetCodeDifficulty(d),
             ),
-            const SizedBox(width: 16),
+            gap,
           ],
           if (showNeetCode)
             _RingTile(
-              size: 72,
+              size: compact ? 64 : 72,
               progress: neetSolved / kNeetCode150Count,
               color: accent,
               gradientColors: [accent.withValues(alpha: 0.55), accent],

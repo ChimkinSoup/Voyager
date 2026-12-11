@@ -1,0 +1,1 @@
+var n = 0; void w(Element x) { if (x.widget is _MemoryRow) { n++; final mr = x.widget as _MemoryRow; if (mr.highlighted) { final b = x.renderObject as RenderBox; debugPrint('FOCUSROW ' + b.localToGlobal(Offset.zero).toString() + ' ' + mr.memory.text); } } x.visitChildren(w); } WidgetsBinding.instance.rootElement!.visitChildren(w); debugPrint('ROWS ' + n.toString());

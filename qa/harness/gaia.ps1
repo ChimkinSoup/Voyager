@@ -9,7 +9,8 @@
 #   gaia.ps1 status                main and companion PIDs, pipe, Abort flag
 #   gaia.ps1 ceval <expr>          evaluate in the companion; GAIA = its controller
 #   gaia.ps1 meval <lib> <expr>    evaluate in the main instance (vm.ps1 eval)
-#   gaia.ps1 stop                  stop the profile and its companion
+#   gaia.ps1 stop                  quit the profile cleanly (its beacon goes
+#                                  offline at once), killing what's left after 15 s
 #
 # -Profile <name> (default gaiaqa, at most 15 characters) is the dev profile;
 # the normal instance is refused, since the checks kill, suspend and abort its
@@ -233,9 +234,21 @@ function Connect-Companion {
 
 function Stop-Gaia {
   Stop-CompanionAttach
+  # A clean quit first, as the tray's Quit does, so the beacon writes itself
+  # offline: killed, it stays online on the phone until its heartbeat goes
+  # stale, 5 minutes on (BUG-760).
+  if (Get-Main) {
+    Add-Type -Namespace GaiaQa -Name User32 -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint RegisterWindowMessage(string name);
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+'@
+    $quit = [GaiaQa.User32]::RegisterWindowMessage("Voyager.Quit.$Profile")
+    $null = [GaiaQa.User32]::PostMessage([IntPtr]0xffff, $quit, [IntPtr]::Zero, [IntPtr]::Zero)
+    $null = Wait-Until { -not (Get-Main) } 15
+  }
   if (Get-Main) { & (Join-Path $PSScriptRoot 'stop.ps1') -Profile $Profile | ForEach-Object { "  $_" } }
   $null = Wait-Until { (Get-QaPidProcess $cinst.PidFile) -eq $null } 10
-  Remove-Item -LiteralPath $cinst.VmUriFile, $cinst.PidFile -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $inst.VmUriFile, $inst.PidFile, $cinst.VmUriFile, $cinst.PidFile -ErrorAction SilentlyContinue
 }
 
 # Finds the companion's controller from the widget tree, as evalc.ps1 finds

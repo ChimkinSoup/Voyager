@@ -35,7 +35,7 @@ $adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
 # Every adb call (and vm.exe's) targets the phone in phone_serial.txt, even
 # with the emulator attached too.
 $env:ANDROID_SERIAL = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'phone_serial.txt') -TotalCount 1).Trim()
-$package = 'com.example.voyager'
+$package = 'com.example.voyager.qa'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $logs = Join-Path $repo 'qa\logs'
 $cacheFile = Join-Path $logs 'phone_guard.txt'

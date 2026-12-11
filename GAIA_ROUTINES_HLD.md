@@ -1183,7 +1183,8 @@ With a named field it now clicks, selects all (Ctrl+A, sent by code), types, and
 value back. The select comes after the click, inside one action: a Ctrl+A step followed by a
 named type step doesn't work, since the type's own click drops the selection (§3.7). If the value doesn't match (a field that reformats, like a phone number, is
 compared on its digits), it fails with what the field holds. `append: true` keeps the old
-behaviour. Typing "into what has focus" is unchanged.
+behaviour. Typing "into what has focus" is unchanged, and so is typing at x and y unless the
+step says `append: false`: with no name to read back, a Ctrl+A there could wipe a document.
 
 ### 15.6 Uploads: `os_upload`
 

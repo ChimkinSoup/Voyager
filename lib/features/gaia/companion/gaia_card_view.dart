@@ -6,6 +6,7 @@ import 'package:voyager/core/theme/app_fonts.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_markdown.dart';
+import 'package:voyager/features/gaia/companion/gaia_notch.dart';
 import 'package:voyager/features/gaia/companion/gaia_orb_materials.dart';
 import 'package:voyager/features/gaia/companion/gaia_proposal_card.dart';
 import 'package:voyager/features/gaia/companion/gaia_steady_list.dart';
@@ -158,6 +159,7 @@ class GaiaCardView extends StatelessWidget {
                 ),
                 child: SelectableText(
                   detail,
+                  contextMenuBuilder: gaiaTextMenu,
                   minLines: 1,
                   maxLines: 8,
                   style: theme.textTheme.bodySmall?.copyWith(

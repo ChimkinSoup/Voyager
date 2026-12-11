@@ -50,6 +50,7 @@ class LabeledTextField extends StatefulWidget {
     this.inputFormatters = const [],
     this.autofillHints,
     this.standardContextMenu = false,
+    this.softWrap = false,
   });
 
   final String label;
@@ -114,6 +115,11 @@ class LabeledTextField extends StatefulWidget {
   /// not prose: the login page's, where "Add to dictionary" offered the
   /// typed e-mail and wrote it with nobody signed in (BUG-389).
   final bool standardContextMenu;
+
+  /// Wraps a single-line field's text onto as many rows as it needs while it
+  /// stays one line of text: Enter still submits, a pasted line break is
+  /// dropped, and spellcheck, emphasis and Vim treat it as single-line.
+  final bool softWrap;
 
   @override
   State<LabeledTextField> createState() => _LabeledTextFieldState();
@@ -325,17 +331,21 @@ class _LabeledTextFieldState extends State<LabeledTextField> {
         focusNode: _focusNode,
         scrollController: _scrollController,
         expands: widget.expands,
-        maxLines: widget.expands ? null : widget.maxLines,
+        maxLines: widget.expands || widget.softWrap ? null : widget.maxLines,
         minLines: widget.expands ? null : widget.minLines,
         // A pasted `\r\n` would otherwise leave an invisible `\r` behind.
         inputFormatters: [
           newlineFormatterFor(widget.expands ? null : widget.maxLines),
+          if (widget.softWrap) FilteringTextInputFormatter.singleLineFormatter,
           ...widget.inputFormatters,
         ],
         obscureText: widget.obscureText,
         enabled: widget.enabled,
         autofocus: widget.autofocus,
-        keyboardType: widget.keyboardType,
+        // Left null, a wrapping field would ask for the multiline keyboard,
+        // whose Enter inserts a line break instead of submitting.
+        keyboardType:
+            widget.keyboardType ?? (widget.softWrap ? TextInputType.text : null),
         textInputAction: widget.textInputAction,
         // An address isn't a word: the keyboard mustn't correct it (BUG-388).
         autocorrect: widget.keyboardType != TextInputType.emailAddress,

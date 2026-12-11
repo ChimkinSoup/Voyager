@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:voyager/core/spellcheck/autocorrect_enabled_scope.dart';
 import 'package:voyager/core/text/list_text_editing.dart';
 import 'package:voyager/core/text/merge_aware_undo.dart';
@@ -48,6 +49,7 @@ class GaiaTextField extends StatefulWidget {
     this.style,
     this.fill,
     this.edge = true,
+    this.inputFormatters = const [],
   });
 
   final TextEditingController controller;
@@ -89,6 +91,9 @@ class GaiaTextField extends StatefulWidget {
   /// Whether it draws its own fill and aurora edge; off inside a box that
   /// draws them round more than the field.
   final bool edge;
+
+  /// Run on each typed edit, after the field's own.
+  final List<TextInputFormatter> inputFormatters;
 
   @override
   State<GaiaTextField> createState() => _GaiaTextFieldState();
@@ -344,7 +349,10 @@ class _GaiaTextFieldState extends State<GaiaTextField>
             style: style,
             textAlignVertical: widget.textAlignVertical,
             contextMenuBuilder: _contextMenu,
-            inputFormatters: [newlineFormatterFor(widget.maxLines)],
+            inputFormatters: [
+              newlineFormatterFor(widget.maxLines),
+              ...widget.inputFormatters,
+            ],
             // Long text paints on through the padding, for the clip below to
             // cut off at the border along with what's over it.
             clipBehavior: Clip.none,

@@ -62075,6 +62075,18 @@ class $GaiaDraftsTableTable extends GaiaDraftsTable
     requiredDuringInsert: false,
     defaultValue: const Constant('[]'),
   );
+  static const VerificationMeta _quotesJsonMeta = const VerificationMeta(
+    'quotesJson',
+  );
+  @override
+  late final GeneratedColumn<String> quotesJson = GeneratedColumn<String>(
+    'quotes_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
   static const VerificationMeta _projectIdMeta = const VerificationMeta(
     'projectId',
   );
@@ -62163,6 +62175,7 @@ class $GaiaDraftsTableTable extends GaiaDraftsTable
     imagesJson,
     filesJson,
     pastesJson,
+    quotesJson,
     projectId,
     temporary,
     tier,
@@ -62216,6 +62229,12 @@ class $GaiaDraftsTableTable extends GaiaDraftsTable
       context.handle(
         _pastesJsonMeta,
         pastesJson.isAcceptableOrUnknown(data['pastes_json']!, _pastesJsonMeta),
+      );
+    }
+    if (data.containsKey('quotes_json')) {
+      context.handle(
+        _quotesJsonMeta,
+        quotesJson.isAcceptableOrUnknown(data['quotes_json']!, _quotesJsonMeta),
       );
     }
     if (data.containsKey('project_id')) {
@@ -62297,6 +62316,10 @@ class $GaiaDraftsTableTable extends GaiaDraftsTable
         DriftSqlType.string,
         data['${effectivePrefix}pastes_json'],
       )!,
+      quotesJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}quotes_json'],
+      )!,
       projectId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}project_id'],
@@ -62349,6 +62372,9 @@ class GaiaDraftsTableData extends DataClass
   /// `[GaiaPastePart]` as JSON.
   final String pastesJson;
 
+  /// `[GaiaQuotePart]` as JSON.
+  final String quotesJson;
+
   /// The new chat's draft only (`GaiaDraft.projectId`, `.temporary`).
   final String? projectId;
   final bool temporary;
@@ -62366,6 +62392,7 @@ class GaiaDraftsTableData extends DataClass
     required this.imagesJson,
     required this.filesJson,
     required this.pastesJson,
+    required this.quotesJson,
     this.projectId,
     required this.temporary,
     this.tier,
@@ -62383,6 +62410,7 @@ class GaiaDraftsTableData extends DataClass
     map['images_json'] = Variable<String>(imagesJson);
     map['files_json'] = Variable<String>(filesJson);
     map['pastes_json'] = Variable<String>(pastesJson);
+    map['quotes_json'] = Variable<String>(quotesJson);
     if (!nullToAbsent || projectId != null) {
       map['project_id'] = Variable<String>(projectId);
     }
@@ -62407,6 +62435,7 @@ class GaiaDraftsTableData extends DataClass
       imagesJson: Value(imagesJson),
       filesJson: Value(filesJson),
       pastesJson: Value(pastesJson),
+      quotesJson: Value(quotesJson),
       projectId: projectId == null && nullToAbsent
           ? const Value.absent()
           : Value(projectId),
@@ -62433,6 +62462,7 @@ class GaiaDraftsTableData extends DataClass
       imagesJson: serializer.fromJson<String>(json['imagesJson']),
       filesJson: serializer.fromJson<String>(json['filesJson']),
       pastesJson: serializer.fromJson<String>(json['pastesJson']),
+      quotesJson: serializer.fromJson<String>(json['quotesJson']),
       projectId: serializer.fromJson<String?>(json['projectId']),
       temporary: serializer.fromJson<bool>(json['temporary']),
       tier: serializer.fromJson<String?>(json['tier']),
@@ -62452,6 +62482,7 @@ class GaiaDraftsTableData extends DataClass
       'imagesJson': serializer.toJson<String>(imagesJson),
       'filesJson': serializer.toJson<String>(filesJson),
       'pastesJson': serializer.toJson<String>(pastesJson),
+      'quotesJson': serializer.toJson<String>(quotesJson),
       'projectId': serializer.toJson<String?>(projectId),
       'temporary': serializer.toJson<bool>(temporary),
       'tier': serializer.toJson<String?>(tier),
@@ -62469,6 +62500,7 @@ class GaiaDraftsTableData extends DataClass
     String? imagesJson,
     String? filesJson,
     String? pastesJson,
+    String? quotesJson,
     Value<String?> projectId = const Value.absent(),
     bool? temporary,
     Value<String?> tier = const Value.absent(),
@@ -62483,6 +62515,7 @@ class GaiaDraftsTableData extends DataClass
     imagesJson: imagesJson ?? this.imagesJson,
     filesJson: filesJson ?? this.filesJson,
     pastesJson: pastesJson ?? this.pastesJson,
+    quotesJson: quotesJson ?? this.quotesJson,
     projectId: projectId.present ? projectId.value : this.projectId,
     temporary: temporary ?? this.temporary,
     tier: tier.present ? tier.value : this.tier,
@@ -62503,6 +62536,9 @@ class GaiaDraftsTableData extends DataClass
       pastesJson: data.pastesJson.present
           ? data.pastesJson.value
           : this.pastesJson,
+      quotesJson: data.quotesJson.present
+          ? data.quotesJson.value
+          : this.quotesJson,
       projectId: data.projectId.present ? data.projectId.value : this.projectId,
       temporary: data.temporary.present ? data.temporary.value : this.temporary,
       tier: data.tier.present ? data.tier.value : this.tier,
@@ -62522,6 +62558,7 @@ class GaiaDraftsTableData extends DataClass
           ..write('imagesJson: $imagesJson, ')
           ..write('filesJson: $filesJson, ')
           ..write('pastesJson: $pastesJson, ')
+          ..write('quotesJson: $quotesJson, ')
           ..write('projectId: $projectId, ')
           ..write('temporary: $temporary, ')
           ..write('tier: $tier, ')
@@ -62541,6 +62578,7 @@ class GaiaDraftsTableData extends DataClass
     imagesJson,
     filesJson,
     pastesJson,
+    quotesJson,
     projectId,
     temporary,
     tier,
@@ -62559,6 +62597,7 @@ class GaiaDraftsTableData extends DataClass
           other.imagesJson == this.imagesJson &&
           other.filesJson == this.filesJson &&
           other.pastesJson == this.pastesJson &&
+          other.quotesJson == this.quotesJson &&
           other.projectId == this.projectId &&
           other.temporary == this.temporary &&
           other.tier == this.tier &&
@@ -62575,6 +62614,7 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
   final Value<String> imagesJson;
   final Value<String> filesJson;
   final Value<String> pastesJson;
+  final Value<String> quotesJson;
   final Value<String?> projectId;
   final Value<bool> temporary;
   final Value<String?> tier;
@@ -62590,6 +62630,7 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
     this.imagesJson = const Value.absent(),
     this.filesJson = const Value.absent(),
     this.pastesJson = const Value.absent(),
+    this.quotesJson = const Value.absent(),
     this.projectId = const Value.absent(),
     this.temporary = const Value.absent(),
     this.tier = const Value.absent(),
@@ -62606,6 +62647,7 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
     this.imagesJson = const Value.absent(),
     this.filesJson = const Value.absent(),
     this.pastesJson = const Value.absent(),
+    this.quotesJson = const Value.absent(),
     this.projectId = const Value.absent(),
     this.temporary = const Value.absent(),
     this.tier = const Value.absent(),
@@ -62624,6 +62666,7 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
     Expression<String>? imagesJson,
     Expression<String>? filesJson,
     Expression<String>? pastesJson,
+    Expression<String>? quotesJson,
     Expression<String>? projectId,
     Expression<bool>? temporary,
     Expression<String>? tier,
@@ -62640,6 +62683,7 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
       if (imagesJson != null) 'images_json': imagesJson,
       if (filesJson != null) 'files_json': filesJson,
       if (pastesJson != null) 'pastes_json': pastesJson,
+      if (quotesJson != null) 'quotes_json': quotesJson,
       if (projectId != null) 'project_id': projectId,
       if (temporary != null) 'temporary': temporary,
       if (tier != null) 'tier': tier,
@@ -62658,6 +62702,7 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
     Value<String>? imagesJson,
     Value<String>? filesJson,
     Value<String>? pastesJson,
+    Value<String>? quotesJson,
     Value<String?>? projectId,
     Value<bool>? temporary,
     Value<String?>? tier,
@@ -62674,6 +62719,7 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
       imagesJson: imagesJson ?? this.imagesJson,
       filesJson: filesJson ?? this.filesJson,
       pastesJson: pastesJson ?? this.pastesJson,
+      quotesJson: quotesJson ?? this.quotesJson,
       projectId: projectId ?? this.projectId,
       temporary: temporary ?? this.temporary,
       tier: tier ?? this.tier,
@@ -62705,6 +62751,9 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
     }
     if (pastesJson.present) {
       map['pastes_json'] = Variable<String>(pastesJson.value);
+    }
+    if (quotesJson.present) {
+      map['quotes_json'] = Variable<String>(quotesJson.value);
     }
     if (projectId.present) {
       map['project_id'] = Variable<String>(projectId.value);
@@ -62742,6 +62791,7 @@ class GaiaDraftsTableCompanion extends UpdateCompanion<GaiaDraftsTableData> {
           ..write('imagesJson: $imagesJson, ')
           ..write('filesJson: $filesJson, ')
           ..write('pastesJson: $pastesJson, ')
+          ..write('quotesJson: $quotesJson, ')
           ..write('projectId: $projectId, ')
           ..write('temporary: $temporary, ')
           ..write('tier: $tier, ')
@@ -64294,6 +64344,17 @@ class $GaiaBtwTableTable extends GaiaBtwTable
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _quotesJsonMeta = const VerificationMeta(
+    'quotesJson',
+  );
+  @override
+  late final GeneratedColumn<String> quotesJson = GeneratedColumn<String>(
+    'quotes_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -64355,6 +64416,7 @@ class $GaiaBtwTableTable extends GaiaBtwTable
     adapter,
     account,
     sessionJson,
+    quotesJson,
     createdAt,
     updatedAt,
     version,
@@ -64468,6 +64530,12 @@ class $GaiaBtwTableTable extends GaiaBtwTable
         ),
       );
     }
+    if (data.containsKey('quotes_json')) {
+      context.handle(
+        _quotesJsonMeta,
+        quotesJson.isAcceptableOrUnknown(data['quotes_json']!, _quotesJsonMeta),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -64561,6 +64629,10 @@ class $GaiaBtwTableTable extends GaiaBtwTable
         DriftSqlType.string,
         data['${effectivePrefix}session_json'],
       ),
+      quotesJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}quotes_json'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -64609,6 +64681,9 @@ class GaiaBtwTableData extends DataClass
   /// `GaiaBtwSession` as JSON: its own CLI session, for forking it; null
   /// for none.
   final String? sessionJson;
+
+  /// Its quotes' parts as a JSON list; null for none.
+  final String? quotesJson;
   final DateTime createdAt;
   final DateTime updatedAt;
   final int version;
@@ -64628,6 +64703,7 @@ class GaiaBtwTableData extends DataClass
     this.adapter,
     this.account,
     this.sessionJson,
+    this.quotesJson,
     required this.createdAt,
     required this.updatedAt,
     required this.version,
@@ -64661,6 +64737,9 @@ class GaiaBtwTableData extends DataClass
     }
     if (!nullToAbsent || sessionJson != null) {
       map['session_json'] = Variable<String>(sessionJson);
+    }
+    if (!nullToAbsent || quotesJson != null) {
+      map['quotes_json'] = Variable<String>(quotesJson);
     }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
@@ -64697,6 +64776,9 @@ class GaiaBtwTableData extends DataClass
       sessionJson: sessionJson == null && nullToAbsent
           ? const Value.absent()
           : Value(sessionJson),
+      quotesJson: quotesJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(quotesJson),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       version: Value(version),
@@ -64726,6 +64808,7 @@ class GaiaBtwTableData extends DataClass
       adapter: serializer.fromJson<String?>(json['adapter']),
       account: serializer.fromJson<String?>(json['account']),
       sessionJson: serializer.fromJson<String?>(json['sessionJson']),
+      quotesJson: serializer.fromJson<String?>(json['quotesJson']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       version: serializer.fromJson<int>(json['version']),
@@ -64750,6 +64833,7 @@ class GaiaBtwTableData extends DataClass
       'adapter': serializer.toJson<String?>(adapter),
       'account': serializer.toJson<String?>(account),
       'sessionJson': serializer.toJson<String?>(sessionJson),
+      'quotesJson': serializer.toJson<String?>(quotesJson),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'version': serializer.toJson<int>(version),
@@ -64772,6 +64856,7 @@ class GaiaBtwTableData extends DataClass
     Value<String?> adapter = const Value.absent(),
     Value<String?> account = const Value.absent(),
     Value<String?> sessionJson = const Value.absent(),
+    Value<String?> quotesJson = const Value.absent(),
     DateTime? createdAt,
     DateTime? updatedAt,
     int? version,
@@ -64791,6 +64876,7 @@ class GaiaBtwTableData extends DataClass
     adapter: adapter.present ? adapter.value : this.adapter,
     account: account.present ? account.value : this.account,
     sessionJson: sessionJson.present ? sessionJson.value : this.sessionJson,
+    quotesJson: quotesJson.present ? quotesJson.value : this.quotesJson,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     version: version ?? this.version,
@@ -64814,6 +64900,9 @@ class GaiaBtwTableData extends DataClass
       sessionJson: data.sessionJson.present
           ? data.sessionJson.value
           : this.sessionJson,
+      quotesJson: data.quotesJson.present
+          ? data.quotesJson.value
+          : this.quotesJson,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       version: data.version.present ? data.version.value : this.version,
@@ -64838,6 +64927,7 @@ class GaiaBtwTableData extends DataClass
           ..write('adapter: $adapter, ')
           ..write('account: $account, ')
           ..write('sessionJson: $sessionJson, ')
+          ..write('quotesJson: $quotesJson, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('version: $version, ')
@@ -64862,6 +64952,7 @@ class GaiaBtwTableData extends DataClass
     adapter,
     account,
     sessionJson,
+    quotesJson,
     createdAt,
     updatedAt,
     version,
@@ -64885,6 +64976,7 @@ class GaiaBtwTableData extends DataClass
           other.adapter == this.adapter &&
           other.account == this.account &&
           other.sessionJson == this.sessionJson &&
+          other.quotesJson == this.quotesJson &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.version == this.version &&
@@ -64906,6 +64998,7 @@ class GaiaBtwTableCompanion extends UpdateCompanion<GaiaBtwTableData> {
   final Value<String?> adapter;
   final Value<String?> account;
   final Value<String?> sessionJson;
+  final Value<String?> quotesJson;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<int> version;
@@ -64926,6 +65019,7 @@ class GaiaBtwTableCompanion extends UpdateCompanion<GaiaBtwTableData> {
     this.adapter = const Value.absent(),
     this.account = const Value.absent(),
     this.sessionJson = const Value.absent(),
+    this.quotesJson = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.version = const Value.absent(),
@@ -64947,6 +65041,7 @@ class GaiaBtwTableCompanion extends UpdateCompanion<GaiaBtwTableData> {
     this.adapter = const Value.absent(),
     this.account = const Value.absent(),
     this.sessionJson = const Value.absent(),
+    this.quotesJson = const Value.absent(),
     required DateTime createdAt,
     required DateTime updatedAt,
     this.version = const Value.absent(),
@@ -64975,6 +65070,7 @@ class GaiaBtwTableCompanion extends UpdateCompanion<GaiaBtwTableData> {
     Expression<String>? adapter,
     Expression<String>? account,
     Expression<String>? sessionJson,
+    Expression<String>? quotesJson,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<int>? version,
@@ -64996,6 +65092,7 @@ class GaiaBtwTableCompanion extends UpdateCompanion<GaiaBtwTableData> {
       if (adapter != null) 'adapter': adapter,
       if (account != null) 'account': account,
       if (sessionJson != null) 'session_json': sessionJson,
+      if (quotesJson != null) 'quotes_json': quotesJson,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (version != null) 'version': version,
@@ -65019,6 +65116,7 @@ class GaiaBtwTableCompanion extends UpdateCompanion<GaiaBtwTableData> {
     Value<String?>? adapter,
     Value<String?>? account,
     Value<String?>? sessionJson,
+    Value<String?>? quotesJson,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
     Value<int>? version,
@@ -65040,6 +65138,7 @@ class GaiaBtwTableCompanion extends UpdateCompanion<GaiaBtwTableData> {
       adapter: adapter ?? this.adapter,
       account: account ?? this.account,
       sessionJson: sessionJson ?? this.sessionJson,
+      quotesJson: quotesJson ?? this.quotesJson,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       version: version ?? this.version,
@@ -65093,6 +65192,9 @@ class GaiaBtwTableCompanion extends UpdateCompanion<GaiaBtwTableData> {
     if (sessionJson.present) {
       map['session_json'] = Variable<String>(sessionJson.value);
     }
+    if (quotesJson.present) {
+      map['quotes_json'] = Variable<String>(quotesJson.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -65128,6 +65230,7 @@ class GaiaBtwTableCompanion extends UpdateCompanion<GaiaBtwTableData> {
           ..write('adapter: $adapter, ')
           ..write('account: $account, ')
           ..write('sessionJson: $sessionJson, ')
+          ..write('quotesJson: $quotesJson, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('version: $version, ')
@@ -97931,6 +98034,7 @@ typedef $$GaiaDraftsTableTableCreateCompanionBuilder =
       Value<String> imagesJson,
       Value<String> filesJson,
       Value<String> pastesJson,
+      Value<String> quotesJson,
       Value<String?> projectId,
       Value<bool> temporary,
       Value<String?> tier,
@@ -97948,6 +98052,7 @@ typedef $$GaiaDraftsTableTableUpdateCompanionBuilder =
       Value<String> imagesJson,
       Value<String> filesJson,
       Value<String> pastesJson,
+      Value<String> quotesJson,
       Value<String?> projectId,
       Value<bool> temporary,
       Value<String?> tier,
@@ -97994,6 +98099,11 @@ class $$GaiaDraftsTableTableFilterComposer
 
   ColumnFilters<String> get pastesJson => $composableBuilder(
     column: $table.pastesJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get quotesJson => $composableBuilder(
+    column: $table.quotesJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -98072,6 +98182,11 @@ class $$GaiaDraftsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get quotesJson => $composableBuilder(
+    column: $table.quotesJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get projectId => $composableBuilder(
     column: $table.projectId,
     builder: (column) => ColumnOrderings(column),
@@ -98136,6 +98251,11 @@ class $$GaiaDraftsTableTableAnnotationComposer
 
   GeneratedColumn<String> get pastesJson => $composableBuilder(
     column: $table.pastesJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get quotesJson => $composableBuilder(
+    column: $table.quotesJson,
     builder: (column) => column,
   );
 
@@ -98204,6 +98324,7 @@ class $$GaiaDraftsTableTableTableManager
                 Value<String> imagesJson = const Value.absent(),
                 Value<String> filesJson = const Value.absent(),
                 Value<String> pastesJson = const Value.absent(),
+                Value<String> quotesJson = const Value.absent(),
                 Value<String?> projectId = const Value.absent(),
                 Value<bool> temporary = const Value.absent(),
                 Value<String?> tier = const Value.absent(),
@@ -98219,6 +98340,7 @@ class $$GaiaDraftsTableTableTableManager
                 imagesJson: imagesJson,
                 filesJson: filesJson,
                 pastesJson: pastesJson,
+                quotesJson: quotesJson,
                 projectId: projectId,
                 temporary: temporary,
                 tier: tier,
@@ -98236,6 +98358,7 @@ class $$GaiaDraftsTableTableTableManager
                 Value<String> imagesJson = const Value.absent(),
                 Value<String> filesJson = const Value.absent(),
                 Value<String> pastesJson = const Value.absent(),
+                Value<String> quotesJson = const Value.absent(),
                 Value<String?> projectId = const Value.absent(),
                 Value<bool> temporary = const Value.absent(),
                 Value<String?> tier = const Value.absent(),
@@ -98251,6 +98374,7 @@ class $$GaiaDraftsTableTableTableManager
                 imagesJson: imagesJson,
                 filesJson: filesJson,
                 pastesJson: pastesJson,
+                quotesJson: quotesJson,
                 projectId: projectId,
                 temporary: temporary,
                 tier: tier,
@@ -98981,6 +99105,7 @@ typedef $$GaiaBtwTableTableCreateCompanionBuilder =
       Value<String?> adapter,
       Value<String?> account,
       Value<String?> sessionJson,
+      Value<String?> quotesJson,
       required DateTime createdAt,
       required DateTime updatedAt,
       Value<int> version,
@@ -99003,6 +99128,7 @@ typedef $$GaiaBtwTableTableUpdateCompanionBuilder =
       Value<String?> adapter,
       Value<String?> account,
       Value<String?> sessionJson,
+      Value<String?> quotesJson,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
       Value<int> version,
@@ -99086,6 +99212,11 @@ class $$GaiaBtwTableTableFilterComposer
 
   ColumnFilters<String> get sessionJson => $composableBuilder(
     column: $table.sessionJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get quotesJson => $composableBuilder(
+    column: $table.quotesJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -99189,6 +99320,11 @@ class $$GaiaBtwTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get quotesJson => $composableBuilder(
+    column: $table.quotesJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -99263,6 +99399,11 @@ class $$GaiaBtwTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get quotesJson => $composableBuilder(
+    column: $table.quotesJson,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 
@@ -99321,6 +99462,7 @@ class $$GaiaBtwTableTableTableManager
                 Value<String?> adapter = const Value.absent(),
                 Value<String?> account = const Value.absent(),
                 Value<String?> sessionJson = const Value.absent(),
+                Value<String?> quotesJson = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> version = const Value.absent(),
@@ -99341,6 +99483,7 @@ class $$GaiaBtwTableTableTableManager
                 adapter: adapter,
                 account: account,
                 sessionJson: sessionJson,
+                quotesJson: quotesJson,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 version: version,
@@ -99363,6 +99506,7 @@ class $$GaiaBtwTableTableTableManager
                 Value<String?> adapter = const Value.absent(),
                 Value<String?> account = const Value.absent(),
                 Value<String?> sessionJson = const Value.absent(),
+                Value<String?> quotesJson = const Value.absent(),
                 required DateTime createdAt,
                 required DateTime updatedAt,
                 Value<int> version = const Value.absent(),
@@ -99383,6 +99527,7 @@ class $$GaiaBtwTableTableTableManager
                 adapter: adapter,
                 account: account,
                 sessionJson: sessionJson,
+                quotesJson: quotesJson,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 version: version,

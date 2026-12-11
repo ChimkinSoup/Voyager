@@ -825,6 +825,40 @@ void main() {
     expect((await repo.getBtw('b1'))!.session?.sessionId, 's1');
   });
 
+  test("210→211 adds a side question's quotes, none in old rows", () async {
+    final btw = GaiaBtw(
+      id: 'b1',
+      chatId: 'c1',
+      question: 'Why lexers?',
+      status: GaiaMessageStatus.complete,
+      anchorSeq: -1,
+      deviceId: 'laptop',
+      createdAt: now,
+      updatedAt: now,
+    );
+    final seed = AppDatabase(NativeDatabase(file));
+    await DriftGaiaRepository(seed).upsertBtw(btw);
+    await seed.customStatement(
+      'ALTER TABLE gaia_btw_table DROP COLUMN quotes_json',
+    );
+    await seed.customStatement('PRAGMA user_version = 210');
+    await seed.close();
+
+    final upgraded = AppDatabase(NativeDatabase(file));
+    addTearDown(upgraded.close);
+    final repo = DriftGaiaRepository(upgraded);
+    expect((await repo.getBtw('b1'))!.quotes, isEmpty);
+    await repo.upsertBtw(
+      GaiaBtw.fromJson({
+        ...btw.toJson(),
+        'quotes': [
+          const GaiaQuotePart(role: GaiaMessageRole.user, text: 'q').toJson(),
+        ],
+      }),
+    );
+    expect((await repo.getBtw('b1'))!.quotes.single.text, 'q');
+  });
+
   test('192→193 adds projects, and no chat is in one', () async {
     final seed = AppDatabase(NativeDatabase(file));
     await DriftGaiaRepository(seed).upsertChat(

@@ -393,12 +393,17 @@ class _PhotoSeriesPlaybackState extends ConsumerState<PhotoSeriesPlayback>
                               ),
                             ),
                           if (_dateStamp && stamped != null)
+                            // Held inside a narrow portrait frame (BUG-762).
                             Positioned(
                               left: 10,
+                              right: 10,
                               bottom: 10,
-                              child: _Stamp(
-                                date: frames[stamped].checkIn.takenOn,
-                                first: frames.first.checkIn.takenOn,
+                              child: Align(
+                                alignment: Alignment.bottomLeft,
+                                child: _Stamp(
+                                  date: frames[stamped].checkIn.takenOn,
+                                  first: frames.first.checkIn.takenOn,
+                                ),
                               ),
                             ),
                         ],
@@ -532,10 +537,19 @@ class _Stamp extends StatelessWidget {
     ),
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: Text(
-        '${DateFormat.yMMMd().format(date)}  '
-        '+${photoElapsedLabel(first, date)}',
-        style: const TextStyle(color: Colors.white, fontSize: 12),
+      // The elapsed time goes under the date when the frame is narrow.
+      child: Wrap(
+        spacing: 8,
+        children: [
+          for (final text in [
+            DateFormat.yMMMd().format(date),
+            '+${photoElapsedLabel(first, date)}',
+          ])
+            Text(
+              text,
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+            ),
+        ],
       ),
     ),
   );

@@ -143,7 +143,10 @@ class _SeriesList extends ConsumerWidget {
     return Material(
       type: MaterialType.transparency,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+        // Half the margin on a phone, whose width is wanted for the cards.
+        padding: context.isCompactWidth
+            ? const EdgeInsets.fromLTRB(12, 8, 12, 24)
+            : const EdgeInsets.fromLTRB(24, 20, 24, 24),
         children: [
           Row(
             children: [

@@ -178,7 +178,11 @@ class SyntaxNode {
 
     final newChildBuildResults = _buildChildWidgets(childOptions);
 
+    // VOYAGER PATCH: never at another font size. A symbol's
+    // shouldRebuildWidget ignores it, so a tree built again under a new text
+    // scale kept its old glyphs.
     final bypassRebuild = value._oldOptions != null &&
+        value._oldOptions!.fontSize == options.fontSize &&
         !value.shouldRebuildWidget(value._oldOptions!, options) &&
         listEquals(newChildBuildResults, value._oldChildBuildResults);
 
@@ -546,6 +550,13 @@ class EquationRowNode extends ParentableNode<GreenNode>
 
     _key = GlobalKey();
 
+    // VOYAGER PATCH: a negative space only pulls back a glyph that follows
+    // another. Before the first glyph it would put the row's start at a
+    // negative x; after the last, the row would come out narrower than what
+    // it draws, and its glyphs would be clipped.
+    final firstGlyph = flattenedChildList.indexWhere((e) => e is! SpaceNode);
+    final lastGlyph = flattenedChildList.lastIndexWhere((e) => e is! SpaceNode);
+
     final lineChildren = List.generate(
       flattenedBuildResults.length,
       (index) => LineElement(
@@ -553,7 +564,11 @@ class EquationRowNode extends ParentableNode<GreenNode>
         canBreakBefore: false, // TODO
         alignerOrSpacer: flattenedChildList[index] is SpaceNode &&
             (flattenedChildList[index] as SpaceNode).alignerOrSpacer,
-        trailingMargin: childSpacingConfs[index].spacingAfter,
+        trailingMargin: childSpacingConfs[index].spacingAfter +
+            (index < firstGlyph || index >= lastGlyph
+                ? 0.0
+                : _negativeWidth(
+                    flattenedChildList[index], flattenedChildOptions[index])),
       ),
       growable: false,
     );
@@ -813,7 +828,6 @@ enum AtomType {
   inner,
 
   spacing, // symbols
-
 }
 
 /// Only for improvisional use during parsing. Do not use.
@@ -856,6 +870,14 @@ class BuildResult {
     this.skew = 0.0,
     this.results,
   });
+}
+
+// VOYAGER PATCH: a box can't be narrower than zero, so SpaceNode draws a
+// negative space (\!, \mkern-8mu) as nothing. Its width goes into the line's
+// margin instead, which pulls the next symbol back as TeX does.
+double _negativeWidth(GreenNode node, MathOptions options) {
+  if (node is! SpaceNode || node.alignerOrSpacer) return 0.0;
+  return math.min(0.0, node.width.toLpUnder(options));
 }
 
 void _traverseNonSpaceNodes(

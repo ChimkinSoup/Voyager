@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/features/gaia/remote/gaia_remote_client.dart';
 
 /// Gaia's Android notification channel, named for FCM in the manifest.
@@ -68,6 +69,18 @@ class GaiaPush {
       if (identical(client, _client)) _client = null;
       // No Play services, say: Gaia works, without pushes.
       debugPrint('[gaia] push notifications unavailable: $error');
+    }
+  }
+
+  /// Takes [chatId]'s notification out of the shade, once the chat is open
+  /// (BUG-756). FCM posts it with the chat's id as its tag (`gaiaNotify`),
+  /// and id 0.
+  static Future<void> clear(String chatId) async {
+    if (!isAndroid) return;
+    try {
+      await FlutterLocalNotificationsPlugin().cancel(id: 0, tag: chatId);
+    } catch (error) {
+      debugPrint('[gaia] notification for $chatId not cleared: $error');
     }
   }
 }

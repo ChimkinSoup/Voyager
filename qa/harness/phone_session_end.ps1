@@ -23,7 +23,7 @@ function Get-Outbox {
 
 $state = & (Join-Path $h 'phone.ps1') check   # throws for a non-qa account
 "guard: $state"
-& $adb shell 'run-as com.example.voyager test -f files/voyager.sqlite'
+& $adb shell 'run-as com.example.voyager.qa test -f files/voyager.sqlite'
 if ($LASTEXITCODE -eq 0) {
   $deadline = (Get-Date).AddSeconds($DrainSec)
   while (($n = Get-Outbox) -gt 0) {
@@ -40,10 +40,10 @@ if ($state -ne 'ok: signed out' -and (Test-Path -LiteralPath $uriFile)) {
 } elseif ($state -ne 'ok: signed out') {
   'no VM service (phone_launch.ps1 not running): skipping the in-app sign-out; pm clear signs it out'
 }
-& $adb shell 'pm clear com.example.voyager'
+& $adb shell 'pm clear com.example.voyager.qa'
 # OxygenOS refuses pm clear (no CLEAR_APP_USER_DATA) while its permission
 # monitoring is on; uninstalling wipes the same data (Juno: fine).
-if ($LASTEXITCODE -ne 0) { 'pm clear refused: uninstalling instead'; & $adb shell 'pm uninstall com.example.voyager' }
+if ($LASTEXITCODE -ne 0) { 'pm clear refused: uninstalling instead'; & $adb shell 'pm uninstall com.example.voyager.qa' }
 $after = & (Join-Path $h 'phone.ps1') check
 if ($after -notin 'ok: signed out', 'ok: not installed') { throw "after the wipe the guard says '$after'" }
 

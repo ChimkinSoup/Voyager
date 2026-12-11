@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
+import 'package:voyager/features/gaia/companion/gaia_notch.dart';
 import 'package:voyager/features/gaia/companion/gaia_settings_panel.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
 import 'package:voyager/features/gaia/companion/gaia_toast.dart';
@@ -221,6 +222,7 @@ class _PairConfirm extends StatelessWidget {
         Center(
           child: SelectableText(
             device.code,
+            contextMenuBuilder: gaiaTextMenu,
             style: const TextStyle(
               fontSize: 22,
               fontWeight: FontWeight.w500,

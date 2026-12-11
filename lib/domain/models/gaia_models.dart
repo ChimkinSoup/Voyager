@@ -1213,6 +1213,7 @@ class GaiaDraft extends SoftDeletable {
     this.images = const [],
     this.files = const [],
     this.pastes = const [],
+    this.quotes = const [],
     this.projectId,
     this.temporary = false,
     this.tier,
@@ -1233,6 +1234,9 @@ class GaiaDraft extends SoftDeletable {
   /// Long pastes, each named in [text] by its `[pasted text N]`.
   final List<GaiaPastePart> pastes;
 
+  /// Messages, or parts of them, attached as context: its quote chips.
+  final List<GaiaQuotePart> quotes;
+
   /// The new chat's draft only: the project its first send goes in, and
   /// whether that send makes it temporary (GAIA_PROJECTS_HLD.md §3.2,
   /// GAIA_TEMP_HLD.md §3.2).
@@ -1248,6 +1252,7 @@ class GaiaDraft extends SoftDeletable {
       images.isEmpty &&
       files.isEmpty &&
       pastes.isEmpty &&
+      quotes.isEmpty &&
       projectId == null &&
       !temporary &&
       tier == null;
@@ -1259,6 +1264,7 @@ class GaiaDraft extends SoftDeletable {
     'images': [for (final image in images) image.toJson()],
     'files': [for (final file in files) file.toJson()],
     'pastes': [for (final paste in pastes) paste.toJson()],
+    'quotes': [for (final quote in quotes) quote.toJson()],
     'projectId': projectId,
     'temporary': temporary,
     'tier': tier?.name,
@@ -1277,6 +1283,7 @@ class GaiaDraft extends SoftDeletable {
       images: gaiaDraftImagesFromJson(json['images']),
       files: gaiaDraftFilesFromJson(json['files']),
       pastes: gaiaDraftPastesFromJson(json['pastes']),
+      quotes: gaiaQuotesFromJson(json['quotes']),
       projectId: json['projectId'] as String?,
       temporary: json['temporary'] as bool? ?? false,
       tier: gaiaTierFromName(json['tier']),
@@ -2847,10 +2854,15 @@ class GaiaBtw extends SoftDeletable {
     this.adapter,
     this.account,
     this.session,
+    this.quotes = const [],
   });
 
   final String chatId;
   final String question;
+
+  /// The draft's quote chips when it was asked, which go to the agent ahead
+  /// of [question] as a message's do (§8.4).
+  final List<GaiaQuotePart> quotes;
 
   /// Markdown; what's come so far while it streams.
   final String answer;
@@ -2910,12 +2922,14 @@ class GaiaBtw extends SoftDeletable {
     adapter: adapter ?? this.adapter,
     account: account ?? this.account,
     session: session ?? this.session,
+    quotes: quotes,
   );
 
   Map<String, Object?> toJson() => {
     'id': id,
     'chatId': chatId,
     'question': question,
+    if (quotes.isNotEmpty) 'quotes': [for (final q in quotes) q.toJson()],
     'answer': answer,
     'status': status.name,
     'error': error,
@@ -2950,6 +2964,7 @@ class GaiaBtw extends SoftDeletable {
       adapter: json['adapter'] as String?,
       account: json['account'] as String?,
       session: GaiaBtwSession.fromJson(json['session']),
+      quotes: gaiaQuotesFromJson(json['quotes']),
       createdAt: createdAt,
       updatedAt: _date(json['updatedAt']) ?? createdAt,
       version: (json['version'] as num?)?.toInt() ?? 0,
@@ -2957,6 +2972,20 @@ class GaiaBtw extends SoftDeletable {
     );
   }
 }
+
+/// Quotes ([GaiaBtw.quotes], [GaiaDraft.quotes]) from their JSON list;
+/// none for anything else, so one bad synced quote never fails its record.
+List<GaiaQuotePart> gaiaQuotesFromJson(Object? json) => [
+  if (json is List)
+    for (final item in json)
+      if (item case {
+        'type': 'quote',
+        'role': final String role,
+        'text': final String text,
+      })
+        if (GaiaMessageRole.values.asNameMap()[role] case final known?)
+          GaiaQuotePart(role: known, text: text),
+];
 
 /// A side question's own CLI session (GAIA_BTW_HLD.md §2): [sessionId] on
 /// [sessionKey]'s device, adapter and account ([gaiaSessionKey]).

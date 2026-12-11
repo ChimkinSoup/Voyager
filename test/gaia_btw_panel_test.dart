@@ -393,6 +393,63 @@ void main() {
     expect(position.maxScrollExtent, greaterThan(0));
   });
 
+  testWidgets('a streaming answer stays at its end, unless scrolled up', (
+    tester,
+  ) async {
+    final controller = await pump(tester, btws: []);
+    runner.turns.add([
+      const ClaudeTextStart(),
+      const ClaudeTextDelta('Paragraph 0.'),
+    ]);
+    controller.send('/btw a long one?');
+    await tester.pump(const Duration(seconds: 1));
+    final id = controller.btwsFor('c1').single.id;
+    final position = tester
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.descendant(
+                  of: find.byType(GaiaBtwDock),
+                  matching: find.byType(SingleChildScrollView),
+                ),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
+        .position;
+    Future<void> stream(int from, {bool follows = true}) async {
+      for (var i = from; i < from + 20; i++) {
+        runner.play('btw:$id', ClaudeTextDelta('\n\nParagraph $i.'));
+        // In the very frame it grows: never painted past its end.
+        await tester.pump();
+        if (follows) expect(position.pixels, position.maxScrollExtent);
+      }
+    }
+
+    await stream(1);
+    expect(position.maxScrollExtent, greaterThan(0));
+    expect(position.pixels, position.maxScrollExtent);
+
+    // Scrolled up, it's left there.
+    await tester.drag(
+      find.descendant(
+        of: find.byType(GaiaBtwDock),
+        matching: find.byType(SingleChildScrollView),
+      ),
+      const Offset(0, 200),
+    );
+    await tester.pump();
+    final at = position.pixels;
+    expect(at, lessThan(position.maxScrollExtent));
+    await stream(21, follows: false);
+    expect(position.pixels, at);
+
+    // Back at the end, it follows again.
+    position.jumpTo(position.maxScrollExtent);
+    await stream(41);
+    expect(position.pixels, position.maxScrollExtent);
+  });
+
   testWidgets('a row lights under the mouse', (tester) async {
     await pump(tester);
     await tester.tap(find.text('2 btws'));
@@ -656,6 +713,76 @@ void main() {
     expect(find.byType(GaiaMarkdown), findsWidgets);
     expect(answerShown(tester), 'Newer answer.');
     expect(controller.draft.text, '');
+  });
+
+  testWidgets('/btw picked over only a quote chip fills in /btw, for the '
+      'question to follow', (tester) async {
+    final controller = await pump(tester);
+    final at = DateTime.utc(2026, 12, 11);
+    controller.attachMessage(
+      GaiaMessage(
+        id: 'quoted',
+        chatId: 'c1',
+        seq: 1,
+        role: GaiaMessageRole.assistant,
+        parts: const [GaiaTextPart('a quote')],
+        status: GaiaMessageStatus.complete,
+        createdAt: at,
+        updatedAt: at,
+      ),
+    );
+    await tester.enterText(find.byType(GaiaTextField), '/btw');
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(controller.btwPanelOpen, isFalse);
+    expect(controller.draft.text, '/btw ');
+    expect(controller.draftQuotes.single.text, 'a quote');
+    // Past the undo history's half-second throttle on the last edit.
+    await tester.pump(const Duration(milliseconds: 500));
+  });
+
+  testWidgets('a quote on a card opens to the whole of it', (tester) async {
+    await pump(
+      tester,
+      btws: [
+        btw('b1', 'Older question?', 'Older answer.', 0),
+        GaiaBtw(
+          id: 'b2',
+          chatId: 'c1',
+          question: 'Newer question?',
+          answer: 'Newer answer.',
+          status: GaiaMessageStatus.complete,
+          anchorSeq: 1,
+          deviceId: 'laptop',
+          createdAt: at.add(const Duration(minutes: 1)),
+          updatedAt: at.add(const Duration(minutes: 1)),
+          quotes: const [
+            GaiaQuotePart(
+              role: GaiaMessageRole.assistant,
+              text: 'Quoted\n\nIn full',
+            ),
+          ],
+        ),
+      ],
+    );
+    await tester.tap(find.text('2 btws'));
+    await tester.pumpAndSettle();
+    final shown = find.byWidgetPredicate(
+      (widget) => widget is RichText && widget.text.toPlainText() == 'In full',
+    );
+    expect(shown, findsNothing);
+    await tester.tap(find.textContaining('Quoted'));
+    await tester.pumpAndSettle();
+    expect(shown, findsOneWidget);
+    // As wide as the card's question, however short its lines.
+    final block = find
+        .ancestor(of: shown, matching: find.byType(Container))
+        .first;
+    expect(
+      tester.getSize(block).width,
+      tester.getSize(find.text('Newer question?').last).width,
+    );
   });
 
   testWidgets('/btw typed again, while they show, closes them', (tester) async {

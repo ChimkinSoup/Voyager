@@ -93,11 +93,16 @@ class _GaiaPageState extends ConsumerState<GaiaPage> {
       // from it. The rest still scrolls the list.
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final side = max(24.0, (constraints.maxWidth - _pageWidth) / 2);
+          // Half the margin on a phone, whose width is wanted for the rows.
+          final compact = context.isCompactWidth;
+          final side = max(
+            compact ? 12.0 : 24.0,
+            (constraints.maxWidth - _pageWidth) / 2,
+          );
           return CustomScrollView(
             slivers: [
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(side, 20, side, 24),
+                padding: EdgeInsets.fromLTRB(side, compact ? 8 : 20, side, 24),
                 sliver: SliverMainAxisGroup(
                   slivers: [
                     SliverList.list(
@@ -376,27 +381,44 @@ class _ChatsTabState extends ConsumerState<_ChatsTab> {
       children: [
         if (searchAbove) ...[searchField, const SizedBox(height: 8)],
         Row(
-          mainAxisAlignment: MainAxisAlignment.end,
           children: [
             if (!searchAbove) ...[
               Expanded(child: searchField),
               const SizedBox(width: 8),
             ],
-            GlassButton(
-              dense: true,
-              label: 'New project',
-              icon: const Icon(PhosphorIconsRegular.folderPlus, size: 13),
-              onPressed: () => _newProject(context),
-            ),
-            // On the phone a chat starts here and runs on a desktop.
-            const SizedBox(width: 8),
-            GlassButton(
-              dense: true,
-              label: 'New chat',
-              icon: const Icon(PhosphorIconsRegular.plus, size: 13),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => GaiaRemoteChatPage(chatId: const Uuid().v4()),
+            // Wrapped, so at a large font "New chat" goes under "New
+            // project" rather than off the screen (BUG-768).
+            Flexible(
+              flex: searchAbove ? 1 : 0,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    GlassButton(
+                      dense: true,
+                      label: 'New project',
+                      icon: const Icon(
+                        PhosphorIconsRegular.folderPlus,
+                        size: 13,
+                      ),
+                      onPressed: () => _newProject(context),
+                    ),
+                    // On the phone a chat starts here and runs on a desktop.
+                    GlassButton(
+                      dense: true,
+                      label: 'New chat',
+                      icon: const Icon(PhosphorIconsRegular.plus, size: 13),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              GaiaRemoteChatPage(chatId: const Uuid().v4()),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -937,7 +959,8 @@ class _MemoriesTabState extends ConsumerState<_MemoriesTab> {
     final theme = Theme.of(context);
     final memories = ref.watch(gaiaMemoriesProvider).valueOrNull;
     final settings = ref.watch(gaiaSettingsProvider).valueOrNull;
-    final topics = ref.watch(gaiaMemoryTopicsProvider).valueOrNull ?? const [];
+    final topicsValue = ref.watch(gaiaMemoryTopicsProvider);
+    final topics = topicsValue.valueOrNull ?? const [];
     if (memories == null || settings == null) return const SizedBox.shrink();
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
@@ -992,7 +1015,19 @@ class _MemoriesTabState extends ConsumerState<_MemoriesTab> {
         }
       }
     }
-    if (_scrollPending) {
+    // Not before what the rows above it are built from has loaded too: each
+    // row's topic chips came after the first launch's scroll, and put the
+    // memory 16,000 px further down (BUG-764).
+    final hintsValue = ref.watch(gaiaMemoryHintsProvider);
+    final historyValue = ref.watch(gaiaRecallHistoryProvider);
+    final projectsValue = ref.watch(gaiaProjectsProvider);
+    final settled = [
+      topicsValue,
+      hintsValue,
+      historyValue,
+      projectsValue,
+    ].every((value) => value.hasValue || value.hasError);
+    if (_scrollPending && settled) {
       _scrollPending = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final context = _focusKey.currentContext;
@@ -1014,11 +1049,11 @@ class _MemoriesTabState extends ConsumerState<_MemoriesTab> {
     final archived = withStatus(GaiaMemoryStatus.archived);
     // Suggestions in the inbox (GAIA_MEMORY_TOPICS_HLD.md §3.3, §5): pins
     // from this device's recall history and the curator, and merges.
-    final hints = ref.watch(gaiaMemoryHintsProvider).valueOrNull ?? const [];
+    final hints = hintsValue.valueOrNull ?? const [];
     final pins = [
       for (final pin in gaiaPinSuggestions(
         memories,
-        ref.watch(gaiaRecallHistoryProvider).valueOrNull ?? const [],
+        historyValue.valueOrNull ?? const [],
         hints,
         utcNow(),
       ))
@@ -1026,9 +1061,7 @@ class _MemoriesTabState extends ConsumerState<_MemoriesTab> {
     ];
     final merges = [
       for (final merge in gaiaMergeSuggestions(tree, memories, {
-        for (final project
-            in ref.watch(gaiaProjectsProvider).valueOrNull ?? const [])
-          project.id,
+        for (final project in projectsValue.valueOrNull ?? const []) project.id,
       }, hints))
         if (query.isEmpty ||
             named.contains(merge.from.id) ||
@@ -1812,61 +1845,100 @@ class _MemoryRow extends ConsumerWidget {
         ],
       ),
       onTap: () => _edit(context, ref),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // In every chat's system prompt (GAIA_MEMORY_TOPICS_HLD.md §3.3).
-          if (memory.status == GaiaMemoryStatus.active || memory.pinned)
-            IconButton(
-              tooltip: memory.pinned ? 'Unpin' : 'Pin to every chat',
-              icon: Icon(
-                memory.pinned
-                    ? PhosphorIconsFill.pushPin
-                    : PhosphorIconsRegular.pushPin,
-                size: 16,
-              ),
-              onPressed: () => _pin(context, ref),
-            ),
-          IconButton(
-            tooltip: label,
-            icon: Icon(icon, size: 16),
-            onPressed: onPressed,
-          ),
-          if (replaced != null)
-            IconButton(
-              tooltip: 'Keep both',
-              icon: const Icon(PhosphorIconsRegular.check, size: 16),
-              onPressed: () => _remember(context, ref),
-            ),
-          IconButton(
-            tooltip: memory.status == GaiaMemoryStatus.proposed
-                ? 'Dismiss'
-                : 'Delete',
-            icon: Icon(
-              memory.status == GaiaMemoryStatus.proposed
-                  ? PhosphorIconsRegular.x
-                  : PhosphorIconsRegular.trash,
-              size: 16,
-            ),
-            onPressed: () => _delete(context),
-          ),
-          if (tree.childrenOf(null).isNotEmpty)
-            ContextMenuButton(
-              items: [
-                ContextMenuItem(
-                  label: 'Move to topic…',
-                  icon: PhosphorIconsRegular.arrowBendUpRight,
-                  onTap: () => _file(context, ref, add: false),
+      // On a phone four icons left the text a column of two or three
+      // words: they go in one menu, as a chat row's do (BUG-765).
+      trailing: context.isCompactWidth
+          ? PopupMenuButton<VoidCallback>(
+              tooltip: 'Memory actions',
+              icon: const Icon(PhosphorIconsRegular.dotsThree, size: 16),
+              onSelected: (action) => action(),
+              itemBuilder: (_) => [
+                if (memory.status == GaiaMemoryStatus.active || memory.pinned)
+                  PopupMenuItem(
+                    value: () => _pin(context, ref),
+                    child: Text(memory.pinned ? 'Unpin' : 'Pin to every chat'),
+                  ),
+                PopupMenuItem(value: onPressed, child: Text(label)),
+                if (replaced != null)
+                  PopupMenuItem(
+                    value: () => _remember(context, ref),
+                    child: const Text('Keep both'),
+                  ),
+                PopupMenuItem(
+                  value: () => _delete(context),
+                  child: Text(
+                    memory.status == GaiaMemoryStatus.proposed
+                        ? 'Dismiss'
+                        : 'Delete',
+                  ),
                 ),
-                ContextMenuItem(
-                  label: 'Add to topic…',
-                  icon: PhosphorIconsRegular.plus,
-                  onTap: () => _file(context, ref, add: true),
+                if (tree.childrenOf(null).isNotEmpty) ...[
+                  PopupMenuItem(
+                    value: () => _file(context, ref, add: false),
+                    child: const Text('Move to topic…'),
+                  ),
+                  PopupMenuItem(
+                    value: () => _file(context, ref, add: true),
+                    child: const Text('Add to topic…'),
+                  ),
+                ],
+              ],
+            )
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // In every chat's system prompt (GAIA_MEMORY_TOPICS_HLD.md §3.3).
+                if (memory.status == GaiaMemoryStatus.active || memory.pinned)
+                  IconButton(
+                    tooltip: memory.pinned ? 'Unpin' : 'Pin to every chat',
+                    icon: Icon(
+                      memory.pinned
+                          ? PhosphorIconsFill.pushPin
+                          : PhosphorIconsRegular.pushPin,
+                      size: 16,
+                    ),
+                    onPressed: () => _pin(context, ref),
+                  ),
+                IconButton(
+                  tooltip: label,
+                  icon: Icon(icon, size: 16),
+                  onPressed: onPressed,
                 ),
+                if (replaced != null)
+                  IconButton(
+                    tooltip: 'Keep both',
+                    icon: const Icon(PhosphorIconsRegular.check, size: 16),
+                    onPressed: () => _remember(context, ref),
+                  ),
+                IconButton(
+                  tooltip: memory.status == GaiaMemoryStatus.proposed
+                      ? 'Dismiss'
+                      : 'Delete',
+                  icon: Icon(
+                    memory.status == GaiaMemoryStatus.proposed
+                        ? PhosphorIconsRegular.x
+                        : PhosphorIconsRegular.trash,
+                    size: 16,
+                  ),
+                  onPressed: () => _delete(context),
+                ),
+                if (tree.childrenOf(null).isNotEmpty)
+                  ContextMenuButton(
+                    items: [
+                      ContextMenuItem(
+                        label: 'Move to topic…',
+                        icon: PhosphorIconsRegular.arrowBendUpRight,
+                        onTap: () => _file(context, ref, add: false),
+                      ),
+                      ContextMenuItem(
+                        label: 'Add to topic…',
+                        icon: PhosphorIconsRegular.plus,
+                        onTap: () => _file(context, ref, add: true),
+                      ),
+                    ],
+                  ),
               ],
             ),
-        ],
-      ),
     );
   }
 }
@@ -2243,6 +2315,55 @@ class _ChatRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    List<PopupMenuEntry<VoidCallback>> moveItems({bool named = false}) {
+      final repository = ref.read(gaiaRepositoryProvider);
+      final inProject = projects.any((p) => p.id == chat.projectId);
+      final accent = TextStyle(
+        color: theme.colorScheme.primary,
+        fontWeight: FontWeight.bold,
+      );
+      return [
+        for (final project in projects)
+          if (project.id != chat.projectId)
+            PopupMenuItem(
+              value: () => gaiaMoveChat(repository, chat.id, project.id),
+              child: named
+                  ? Text.rich(
+                      TextSpan(
+                        children: [
+                          const TextSpan(text: 'Move to '),
+                          TextSpan(text: project.name, style: accent),
+                        ],
+                      ),
+                    )
+                  : Text(project.name, style: accent),
+            ),
+        PopupMenuItem(
+          value: () async {
+            final projectId = await _newProject(context);
+            if (projectId != null) {
+              await gaiaMoveChat(repository, chat.id, projectId);
+            }
+          },
+          child: Text(named ? 'Move to a new project…' : 'New project…'),
+        ),
+        if (inProject)
+          PopupMenuItem(
+            value: () => gaiaMoveChat(repository, chat.id, null),
+            child: const Text('Remove from project'),
+          ),
+      ];
+    }
+
+    // From the stored chat, not this row's: the companion may have written
+    // its session or last message since the row was built.
+    void pin() =>
+        gaiaSetPinned(ref.read(gaiaRepositoryProvider), chat.id, !chat.pinned);
+    void archive() => gaiaSetArchived(
+      ref.read(gaiaRepositoryProvider),
+      chat.id,
+      !chat.archived,
+    );
     return ListTile(
       dense: true,
       contentPadding: EdgeInsets.zero,
@@ -2280,81 +2401,65 @@ class _ChatRow extends ConsumerWidget {
               padding: EdgeInsets.only(right: 8),
               child: GaiaSpinner(size: 20, label: 'Running'),
             ),
-          IconButton(
-            tooltip: chat.pinned ? 'Unpin' : 'Pin',
-            icon: Icon(
-              chat.pinned
-                  ? PhosphorIconsFill.pushPin
-                  : PhosphorIconsRegular.pushPin,
-              size: 16,
-            ),
-            // From the stored chat, not this row's: the companion may have
-            // written its session or last message since the row was built.
-            onPressed: () => gaiaSetPinned(
-              ref.read(gaiaRepositoryProvider),
-              chat.id,
-              !chat.pinned,
-            ),
-          ),
-          PopupMenuButton<VoidCallback>(
-            tooltip: 'Move to project',
-            icon: const Icon(PhosphorIconsRegular.folderSimple, size: 16),
-            onSelected: (action) => action(),
-            itemBuilder: (_) {
-              final repository = ref.read(gaiaRepositoryProvider);
-              final inProject = projects.any((p) => p.id == chat.projectId);
-              return [
-                for (final project in projects)
-                  if (project.id != chat.projectId)
-                    PopupMenuItem(
-                      value: () =>
-                          gaiaMoveChat(repository, chat.id, project.id),
-                      child: Text(
-                        project.name,
-                        style: TextStyle(
-                          color: theme.colorScheme.primary,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
+          // On a phone the four actions left the title ten letters: they go
+          // in one menu, as a project's do (BUG-757).
+          if (context.isCompactWidth)
+            PopupMenuButton<VoidCallback>(
+              tooltip: 'Chat actions',
+              icon: const Icon(PhosphorIconsRegular.dotsThree, size: 16),
+              onSelected: (action) => action(),
+              itemBuilder: (_) => [
                 PopupMenuItem(
-                  value: () async {
-                    final projectId = await _newProject(context);
-                    if (projectId != null) {
-                      await gaiaMoveChat(repository, chat.id, projectId);
-                    }
-                  },
-                  child: const Text('New project…'),
+                  value: pin,
+                  child: Text(chat.pinned ? 'Unpin' : 'Pin'),
                 ),
-                if (inProject)
-                  PopupMenuItem(
-                    value: () => gaiaMoveChat(repository, chat.id, null),
-                    child: const Text('Remove from project'),
-                  ),
-              ];
-            },
-          ),
-          IconButton(
-            tooltip: chat.archived ? 'Unarchive' : 'Archive',
-            icon: Icon(
-              chat.archived
-                  ? PhosphorIconsRegular.arrowCounterClockwise
-                  : PhosphorIconsRegular.archive,
-              size: 16,
+                ...moveItems(named: true),
+                PopupMenuItem(
+                  value: archive,
+                  child: Text(chat.archived ? 'Unarchive' : 'Archive'),
+                ),
+                // A chat mid-run is stopped first, from Gaia.
+                PopupMenuItem(
+                  enabled: !running,
+                  value: () => _delete(context, ref),
+                  child: const Text('Delete'),
+                ),
+              ],
+            )
+          else ...[
+            IconButton(
+              tooltip: chat.pinned ? 'Unpin' : 'Pin',
+              icon: Icon(
+                chat.pinned
+                    ? PhosphorIconsFill.pushPin
+                    : PhosphorIconsRegular.pushPin,
+                size: 16,
+              ),
+              onPressed: pin,
             ),
-            // From the stored chat, as Pin is.
-            onPressed: () => gaiaSetArchived(
-              ref.read(gaiaRepositoryProvider),
-              chat.id,
-              !chat.archived,
+            PopupMenuButton<VoidCallback>(
+              tooltip: 'Move to project',
+              icon: const Icon(PhosphorIconsRegular.folderSimple, size: 16),
+              onSelected: (action) => action(),
+              itemBuilder: (_) => moveItems(),
             ),
-          ),
-          IconButton(
-            tooltip: 'Delete',
-            icon: const Icon(PhosphorIconsRegular.trash, size: 16),
-            // A chat mid-run is stopped first, from Gaia.
-            onPressed: running ? null : () => _delete(context, ref),
-          ),
+            IconButton(
+              tooltip: chat.archived ? 'Unarchive' : 'Archive',
+              icon: Icon(
+                chat.archived
+                    ? PhosphorIconsRegular.arrowCounterClockwise
+                    : PhosphorIconsRegular.archive,
+                size: 16,
+              ),
+              onPressed: archive,
+            ),
+            IconButton(
+              tooltip: 'Delete',
+              icon: const Icon(PhosphorIconsRegular.trash, size: 16),
+              // A chat mid-run is stopped first, from Gaia.
+              onPressed: running ? null : () => _delete(context, ref),
+            ),
+          ],
         ],
       ),
       onTap: () => _open(context),

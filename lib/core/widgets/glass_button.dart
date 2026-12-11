@@ -1,6 +1,9 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/motion/motion.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/widgets/surface_grain.dart';
@@ -499,6 +502,18 @@ class _GlassButtonState extends State<GlassButton>
       ),
     );
 
+    // A phone's dialog stacks its actions when they don't fit in a row, and
+    // stacked they were ~29 dp targets touching each other (BUG-771). There
+    // the button takes at least 48 dp of height, as Material's buttons do on a
+    // touch screen, with the glass centred in it: the room is both the target,
+    // since the detector below is opaque, and the gap between buttons.
+    if (widget.height == null &&
+        theme.materialTapTargetSize == MaterialTapTargetSize.padded &&
+        context.isCompactWidth &&
+        ModalRoute.of(context) is RawDialogRoute) {
+      buttonCore = _TouchTargetHeight(child: buttonCore);
+    }
+
     Widget result = GestureDetector(
       onTapDown: _handleTapDown,
       onTapUp: _handleTapUp,
@@ -542,6 +557,55 @@ class _GlassButtonState extends State<GlassButton>
     }
 
     return result;
+  }
+}
+
+/// Makes [child] at least [kMinInteractiveDimension] tall, centred, when its
+/// parent leaves the height free. Unlike an [Align] it keeps the width the
+/// parent asked for, so a button stretched across a row stays stretched.
+class _TouchTargetHeight extends SingleChildRenderObjectWidget {
+  const _TouchTargetHeight({required Widget super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderTouchTargetHeight();
+}
+
+class _RenderTouchTargetHeight extends RenderShiftedBox {
+  _RenderTouchTargetHeight() : super(null);
+
+  Size _sizeFor(BoxConstraints constraints, Size child) =>
+      constraints.minHeight > 0
+      ? child
+      : constraints.constrain(
+          Size(child.width, math.max(kMinInteractiveDimension, child.height)),
+        );
+
+  @override
+  Size computeDryLayout(covariant BoxConstraints constraints) =>
+      _sizeFor(constraints, child!.getDryLayout(constraints));
+
+  @override
+  double computeMinIntrinsicHeight(double width) => math.max(
+    kMinInteractiveDimension,
+    super.computeMinIntrinsicHeight(width),
+  );
+
+  @override
+  double computeMaxIntrinsicHeight(double width) => math.max(
+    kMinInteractiveDimension,
+    super.computeMaxIntrinsicHeight(width),
+  );
+
+  @override
+  void performLayout() {
+    final child = this.child!;
+    child.layout(constraints, parentUsesSize: true);
+    size = _sizeFor(constraints, child.size);
+    (child.parentData! as BoxParentData).offset = Offset(
+      0,
+      (size.height - child.size.height) / 2,
+    );
   }
 }
 

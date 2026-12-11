@@ -328,6 +328,66 @@ void main() {
       );
       expect(kept.answer, long.answer);
     });
+
+    test('its quotes round-trip', () {
+      final quoted = GaiaBtw(
+        id: 'b1',
+        chatId: 'c1',
+        question: 'Why?',
+        quotes: const [
+          GaiaQuotePart(role: GaiaMessageRole.assistant, text: r'$x^2$'),
+        ],
+        status: GaiaMessageStatus.complete,
+        anchorSeq: 1,
+        deviceId: 'laptop',
+        createdAt: at,
+        updatedAt: at,
+      );
+      for (final back in [
+        GaiaBtw.fromJson(quoted.toJson()),
+        mergeGaiaBtwFromRemote(gaiaBtwToFirestore(quoted), 'b1'),
+      ]) {
+        expect(back.quotes.single.text, r'$x^2$');
+        expect(back.quotes.single.role, GaiaMessageRole.assistant);
+      }
+      expect(GaiaBtw.fromJson(btw('b2').toJson()).quotes, isEmpty);
+    });
+
+    test('its quotes share one cut, and a bad one is skipped', () {
+      final many = GaiaBtw(
+        id: 'b1',
+        chatId: 'c1',
+        question: 'Why?',
+        quotes: [
+          for (var i = 0; i < 20; i++)
+            GaiaQuotePart(
+              role: GaiaMessageRole.assistant,
+              text: 'x' * gaiaBtwQuestionBytes,
+            ),
+        ],
+        status: GaiaMessageStatus.complete,
+        anchorSeq: 1,
+        deviceId: 'laptop',
+        createdAt: at,
+        updatedAt: at,
+      );
+      final payload = gaiaBtwToFirestore(many);
+      final synced = [
+        for (final q in payload['quotes'] as List) q['text'] as String,
+      ];
+      expect(synced.join().length, gaiaQuotesBytes);
+
+      expect(
+        gaiaQuotesFromJson([
+          {'type': 'quote', 'role': 'nobody', 'text': 'a'},
+          {'type': 'quote', 'role': 'user'},
+          {'type': 'image'},
+          'junk',
+          {'type': 'quote', 'role': 'user', 'text': 'kept'},
+        ]).single.text,
+        'kept',
+      );
+    });
   });
 
   group('the companion', () {
@@ -435,6 +495,50 @@ void main() {
         expect(controller.btwsFor(chatId), hasLength(2));
       });
     });
+
+    test(
+      "takes the draft's quotes, ahead of its question, and clears them",
+      () {
+        run((async) {
+          runner.turns.add(reply('So x squared'));
+          controller.send('Hi');
+          async.flushMicrotasks();
+          final chatId = controller.currentChatId!;
+          controller.attachMessage(controller.messages.last, part: 'x squared');
+
+          runner.turns.add(reply('Because.'));
+          controller.send('/btw why that?');
+          async.elapse(const Duration(seconds: 1));
+
+          final prompt = runner.sent.last.prompt;
+          final quote = prompt.indexOf('<quoted_message>');
+          expect(quote, greaterThan(-1));
+          expect(prompt.indexOf('x squared', quote), lessThan(prompt.length));
+          expect(prompt, endsWith('why that?'));
+          expect(controller.draftQuotes, isEmpty);
+          final asked = controller.btwsFor(chatId).single;
+          expect(asked.quotes.single.text, 'x squared');
+          expect(asked.quotes.single.role, GaiaMessageRole.assistant);
+
+          // Kept with it, and told with it to the next.
+          async.flushMicrotasks();
+          expect(
+            repo.getBtw(asked.id).then((saved) => saved!.quotes.single.text),
+            completion('x squared'),
+          );
+          runner.turns.add(reply('Again.'));
+          controller.send('/btw and then?');
+          async.elapse(const Duration(seconds: 1));
+          expect(
+            runner.sent.last.prompt,
+            contains(
+              'Q: Quoted (Assistant): x squared\nwhy that?\nA: Because.',
+            ),
+          );
+          expect(controller.btwsFor(chatId).last.quotes, isEmpty);
+        });
+      },
+    );
 
     test(
       'asked mid-reply: the reply goes on; neither stop reaches the other',
