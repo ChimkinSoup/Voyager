@@ -1293,11 +1293,19 @@ class _SparklineRow extends ConsumerWidget {
               // Round the axis out to whole steps so the compact tile shows
               // three evenly spaced, round gridlines instead of an arbitrary
               // 15% headroom above the peak.
-              final (minY: minY, maxY: maxY, step: yStep) = sparklineYAxis(
+              final (
+                minY: axisMinY,
+                maxY: axisMaxY,
+                step: yStep,
+              ) = sparklineYAxis(
                 spots.map((s) => s.y),
                 _sparklineGridLines,
                 fitToData: tracker.fitAxisToData,
               );
+              // Headroom past the outer gridlines, kept off their labels.
+              final yPad = (axisMaxY - axisMinY) * chartYHeadroom;
+              final minY = axisMinY - yPad;
+              final maxY = axisMaxY + yPad;
               // fl_chart lays the axis titles out *around* the plot
               // (`FlTitlesData.allSidesPadding`), so the plot area is this
               // widget's box inset by whatever each axis reserves — top and
@@ -1306,7 +1314,7 @@ class _SparklineRow extends ConsumerWidget {
               // pixel position and has to do it with the very numbers the
               // chart drew with.
               final leftReserved = axisReservedSize(
-                -minY > maxY ? minY : maxY,
+                -axisMinY > axisMaxY ? axisMinY : axisMaxY,
                 9,
                 8,
               );
@@ -1435,6 +1443,8 @@ class _SparklineRow extends ConsumerWidget {
                             showTitles: true,
                             reservedSize: leftReserved,
                             interval: yStep,
+                            minIncluded: false,
+                            maxIncluded: false,
                             getTitlesWidget: (v, meta) => SideTitleWidget(
                               meta: meta,
                               space: 8,
@@ -5879,16 +5889,20 @@ class _ConsecutiveCalendarChart extends ConsumerWidget {
             promptService.trackerPeriodStartFor(date, tracker.cadence);
 
         // The popup has the height to carry a full six-line scale.
-        final (minY: minY, maxY: maxY, step: yStep) = sparklineYAxis(
+        final (minY: axisMinY, maxY: axisMaxY, step: yStep) = sparklineYAxis(
           spots.map((s) => s.y),
           _sparklineDetailGridLines,
           fitToData: tracker.fitAxisToData,
         );
+        // Headroom past the outer gridlines, kept off their labels.
+        final yPad = (axisMaxY - axisMinY) * chartYHeadroom;
+        final minY = axisMinY - yPad;
+        final maxY = axisMaxY + yPad;
         // See the matching note on the grid sparkline: the plot area is the
         // chart's box inset by what the axis titles reserve, and the hover
         // bubble maps spots to pixels with these same numbers.
         final leftReserved = axisReservedSize(
-          -minY > maxY ? minY : maxY,
+          -axisMinY > axisMaxY ? axisMinY : axisMaxY,
           12,
           10,
         );
@@ -5993,6 +6007,8 @@ class _ConsecutiveCalendarChart extends ConsumerWidget {
                         showTitles: true,
                         reservedSize: leftReserved,
                         interval: yStep,
+                        minIncluded: false,
+                        maxIncluded: false,
                         getTitlesWidget: (v, meta) => SideTitleWidget(
                           meta: meta,
                           space: 10,

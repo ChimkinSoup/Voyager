@@ -6,6 +6,7 @@ import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/widgets/chart_hover_bubble.dart';
 import 'package:voyager/domain/models/analytics_models.dart';
+import 'package:voyager/features/analytics/stat_number_format.dart';
 import 'package:voyager/features/leetcode/leetcode_activity_bubble.dart';
 
 /// Height of the plot, dated axis included. Tall enough to clear the hover
@@ -127,8 +128,9 @@ class _MoodTrendCardState extends ConsumerState<MoodTrendCard> {
         minX: 0,
         // A single day would otherwise give the X axis zero width.
         maxX: days.length < 2 ? 1 : (days.length - 1).toDouble(),
-        minY: 0,
-        maxY: 10,
+        // Headroom so a 0 or 10 day doesn't sit on the chart's edge.
+        minY: -10 * chartYHeadroom,
+        maxY: 10 + 10 * chartYHeadroom,
         gridData: FlGridData(
           verticalInterval: _kBottomTitleInterval.toDouble(),
           horizontalInterval: 2,
@@ -147,6 +149,8 @@ class _MoodTrendCardState extends ConsumerState<MoodTrendCard> {
               showTitles: true,
               reservedSize: 24,
               interval: 2,
+              minIncluded: false,
+              maxIncluded: false,
               getTitlesWidget: (value, meta) => SideTitleWidget(
                 meta: meta,
                 space: 8,

@@ -7767,3 +7767,66 @@ Entry format:
 - Actual: the import lands at once (2,392 rows queued). After reconnecting: 2,392 → 2,091 (22:36) → 2,033 (22:38) → 2,001 (22:40) → 1,971 → 1,936 (22:42), then 1,165 (22:43) and 0 (22:44). So about 460 records (journal entries first, then dreams, tasks and the other early collections) went up at a steady ~35 a minute, and the remaining ~1,900 (study cards onwards) in two minutes. `failure_reason` stayed empty throughout: nothing was retrying. All 6 media assets ended `uploaded`, and the cloud documents read back correctly. For the first 13 minutes other devices would see a partial account, and signing out on this phone means waiting or discarding the rest.
 - Expected: a restore's records go up in batches throughout, as the later collections did, so the whole import takes a minute or two on Wi-Fi.
 - Notes: not compared with an online import of the same size (the online restore here touched 2 records), nor with the desktop.
+
+### BUG-783 [M22] An entry or to-do written offline is never uploaded if the app dies within 45 seconds: it stays on that phone only, with an empty outbox
+- Severity: Major
+- Found: 2026-12-11, Mobile M22, OnePlus 12R portrait (361 dp), qa-130, debug build of `1190c33e` + Juno's uncommitted edits.
+- Steps: (1) Airplane mode on. (2) Journal → New entry, title "M22 UI offline kill", body "typed on the subway". (3) Home, then process death (`am kill`) 23 s after the entry was made; a force-stop 13 s after does the same. (4) Airplane mode off, reopen the app, wait for the startup sync.
+- Actual: the entry is on the phone (`933b70d1-9507-478c-97a4-ba071ff7fd28`, version 1), but its cloud document is still a 404 after the relaunch's startup sync and 30 s more, and `pending_uploads_table` is empty, so nothing will ever send it. The same by eval with a force-stop at 13 s: task `m22-task-kill10` and entry `m22-je-kill10` never arrived (checked for 90 s after the relaunch), while transaction `m22-tx-kill10`, written in the same second, did. Controls: the same three writes killed after 50 s (rows already in the outbox) all arrived, within 5 s after a force-stop and 14 s after process death.
+- Expected: anything saved on the phone reaches the cloud eventually, whenever the app is killed.
+- Notes: each lost document does have its `sync_operations` row in the cloud. Text kinds upload in two awaited writes, the operation first and the document second (`SyncEngine`, called through `RemoteSyncService._runRemoteSave`). Offline the first only sits in the Firestore SDK's own saved queue, so the second is never issued, and the outbox gets its row only when the first times out after 45 s (`FirestoreWriteGate.writeTimeout`). A kill in between leaves the operation to the SDK and the document to nobody. Single-write kinds (transactions) survive because the SDK holds their only write. Other devices pull by document, so they never see the entry. Dreams share the path and weren't tried. The code isn't Android-only; not tried on desktop, where the process rarely dies in that window. A fresh sign-in to qa-130 on a desktop profile an hour later had neither entry nor the task, so signing out (or losing the phone) loses them. Dev → "Check every collection against the cloud" does name all three as "not in cloud", and nothing in the app acts on it.
+
+### BUG-784 [M22] Dev's "Compare all journal entries" takes 16 minutes on the phone for 384 entries, with only a small spinner: it asks the cloud for each entry's history one by one, at about 2.5 s each
+- Severity: Minor
+- Found: 2026-12-11, Mobile M22, OnePlus 12R portrait (361 dp), qa-130, debug build of `1190c33e` + Juno's uncommitted edits, good Wi-Fi.
+- Steps: Dev → Remote sync compare → "Compare all journal entries".
+- Actual: started 22:36:37, the result dialog appeared at about 22:53 (384 entries; the result itself is right). Until then the row shows a spinner and nothing else: no count, no way to cancel, and the other compare rows do nothing when tapped. The app stays smooth but uses two CPU cores throughout. "Check every collection against the cloud", which reads no histories, finished in 5 s on the same account.
+- Expected: the same batched read the sync pull uses, so it ends in well under a minute, or at least progress and a way to stop.
+- Notes: `RemoteSyncCompareService._loadRemoteDocuments` awaits one `listOperations` query per document, in sequence. Timed on the phone (`M22 TOPS` / `TOPB` in the run log): a document whose history this phone hasn't fetched before takes 2.2–2.7 s, one already fetched 0.13–0.21 s, and `listOperationsForDocuments` with 30 ids 4.2 s in all. The Firestore cache on the phone is 39 MB, so the slow first query is probably a scan of the cached `sync_operations` (not confirmed). The same cost would apply to each entry or task that changed on another device, one query per 30. Debug build: a release build may be faster.
+
+### BUG-785 [M22] Landscape on a phone: with the keyboard up, "Resolve sync conflict" collapses to its title and buttons, so the merge text being typed can't be seen, and it overflows by 8.7 px
+- Severity: Minor
+- Found: 2026-12-11, Mobile M22, OnePlus 12R landscape (361 dp tall), qa-130, debug build of `1190c33e` + Juno's uncommitted edits.
+- Steps: Dev → Force conflict UI on, change a task, restart the app so a pull runs. Banner → Resolve. Rotate to landscape, tap the "Manual merge (Notes)" field.
+- Actual: the field scrolls out of existence: only the title, Close / Keep Local / Keep Remote / Use merged text and a "BOTTOM OVERFLOWED BY 8.7 PIXELS" stripe are left above the keyboard (`qa/shots/m22-confL2.png`). The text typed is kept.
+- Expected: the field stays visible while it has focus.
+- Notes: the same shape as BUG-613 (Search's entry dialog) and BUG-638 (New tracker). Portrait with the keyboard, landscape without it, and font scale 2.0 in portrait are fine.
+
+### BUG-786 [M22] A task added during a first sign-in's restore is lost if the app is killed before the lists arrive, although the page says it "will be added when they arrive"
+- Severity: Minor
+- Found: 2026-12-11, Mobile M22, OnePlus 12R portrait (361 dp), qa-026, debug build of `1190c33e` + Juno's uncommitted edits.
+- Steps: cold sign-in on a big account. While "Restoring from the cloud · 772 of 3,953 items" counts, To-Do → type "M22 midpull task" → Enter. The page says "Your lists are on their way. 1 task will be added when they arrive." Home, and the process is killed (`am kill`, as Android does to background apps). Reopen and wait for the restore to finish.
+- Actual: the restore resumes and completes, and a transaction added in the same half minute is there, but the task is nowhere: not on the page, not in the database, not in the outbox.
+- Expected: the held task survives the app being killed and is added when the lists arrive.
+- Notes: BUG-221's fix holds such tasks in `_heldForPull`, a list in the page's memory only. A task added in the same window without a kill wasn't re-checked here (verified for BUG-221 on desktop).
+
+### BUG-787 [M22] On a phone the "Restoring from the cloud" toast covers the journal entry's Title field and back button for the whole restore
+- Severity: Minor
+- Found: 2026-12-11, Mobile M22, OnePlus 12R portrait (361 dp), qa-026, debug build of `1190c33e` + Juno's uncommitted edits.
+- Steps: cold sign-in on a big account; during the restore, Journal → New entry.
+- Actual: the two-line toast sits over the top strip and most of the header row, so "Entries" (back) and the Title field are hidden behind it (`qa/shots/m22-026-je.png`). It stays until the restore ends: 57 s for 3,964 items here, 122 s on qa-130. Typing in the covered Title still works. It covers the clock, weather and inbox button on every page for the same time.
+- Expected: a progress message that lasts a minute or more doesn't hide the controls under it: a slim bar, or lower on the page.
+
+### BUG-788 [M22] Deleting text offline that another device wrote becomes a false "Conflicting edits detected" if the app dies before it uploads, and the edit stays out of the cloud until the user resolves it
+- Severity: Major
+- Found: 2026-12-11, Mobile M22, OnePlus 12R portrait (361 dp), qa-026, debug build of `1190c33e` + Juno's uncommitted edits.
+- Steps: (1) An entry whose text was typed on another device ("P26 pull journal B103 …", `5c9f8148-af7a-4008-b4a9-eb054a6b1645`); nobody else has touched it since October. (2) Airplane mode on, open it on the phone, delete six characters in the middle. (3) Wait for its outbox row (36 s), Home, process death (`am kill`). (4) Airplane mode off, reopen.
+- Actual: the Journal shows "Conflicting edits detected. 1 document(s) need resolution". The conflict's "remote" side is the same text with only part of the phone's own deletion applied. The outbox is empty, and the cloud document still has the October text, so other devices don't get the edit until someone resolves it here.
+- Expected: no conflict, since only this phone changed the entry: the deletion uploads.
+- Notes: the same test on an entry with no other device's characters in its history (`p26-je-001`) uploaded cleanly. After a restart the outbox goes through `RemoteSyncService._recoverLostOperations`, which compares the row with the cloud's operation log and raises a conflict whenever the difference deletes characters written under another device id. Its comment assumes "the row and the log have both moved", but it doesn't check that the log moved. A reinstall gives the phone a new device id, so everything written before it counts as another device's text. The task-notes path is the same code: 300 notes rewritten by eval on a flapping connection gave 249 conflicts without any restart (the eval bypasses the editor, so those had no editing session). Needs a kill or restart between the edit and the upload; on a phone that is routine.
+
+### BUG-789 [M22] Conflicts found while the outbox drains don't show the "Conflicting edits detected" banner until the next pull or restart, while the Dev page says everything is sent
+- Severity: Minor
+- Found: 2026-12-11, Mobile M22, OnePlus 12R portrait (361 dp), qa-026, debug build of `1190c33e` + Juno's uncommitted edits.
+- Steps: as in BUG-788's last note: 300 task notes rewritten while the connection flaps, so the outbox raises 249 conflicts while the app stays open.
+- Actual: `sync_conflicts_table` holds 249 rows, but for the next 8 minutes neither Journal nor To-Do shows the banner. Dev's backlog tile reads "Unsent writes 0 / 50, Keeping up; Outbox: 0 queued, 0 parked, Nothing waiting to be re-sent". None of the 249 edits was in the cloud.
+- Expected: the banner appears as soon as a conflict is stored, as it does when a pull finds one.
+- Notes: `_quarantineConflict` writes the row but nothing invalidates `syncConflictsProvider`; only the pull's refresh and the banner's own dialog do. "Keep local" on all 249 (by eval) then took 178 s and put all 300 in the cloud.
+
+### BUG-790 [M22] Life: in winter, Weeks Left, Sleep and Full Moons move to the next day at 11 PM for anyone born in summer time (an hour early), while the fallen leaves wait for midnight
+- Severity: Cosmetic
+- Found: 2026-12-11, Mobile M22, OnePlus 12R portrait (361 dp), qa-026, debug build of `1190c33e` + Juno's uncommitted edits.
+- Steps: birth date June 16, 1990 (a Saturday). Leave the Life page open from 23:52 on Friday, December 11 until after midnight.
+- Actual: Weeks Left reads 2,256 and Sleep "12 yrs, 59 days" both before and after midnight: they had already moved to Saturday's values. Heartbeats at 23:52 was 1,343,466,040, i.e. 13,328 days and 52 minutes lived, and 13,328 is the day count for December 12.
+- Expected: the day-based figures change at midnight.
+- Notes: `resolveLifeStat` (`life_tracker_stats.dart`) uses `now.difference(birthDate).inDays`, so a birth date in daylight time gives an hour too much in standard time (and one in winter would be an hour late in summer). `weeksLivedFor`, which decides the fallen leaves, uses `calendarDaysBetween` and is right. BUG-141 holds: with a birth time set so the boundary fell two minutes ahead, the open page moved 2,256 → 2,255 weeks and 61 → 62 days by itself.

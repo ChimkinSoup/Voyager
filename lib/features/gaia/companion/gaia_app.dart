@@ -9521,7 +9521,8 @@ void _showHandMenu(
 }
 
 /// `/usage`: every window of the next message's accounts, a row each led by
-/// a ring like the composer's.
+/// a ring like the composer's. With several accounts, the one the next message
+/// runs on is named in the accent and marked Current.
 Future<void> _showGaiaUsage(BuildContext context, GaiaController controller) {
   return showGaiaDialog<void>(
     context: context,
@@ -9533,6 +9534,9 @@ Future<void> _showGaiaUsage(BuildContext context, GaiaController controller) {
         final accounts = adapter == null
             ? const <GaiaAccount>[]
             : controller.accountsFor(adapter);
+        final current = adapter == null
+            ? null
+            : controller.currentAccount(adapter);
         final theme = Theme.of(context);
         final muted = theme.textTheme.bodyMedium?.copyWith(
           color: theme.colorScheme.onSurfaceVariant,
@@ -9580,9 +9584,13 @@ Future<void> _showGaiaUsage(BuildContext context, GaiaController controller) {
                     const SizedBox(height: 20),
                     if (accounts.length > 1) ...[
                       Text(
-                        account.label,
+                        account == current
+                            ? '${account.label}  ·  Current'
+                            : account.label,
                         style: theme.textTheme.labelLarge?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                          color: account == current
+                              ? theme.colorScheme.primary
+                              : theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
                       const SizedBox(height: 12),

@@ -82,6 +82,11 @@ double niceAxisStep(double maxValue, int lines) {
   return math.max(1, 10 * magnitude);
 }
 
+/// Share of a chart's y-range left empty above its top gridline and below its
+/// bottom one, so a line at the axis floor or peak — a run of zeroes, or a
+/// counter climbing to a round number — doesn't sit on the chart's edge.
+const chartYHeadroom = 0.1;
+
 /// A sparkline's y-axis over the plotted values [ys]: [lines] round gridlines
 /// up from 0 or, once a counter has gone below zero — or always, with
 /// [fitToData] — up from the round step under its lowest point.

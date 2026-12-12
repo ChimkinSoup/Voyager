@@ -81,7 +81,7 @@ class _GaiaExpandState extends State<GaiaExpand>
     if (last == null) return const SizedBox.shrink();
     return SizeTransition(
       sizeFactor: _size,
-      alignment: Alignment.topCenter,
+      alignment: AlignmentDirectional.topStart,
       child: FadeTransition(opacity: _size, child: last),
     );
   }

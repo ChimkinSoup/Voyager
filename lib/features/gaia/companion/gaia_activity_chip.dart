@@ -137,6 +137,7 @@ class _GaiaActivityChipState extends State<GaiaActivityChip> {
           open: _open,
           hold: true,
           child: Container(
+            width: double.infinity,
             margin: const EdgeInsets.only(top: 6),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(

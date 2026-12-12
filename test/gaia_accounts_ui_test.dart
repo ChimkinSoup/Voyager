@@ -248,6 +248,31 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('/usage marks the account the next message runs on', (
+    tester,
+  ) async {
+    final controller = await pump(
+      tester,
+      accounts: const [a, b],
+      messages: const [],
+    );
+    await tester.enterText(find.byType(EditableText), '/usage');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Usage'), findsOneWidget);
+    expect(find.text('Alpha  ·  Current'), findsOneWidget);
+    expect(find.text('Beta  ·  Current'), findsNothing);
+
+    // Switched while it's open, the mark moves.
+    controller.switchAccount(kGaiaClaudeCodeAdapter, b);
+    await tester.pump();
+    expect(find.text('Alpha  ·  Current'), findsNothing);
+    expect(find.text('Beta  ·  Current'), findsOneWidget);
+    await finish(tester);
+  });
+
   group('an alias typed in the composer', () {
     const aliased = GaiaAccount(
       id: 'b',
