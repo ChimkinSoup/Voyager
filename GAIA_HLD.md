@@ -1337,7 +1337,7 @@ another Gaia key or one of Voyager's own global hotkeys already holds is refused
 | **Split** (Ctrl+Alt+Shift+Enter) | move the focused window to one half of its monitor's work area, open Gaia window on the other | same, moving the app window under Gaia when Gaia has the focus. Gaia on the left by default; a setting on the Gaia page swaps the sides. Nothing to move, as over the desktop: Gaia still takes its half. A half narrower than the Gaia window's minimum: Gaia keeps its minimum, the other window gets the rest |
 | **C — region** | open + crop overlay | crop overlay, attach to current draft and copy to the clipboard |
 | **D — full screen** | capture screen, open, focus composer | capture screen, attach |
-| **E — selection** | copy selection, open with it quoted | append selection to draft |
+| **E — selection** | copy selection, open with it quoted | append selection to draft; Gaia in front: attach what's selected in its chat (§15.2) |
 | **F — pick-up** | (§15.3) | hide, arm selection pick-up |
 | **Abort** | kill switch (§15.7) | kill switch (§15.7) |
 
@@ -1364,6 +1364,10 @@ The fallback has three guards:
 All UIA calls (this one, §15.4 and §15.5) run on a dedicated worker isolate
 with a **250 ms budget**. Cross-process UIA can block for seconds against a
 hung app. On timeout the chip is simply absent. A summon never waits on UIA.
+
+**Added (2026-12-11): E over Gaia itself** does what **Attach selection** (§9.3)
+does with the text selected in a message, and gives the composer the focus.
+Nothing selected there: it does nothing.
 
 ### 15.3 Pick-up mode
 

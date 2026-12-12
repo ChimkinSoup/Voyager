@@ -872,11 +872,12 @@ class GaiaHost {
   ) async {
     if (_aborted) return _sendOrLaunch('refused', {'reason': 'aborted'});
     if (hotkey == GaiaHotkey.selection) {
-      // Pressed again: over Gaia, which is already up, or while the last
-      // press is still reading the selection.
-      if (_selecting || (window != null && window.pid == _companionPid)) {
-        return;
+      // Over Gaia, what's selected in its chat is the companion's to attach.
+      if (window != null && window.pid == _companionPid) {
+        return _send('quote', {});
       }
+      // Pressed again while the last press is still reading the selection.
+      if (_selecting) return;
       _selecting = true;
       try {
         return await _readSelection(window);

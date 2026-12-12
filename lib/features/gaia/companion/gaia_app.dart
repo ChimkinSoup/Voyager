@@ -5564,6 +5564,7 @@ class _MessageView extends StatelessWidget {
                   message: message.text,
                   markdown: true,
                   menu: _menu,
+                  onQuote: _onQuote,
                   checks: checks,
                   onCheck: readOnly
                       ? null
@@ -5804,6 +5805,7 @@ class _MessageView extends StatelessWidget {
                         message: cut,
                         markdown: true,
                         menu: _menu,
+                        onQuote: _onQuote,
                       ),
                     ),
                     line,
@@ -6040,7 +6042,12 @@ class _MessageView extends StatelessWidget {
     message: message.text,
     markdown: markdown,
     menu: _menu,
+    onQuote: _onQuote,
   );
+
+  /// Attach selection, for the quote hotkey.
+  ValueChanged<String>? get _onQuote =>
+      readOnly ? null : (selected) => onAttach(message, part: selected);
 
   /// "Forking…" while a fork from here waits on a prompt just sent. Rebuilt
   /// with the controller: that isn't on the message.
@@ -6404,6 +6411,7 @@ class _MessageText extends StatefulWidget {
     required this.message,
     required this.markdown,
     required this.menu,
+    required this.onQuote,
     this.checks = const {},
     this.onCheck,
   });
@@ -6420,6 +6428,9 @@ class _MessageText extends StatefulWidget {
 
   /// Built only when the menu is: it scans the text for code.
   final List<GaiaMenuItem> Function(GaiaMarkdownTarget target) menu;
+
+  /// Attaches what's selected in it; null where nothing can be.
+  final ValueChanged<String>? onQuote;
 
   @override
   State<_MessageText> createState() => _MessageTextState();
@@ -6493,6 +6504,7 @@ class _ComposerState extends State<_Composer> {
   /// anything above it, Vim included, sees them.
   late final _focus = FocusNode(onKeyEvent: _paletteKey);
   late final StreamSubscription<void> _summoned;
+  late final StreamSubscription<void> _quoteAsked;
   late final StreamSubscription<void> _usageOpened;
   late final StreamSubscription<void> _statsOpened;
   final _vanish = GlobalKey<GaiaVanishState>();
@@ -6545,6 +6557,7 @@ class _ComposerState extends State<_Composer> {
     super.initState();
     _text.addListener(_onDraft);
     _summoned = widget.controller.summoned.listen((_) => _focus.requestFocus());
+    _quoteAsked = widget.controller.quoteAsks.listen((_) => _quoteSelected());
     _usageOpened = widget.controller.usageOpens.listen((_) {
       if (mounted) unawaited(_showGaiaUsage(context, widget.controller));
     });
@@ -6580,6 +6593,28 @@ class _ComposerState extends State<_Composer> {
     }
     _focus.requestFocus();
     unawaited(_paste());
+  }
+
+  /// The quote hotkey over Gaia: what's selected in a message is attached,
+  /// and the composer takes the focus. The text selected in is the one
+  /// focused: losing the focus clears its selection.
+  void _quoteSelected() {
+    final at = FocusManager.instance.primaryFocus?.context;
+    final onQuote = at?.findAncestorWidgetOfExactType<_MessageText>()?.onQuote;
+    if (at == null || onQuote == null) return;
+    final value = at
+        .findAncestorStateOfType<EditableTextState>()
+        ?.textEditingValue;
+    final selected = value == null
+        ? GaiaMarkdown.selectedAt(at)
+        : value.selection.isValid
+        ? value.selection.textInside(value.text)
+        : null;
+    if (selected == null || selected.trim().isEmpty) return;
+    // A card standing in for the composer has nowhere for the quote to show:
+    // nothing is attached, and the limit card takes the focus for its keys.
+    if (_showing == 'composer') onQuote(selected);
+    widget.controller.focusComposer();
   }
 
   /// Gaia can come up for a card without the focus, and with no summon to
@@ -7237,6 +7272,7 @@ class _ComposerState extends State<_Composer> {
   void dispose() {
     _text.removeListener(_onDraft);
     unawaited(_summoned.cancel());
+    unawaited(_quoteAsked.cancel());
     unawaited(_usageOpened.cancel());
     unawaited(_statsOpened.cancel());
     widget.controller.focused.removeListener(_onWindowFocus);

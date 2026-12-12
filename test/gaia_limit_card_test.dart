@@ -80,6 +80,7 @@ const _sol = GaiaAgent(
 /// the composer (GAIA_HLD.md §6.5).
 void main() {
   final at = DateTime.utc(2026, 11, 1);
+  late FakeGaiaPipe companion;
 
   Future<(GaiaController, FakeClaudeRunner)> pump(
     WidgetTester tester, {
@@ -98,7 +99,6 @@ void main() {
       const MethodChannel('window_manager'),
       (call) async => false,
     );
-    late FakeGaiaPipe companion;
     final main = FakeGaiaPipe.main();
     final settings = GaiaSettings.initial();
     main
@@ -214,6 +214,42 @@ void main() {
     createdAt: at,
     updatedAt: at,
   );
+
+  testWidgets('the quote hotkey over the limit card attaches nothing, and '
+      'the card takes the focus', (tester) async {
+    final (controller, _) = await pump(
+      tester,
+      used: {kGaiaDefaultAccountId: 1},
+      messages: [asked('Asking'), interrupted('Answer')],
+    );
+    expect(controller.limitCard, isNotNull);
+    final word = tester.getCenter(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is EditableText && widget.controller.text == 'Asking',
+      ),
+    );
+    await tester.tapAt(word, kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(word, kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(seconds: 1));
+    final selected = FocusManager.instance.primaryFocus!.context!
+        .findAncestorStateOfType<EditableTextState>()!
+        .textEditingValue;
+    expect(selected.selection.textInside(selected.text), 'Asking');
+
+    companion.onEvent!('quote', {});
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(controller.draftQuotes, isEmpty);
+    expect(FocusManager.instance.primaryFocus!.debugLabel, 'gaia limit card');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump(const Duration(seconds: 1));
+    expect(controller.limitCard, isNull, reason: 'dismissed');
+    expect(composer(), findsOneWidget);
+    await finish(tester);
+  });
 
   testWidgets('a low account warns in the status line; its ring is rose', (
     tester,
@@ -361,9 +397,6 @@ void main() {
     await finish(tester);
   });
 
-
-
-
   testWidgets('beside the sidebar, the tier picker leaves its account out', (
     tester,
   ) async {
@@ -415,7 +448,6 @@ void main() {
     expect(account, findsOneWidget);
     await finish(tester);
   });
-
 
   testWidgets('the screen warning shows over it until the next send', (
     tester,

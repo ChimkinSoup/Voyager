@@ -59,6 +59,13 @@ class GaiaMarkdown extends StatefulWidget {
   )?
   contextMenuBuilder;
 
+  /// What's selected in the one [context] is in; null for none.
+  static String? selectedAt(BuildContext context) => context
+      .findAncestorStateOfType<_GaiaMarkdownState>()
+      ?._selection
+      .getSelectedContent()
+      ?.plainText;
+
   @override
   State<GaiaMarkdown> createState() => _GaiaMarkdownState();
 }

@@ -3684,7 +3684,8 @@ void main() {
     });
 
     test(
-      'E again over Gaia, or while the last E still reads, does nothing',
+      'E over Gaia has it quote its own; E while the last still reads does '
+      'nothing',
       () {
         run(show: true, (async, host) {
           connect(async);
@@ -3701,6 +3702,10 @@ void main() {
           expect(
             companions.single.events.where((e) => e.startsWith('selection')),
             isEmpty,
+          );
+          expect(
+            companions.single.events.where((e) => e.startsWith('quote')),
+            hasLength(1),
           );
 
           foreground = editor;

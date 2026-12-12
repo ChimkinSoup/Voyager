@@ -12,6 +12,7 @@ import 'fakes/gaia_fakes.dart';
 /// what's selected (GAIA_HLD.md §9.3).
 void main() {
   final at = DateTime.utc(2026, 11, 7);
+  late FakeGaiaPipe companion;
 
   Future<GaiaController> pump(
     WidgetTester tester,
@@ -22,7 +23,6 @@ void main() {
     tester.view.physicalSize = const Size(1000, 700);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    late FakeGaiaPipe companion;
     final main = FakeGaiaPipe.main();
     main
       ..onLaunch = (end, _) {
@@ -163,6 +163,69 @@ void main() {
       expect(controller.draftQuotes.last.text, word);
     }
     expect(controller.draftQuotes, hasLength(2));
+  }, variant: windows);
+
+  testWidgets('the quote hotkey attaches what is selected, from either side, '
+      'and the composer takes the focus', (tester) async {
+    final controller = await pump(tester, 'Asking', 'Answer');
+    Future<void> quote() async {
+      companion.onEvent!('quote', {});
+      await settle(tester);
+    }
+
+    await quote();
+    expect(controller.draftQuotes, isEmpty);
+    for (final word in ['Answer', 'Asking']) {
+      final at = word == 'Answer'
+          ? tester.getCenter(text(word))
+          : tester.getCenter(
+              find.byWidgetPredicate(
+                (widget) =>
+                    widget is EditableText && widget.controller.text == word,
+              ),
+            );
+      await doubleClick(tester, at);
+      await quote();
+      expect(controller.draftQuotes.last.text, word);
+      final field = FocusManager.instance.primaryFocus!.context!
+          .findAncestorStateOfType<EditableTextState>()!;
+      expect(field.widget.controller, controller.draft);
+    }
+    // In the composer now, with nothing selected in the chat.
+    await quote();
+    expect(controller.draftQuotes, hasLength(2));
+  }, variant: windows);
+
+  testWidgets('the quote hotkey attaches nothing while a card stands in for '
+      'the composer', (tester) async {
+    final controller = await pump(tester, 'Asking', 'Answer');
+    Future<void> quoteUnder(String card) async {
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      controller.notifyListeners();
+      await settle(tester);
+      expect(find.text(card), findsOneWidget);
+      await doubleClick(tester, tester.getCenter(text('Answer')));
+      companion.onEvent!('quote', {});
+      await settle(tester);
+      expect(controller.draftQuotes, isEmpty);
+    }
+
+    controller.draining = 1;
+    await quoteUnder('Gaia has 1 run in progress');
+    controller
+      ..draining = null
+      ..aborted = true;
+    await quoteUnder('Gaia is aborted');
+
+    // The composer back, the same selection attaches.
+    controller.aborted = false;
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    controller.notifyListeners();
+    await settle(tester);
+    await doubleClick(tester, tester.getCenter(text('Answer')));
+    companion.onEvent!('quote', {});
+    await settle(tester);
+    expect(controller.draftQuotes.single.text, 'Answer');
   }, variant: windows);
 
   testWidgets('a selection across an equation survives a right-click off its '

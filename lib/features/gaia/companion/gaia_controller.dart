@@ -3901,6 +3901,8 @@ class GaiaController extends ChangeNotifier {
         unawaited(
           _onSelection(params['text'] as String?, params['source'] as String?),
         );
+      case 'quote':
+        _quoteAsks.add(null);
       case 'pickUp':
         unawaited(_onPickUp(armed: params['armed'] == true));
       case 'openChat':
@@ -7834,6 +7836,11 @@ class GaiaController extends ChangeNotifier {
     GaiaHand.ask => _note('Control: Ask', 'A card before each step list.'),
     GaiaHand.auto => _note('Control: Auto', 'No cards, commands too.'),
   };
+
+  /// E over Gaia itself (§15.2): asks the composer to attach what's selected
+  /// in the chat.
+  Stream<void> get quoteAsks => _quoteAsks.stream;
+  final _quoteAsks = StreamController<void>.broadcast();
 
   /// Asks the window to show the usage bars (`/usage`).
   Stream<void> get usageOpens => _usageOpens.stream;
