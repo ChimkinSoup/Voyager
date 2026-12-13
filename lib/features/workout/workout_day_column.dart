@@ -207,7 +207,7 @@ class _WorkoutDayColumnState extends ConsumerState<WorkoutDayColumn> {
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.labelLarge?.copyWith(
                   color: widget.isToday
-                      ? accent
+                      ? themedLabelInk(theme, accent)
                       : theme.colorScheme.onSurface.withValues(alpha: 0.85),
                   fontWeight: widget.isToday
                       ? FontWeight.w700

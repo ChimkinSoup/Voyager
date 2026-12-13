@@ -1,0 +1,1 @@
+await c.read(devSettingsProvider).setDevForceConflictUi(false); final d = await c.read(syncRepositoryProvider).getDocument('todo_tasks', 'fix785-t'); debugPrint('FIX785 cloud notes ' + d!['notes'].toString()); final co = await c.read(remoteSyncServiceProvider).listConflicts(); debugPrint('FIX785 conflicts ' + co.length.toString());

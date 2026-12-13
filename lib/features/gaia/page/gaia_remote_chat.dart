@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui show BoxWidthStyle;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -921,7 +922,11 @@ class GaiaTranscriptMessage extends ConsumerWidget {
                 ),
                 const SizedBox(height: 4),
               ],
-              SelectableText(message.text),
+              SelectableText(
+                message.text,
+                // The default runs a line's highlight on to the text's edge.
+                selectionWidthStyle: ui.BoxWidthStyle.tight,
+              ),
               // By path: the file is on the device it came from.
               for (final file in message.parts.whereType<GaiaFilePart>())
                 Text(file.reference, style: muted),

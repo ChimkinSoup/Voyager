@@ -10,10 +10,12 @@ import 'package:voyager/core/sync/firestore_writable.dart';
 import 'package:voyager/core/sync/firestore_write_gate.dart';
 import 'package:voyager/core/sync/note_sync.dart';
 import 'package:voyager/core/sync/sync_error_classification.dart';
+import 'package:voyager/core/sync/sync_foreground_service.dart';
 import 'package:voyager/data/database/app_database.dart';
 import 'package:voyager/data/remote/firestore_sync_repository.dart'
     show FirestoreSyncRepository, firestoreWriteChunkSize;
 import 'package:voyager/data/repositories/drift_repositories.dart';
+import 'package:voyager/domain/services/character_operation.dart';
 
 /// Re-uploads one document through the app's ordinary save path — see
 /// [OutboxSyncWorker.pushDocument].
@@ -27,6 +29,16 @@ typedef OutboxDocumentPusher =
       bool forceCrdtOverwrite,
     });
 
+/// Runs [push], which re-uploads [documentIds] through an
+/// [OutboxDocumentPusher], with what those uploads must read first fetched
+/// together — see [OutboxSyncWorker.withOperationLogs].
+typedef OutboxPushPreparer =
+    Future<void> Function(
+      String collection,
+      List<String> documentIds,
+      Future<void> Function() push,
+    );
+
 class OutboxSyncWorker {
   OutboxSyncWorker(
     this._db,
@@ -34,6 +46,7 @@ class OutboxSyncWorker {
     this._userId, {
     this.yieldDelay = const Duration(seconds: 2),
     this.pushDocument,
+    this.withOperationLogs,
     this.beforeDrain,
     FirestoreWriteGate? writeGate,
   }) : _writeGate =
@@ -81,6 +94,20 @@ class OutboxSyncWorker {
   /// documents fall back to the plain batched write. That recovers the mirror
   /// but not the ordering guarantee, so production always wires this.
   final OutboxDocumentPusher? pushDocument;
+
+  /// Reads the operation logs of a group of documents before [pushDocument]
+  /// re-sends each of them — `RemoteSyncService.withOperationLogs` in the app.
+  final OutboxPushPreparer? withOperationLogs;
+
+  /// How many documents' logs one read covers: Firestore's cap on an `in`
+  /// filter.
+  static const _pushGroupSize = 30;
+
+  /// How many [pushDocument] uploads run at once. One at a time, an imported
+  /// backup's entries and tasks went up at 35 a minute (BUG-782). Below the
+  /// write gate's allowance while an earlier session's queue may be unsent,
+  /// so saves made meanwhile still get through it.
+  static const _pushConcurrency = 8;
 
   /// Runs before each drain sends anything — `RemoteSyncService.catchUpIfAway`
   /// in the app, which pulls first when this device has been away long enough
@@ -141,6 +168,7 @@ class OutboxSyncWorker {
     String? Function() userId, {
     Duration yieldDelay = const Duration(seconds: 2),
     OutboxDocumentPusher? pushDocument,
+    OutboxPushPreparer? withOperationLogs,
     Future<void> Function()? beforeDrain,
     FirestoreWriteGate? writeGate,
   }) {
@@ -150,6 +178,7 @@ class OutboxSyncWorker {
       userId,
       yieldDelay: yieldDelay,
       pushDocument: pushDocument,
+      withOperationLogs: withOperationLogs,
       beforeDrain: beforeDrain,
       writeGate: writeGate,
     );
@@ -182,10 +211,16 @@ class OutboxSyncWorker {
   Future<void> get idle => _drain?.future ?? Future.value();
   Completer<void>? _drain;
 
+  /// How many rows this drain has cleared, and who hears of each.
+  var _cleared = 0;
+  void Function()? _onCleared;
+
   Future<void> startDraining() async {
     if (_isDraining) return;
     _isDraining = true;
     final drain = _drain = Completer<void>();
+    final backgroundJob = SyncForegroundService.instance.begin();
+    _cleared = 0;
 
     try {
       if (_userId() != null) {
@@ -225,6 +260,12 @@ class OutboxSyncWorker {
                 .get();
 
         if (pendingList.isEmpty) break; // Queue is empty, we are done!
+        final queued = await _db.pendingUploadsTable
+            .count(where: (t) => t.failureReason.isNull())
+            .getSingle();
+        final total = _cleared + queued;
+        _onCleared = () => backgroundJob.report(_cleared, total);
+        _onCleared!();
         // Only re-queues after this read count as newer than what the round
         // is about to send — see [_clearPending].
         _requeuedDuringRound.clear();
@@ -260,29 +301,53 @@ class OutboxSyncWorker {
           if (pusher != null &&
               (FirestoreCollections.crdtBacked.contains(collection) ||
                   collection == FirestoreCollections.gaiaMessages)) {
-            for (final pending in entry.value) {
-              // Same stand-down as the top of the round: every push below is
-              // a write through the gate.
-              if (_writeGate.isPaused) break;
-              try {
-                await pusher(
-                  collection,
-                  pending.documentId,
-                  forceCrdtOverwrite: pending.crdtOverwrite,
-                );
-                // A sign-out during the push swaps in a sync service whose
-                // writes return without sending anything, so this push may
-                // have gone nowhere. The row stays queued; sending it again
-                // on the next sign-in is harmless (BUG-225).
-                if (_userId() != userId) break;
-                // Also the right outcome for a row whose entity is gone: the
-                // push is a no-op and the row has nothing left to stand for.
-                await _clearPending([pending]);
-                pushed = true;
-              } catch (error) {
-                // A sign-out's refusal, not the row's: keep it queued.
-                if (_userId() != userId) break;
-                if (await _handleUploadFailure(pending, error)) pushed = true;
+            // Same stand-down as the top of the round: every push below is a
+            // write through the gate.
+            bool stopped() => _writeGate.isPaused || _userId() != userId;
+            for (var i = 0; i < entry.value.length; i += _pushGroupSize) {
+              if (stopped()) break;
+              final group = entry.value.skip(i).take(_pushGroupSize).toList();
+              var next = 0;
+              Future<void> pushOneByOne() async {
+                while (next < group.length && !stopped()) {
+                  final pending = group[next++];
+                  try {
+                    await pusher(
+                      collection,
+                      pending.documentId,
+                      forceCrdtOverwrite: pending.crdtOverwrite,
+                    );
+                    // A sign-out during the push swaps in a sync service whose
+                    // writes return without sending anything, so this push may
+                    // have gone nowhere. The row stays queued; sending it again
+                    // on the next sign-in is harmless (BUG-225).
+                    if (_userId() != userId) return;
+                    // Also the right outcome for a row whose entity is gone:
+                    // the push is a no-op and the row has nothing left to
+                    // stand for.
+                    await _clearPending([pending]);
+                    pushed = true;
+                  } catch (error) {
+                    // A sign-out's refusal, not the row's: keep it queued.
+                    if (_userId() != userId) return;
+                    if (await _handleUploadFailure(pending, error)) {
+                      pushed = true;
+                    }
+                  }
+                }
+              }
+
+              Future<void> push() => Future.wait([
+                for (var n = 0; n < _pushConcurrency; n++) pushOneByOne(),
+              ]);
+              final prepare = withOperationLogs;
+              if (prepare == null ||
+                  !FirestoreCollections.crdtBacked.contains(collection)) {
+                await push();
+              } else {
+                await prepare(collection, [
+                  for (final pending in group) pending.documentId,
+                ], push);
               }
             }
             continue;
@@ -467,6 +532,8 @@ class OutboxSyncWorker {
       print("Outbox drain paused due to error: $e");
     } finally {
       _isDraining = false;
+      _onCleared = null;
+      backgroundJob.end();
       drain.complete();
     }
   }
@@ -1027,6 +1094,8 @@ class OutboxSyncWorker {
                 t.collectionName.equals(row.collectionName),
           ))
           .go();
+      _cleared++;
+      _onCleared?.call();
     }
   }
 
@@ -1078,11 +1147,18 @@ class OutboxSyncWorker {
   /// sticky: an ordinary re-queue of the same document never clears it, because
   /// the plain re-upload it stands for would leave the stale operation log
   /// behind — and that log wins over the document on the next pull.
+  ///
+  /// [unsentEdits] replaces the edits the row holds; empty leaves them, since
+  /// a re-queue by a caller that knows of none doesn't mean they were sent.
   Future<void> enqueue({
     required String collection,
     required String documentId,
     bool crdtOverwrite = false,
+    List<CharacterOperation> unsentEdits = const [],
   }) async {
+    final edits = unsentEdits.isEmpty
+        ? const Value<String?>.absent()
+        : Value<String?>(CharacterOperation.listToJsonString(unsentEdits));
     _requeuedDuringRound.add(_rowKey(collection, documentId));
     (await _loadRowKeys()).add(_rowKey(collection, documentId));
     await _db
@@ -1094,6 +1170,7 @@ class OutboxSyncWorker {
             addedAt: Value(DateTime.now().toUtc()),
             failureReason: const Value(null),
             crdtOverwrite: Value(crdtOverwrite),
+            unsentEdits: edits,
           ),
           // An existing row keeps its original `addedAt`. Refreshing it on
           // every re-queue is what let a row outlive [maxRetryAge] forever:
@@ -1110,10 +1187,17 @@ class OutboxSyncWorker {
               crdtOverwrite: crdtOverwrite
                   ? const Value(true)
                   : const Value.absent(),
+              unsentEdits: edits,
             ),
           ),
         );
   }
+
+  /// Whether [documentId] has a row, queued or parked.
+  Future<bool> isQueued({
+    required String collection,
+    required String documentId,
+  }) async => (await _loadRowKeys()).contains(_rowKey(collection, documentId));
 
   /// Forgets any queued or parked row for [documentId], because it has now
   /// uploaded successfully.
@@ -1251,6 +1335,56 @@ class OutboxSyncWorker {
       return;
     }
     await instance.enqueue(collection: collection, documentId: documentId);
+  }
+
+  /// The edits kept with [documentId]'s row — see [enqueue].
+  static Future<List<CharacterOperation>> unsentEditsFor({
+    required String collection,
+    required String documentId,
+  }) async {
+    if (!isInitialized) return const [];
+    final db = instance._db;
+    final row =
+        await (db.select(db.pendingUploadsTable)..where(
+              (t) =>
+                  t.documentId.equals(documentId) &
+                  t.collectionName.equals(collection),
+            ))
+            .getSingleOrNull();
+    final edits = row?.unsentEdits;
+    return edits == null
+        ? const []
+        : CharacterOperation.listFromJsonString(edits);
+  }
+
+  /// [recordOwedUpload] for several documents, in one transaction.
+  static Future<void> recordOwedUploads({
+    required String collection,
+    required Iterable<String> documentIds,
+    Map<String, List<CharacterOperation>> unsentEdits = const {},
+  }) async {
+    if (_heldForInitialize(
+      () => recordOwedUploads(
+        collection: collection,
+        documentIds: documentIds,
+        unsentEdits: unsentEdits,
+      ),
+    )) {
+      return;
+    }
+    final worker = instance;
+    // Before the transaction: [enqueue] in it would wait for a load another
+    // caller started, which waits for the transaction.
+    await worker._loadRowKeys();
+    await worker._db.transaction(() async {
+      for (final documentId in documentIds) {
+        await worker.enqueue(
+          collection: collection,
+          documentId: documentId,
+          unsentEdits: unsentEdits[documentId] ?? const [],
+        );
+      }
+    });
   }
 
   /// Clears a document's queued or parked row after it uploaded successfully,

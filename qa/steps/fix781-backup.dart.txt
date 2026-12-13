@@ -1,0 +1,1 @@
+final d = await c.read(autoBackupServiceProvider).backupsDirectory(); final f = File(d.path + '/fix781.zip'); await c.read(dataExportServiceProvider).exportDataToZip(f); debugPrint('FIX781 backup ' + (await f.length()).toString());

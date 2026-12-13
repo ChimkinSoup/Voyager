@@ -1364,6 +1364,12 @@ class PendingUploadsTable extends Table {
   BoolColumn get crdtOverwrite =>
       boolean().withDefault(const Constant(false))();
 
+  /// The edits this upload owes, as a JSON list of character operations, for
+  /// a document another device also wrote in. The saved text alone can't say
+  /// whether a character missing from it was deleted here or never seen, so a
+  /// restart raised a conflict over the user's own deletion (BUG-788).
+  TextColumn get unsentEdits => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {documentId, collectionName};
 }
@@ -2681,7 +2687,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 211;
+  int get schemaVersion => 212;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -5081,6 +5087,15 @@ class AppDatabase extends _$AppDatabase {
           'gaia_drafts_table',
           gaiaDraftsTable,
           gaiaDraftsTable.quotesJson,
+        );
+      }
+      if (from < 212) {
+        // Edits an upload still owes (BUG-788).
+        await _addColumnIfNotExists(
+          migrator,
+          'pending_uploads_table',
+          pendingUploadsTable,
+          pendingUploadsTable.unsentEdits,
         );
       }
     },

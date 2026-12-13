@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui' as ui show BoxWidthStyle;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6481,7 +6482,12 @@ class _MessageTextState extends State<_MessageText> {
           checks: widget.checks,
           onCheck: widget.onCheck,
         )
-      : SelectableText(widget.text, contextMenuBuilder: _contextMenu);
+      : SelectableText(
+          widget.text,
+          contextMenuBuilder: _contextMenu,
+          // The desktop default runs a line's highlight on to the text's edge.
+          selectionWidthStyle: ui.BoxWidthStyle.tight,
+        );
 }
 
 /// Where the composer pastes from; a test's stand-in has no platform to read.

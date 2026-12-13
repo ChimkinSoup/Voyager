@@ -205,7 +205,12 @@ class _SyncConflictResolutionDialogState
           );
         }
 
-        final conflict = conflicts.first;
+        // The one already open stays until it is resolved: the list is newest
+        // first, and one found meanwhile would replace the text being merged.
+        final conflict = conflicts.firstWhere(
+          (c) => c.id == _loadedConflictId,
+          orElse: () => conflicts.first,
+        );
         _syncMergeController(conflict);
         final mergeController = _mergeController!;
 
@@ -220,8 +225,67 @@ class _SyncConflictResolutionDialogState
             ? '1 conflict remaining'
             : '${conflicts.length} conflicts remaining';
 
-        return AlertDialog(
-          title: const Text('Resolve sync conflict'),
+        // As in Search's dialogs (BUG-613): in landscape with the keyboard up
+        // the title and pinned buttons left the merge field no height at all
+        // (BUG-785). The title goes whenever the window is that short,
+        // keyboard or not, so the field isn't rebuilt as the keyboard rises.
+        final media = MediaQuery.of(context);
+        final room = media.size.height - media.padding.vertical;
+        final cramped = room - media.viewInsets.bottom < 200;
+        final actions = <Widget>[
+          GlassButton(
+            onPressed: _resolving ? null : () => Navigator.pop(context),
+            label: 'Close',
+            dense: true,
+          ),
+          GlassButton(
+            onPressed: _resolving
+                ? null
+                : () => _resolveConflict(
+                    () => ref
+                        .read(remoteSyncServiceProvider)
+                        .resolveConflictKeepLocal(conflict),
+                  ),
+            label: 'Keep Local',
+            dense: true,
+          ),
+          GlassButton(
+            onPressed: _resolving
+                ? null
+                : () => _resolveConflict(
+                    () => ref
+                        .read(remoteSyncServiceProvider)
+                        .resolveConflictKeepRemote(conflict),
+                  ),
+            label: 'Keep Remote',
+            dense: true,
+          ),
+          GlassButton(
+            onPressed: _resolving
+                ? null
+                : () => _resolveConflict(
+                    () => ref
+                        .read(remoteSyncServiceProvider)
+                        .resolveConflictManualMerge(
+                          conflict,
+                          mergedText: mergeController.text,
+                        ),
+                  ),
+            dense: true,
+            child: _resolving
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('Use merged text'),
+          ),
+        ];
+        final dialog = AlertDialog(
+          insetPadding: cramped
+              ? const EdgeInsets.symmetric(horizontal: 24, vertical: 8)
+              : null,
+          title: room < 400 ? null : const Text('Resolve sync conflict'),
           content: SizedBox(
             width: 720,
             child: VoyagerScrollView(
@@ -323,59 +387,32 @@ class _SyncConflictResolutionDialogState
                     icon: const Icon(Icons.cloud_off_outlined, size: 18),
                     label: 'Delete from Firestore permanently',
                   ),
+                  if (cramped) ...[
+                    const SizedBox(height: 16),
+                    Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: actions,
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
-          actions: [
-            GlassButton(
-              onPressed: _resolving ? null : () => Navigator.pop(context),
-              label: 'Close',
-              dense: true,
+          actions: cramped ? null : actions,
+        );
+        // The keyboard's inset applied at once, as in Search's dialogs: [Dialog]
+        // eases it in after the field has scrolled into view (BUG-613).
+        return SafeArea(
+          child: Padding(
+            padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+            child: MediaQuery.removeViewInsets(
+              context: context,
+              removeBottom: true,
+              child: dialog,
             ),
-            GlassButton(
-              onPressed: _resolving
-                  ? null
-                  : () => _resolveConflict(
-                      () => ref
-                          .read(remoteSyncServiceProvider)
-                          .resolveConflictKeepLocal(conflict),
-                    ),
-              label: 'Keep Local',
-              dense: true,
-            ),
-            GlassButton(
-              onPressed: _resolving
-                  ? null
-                  : () => _resolveConflict(
-                      () => ref
-                          .read(remoteSyncServiceProvider)
-                          .resolveConflictKeepRemote(conflict),
-                    ),
-              label: 'Keep Remote',
-              dense: true,
-            ),
-            GlassButton(
-              onPressed: _resolving
-                  ? null
-                  : () => _resolveConflict(
-                      () => ref
-                          .read(remoteSyncServiceProvider)
-                          .resolveConflictManualMerge(
-                            conflict,
-                            mergedText: mergeController.text,
-                          ),
-                    ),
-              dense: true,
-              child: _resolving
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('Use merged text'),
-            ),
-          ],
+          ),
         );
       },
       loading: () => AlertDialog(

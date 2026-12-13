@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui show BoxWidthStyle;
 
 import 'package:flutter/material.dart';
 import 'package:voyager/core/theme/app_fonts.dart';
@@ -160,6 +161,8 @@ class GaiaCardView extends StatelessWidget {
                 child: SelectableText(
                   detail,
                   contextMenuBuilder: gaiaTextMenu,
+                  // The desktop default runs a line's highlight on to the box's edge.
+                  selectionWidthStyle: ui.BoxWidthStyle.tight,
                   minLines: 1,
                   maxLines: 8,
                   style: theme.textTheme.bodySmall?.copyWith(

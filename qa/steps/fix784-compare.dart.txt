@@ -1,0 +1,1 @@
+final w = Stopwatch()..start(); final r = await c.read(remoteSyncCompareServiceProvider).compareAllJournalEntries(); if (r == null) return; debugPrint('FIX784 ' + r.results.length.toString() + ' entries, ' + r.matchedCount.toString() + ' matched in ' + w.elapsedMilliseconds.toString() + ' ms');

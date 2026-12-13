@@ -1,0 +1,4 @@
+final j = c.read(journalRepositoryProvider); final t = c.read(todoRepositoryProvider); final s = c.read(remoteSyncServiceProvider); final now = DateTime.now().toUtc();
+final js = await j.listJournals(); final je = JournalEntry(id: 'fix781b-e', journalId: js.first.id, title: 'Fix781 entry', body: 'body before the backup', entryDate: now, createdAt: now, updatedAt: now); await j.upsertEntry(je); s.pushJournalEntryNow(je);
+final ls = await t.listLists(); final k = TodoTask(id: 'fix781b-t', listId: '__legacy_todo__', title: 'Fix781 task', notes: 'notes before the backup', createdAt: now, updatedAt: now); await t.upsertTask(k); s.pushTodoTaskNow(k);
+debugPrint('FIX781 seeded list ' + k.listId);

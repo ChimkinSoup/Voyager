@@ -1,0 +1,1 @@
+final tr = c.read(todoRepositoryProvider); final t = (await tr.getTask('p26-task-002'))!; await tr.upsertTask(t.copyWith(notes: 'Fix789 drained here', version: t.version + 1)); await OutboxSyncWorker.instance.enqueue(collection: 'todo_tasks', documentId: t.id); await OutboxSyncWorker.instance.startDraining(); debugPrint('FIX789 drained');

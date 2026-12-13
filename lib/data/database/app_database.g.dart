@@ -20300,6 +20300,17 @@ class $PendingUploadsTableTable extends PendingUploadsTable
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _unsentEditsMeta = const VerificationMeta(
+    'unsentEdits',
+  );
+  @override
+  late final GeneratedColumn<String> unsentEdits = GeneratedColumn<String>(
+    'unsent_edits',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     documentId,
@@ -20307,6 +20318,7 @@ class $PendingUploadsTableTable extends PendingUploadsTable
     addedAt,
     failureReason,
     crdtOverwrite,
+    unsentEdits,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -20363,6 +20375,15 @@ class $PendingUploadsTableTable extends PendingUploadsTable
         ),
       );
     }
+    if (data.containsKey('unsent_edits')) {
+      context.handle(
+        _unsentEditsMeta,
+        unsentEdits.isAcceptableOrUnknown(
+          data['unsent_edits']!,
+          _unsentEditsMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -20392,6 +20413,10 @@ class $PendingUploadsTableTable extends PendingUploadsTable
         DriftSqlType.bool,
         data['${effectivePrefix}crdt_overwrite'],
       )!,
+      unsentEdits: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}unsent_edits'],
+      ),
     );
   }
 
@@ -20427,12 +20452,19 @@ class PendingUploadData extends DataClass
   /// drain replays it through
   /// [RemoteSyncService.forceOverwriteJournalEntryText].
   final bool crdtOverwrite;
+
+  /// The edits this upload owes, as a JSON list of character operations, for
+  /// a document another device also wrote in. The saved text alone can't say
+  /// whether a character missing from it was deleted here or never seen, so a
+  /// restart raised a conflict over the user's own deletion (BUG-788).
+  final String? unsentEdits;
   const PendingUploadData({
     required this.documentId,
     required this.collectionName,
     required this.addedAt,
     this.failureReason,
     required this.crdtOverwrite,
+    this.unsentEdits,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -20444,6 +20476,9 @@ class PendingUploadData extends DataClass
       map['failure_reason'] = Variable<String>(failureReason);
     }
     map['crdt_overwrite'] = Variable<bool>(crdtOverwrite);
+    if (!nullToAbsent || unsentEdits != null) {
+      map['unsent_edits'] = Variable<String>(unsentEdits);
+    }
     return map;
   }
 
@@ -20456,6 +20491,9 @@ class PendingUploadData extends DataClass
           ? const Value.absent()
           : Value(failureReason),
       crdtOverwrite: Value(crdtOverwrite),
+      unsentEdits: unsentEdits == null && nullToAbsent
+          ? const Value.absent()
+          : Value(unsentEdits),
     );
   }
 
@@ -20470,6 +20508,7 @@ class PendingUploadData extends DataClass
       addedAt: serializer.fromJson<DateTime>(json['addedAt']),
       failureReason: serializer.fromJson<String?>(json['failureReason']),
       crdtOverwrite: serializer.fromJson<bool>(json['crdtOverwrite']),
+      unsentEdits: serializer.fromJson<String?>(json['unsentEdits']),
     );
   }
   @override
@@ -20481,6 +20520,7 @@ class PendingUploadData extends DataClass
       'addedAt': serializer.toJson<DateTime>(addedAt),
       'failureReason': serializer.toJson<String?>(failureReason),
       'crdtOverwrite': serializer.toJson<bool>(crdtOverwrite),
+      'unsentEdits': serializer.toJson<String?>(unsentEdits),
     };
   }
 
@@ -20490,6 +20530,7 @@ class PendingUploadData extends DataClass
     DateTime? addedAt,
     Value<String?> failureReason = const Value.absent(),
     bool? crdtOverwrite,
+    Value<String?> unsentEdits = const Value.absent(),
   }) => PendingUploadData(
     documentId: documentId ?? this.documentId,
     collectionName: collectionName ?? this.collectionName,
@@ -20498,6 +20539,7 @@ class PendingUploadData extends DataClass
         ? failureReason.value
         : this.failureReason,
     crdtOverwrite: crdtOverwrite ?? this.crdtOverwrite,
+    unsentEdits: unsentEdits.present ? unsentEdits.value : this.unsentEdits,
   );
   PendingUploadData copyWithCompanion(PendingUploadsTableCompanion data) {
     return PendingUploadData(
@@ -20514,6 +20556,9 @@ class PendingUploadData extends DataClass
       crdtOverwrite: data.crdtOverwrite.present
           ? data.crdtOverwrite.value
           : this.crdtOverwrite,
+      unsentEdits: data.unsentEdits.present
+          ? data.unsentEdits.value
+          : this.unsentEdits,
     );
   }
 
@@ -20524,7 +20569,8 @@ class PendingUploadData extends DataClass
           ..write('collectionName: $collectionName, ')
           ..write('addedAt: $addedAt, ')
           ..write('failureReason: $failureReason, ')
-          ..write('crdtOverwrite: $crdtOverwrite')
+          ..write('crdtOverwrite: $crdtOverwrite, ')
+          ..write('unsentEdits: $unsentEdits')
           ..write(')'))
         .toString();
   }
@@ -20536,6 +20582,7 @@ class PendingUploadData extends DataClass
     addedAt,
     failureReason,
     crdtOverwrite,
+    unsentEdits,
   );
   @override
   bool operator ==(Object other) =>
@@ -20545,7 +20592,8 @@ class PendingUploadData extends DataClass
           other.collectionName == this.collectionName &&
           other.addedAt == this.addedAt &&
           other.failureReason == this.failureReason &&
-          other.crdtOverwrite == this.crdtOverwrite);
+          other.crdtOverwrite == this.crdtOverwrite &&
+          other.unsentEdits == this.unsentEdits);
 }
 
 class PendingUploadsTableCompanion extends UpdateCompanion<PendingUploadData> {
@@ -20554,6 +20602,7 @@ class PendingUploadsTableCompanion extends UpdateCompanion<PendingUploadData> {
   final Value<DateTime> addedAt;
   final Value<String?> failureReason;
   final Value<bool> crdtOverwrite;
+  final Value<String?> unsentEdits;
   final Value<int> rowid;
   const PendingUploadsTableCompanion({
     this.documentId = const Value.absent(),
@@ -20561,6 +20610,7 @@ class PendingUploadsTableCompanion extends UpdateCompanion<PendingUploadData> {
     this.addedAt = const Value.absent(),
     this.failureReason = const Value.absent(),
     this.crdtOverwrite = const Value.absent(),
+    this.unsentEdits = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   PendingUploadsTableCompanion.insert({
@@ -20569,6 +20619,7 @@ class PendingUploadsTableCompanion extends UpdateCompanion<PendingUploadData> {
     this.addedAt = const Value.absent(),
     this.failureReason = const Value.absent(),
     this.crdtOverwrite = const Value.absent(),
+    this.unsentEdits = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : documentId = Value(documentId),
        collectionName = Value(collectionName);
@@ -20578,6 +20629,7 @@ class PendingUploadsTableCompanion extends UpdateCompanion<PendingUploadData> {
     Expression<DateTime>? addedAt,
     Expression<String>? failureReason,
     Expression<bool>? crdtOverwrite,
+    Expression<String>? unsentEdits,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -20586,6 +20638,7 @@ class PendingUploadsTableCompanion extends UpdateCompanion<PendingUploadData> {
       if (addedAt != null) 'added_at': addedAt,
       if (failureReason != null) 'failure_reason': failureReason,
       if (crdtOverwrite != null) 'crdt_overwrite': crdtOverwrite,
+      if (unsentEdits != null) 'unsent_edits': unsentEdits,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -20596,6 +20649,7 @@ class PendingUploadsTableCompanion extends UpdateCompanion<PendingUploadData> {
     Value<DateTime>? addedAt,
     Value<String?>? failureReason,
     Value<bool>? crdtOverwrite,
+    Value<String?>? unsentEdits,
     Value<int>? rowid,
   }) {
     return PendingUploadsTableCompanion(
@@ -20604,6 +20658,7 @@ class PendingUploadsTableCompanion extends UpdateCompanion<PendingUploadData> {
       addedAt: addedAt ?? this.addedAt,
       failureReason: failureReason ?? this.failureReason,
       crdtOverwrite: crdtOverwrite ?? this.crdtOverwrite,
+      unsentEdits: unsentEdits ?? this.unsentEdits,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -20626,6 +20681,9 @@ class PendingUploadsTableCompanion extends UpdateCompanion<PendingUploadData> {
     if (crdtOverwrite.present) {
       map['crdt_overwrite'] = Variable<bool>(crdtOverwrite.value);
     }
+    if (unsentEdits.present) {
+      map['unsent_edits'] = Variable<String>(unsentEdits.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -20640,6 +20698,7 @@ class PendingUploadsTableCompanion extends UpdateCompanion<PendingUploadData> {
           ..write('addedAt: $addedAt, ')
           ..write('failureReason: $failureReason, ')
           ..write('crdtOverwrite: $crdtOverwrite, ')
+          ..write('unsentEdits: $unsentEdits, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -77248,6 +77307,7 @@ typedef $$PendingUploadsTableTableCreateCompanionBuilder =
       Value<DateTime> addedAt,
       Value<String?> failureReason,
       Value<bool> crdtOverwrite,
+      Value<String?> unsentEdits,
       Value<int> rowid,
     });
 typedef $$PendingUploadsTableTableUpdateCompanionBuilder =
@@ -77257,6 +77317,7 @@ typedef $$PendingUploadsTableTableUpdateCompanionBuilder =
       Value<DateTime> addedAt,
       Value<String?> failureReason,
       Value<bool> crdtOverwrite,
+      Value<String?> unsentEdits,
       Value<int> rowid,
     });
 
@@ -77291,6 +77352,11 @@ class $$PendingUploadsTableTableFilterComposer
 
   ColumnFilters<bool> get crdtOverwrite => $composableBuilder(
     column: $table.crdtOverwrite,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get unsentEdits => $composableBuilder(
+    column: $table.unsentEdits,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -77328,6 +77394,11 @@ class $$PendingUploadsTableTableOrderingComposer
     column: $table.crdtOverwrite,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get unsentEdits => $composableBuilder(
+    column: $table.unsentEdits,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$PendingUploadsTableTableAnnotationComposer
@@ -77359,6 +77430,11 @@ class $$PendingUploadsTableTableAnnotationComposer
 
   GeneratedColumn<bool> get crdtOverwrite => $composableBuilder(
     column: $table.crdtOverwrite,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get unsentEdits => $composableBuilder(
+    column: $table.unsentEdits,
     builder: (column) => column,
   );
 }
@@ -77411,6 +77487,7 @@ class $$PendingUploadsTableTableTableManager
                 Value<DateTime> addedAt = const Value.absent(),
                 Value<String?> failureReason = const Value.absent(),
                 Value<bool> crdtOverwrite = const Value.absent(),
+                Value<String?> unsentEdits = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PendingUploadsTableCompanion(
                 documentId: documentId,
@@ -77418,6 +77495,7 @@ class $$PendingUploadsTableTableTableManager
                 addedAt: addedAt,
                 failureReason: failureReason,
                 crdtOverwrite: crdtOverwrite,
+                unsentEdits: unsentEdits,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -77427,6 +77505,7 @@ class $$PendingUploadsTableTableTableManager
                 Value<DateTime> addedAt = const Value.absent(),
                 Value<String?> failureReason = const Value.absent(),
                 Value<bool> crdtOverwrite = const Value.absent(),
+                Value<String?> unsentEdits = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PendingUploadsTableCompanion.insert(
                 documentId: documentId,
@@ -77434,6 +77513,7 @@ class $$PendingUploadsTableTableTableManager
                 addedAt: addedAt,
                 failureReason: failureReason,
                 crdtOverwrite: crdtOverwrite,
+                unsentEdits: unsentEdits,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

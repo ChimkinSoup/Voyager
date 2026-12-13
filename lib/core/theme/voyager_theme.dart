@@ -435,9 +435,16 @@ class VoyagerTheme {
                 states.contains(WidgetState.selected) &&
                     !states.contains(WidgetState.disabled)
                 ? onAccent
-                : null,
+                // Left null, an unselected label takes the raw accent, too
+                // pale to read on cream (BUG-778).
+                : palette.isDark || states.contains(WidgetState.disabled)
+                ? null
+                : lightTextInk,
           ),
         ),
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: palette.isDark ? null : lightTextInk,
       ),
       popupMenuTheme: VoyagerMenuTheme.popupMenuTheme(
         textTheme: textTheme,

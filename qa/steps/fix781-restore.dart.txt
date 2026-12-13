@@ -1,0 +1,1 @@
+final r = await c.read(autoBackupServiceProvider).restore(File((await c.read(autoBackupServiceProvider).backupsDirectory()).path + '/fix781.zip')); debugPrint('FIX781 restored ' + r.restoredTotal.toString() + ' skipped ' + r.skipped.toString() + ' warnings ' + r.warnings.join('; '));

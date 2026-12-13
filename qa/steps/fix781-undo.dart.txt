@@ -1,0 +1,1 @@
+final l = await c.read(autoBackupServiceProvider).listBackups(); final b = l.firstWhere((x) => x.file.path.contains('prerestore')); final r = await c.read(autoBackupServiceProvider).restore(b.file); debugPrint('FIX781 undone ' + p.basename(b.file.path) + ' ' + r.restoredTotal.toString() + ' skipped ' + r.skipped.toString() + ' warnings ' + r.warnings.join('; '));

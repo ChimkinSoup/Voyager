@@ -1,0 +1,1 @@
+final j = c.read(journalRepositoryProvider); final t = c.read(todoRepositoryProvider); final s = c.read(remoteSyncServiceProvider); await j.softDeleteEntry('fix781b-e'); await t.softDeleteTask('fix781b-t'); s.pushJournalEntryNow((await j.getEntry('fix781b-e'))!); s.pushTodoTaskNow((await t.getTask('fix781b-t'))!); debugPrint('FIX781 deleted');

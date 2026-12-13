@@ -101,7 +101,7 @@ If the app hasn't been opened for a while, the rule keeps what it has and doesn'
 
 ### 6.1 When
 
-- **Trigger:** on startup (deferred about 30 s so it doesn't compete with first paint and the initial pull), then an hourly check while the app runs. Each check asks one question: *is there a verified automatic backup captured on today's local date?* If not, it runs. The hourly check covers a desktop left open past midnight, sleep and hibernate, and time-zone changes without any midnight-timer logic.
+- **Trigger:** on startup (deferred about 30 s so it doesn't compete with first paint, and until the startup pull ends and every collection has been pulled once on this device, so it never captures a half-restored account: BUG-777), then an hourly check while the app runs. Each check asks one question: *is there a verified automatic backup captured on today's local date?* If not, it runs. The hourly check covers a desktop left open past midnight, sleep and hibernate, and time-zone changes without any midnight-timer logic.
 - **Single flight:** an in-process guard stops overlapping runs. Windows already enforces one instance (`Local\Voyager.SingleInstance` in `windows/runner/main.cpp`). On Android, one engine means one process.
 - **Android:** runs only while the app is in the foreground: the timers stop when the app is paused and restart on resume, so a run never starts just before the OS freezes the process and a day in the background doesn't count as a day the app was open. No WorkManager in v1: a background isolate would need its own DB connection and sync stack, which would be a bigger and riskier change than this feature. On days the app isn't opened, there's no backup, which is also true on desktop.
 
@@ -265,7 +265,7 @@ Evaluated in this order; the first match wins:
 | **Backing up…** (neutral, spinner) | A run is in progress | "Taking today's backup" |
 | **Off** (neutral) | Toggle is off | "Automatic backups are off · last backup 3 days ago" |
 | **Attention** (amber) | The last attempt failed, **or** a retained file was damaged or could not be re-checked (§6.2 step 6), **or** the newest verified backup is more than 1 local day old even though the app has been opened since then | The recorded reason, e.g. "Not enough free space (needs 18 MB)" |
-| **Not yet backed up** (neutral) | No automatic backup has ever succeeded on this device and no attempt has failed | "First backup runs shortly after startup" |
+| **Not yet backed up** (neutral) | No automatic backup has ever succeeded on this device and no attempt has failed | "First backup runs shortly after startup", or "Waiting for the first restore to finish" while some collection has never been pulled here |
 | **Due** (neutral) | The newest backup is older than yesterday, but the app hasn't been open since, so today's run just hasn't happened yet | "Today's backup runs shortly" |
 | **Healthy** (green) | A backup captured today or yesterday passed verification, the last attempt succeeded and every retained file passed its last re-check | "Last backup today 09:14, verified" |
 

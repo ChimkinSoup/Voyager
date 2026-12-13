@@ -25,6 +25,13 @@ class _DevSyncCompareSectionState extends ConsumerState<DevSyncCompareSection> {
   String? _selectedTodoListId;
   var _comparing = false;
 
+  /// How far the journal comparison has read, while one runs.
+  ({int done, int total})? _journalProgress;
+
+  /// Goes up with every journal comparison started or stopped, so one that was
+  /// stopped can tell: what it is reading can't be called back.
+  var _journalRun = 0;
+
   Future<void> _flushPendingEdits() async {
     await PendingFlushRegistry.instance.flushAll();
     if (!mounted) return;
@@ -69,6 +76,7 @@ class _DevSyncCompareSectionState extends ConsumerState<DevSyncCompareSection> {
 
   Future<void> _compareJournalEntries() async {
     if (_comparing) return;
+    final run = ++_journalRun;
     setState(() => _comparing = true);
     // Read before any await: the report belongs to the account it ran on,
     // even if another signs in meanwhile, and is kept even if this tile is
@@ -78,14 +86,31 @@ class _DevSyncCompareSectionState extends ConsumerState<DevSyncCompareSection> {
     final compareService = ref.read(remoteSyncCompareServiceProvider);
     try {
       await _flushPendingEdits();
-      final report = await compareService.compareAllJournalEntries();
+      final report = await compareService.compareAllJournalEntries(
+        onProgress: (done, total) {
+          if (!mounted || run != _journalRun) return;
+          setState(() => _journalProgress = (done: done, total: total));
+        },
+        stopped: () => run != _journalRun,
+      );
+      if (report == null) return;
       lastCompare.state = uid == null ? null : (uid: uid, report: report);
       if (!mounted) return;
+      setState(() => _journalProgress = null);
       await _showJournalResultDialog(context, report);
+    } catch (_) {
+      // A stopped comparison's failure is nobody's news.
+      if (run == _journalRun) rethrow;
     } finally {
-      if (mounted) setState(() => _comparing = false);
+      if (mounted && run == _journalRun) _endJournalRun();
     }
   }
+
+  void _endJournalRun() => setState(() {
+    _journalRun++;
+    _journalProgress = null;
+    _comparing = false;
+  });
 
   Future<void> _compareAllTodoLists() async {
     if (_comparing) return;
@@ -178,10 +203,18 @@ class _DevSyncCompareSectionState extends ConsumerState<DevSyncCompareSection> {
         ListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Compare all journal entries'),
-          subtitle: const Text(
-            'Field-level diff for every local entry vs remote',
-          ),
-          trailing: _comparing
+          subtitle: Text(switch (_journalProgress) {
+            (:final done, :final total) =>
+              'Reading edit histories · $done of $total',
+            null => 'Field-level diff for every local entry vs remote',
+          }),
+          trailing: _journalProgress != null
+              ? GlassButton(
+                  onPressed: _endJournalRun,
+                  label: 'Stop',
+                  dense: true,
+                )
+              : _comparing
               ? const SizedBox(
                   width: 24,
                   height: 24,

@@ -44,6 +44,8 @@ class Harness {
   DateTime now = DateTime(2026, 9, 24, 9);
   int? freeBytes;
   bool failExport = false;
+  bool pullPending = false;
+  bool restoreIncomplete = false;
 
   late final service = AutoBackupService(
     directory: () async => dir,
@@ -62,6 +64,8 @@ class Harness {
     ),
     importer: () => importerFor(db, RecordingUploader()),
     freeBytes: (_) async => freeBytes,
+    pullPending: () => pullPending,
+    restoreIncomplete: () async => restoreIncomplete,
     now: () => now,
   );
 
@@ -112,6 +116,56 @@ void main() {
       final status = await h.service.refreshStatus();
       expect(status.health, AutoBackupHealth.healthy);
       expect(status.backupCount, 2);
+    });
+
+    test('BUG-777: one due during the startup pull waits for its end', () async {
+      final h = await Harness.create();
+      h.pullPending = true;
+      await h.service.runIfDue();
+      expect(h.autoFiles(), isEmpty);
+
+      h.pullPending = false;
+      h.service.pullEnded();
+      await h.service.idle;
+      expect(h.autoFiles(), hasLength(1));
+    });
+
+    test('BUG-777: a pull that ends in the background takes none', () async {
+      final h = await Harness.create();
+      h.pullPending = true;
+      await h.service.runIfDue();
+      h.service.pause();
+
+      h.pullPending = false;
+      h.service.pullEnded();
+      await h.service.idle;
+      expect(h.autoFiles(), isEmpty);
+    });
+
+    test('BUG-777: a first restore cut short is not backed up until a later '
+        'pull completes it', () async {
+      final h = await Harness.create();
+      h.pullPending = true;
+      h.restoreIncomplete = true;
+      await h.service.runIfDue();
+
+      // The startup pull fails partway, and the hourly check comes round.
+      h.pullPending = false;
+      h.service.pullEnded();
+      await h.service.idle;
+      await h.service.runIfDue();
+      expect(h.autoFiles(), isEmpty);
+      expect(h.service.status!.health, AutoBackupHealth.notYetBackedUp);
+      expect(
+        h.service.status!.detail,
+        'Waiting for the first restore to finish',
+      );
+
+      // The pull after a reconnect brings the rest.
+      h.restoreIncomplete = false;
+      h.service.pullEnded();
+      await h.service.idle;
+      expect(h.autoFiles(), hasLength(1));
     });
 
     test('a failed export keeps every backup and records why', () async {

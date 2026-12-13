@@ -36,6 +36,7 @@ class LocalAccountStore {
     'session_checkpoints',
     'quick_journal_entry.json',
     'todo_subtask_drafts.json',
+    'held_todo_tasks.json',
     'jobs_track_draft.json',
     'leetcode_track_draft.json',
   ];
@@ -66,6 +67,19 @@ class LocalAccountStore {
       distinct: true,
     )..addColumns([_db.syncWatermarksTable.userId])).get();
     return {for (final row in rows) row.read(_db.syncWatermarksTable.userId)!};
+  }
+
+  /// Whether the owner's data has yet to arrive in full: some collection has
+  /// never been pulled whole here, because the first restore failed or was
+  /// cut short. False while nobody owns the store.
+  Future<bool> restoreIncomplete() async {
+    final uid = await owner();
+    if (uid == null) return false;
+    final rows = await (_db.select(
+      _db.syncWatermarksTable,
+    )..where((t) => t.userId.equals(uid))).get();
+    final pulled = {for (final row in rows) row.collection};
+    return !pulled.containsAll(FirestoreCollections.records);
   }
 
   /// Records [uid] as the owner of unowned local data that is its own — see

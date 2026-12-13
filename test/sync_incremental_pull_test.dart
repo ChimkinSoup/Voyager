@@ -2,10 +2,13 @@
 // mark it got to in the database, and falls back to a whole collection when
 // it has no mark, the mark is a week old, or the answer came from the cache.
 
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:voyager/core/sync/debouncer.dart';
 import 'package:voyager/core/sync/firestore_collections.dart';
 import 'package:voyager/core/sync/firestore_document_mapper.dart';
+import 'package:voyager/core/sync/local_account_store.dart';
 import 'package:voyager/core/sync/remote_sync_service.dart';
 import 'package:voyager/core/sync/sync_engine.dart';
 import 'package:voyager/core/sync/sync_watermark_store.dart';
@@ -134,6 +137,32 @@ void main() {
     await sync.pullCalendars();
 
     expect(await sync.hasPulledBefore(), isTrue);
+  });
+
+  test('BUG-777: the restore is complete once every collection has been '
+      "pulled for the store's owner", () async {
+    final account = LocalAccountStore(
+      db,
+      dataDirectory: () => throw UnimplementedError(),
+      backupsRoot: () async => Directory('does-not-exist'),
+    );
+    expect(await account.restoreIncomplete(), isFalse, reason: 'no account');
+    await account.claim('alice');
+    expect(await account.restoreIncomplete(), isTrue);
+
+    await sync.pullAll();
+    final marks = DriftSyncWatermarkStore(db, 'alice');
+    final others = DriftSyncWatermarkStore(db, 'bob');
+    final pulled = watermarks.watermarks.entries.toList();
+    for (final mark in pulled) {
+      await others.write(mark.key, mark.value);
+    }
+    for (final mark in pulled.skip(1)) {
+      await marks.write(mark.key, mark.value);
+    }
+    expect(await account.restoreIncomplete(), isTrue, reason: 'one to go');
+    await marks.write(pulled.first.key, pulled.first.value);
+    expect(await account.restoreIncomplete(), isFalse);
   });
 
   test('live sync listens from where the pull left off', () async {

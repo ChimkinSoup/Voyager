@@ -81,17 +81,27 @@ class AutoBackupService extends ChangeNotifier {
     required DataExportService Function() exporter,
     required DataImportService Function() importer,
     required Future<int?> Function(String path) freeBytes,
+    bool Function()? pullPending,
+    Future<bool> Function()? restoreIncomplete,
     DateTime Function() now = DateTime.now,
   }) : _directory = directory,
        _exporter = exporter,
        _importer = importer,
        _freeBytes = freeBytes,
+       _pullPending = pullPending,
+       _restoreIncomplete = restoreIncomplete,
        _now = now;
 
   final Future<Directory> Function() _directory;
   final DataExportService Function() _exporter;
   final DataImportService Function() _importer;
   final Future<int?> Function(String path) _freeBytes;
+
+  /// Whether a sign-in's startup pull is still to finish.
+  final bool Function()? _pullPending;
+
+  /// Whether part of the account has never reached this device.
+  final Future<bool> Function()? _restoreIncomplete;
   final DateTime Function() _now;
 
   static const _startupDelay = Duration(seconds: 30);
@@ -114,6 +124,10 @@ class AutoBackupService extends ChangeNotifier {
   /// The run in progress, if any: the single-flight guard (§6.1), and what a
   /// snapshot waits behind so two exports never overlap.
   Future<void>? _running;
+
+  /// Set when a run came due during the startup pull or before the first
+  /// restore was complete, for [pullEnded] to take.
+  bool _waitingForPull = false;
 
   /// Set while a restore runs, so a second one is refused rather than
   /// importing on top of the first.
@@ -165,6 +179,15 @@ class AutoBackupService extends ChangeNotifier {
   void pause() {
     _startupTimer?.cancel();
     _hourlyTimer?.cancel();
+    _waitingForPull = false;
+  }
+
+  /// A pull is over, however it ended: takes the backup that was waiting for
+  /// it, unless the first restore is still incomplete.
+  void pullEnded() {
+    if (!_waitingForPull) return;
+    _waitingForPull = false;
+    unawaited(runIfDue());
   }
 
   /// Back in the foreground: checks again shortly, then hourly.
@@ -337,6 +360,14 @@ class AutoBackupService extends ChangeNotifier {
     await _expireSnapshots(now);
     final state = await _readState();
     if (state['enabled'] == false) return;
+    // Mid-pull the store can hold a fraction of the account, and a backup of
+    // that would stand as today's (BUG-777). So it can after a first pull that
+    // failed partway, until a later one brings the rest.
+    if ((_pullPending?.call() ?? false) ||
+        (await _restoreIncomplete?.call() ?? false)) {
+      _waitingForPull = true;
+      return;
+    }
     final simulateFailure = state['debugSimulateFailure'] == true;
     final force = _forceNextRun;
     _forceNextRun = false;
@@ -590,6 +621,8 @@ class AutoBackupService extends ChangeNotifier {
     final autos = entries.where((e) => !e.isSnapshot).toList();
     final enabled = state['enabled'] != false;
 
+    final restoreIncomplete = await _restoreIncomplete?.call() ?? false;
+
     final lastSuccess = parseBackupTime(state['lastSuccessAt']);
     final lastAttemptFailed = _lastAttemptFailed(state);
     final damaged = [...?(state['recheckDamaged'] as List?)];
@@ -664,7 +697,9 @@ class AutoBackupService extends ChangeNotifier {
     } else if (newest == null && lastSuccess == null) {
       health = (
         AutoBackupHealth.notYetBackedUp,
-        'First backup runs shortly after startup',
+        restoreIncomplete
+            ? 'Waiting for the first restore to finish'
+            : 'First backup runs shortly after startup',
       );
     } else if (newest != null && backupAgeDays(newest, now) <= 1) {
       health = (

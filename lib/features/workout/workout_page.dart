@@ -671,34 +671,42 @@ class _DayBoard extends ConsumerWidget {
     // name or a card (BUG-722). Side by side at a readable width, a phone saw
     // two days at once, mostly empty "Rest" space, so a phone lists the days
     // down the page instead, each as tall as what's planned on it.
+    Widget dayList(List<int> days) => ListView.separated(
+      // Both boards are mounted while VoyagerCrossfadeIndex fades between
+      // them; two primary lists would share one PrimaryScrollController.
+      primary: false,
+      padding: EdgeInsets.zero,
+      itemCount: days.length,
+      separatorBuilder: (_, _) => const SizedBox(height: VoyagerSpacing.xs),
+      itemBuilder: (context, i) => columnFor(days[i], fitContent: true),
+    );
+
     final compact = context.isCompactWidth;
-    if (plan.mode == WorkoutPlanMode.weekly && !compact) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final dayIndex in _weekOrder) ...[
-            if (dayIndex != _weekOrder.first)
-              const SizedBox(width: VoyagerSpacing.sm),
-            Expanded(child: columnFor(dayIndex)),
-          ],
-        ],
+    if (plan.mode == WorkoutPlanMode.weekly) {
+      if (compact) return dayList(_weekOrder);
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          // A phone in landscape is wide enough for the exercise panel beside
+          // the board, which then has as little room as portrait (BUG-791).
+          final columnWidth =
+              (constraints.maxWidth - VoyagerSpacing.sm * 6) / 7;
+          if (columnWidth < _minWeekColumnWidth) return dayList(_weekOrder);
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final dayIndex in _weekOrder) ...[
+                if (dayIndex != _weekOrder.first)
+                  const SizedBox(width: VoyagerSpacing.sm),
+                Expanded(child: columnFor(dayIndex)),
+              ],
+            ],
+          );
+        },
       );
     }
 
-    final days = plan.mode == WorkoutPlanMode.weekly
-        ? _weekOrder
-        : [for (var i = 0; i < plan.dayCount; i++) i];
-    if (compact) {
-      return ListView.separated(
-        // Both boards are mounted while VoyagerCrossfadeIndex fades between
-        // them; two primary lists would share one PrimaryScrollController.
-        primary: false,
-        padding: EdgeInsets.zero,
-        itemCount: days.length,
-        separatorBuilder: (_, _) => const SizedBox(height: VoyagerSpacing.xs),
-        itemBuilder: (context, i) => columnFor(days[i], fitContent: true),
-      );
-    }
+    final days = [for (var i = 0; i < plan.dayCount; i++) i];
+    if (compact) return dayList(days);
     return ListView.separated(
       scrollDirection: Axis.horizontal,
       itemCount: days.length,
@@ -707,6 +715,9 @@ class _DayBoard extends ConsumerWidget {
           SizedBox(width: 190, child: columnFor(days[i])),
     );
   }
+
+  /// Room for a day's name beside its start button on a phone (48).
+  static const _minWeekColumnWidth = 100.0;
 
   /// Stored day indices are 0 = Sunday. The visual order is the only thing
   /// `weekStartsOnMonday` changes, so flipping the setting never re-points an

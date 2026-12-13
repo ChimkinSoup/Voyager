@@ -1,5 +1,11 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/widgets/glass_button.dart';
@@ -24,6 +30,9 @@ class _WeatherLocationTileState extends ConsumerState<WeatherLocationTile> {
   final _focusNode = FocusNode();
   var _saving = false;
   String? _error;
+
+  /// What was saved, when it may not be the place the user typed.
+  String? _note;
 
   @override
   void initState() {
@@ -69,18 +78,39 @@ class _WeatherLocationTileState extends ConsumerState<WeatherLocationTile> {
     setState(() {
       _saving = true;
       _error = null;
+      _note = null;
     });
 
     try {
-      await ref.read(weatherServiceProvider).saveLocation(query);
+      final saved = await ref.read(weatherServiceProvider).saveLocation(query);
+      if (!mounted) return;
+      if (!saved.asTyped) {
+        _note =
+            "Saved as ${saved.label}. If that's the wrong place, add its "
+            'country code, such as Waterloo, Ontario, CA.';
+      }
       ref.invalidate(settingsProvider);
       ref.invalidate(currentWeatherProvider);
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = _describe(e));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
+
+  static String _describe(Object error) => switch (error) {
+    FirebaseException(
+      code: 'unavailable' || 'deadline-exceeded' || 'network-request-failed',
+    ) ||
+    SocketException() ||
+    http.ClientException() ||
+    TimeoutException() =>
+      "Couldn't reach the weather service. Check your connection and try "
+          'again.',
+    // Its own text carries the plugin's code and, on Android, a stack trace.
+    FirebaseFunctionsException(:final message?) => message,
+    _ => '$error'.replaceFirst('Exception: ', ''),
+  };
 
   String? _lastUpdatedLabel() {
     final fetchedAt = widget.settings.weatherFetchedAt;
@@ -134,6 +164,10 @@ class _WeatherLocationTileState extends ConsumerState<WeatherLocationTile> {
                   color: Theme.of(context).colorScheme.error,
                 ),
               ),
+            ],
+            if (_note != null) ...[
+              const SizedBox(height: 8),
+              Text(_note!, style: Theme.of(context).textTheme.bodySmall),
             ],
             const SizedBox(height: 12),
             Align(

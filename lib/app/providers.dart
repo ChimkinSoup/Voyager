@@ -522,7 +522,7 @@ final dataImportServiceProvider = Provider<DataImportService>((ref) {
 final autoBackupServiceProvider = ChangeNotifierProvider<AutoBackupService>((
   ref,
 ) {
-  return AutoBackupService(
+  final service = AutoBackupService(
     // App-private and never under Documents, which OneDrive may be syncing
     // (§8.1). One folder per account, so each lists, restores and rotates
     // only backups of its own data.
@@ -530,7 +530,14 @@ final autoBackupServiceProvider = ChangeNotifierProvider<AutoBackupService>((
     exporter: () => ref.read(dataExportServiceProvider),
     importer: () => ref.read(dataImportServiceProvider),
     freeBytes: (path) => ref.read(mediaFileStoreProvider).freeBytesAt(path),
+    pullPending: () => ref.read(startupPullPendingProvider),
+    restoreIncomplete: () =>
+        ref.read(localAccountStoreProvider).restoreIncomplete(),
   );
+  ref.listen<bool>(startupPullPendingProvider, (_, pending) {
+    if (!pending) service.pullEnded();
+  });
+  return service;
 });
 
 /// Scheduled backups of user-chosen folders — FOLDER_BACKUP_HLD.md. Windows
@@ -771,6 +778,7 @@ final remoteSyncServiceProvider = Provider<RemoteSyncService>((ref) {
   // disposing the controller it had just started.
   final settings = ref.read(settingsProvider).valueOrNull;
   final syncRepository = ref.watch(syncRepositoryProvider);
+  final container = ref.container;
   final service = RemoteSyncService(
     syncRepository: syncRepository,
     journalRepository: ref.watch(journalRepositoryProvider),
@@ -793,6 +801,7 @@ final remoteSyncServiceProvider = Provider<RemoteSyncService>((ref) {
     settingsRepository: ref.watch(settingsRepositoryProvider),
     syncEngine: ref.watch(syncEngineProvider),
     syncConflictRepository: ref.watch(syncConflictRepositoryProvider),
+    onConflictStored: () => container.invalidate(syncConflictsProvider),
     syncActivity: ref.read(syncActivityProvider),
     charOpRegistry: ref.watch(charOpRegistryProvider),
     deviceId: ref.watch(deviceIdProvider),
@@ -848,9 +857,11 @@ final journalEntryCacheInvalidatorProvider = Provider<void Function()>((ref) {
   return () => invalidateJournalEntryProviders(ref);
 });
 
-final syncConflictsProvider = FutureProvider<List<SyncConflict>>((ref) async {
-  return ref.watch(remoteSyncServiceProvider).listConflicts();
-});
+// Typed: [remoteSyncServiceProvider] refreshes it and it reads that one back.
+final FutureProvider<List<SyncConflict>> syncConflictsProvider =
+    FutureProvider<List<SyncConflict>>((ref) async {
+      return ref.watch(remoteSyncServiceProvider).listConflicts();
+    });
 
 final firestorePullServiceProvider = Provider<RemoteSyncService>(
   (ref) => ref.watch(remoteSyncServiceProvider),

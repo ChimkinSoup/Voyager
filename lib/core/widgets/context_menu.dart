@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/core/motion/motion.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/theme/voyager_menu_theme.dart';
 import 'package:voyager/core/widgets/glass_button.dart';
 import 'package:voyager/core/widgets/glass_surface.dart';
@@ -152,7 +153,10 @@ class ContextMenuRegionState extends State<ContextMenuRegion> {
   /// whose own Back handling would otherwise run first.
   void closeMenu() => _closeMenu();
 
-  void _openMenu(Rect anchor) {
+  /// On a touch screen — a phone, or anywhere a long press opened it — a tap
+  /// outside the menu only closes it. Under a mouse the click also lands on
+  /// what it hit, as a desktop menu's does.
+  void _openMenu(Rect anchor, {bool byTouch = false}) {
     _closeMenu();
     final items = widget.items ?? widget.itemsBuilder!();
     final entry = OverlayEntry(
@@ -160,6 +164,7 @@ class ContextMenuRegionState extends State<ContextMenuRegion> {
         anchor: anchor,
         items: items,
         dismissDistance: widget.dismissDistance,
+        swallowsOutsideTap: byTouch || isAndroid,
         onDismiss: _closeMenu,
         capturedThemes: InheritedTheme.capture(
           from: context,
@@ -234,7 +239,8 @@ class ContextMenuRegionState extends State<ContextMenuRegion> {
       supportedDevices: _touchDevices,
       onLongPressStart: (details) {
         Feedback.forLongPress(context);
-        openMenuAt(details.globalPosition);
+        final at = details.globalPosition;
+        _openMenu(Rect.fromPoints(at, at), byTouch: true);
       },
       behavior: HitTestBehavior.translucent,
       child: region,
@@ -324,6 +330,7 @@ class _ContextMenuOverlay extends StatefulWidget {
     required this.anchor,
     required this.items,
     required this.dismissDistance,
+    required this.swallowsOutsideTap,
     required this.onDismiss,
     required this.capturedThemes,
   });
@@ -332,6 +339,10 @@ class _ContextMenuOverlay extends StatefulWidget {
   final Rect anchor;
   final List<ContextMenuItem> items;
   final double dismissDistance;
+
+  /// Whether a tap outside the menu stops at its barrier rather than also
+  /// reaching the control under it (BUG-774).
+  final bool swallowsOutsideTap;
 
   /// Called SYNCHRONOUSLY when the menu should be removed from the overlay.
   final VoidCallback onDismiss;
@@ -539,8 +550,10 @@ class _ContextMenuOverlayState extends State<_ContextMenuOverlay>
     if (_isInsideKey(_menuKey, event.position) ||
         _isInsideKey(_submenuKey, event.position) ||
         // Left to the button the menu hangs from, which toggles it; dismissed
-        // here, that same click reopened it.
-        widget.anchor.contains(event.position)) {
+        // here, that same click reopened it. One the barrier swallows never
+        // reaches the button.
+        (!widget.swallowsOutsideTap &&
+            widget.anchor.contains(event.position))) {
       return;
     }
     _dismiss();
@@ -612,7 +625,9 @@ class _ContextMenuOverlayState extends State<_ContextMenuOverlay>
             // a child widget's gesture recognizer) will dismiss the menu immediately.
             Listener(
               onPointerDown: _handlePointerDown,
-              behavior: HitTestBehavior.translucent,
+              behavior: widget.swallowsOutsideTap
+                  ? HitTestBehavior.opaque
+                  : HitTestBehavior.translucent,
               child: const SizedBox.expand(),
             ),
             // The positioned, animated menu.

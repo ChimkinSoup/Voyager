@@ -36,6 +36,18 @@ enum AppSound {
 /// The one completion sound most events share.
 const _ding = 'completion_ding';
 
+/// On Android a chime mixes with whatever is playing and follows the phone's
+/// own silent mode and Do Not Disturb. The plugin's default is a music
+/// player's: it takes audio focus for good, so the user's music stopped for a
+/// one-second sound (BUG-779).
+final _uiSound = AudioContext(
+  android: const AudioContextAndroid(
+    contentType: AndroidContentType.sonification,
+    usageType: AndroidUsageType.assistanceSonification,
+    audioFocus: AndroidAudioFocus.none,
+  ),
+);
+
 /// Plays [AppSound]s. Best effort: a sound that fails to play is logged and
 /// otherwise ignored.
 ///
@@ -77,6 +89,7 @@ class AppSounds {
       // Loaded once and kept: ReleaseMode.stop holds the source after each
       // play, so later plays skip copying the asset out of the bundle.
       await _once(_loaded, asset, () async {
+        await player.setAudioContext(_uiSound);
         await player.setReleaseMode(ReleaseMode.stop);
         await player.setSourceAsset(asset);
       });

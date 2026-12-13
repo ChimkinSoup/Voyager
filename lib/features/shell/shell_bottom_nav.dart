@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/core/constants/app_constants.dart';
 import 'package:voyager/core/theme/voyager_spacing.dart';
+import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/features/shell/shell_destinations.dart';
 import 'package:voyager/features/shell/shell_nav_theme.dart';
 
@@ -198,7 +199,9 @@ class _MoreSheetRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final foreground = selected ? accent : theme.colorScheme.onSurface;
+    final foreground = selected
+        ? themedLabelInk(theme, accent)
+        : theme.colorScheme.onSurface;
 
     return Semantics(
       button: true,
@@ -285,7 +288,7 @@ class _ShellNavItemState extends State<ShellNavItem> {
     final theme = Theme.of(context);
     final selectionDuration = shellNavSelectionDuration(context);
     final foreground = widget.selected
-        ? widget.accent
+        ? themedLabelInk(theme, widget.accent)
         : theme.colorScheme.onSurface;
     final backgroundColor = widget.selected
         ? shellNavSelectedFill(theme)

@@ -59,6 +59,9 @@ class CharacterOpSession {
   final Map<String, CharacterOperation> _opsById = {};
   final List<String> _pendingOpIds = [];
 
+  /// Taken for an upload that hasn't been confirmed yet.
+  final Set<String> _sendingOpIds = {};
+
   List<CharacterOperation> get allOps =>
       _opsById.values.toList(growable: false);
 
@@ -77,6 +80,7 @@ class CharacterOpSession {
   void resetFromText(String text) {
     _opsById.clear();
     _pendingOpIds.clear();
+    _sendingOpIds.clear();
     _logicalClock = 0;
     _runLastId = null;
     _seedFromText(text, markAsPending: true);
@@ -249,7 +253,40 @@ class CharacterOpSession {
         .whereType<CharacterOperation>()
         .toList();
     _pendingOpIds.clear();
+    _sendingOpIds.addAll(pending.map((op) => op.id));
     return pending;
+  }
+
+  /// [operations], taken with [takePendingOps], have reached the server.
+  void confirmSentOps(List<CharacterOperation> operations) =>
+      _sendingOpIds.removeAll(operations.map((op) => op.id));
+
+  /// The edits the server isn't known to have, when they are made to text
+  /// another device wrote part of; else empty.
+  ///
+  /// What the outbox keeps, so a restart can send them as they were made
+  /// (BUG-788). Without another device's characters nothing needs keeping:
+  /// comparing the saved text with the log gives the same edits back.
+  List<CharacterOperation> get unsentEdits {
+    if (onlySeedPending) return const [];
+    final ids = {..._sendingOpIds, ..._pendingOpIds};
+    if (ids.isEmpty || _opsById.values.every((op) => op.clientId == clientId)) {
+      return const [];
+    }
+    return [for (final id in ids) ?_opsById[id]];
+  }
+
+  /// Puts back edits an earlier run of the app made and never confirmed as
+  /// sent, for the next upload. Those the log already has are left out.
+  void replayUnsent(List<CharacterOperation> operations) {
+    final owed = operations.where((op) {
+      final existing = _opsById[op.id];
+      return existing == null || _remoteWins(op, existing);
+    }).toList();
+    if (owed.isEmpty) return;
+    absorbRemote(owed);
+    restorePendingOps(owed);
+    _editedSinceSeed = true;
   }
 
   /// Puts operations from a failed upload back in the pending set.
@@ -267,6 +304,7 @@ class CharacterOpSession {
   /// tombstoned after it was taken is back in the list under its own id.
   void restorePendingOps(List<CharacterOperation> operations) {
     if (operations.isEmpty) return;
+    confirmSentOps(operations);
     final alreadyPending = _pendingOpIds.toSet();
     final restored = [
       for (final op in operations)

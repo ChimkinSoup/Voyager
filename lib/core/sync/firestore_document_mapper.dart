@@ -2470,8 +2470,12 @@ TodoTask mergeTodoTaskFromRemote(
     notes = local!.notes;
   }
 
-  final listId = metadataRemoteWins
-      ? (data['listId'] as String? ?? local?.listId)
+  // Mapped back, as [mergeJournalEntryFromRemote] does, for a backup's restore
+  // too: a task of the built-in list kept under the Firestore id belonged to
+  // no list here, and the next pull took the cloud's copy for new (BUG-781).
+  final remoteListId = data['listId'] as String?;
+  final listId = metadataRemoteWins && remoteListId != null
+      ? todoListDocumentIdFromFirestore(remoteListId)
       : local?.listId;
   if (listId == null) {
     throw StateError('Remote todo task $id is missing listId.');

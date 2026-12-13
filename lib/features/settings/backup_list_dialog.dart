@@ -46,12 +46,15 @@ Future<void> confirmAndRestoreBackup(
   final overlay = Overlay.of(context, rootOverlay: true);
   final container = ProviderScope.containerOf(context, listen: false);
   final DateTime? capturedAt;
+  final checking = showVoyagerToastIn(overlay, message: 'Checking the backup…');
   try {
-    final manifest = await readBackupManifest(file);
+    // Verified before asking, not only by the restore: a file Voyager can't
+    // restore is refused without a question about replacing anything (BUG-780).
+    final manifest = await verifyBackupFile(file);
     capturedAt = DateTime.tryParse(manifest['exportedAt'] as String? ?? '');
+    checking.dismiss();
   } catch (e) {
-    showVoyagerToastIn(
-      overlay,
+    checking.update(
       message: 'Import failed: $e',
       icon: PhosphorIconsRegular.warning,
       dwell: const Duration(seconds: 5),

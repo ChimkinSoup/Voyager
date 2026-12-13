@@ -88,6 +88,7 @@ class RemoteSyncService {
     required SettingsRepository settingsRepository,
     required SyncEngine syncEngine,
     SyncConflictRepository? syncConflictRepository,
+    this.onConflictStored,
     SyncActivityController? syncActivity,
     CrdtDocumentResolver? crdtResolver,
     CharacterOpRegistry? charOpRegistry,
@@ -125,6 +126,10 @@ class RemoteSyncService {
        _watermarkStore = watermarkStore ?? MemorySyncWatermarkStore(),
        _charMerger = CharacterSequenceCrdtMerger(),
        _uploadDebounceDelay = uploadDebounceDelay;
+
+  /// Hears of each conflict as it is stored. A pull refreshes the conflict
+  /// banner when it ends, but the outbox stores conflicts too (BUG-789).
+  final void Function()? onConflictStored;
 
   final SyncRepository _syncRepository;
   final JournalRepository _journalRepository;
@@ -881,6 +886,10 @@ class RemoteSyncService {
   ///
   /// Clears local quarantine/conflict state but does not remove the local row.
   /// Returns how many [sync_operations] rows were deleted.
+  ///
+  /// Holds the document's upload chain throughout, so a save already under way
+  /// lands before the delete and an outbox drain can't send the document
+  /// again behind it.
   Future<int> permanentlyDeleteFromRemote({
     required String collection,
     required String documentId,
@@ -888,6 +897,23 @@ class RemoteSyncService {
     cancelDocument(collection, documentId);
     await flushDocument(collection, documentId);
 
+    var operationsDeleted = 0;
+    (Object, StackTrace)? failure;
+    await _runInDocumentChains(collection, [documentId], () async {
+      try {
+        operationsDeleted = await _deleteFromRemoteNow(collection, documentId);
+      } catch (error, stackTrace) {
+        // Kept out of the chain, which must not fail, for the caller.
+        failure = (error, stackTrace);
+      }
+    });
+    if (failure case (final error, final stackTrace)?) {
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+    return operationsDeleted;
+  }
+
+  Future<int> _deleteFromRemoteNow(String collection, String documentId) async {
     final firestoreDocId = firestoreDocumentIdForLocal(collection, documentId);
     final key = documentKey(collection, documentId);
     _purgingDocuments.add(key);
@@ -927,6 +953,9 @@ class RemoteSyncService {
       operationsDeleted = await _syncRepository.deleteOperationsForDocument(
         firestoreDocId,
       );
+      // The cancelled save is still owed on the outbox, and the next drain
+      // would upload the document again.
+      await _recordUploaded(collection, documentId);
       await _reseedAfterLogLoss(collection, documentId);
     } finally {
       _purgingDocuments.remove(key);
@@ -1522,6 +1551,10 @@ class RemoteSyncService {
     required String documentId,
     required String initialText,
   }) async {
+    final unsent = await OutboxSyncWorker.unsentEditsFor(
+      collection: collection,
+      documentId: documentId,
+    );
     // Opening an entry is the one moment the whole operation log is already
     // being read, so the compaction check below costs no extra round-trip.
     final rawOps = await _syncRepository.listOperations(documentId);
@@ -1545,11 +1578,12 @@ class RemoteSyncService {
     }
 
     if (ops.isNotEmpty) {
-      _charOpRegistry.loadSession(
-        collection: collection,
-        documentId: documentId,
-        clientId: deviceId,
+      _loadSessionWithUnsent(
+        collection,
+        documentId,
         operations: ops,
+        unsent: unsent,
+        text: initialText,
       );
       // If the reconstructed op-chain text doesn't match what's actually
       // on screen/in SQLite (e.g. an earlier session's final char-ops were
@@ -4932,7 +4966,7 @@ class RemoteSyncService {
     _scheduleRemoteUpload(
       collection,
       documentId,
-      () => pushOutboxDocument(collection, documentId),
+      () => _resendDocument(collection, documentId),
     );
   }
 
@@ -5781,7 +5815,74 @@ class RemoteSyncService {
   ///
   /// A document that no longer exists locally is a no-op: the queued row has
   /// nothing left to stand for.
+  ///
+  /// Waits its turn among the document's own uploads: a save is on the outbox
+  /// from before it starts ([_oweUploads]), so a drain meets ones still under
+  /// way. One that landed in the meantime leaves nothing to send.
   Future<void> pushOutboxDocument(
+    String collection,
+    String documentId, {
+    bool forceCrdtOverwrite = false,
+  }) async {
+    final behind = _remoteSaveChains.containsKey(
+      documentKey(collection, documentId),
+    );
+    (Object, StackTrace)? failure;
+    await _runInDocumentChains(collection, [documentId], () async {
+      try {
+        if (behind &&
+            OutboxSyncWorker.isInitialized &&
+            !await OutboxSyncWorker.instance.isQueued(
+              collection: collection,
+              documentId: documentId,
+            )) {
+          return;
+        }
+        await _resendDocument(
+          collection,
+          documentId,
+          forceCrdtOverwrite: forceCrdtOverwrite,
+        );
+      } catch (error, stackTrace) {
+        // Kept out of the chain, which must not fail, for the drain.
+        failure = (error, stackTrace);
+      }
+    });
+    if (failure case (final error, final stackTrace)?) {
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
+
+  /// Runs [body], whose [pushOutboxDocument]s find the operation logs of
+  /// [documentIds] already fetched, all in one query: one query each took
+  /// 1.7 s a document on a phone (BUG-782).
+  Future<void> withOperationLogs(
+    String collection,
+    List<String> documentIds,
+    Future<void> Function() body,
+  ) async {
+    // A document with a session doesn't read its log.
+    final ids = [
+      for (final id in documentIds)
+        if (_charOpRegistry.session(collection, id) == null)
+          _firestoreDocumentId(collection, id),
+    ];
+    final logs = <String, List<SyncOperation>>{};
+    if (ids.isNotEmpty) {
+      try {
+        final fetched = await _syncRepository.listOperationsForDocuments(ids);
+        for (final id in ids) {
+          logs[id] = fetched[id] ?? const [];
+        }
+      } catch (error) {
+        // Each document then asks for its own, and fails on its own.
+        debugPrint('[sync] operation logs for $collection not read: $error');
+      }
+    }
+    await runZoned(body, zoneValues: {_fetchedOperationLogKey: logs});
+  }
+
+  Future<void> _resendDocument(
     String collection,
     String documentId, {
     bool forceCrdtOverwrite = false,
@@ -5901,7 +6002,9 @@ class RemoteSyncService {
   /// Returns false, having quarantined a conflict, when that diff would delete
   /// characters another device wrote. The row and the log have both moved
   /// since this device last uploaded, and deleting text the user never saw is
-  /// not a choice to make silently; the conflict keeps both sides.
+  /// not a choice to make silently; the conflict keeps both sides. Characters
+  /// this device is known to have deleted don't count: the outbox kept those
+  /// edits, and they are replayed first (BUG-788).
   ///
   /// Not run for a soft-deleted row: what goes back up then is the deletion,
   /// which another device's text in the log has no quarrel with. Quarantining
@@ -5915,6 +6018,10 @@ class RemoteSyncService {
     required Map<String, dynamic> payload,
   }) async {
     if (_charOpRegistry.session(collection, documentId) != null) return true;
+    final unsent = await OutboxSyncWorker.unsentEditsFor(
+      collection: collection,
+      documentId: documentId,
+    );
     final ops = await _listRemoteCharOps(
       firestoreDocumentIdForLocal(collection, documentId),
     );
@@ -5929,11 +6036,12 @@ class RemoteSyncService {
       );
       return true;
     }
-    _charOpRegistry.loadSession(
-      collection: collection,
-      documentId: documentId,
-      clientId: deviceId,
+    _loadSessionWithUnsent(
+      collection,
+      documentId,
       operations: ops,
+      unsent: unsent,
+      text: text,
     );
     final session = _charOpRegistry.session(collection, documentId)!;
     if (session.text == text) return true;
@@ -5968,6 +6076,34 @@ class RemoteSyncService {
     return true;
   }
 
+  /// Opens the document's session on its log, with the [unsent] edits an
+  /// earlier run left on the outbox put back, for a document saved as [text].
+  ///
+  /// Left out where [text] would still delete another device's characters with
+  /// them in: that device has written since, and the log is compared as it is.
+  void _loadSessionWithUnsent(
+    String collection,
+    String documentId, {
+    required List<CharacterOperation> operations,
+    required List<CharacterOperation> unsent,
+    required String text,
+  }) {
+    void load() => _charOpRegistry.loadSession(
+      collection: collection,
+      documentId: documentId,
+      clientId: deviceId,
+      operations: operations,
+    );
+    load();
+    if (unsent.isEmpty) return;
+    final session = _charOpRegistry.session(collection, documentId)!;
+    if (session.text == text) return;
+    session.replayUnsent(unsent);
+    if (session.opsReplacedBy(text).any((op) => op.clientId != deviceId)) {
+      load();
+    }
+  }
+
   void _scheduleRemoteUpload(
     String collection,
     String documentId,
@@ -5975,6 +6111,16 @@ class RemoteSyncService {
   ) {
     final key = documentKey(collection, documentId);
     _activeDebouncers.remove(key)?.cancel();
+    // Once per wait, not once per autosave: the row stays until the save runs.
+    // Unless it keeps the edits themselves, which each save adds to.
+    if (!_pendingRemoteSaves.containsKey(key) ||
+        (_charOpRegistry
+                .session(collection, documentId)
+                ?.unsentEdits
+                .isNotEmpty ??
+            false)) {
+      unawaited(_oweUploads(collection, [documentId]));
+    }
     _pendingRemoteSaves[key] = remoteSave;
     _pendingRemoteSaveTargets[key] = (
       collection: collection,
@@ -6012,9 +6158,68 @@ class RemoteSyncService {
     String documentId,
     Future<void> Function() remoteSave,
   ) {
-    return _runInDocumentChains(collection, [
-      documentId,
-    ], () => _runRemoteSaveNow(collection, documentId, remoteSave));
+    final key = documentKey(collection, documentId);
+    _waitingSaves.update(key, (count) => count + 1, ifAbsent: () => 1);
+    final owed = _oweUploads(collection, [documentId]);
+    return _runInDocumentChains(collection, [documentId], () async {
+      await owed;
+      final waiting = _waitingSaves[key]! - 1;
+      if (waiting == 0) {
+        _waitingSaves.remove(key);
+      } else {
+        _waitingSaves[key] = waiting;
+      }
+      await _runRemoteSaveNow(collection, documentId, remoteSave);
+    });
+  }
+
+  /// How many [_runRemoteSave]s of each document have been asked for and not
+  /// started.
+  final Map<String, int> _waitingSaves = {};
+
+  /// Puts documents about to upload on the outbox, so a save the app dies
+  /// before finishing is sent by the next launch (BUG-783).
+  ///
+  /// Only the collections with an operation log need it. Their upload is two
+  /// writes, the second issued once the server has the first: killed offline,
+  /// the first is in Firestore's own saved queue and the second nowhere. The
+  /// other collections' one write is in that queue as soon as it is made.
+  Future<void> _oweUploads(
+    String collection,
+    Iterable<String> documentIds,
+  ) async {
+    if (!FirestoreCollections.crdtBacked.contains(collection)) return;
+    try {
+      await OutboxSyncWorker.recordOwedUploads(
+        collection: collection,
+        documentIds: documentIds,
+        unsentEdits: {
+          for (final id in documentIds)
+            id: ?_charOpRegistry.session(collection, id)?.unsentEdits,
+        },
+      );
+    } catch (error, stackTrace) {
+      // The upload itself still goes ahead.
+      ErrorLogger.instance.record(
+        error,
+        stackTrace,
+        context: 'sync: queuing $collection before its upload',
+      );
+    }
+  }
+
+  /// Takes an uploaded document off the outbox, unless a later save of it is
+  /// still to run: the row is owed for that one too.
+  Future<void> _recordUploaded(String collection, String documentId) async {
+    final key = documentKey(collection, documentId);
+    if (_waitingSaves.containsKey(key) ||
+        _pendingRemoteSaves.containsKey(key)) {
+      return;
+    }
+    await OutboxSyncWorker.recordSuccess(
+      collection: collection,
+      documentId: documentId,
+    );
   }
 
   /// Runs [upload] once every upload already started for any of [documentIds]
@@ -6067,10 +6272,7 @@ class RemoteSyncService {
   ) async {
     try {
       await remoteSave();
-      await OutboxSyncWorker.recordSuccess(
-        collection: collection,
-        documentId: documentId,
-      );
+      await _recordUploaded(collection, documentId);
     } catch (error, stackTrace) {
       debugPrint(
         '[sync] upload failed for $collection/$documentId: $error\n$stackTrace',
@@ -6112,6 +6314,7 @@ class RemoteSyncService {
     required bool logOperation,
     required List<_SelfEcho> echoes,
   }) async {
+    await _oweUploads(collection, payloads.keys);
     try {
       await _syncEngine.syncDocumentsImmediately(
         collection: collection,
@@ -6120,10 +6323,7 @@ class RemoteSyncService {
       );
       _settleEchoes(echoes);
       for (final documentId in payloads.keys) {
-        await OutboxSyncWorker.recordSuccess(
-          collection: collection,
-          documentId: documentId,
-        );
+        await _recordUploaded(collection, documentId);
       }
     } catch (error, stackTrace) {
       _settleEchoes(echoes, error: error);
@@ -6225,6 +6425,7 @@ class RemoteSyncService {
       _charOpRegistry.restorePendingOps(collection, documentId, charOps);
       rethrow;
     }
+    _charOpRegistry.session(collection, documentId)?.confirmSentOps(charOps);
   }
 
   /// [entry] is uploaded as-is unless a version bump is actually asked for.
@@ -6646,6 +6847,7 @@ class RemoteSyncService {
         detectedAt: DateTime.now().toUtc(),
       ),
     );
+    onConflictStored?.call();
   }
 
   // -------------------------------------------------------------------------
@@ -7179,27 +7381,27 @@ class RemoteSyncService {
       await pushRecords(collection, records);
       return;
     }
-    final plain = <Object>[];
     final saves = <Future<void>>[];
     for (final record in records) {
       final document = _recordDocument(collection, record);
       if (document == null) continue;
       final payload = document.payload;
-      // Deleted text is the log's on every device (BUG-245), and an erased
-      // row goes out through the path that clears its log.
-      if (payload['deletedAt'] != null) {
-        plain.add(record);
-        continue;
-      }
+      // Deleted text is the log's on every device (BUG-245), so only the
+      // deletion is written to it. Sent without a log entry, as it once was,
+      // an Undo's deletion lost to the restored copy still in the log
+      // (BUG-781).
+      final deleted = payload['deletedAt'] != null;
       final target =
           payload[FirestoreCollections.crdtTextField(collection)] as String? ??
           '';
       // Remote text an open editor here had not taken in yet predates the
       // restore: merged in afterwards, it put the text the restore replaced
       // straight back.
-      _pendingTextMergeBuffer
-        ..clearDocument(collection, document.id)
-        ..recordRemoteText(collection, document.id, target);
+      if (!deleted) {
+        _pendingTextMergeBuffer
+          ..clearDocument(collection, document.id)
+          ..recordRemoteText(collection, document.id, target);
+      }
       // Several at a time: one by one, each waiting on its own log fetch and
       // upload, a large restore held the restore barrier up for minutes. A
       // document's chain still keeps its own uploads in order.
@@ -7209,11 +7411,13 @@ class RemoteSyncService {
       }
       saves.add(
         _runRemoteSave(collection, document.id, () async {
-          await _rebaseCharOpsOnLiveChain(
-            collection: collection,
-            documentId: document.id,
-            target: target,
-          );
+          if (!deleted) {
+            await _rebaseCharOpsOnLiveChain(
+              collection: collection,
+              documentId: document.id,
+              target: target,
+            );
+          }
           await _uploadCrdtDocumentNow(
             collection: collection,
             documentId: document.id,
@@ -7223,7 +7427,6 @@ class RemoteSyncService {
       );
     }
     await Future.wait(saves);
-    if (plain.isNotEmpty) await pushRecords(collection, plain);
   }
 
   /// Takes the server's word on whether restored blobs new to this device

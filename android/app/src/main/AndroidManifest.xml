@@ -11,6 +11,9 @@
          reboot, and on time where the OS allows exact alarms. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Finishes a sync after the app is left (sync_foreground_service.dart). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <application
         android:label="Voyager"
         android:name="${applicationName}"
@@ -41,6 +44,13 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Keeps the process going while a sync finishes in the background.
+             Swiping the app away ends the sync, so the service goes too. -->
+        <service
+            android:name="com.dexterous.flutterlocalnotifications.ForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="true" />
         <!-- flutter_local_notifications shows a scheduled reminder through
              these, so without them an alarm set while the app ran fired into
              nothing once it was closed; the second sets them again after a

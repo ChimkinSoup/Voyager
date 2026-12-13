@@ -7,7 +7,7 @@ import 'package:voyager/core/sync/firestore_document_mapper.dart';
 import 'package:voyager/domain/models/journal_models.dart';
 import 'package:voyager/domain/models/todo_models.dart';
 import 'package:voyager/domain/repositories/repositories.dart';
-import 'package:voyager/domain/services/character_operation.dart';
+import 'package:voyager/domain/models/settings_models.dart';
 import 'package:voyager/domain/services/character_sequence_crdt_merger.dart';
 
 enum SyncCompareSyncStatus {
@@ -145,28 +145,35 @@ class RemoteSyncCompareService {
   final CrdtDocumentResolver _crdtResolver;
   final CharacterSequenceCrdtMerger _charMerger;
 
-  Future<JournalCompareReport> compareAllJournalEntries() async {
+  /// Null when [stopped] turned true on the way. [onProgress] hears how many
+  /// entries' edit histories have been read: a hundred megabytes of them can
+  /// take over a minute (BUG-784).
+  Future<JournalCompareReport?> compareAllJournalEntries({
+    void Function(int done, int total)? onProgress,
+    bool Function()? stopped,
+  }) async {
     final comparedAt = DateTime.now().toUtc();
     final localEntries = await _journalRepository.listEntries(
       includeDeleted: false,
     );
-    final remoteDocs = await _loadRemoteDocuments(
+    final remote = await _loadRemote(
       FirestoreCollections.journalEntries,
+      onProgress: onProgress,
+      stopped: stopped,
     );
-    final rawRemoteDocs = await _loadRawRemoteDocuments(
-      FirestoreCollections.journalEntries,
-    );
+    if (stopped?.call() ?? false) return null;
 
     final results = <JournalEntryCompareResult>[];
     final localIds = localEntries.map((e) => e.id).toSet();
-    final remoteIds = remoteDocs.keys.toSet();
+    final remoteIds = remote.resolved.keys.toSet();
 
     for (final entry in localEntries) {
       results.add(
-        await _compareJournalEntry(
+        _compareJournalEntry(
           entry,
-          remoteDocs[entry.id],
-          rawRemote: rawRemoteDocs[entry.id],
+          remote.resolved[entry.id],
+          rawRemote: remote.raw[entry.id],
+          operations: remote.operations[entry.id] ?? const [],
         ),
       );
     }
@@ -193,18 +200,8 @@ class RemoteSyncCompareService {
   Future<TodoListsCompareReport> compareAllTodoLists() async {
     final comparedAt = DateTime.now().toUtc();
     final localLists = await _todoRepository.listLists(includeDeleted: false);
-    final remoteListDocs = await _loadRemoteDocuments(
-      FirestoreCollections.todoLists,
-    );
-    final remoteTaskDocs = await _loadRemoteDocuments(
-      FirestoreCollections.todoTasks,
-    );
-    final rawRemoteListDocs = await _loadRawRemoteDocuments(
-      FirestoreCollections.todoLists,
-    );
-    final rawRemoteTaskDocs = await _loadRawRemoteDocuments(
-      FirestoreCollections.todoTasks,
-    );
+    final remoteLists = await _loadRemote(FirestoreCollections.todoLists);
+    final remoteTasks = await _loadRemote(FirestoreCollections.todoTasks);
 
     final results = <TodoListCompareResult>[];
     final localIds = localLists.map((list) => list.id).toSet();
@@ -213,16 +210,18 @@ class RemoteSyncCompareService {
       results.add(
         await _compareTodoList(
           list: list,
-          remoteListDocs: remoteListDocs,
-          remoteTaskDocs: remoteTaskDocs,
-          rawRemoteListDocs: rawRemoteListDocs,
-          rawRemoteTaskDocs: rawRemoteTaskDocs,
+          remoteListDocs: remoteLists.resolved,
+          remoteTaskDocs: remoteTasks.resolved,
+          rawRemoteListDocs: remoteLists.raw,
+          rawRemoteTaskDocs: remoteTasks.raw,
         ),
       );
     }
 
-    for (final remoteId in remoteListDocs.keys.toSet().difference(localIds)) {
-      final remote = remoteListDocs[remoteId]!;
+    for (final remoteId in remoteLists.resolved.keys.toSet().difference(
+      localIds,
+    )) {
+      final remote = remoteLists.resolved[remoteId]!;
       if (parseFirestoreDate(remote['deletedAt']) != null) continue;
       results.add(
         TodoListCompareResult(
@@ -261,25 +260,15 @@ class RemoteSyncCompareService {
       return result;
     }
 
-    final remoteListDocs = await _loadRemoteDocuments(
-      FirestoreCollections.todoLists,
-    );
-    final remoteTaskDocs = await _loadRemoteDocuments(
-      FirestoreCollections.todoTasks,
-    );
-    final rawRemoteListDocs = await _loadRawRemoteDocuments(
-      FirestoreCollections.todoLists,
-    );
-    final rawRemoteTaskDocs = await _loadRawRemoteDocuments(
-      FirestoreCollections.todoTasks,
-    );
+    final remoteLists = await _loadRemote(FirestoreCollections.todoLists);
+    final remoteTasks = await _loadRemote(FirestoreCollections.todoTasks);
 
     final result = await _compareTodoList(
       list: list,
-      remoteListDocs: remoteListDocs,
-      remoteTaskDocs: remoteTaskDocs,
-      rawRemoteListDocs: rawRemoteListDocs,
-      rawRemoteTaskDocs: rawRemoteTaskDocs,
+      remoteListDocs: remoteLists.resolved,
+      remoteTaskDocs: remoteTasks.resolved,
+      rawRemoteListDocs: remoteLists.raw,
+      rawRemoteTaskDocs: remoteTasks.raw,
     );
     await _logTodoResult(result, comparedAt);
     return result;
@@ -398,11 +387,12 @@ class RemoteSyncCompareService {
     );
   }
 
-  Future<JournalEntryCompareResult> _compareJournalEntry(
+  JournalEntryCompareResult _compareJournalEntry(
     JournalEntry local,
     Map<String, dynamic>? remoteData, {
     Map<String, dynamic>? rawRemote,
-  }) async {
+    required List<SyncOperation> operations,
+  }) {
     if (remoteData == null) {
       return JournalEntryCompareResult(
         entryId: local.id,
@@ -416,7 +406,7 @@ class RemoteSyncCompareService {
       );
     }
 
-    final remoteCharOps = await _listRemoteCharOps(local.id);
+    final remoteCharOps = _charMerger.mergeOperations(const [], operations);
     var opChainValid = true;
     try {
       _charMerger.validateOpChain(remoteCharOps);
@@ -443,20 +433,44 @@ class RemoteSyncCompareService {
     );
   }
 
-  Future<Map<String, Map<String, dynamic>>> _loadRemoteDocuments(
-    String collection,
-  ) async {
+  /// Everything the cloud holds for [collection], by local id: each document
+  /// as stored, its operation log, and the live ones as a pull would resolve
+  /// them.
+  Future<
+    ({
+      Map<String, Map<String, dynamic>> resolved,
+      Map<String, Map<String, dynamic>> raw,
+      Map<String, List<SyncOperation>> operations,
+    })
+  >
+  _loadRemote(
+    String collection, {
+    void Function(int done, int total)? onProgress,
+    bool Function()? stopped,
+  }) async {
     final docs = await _syncRepository.listCollectionDocuments(collection);
+    final logs = FirestoreCollections.crdtBacked.contains(collection)
+        ? await _loadOperations(
+            [for (final doc in docs) doc.data['id'] as String? ?? doc.id],
+            onProgress: onProgress,
+            stopped: stopped,
+          )
+        : const <String, List<SyncOperation>>{};
     final resolved = <String, Map<String, dynamic>>{};
+    final raw = <String, Map<String, dynamic>>{};
+    final operations = <String, List<SyncOperation>>{};
     for (final doc in docs) {
       final firestoreDocId = doc.data['id'] as String? ?? doc.id;
       final localDocId = _localDocumentId(collection, firestoreDocId);
+      raw[localDocId] = doc.data;
+      operations[localDocId] = logs[firestoreDocId] ?? const [];
       try {
         final remote = await _resolveRemoteDocument(
           collection: collection,
           localDocumentId: localDocId,
           firestoreDocumentId: firestoreDocId,
           rawData: doc.data,
+          operations: operations[localDocId]!,
         );
         if (remote != null && parseFirestoreDate(remote['deletedAt']) == null) {
           resolved[localDocId] = remote;
@@ -465,20 +479,33 @@ class RemoteSyncCompareService {
         // Skip malformed remote documents.
       }
     }
-    return resolved;
+    return (resolved: resolved, raw: raw, operations: operations);
   }
 
-  Future<Map<String, Map<String, dynamic>>> _loadRawRemoteDocuments(
-    String collection,
-  ) async {
-    final docs = await _syncRepository.listCollectionDocuments(collection);
-    final raw = <String, Map<String, dynamic>>{};
-    for (final doc in docs) {
-      final firestoreDocId = doc.data['id'] as String? ?? doc.id;
-      final localDocId = _localDocumentId(collection, firestoreDocId);
-      raw[localDocId] = doc.data;
+  /// The operation logs of [documentIds], 30 to a query (Firestore's cap on
+  /// an `in` filter) and four queries at a time, as the sync pull reads them:
+  /// one query each took 16 minutes for 384 entries (BUG-784).
+  Future<Map<String, List<SyncOperation>>> _loadOperations(
+    List<String> documentIds, {
+    void Function(int done, int total)? onProgress,
+    bool Function()? stopped,
+  }) async {
+    final logs = <String, List<SyncOperation>>{};
+    var next = 0;
+    var done = 0;
+    onProgress?.call(done, documentIds.length);
+    Future<void> load() async {
+      while (next < documentIds.length && !(stopped?.call() ?? false)) {
+        final batch = documentIds.skip(next).take(30).toList();
+        next += batch.length;
+        logs.addAll(await _syncRepository.listOperationsForDocuments(batch));
+        done += batch.length;
+        onProgress?.call(done, documentIds.length);
+      }
     }
-    return raw;
+
+    await Future.wait([for (var i = 0; i < 4; i++) load()]);
+    return logs;
   }
 
   Future<Map<String, dynamic>?> _resolveRemoteDocument({
@@ -486,11 +513,13 @@ class RemoteSyncCompareService {
     required String localDocumentId,
     required String firestoreDocumentId,
     required Map<String, dynamic> rawData,
+    required List<SyncOperation> operations,
   }) async {
     final crdtPayload = await _crdtResolver.resolvePayload(
       _syncRepository,
       firestoreDocumentId,
       collection: collection,
+      remoteOperations: operations,
     );
     if (crdtPayload != null) {
       return _normalizeRemoteDocument(collection, crdtPayload);
@@ -696,11 +725,6 @@ class RemoteSyncCompareService {
     final normalized = value.replaceAll('\n', '\\n');
     if (normalized.length <= max) return normalized;
     return '${normalized.substring(0, max)}…';
-  }
-
-  Future<List<CharacterOperation>> _listRemoteCharOps(String documentId) async {
-    final ops = await _syncRepository.listOperations(documentId);
-    return _charMerger.mergeOperations(const [], ops);
   }
 
   String _localDocumentId(String collection, String firestoreId) {

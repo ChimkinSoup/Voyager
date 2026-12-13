@@ -174,7 +174,9 @@ LifeStatValue resolveLifeStat({
   }
 
   final age = now.difference(birthDate);
-  final daysLived = age.inDays.clamp(0, 1 << 30);
+  // Days on the calendar, as [weeksLivedFor] counts them: whole days of elapsed
+  // time turn over an hour off midnight across a clock change (BUG-790).
+  final daysLived = math.max(0, calendarDaysBetween(birthDate, now));
   final weeksLived = daysLived ~/ 7;
   // Same floor as [daysLived], and needed for the same reason: a device clock
   // that has moved behind the stored birth date gives a negative age, and an

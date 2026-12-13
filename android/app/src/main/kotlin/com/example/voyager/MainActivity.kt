@@ -82,6 +82,18 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        // Back at the app's root while a sync runs (see
+        // sync_foreground_service.dart): leaves the app without closing it.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "voyager/background")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "moveToBack" -> {
+                        moveTaskToBack(true)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         // While the vault is unlocked, its photos and notes stay out of
         // screenshots and the recent-apps thumbnail (see secure_window.dart).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "voyager/secure_window")

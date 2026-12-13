@@ -49,6 +49,7 @@ import 'package:voyager/features/shell/shell_page_storage_keys.dart';
 import 'package:voyager/features/shell/shell_page_transition.dart';
 import 'package:voyager/features/sync/sync_conflict_banner.dart';
 import 'package:voyager/features/hotkeys/quick_capture.dart';
+import 'package:voyager/features/todo/held_todo_task_store.dart';
 import 'package:voyager/features/todo/todo_edit_panel.dart';
 import 'package:voyager/features/todo/todo_list_actions.dart';
 import 'package:voyager/features/todo/todo_list_search.dart';
@@ -892,6 +893,7 @@ class _TodoPageState extends ConsumerState<TodoPage>
     // has to be caught however the text got there, a paste included.
     _taskController.text = ref.read(todoCaptureDraftProvider).title;
     _taskController.addListener(_handleComposerTextChanged);
+    _heldLoaded = _loadHeldForPull();
     // Set once, here, because FocusNode.onKeyEvent is a single slot and the
     // bar's field is inflated and torn down repeatedly as it opens and closes.
     _listSearchFocusNode.onKeyEvent = _handleListSearchKey;
@@ -1325,17 +1327,18 @@ class _TodoPageState extends ConsumerState<TodoPage>
     _taskController.clear();
     if (_titleFromBar) notifier.state = const TodoCaptureDraft();
     if (_holdingForPull) {
-      setState(() => _heldForPull.add(add));
+      setState(() => _heldForPull.add((id: newId(), draft: add)));
+      unawaited(_saveHeldForPull());
       return Future.value();
     }
     return _queueInsert(add);
   }
 
-  Future<void> _queueInsert(TodoCaptureDraft add) {
+  Future<void> _queueInsert(TodoCaptureDraft add, {String? id}) {
     // A failed add still reports to its own caller; the queue carries on.
     return _pendingAdd = _pendingAdd
         .catchError((Object _) {})
-        .then((_) => _insertTask(add));
+        .then((_) => _insertTask(add, id: id));
   }
 
   /// Tasks typed while the page had no lists and a sign-in's startup pull was
@@ -1343,8 +1346,31 @@ class _TodoPageState extends ConsumerState<TodoPage>
   /// fresh stamp over the account's own, still on their way: a renamed
   /// built-in list renamed back on every device, or a stray "To-do" next to
   /// the user's lists (BUG-221). Held here and added, in order, once the
-  /// pull is done.
-  final _heldForPull = <TodoCaptureDraft>[];
+  /// pull is done. Kept on disk meanwhile, for a restore the app is killed
+  /// during (BUG-786).
+  final _heldForPull = <HeldTodoTask>[];
+  late final _heldStore = ref.read(heldTodoTaskStoreProvider);
+  late final Future<void> _heldLoaded;
+
+  Future<void> _loadHeldForPull() async {
+    final kept = await _heldStore.load();
+    if (kept.isEmpty || !mounted) return;
+    setState(() => _heldForPull.insertAll(0, kept));
+    _releaseHeldIfListsAreHere();
+  }
+
+  /// After the load, so what an earlier run held isn't written over.
+  Future<void> _saveHeldForPull() =>
+      _heldLoaded.then((_) => _heldStore.save(_heldForPull));
+
+  /// For tasks an earlier run held: the pull they waited for can be over, or
+  /// not begun, by the time this page opens. With no lists yet, the latter
+  /// can't be told from an account that has none.
+  void _releaseHeldIfListsAreHere() {
+    if (ref.read(startupPullPendingProvider)) return;
+    if ((ref.read(todoListsProvider).valueOrNull ?? const []).isEmpty) return;
+    _releaseHeldForPull();
+  }
 
   bool get _holdingForPull =>
       ref.read(startupPullPendingProvider) &&
@@ -1356,9 +1382,11 @@ class _TodoPageState extends ConsumerState<TodoPage>
     if (!ref.read(authNotifierProvider).isAuthenticated) return;
     final held = List.of(_heldForPull);
     setState(_heldForPull.clear);
-    for (final add in held) {
-      unawaited(_queueInsert(add));
-    }
+    unawaited(
+      Future.wait([
+        for (final (:id, :draft) in held) _queueInsert(draft, id: id),
+      ]).then((_) => _saveHeldForPull()),
+    );
   }
 
   /// The list a bar picked, while the pick still stands.
@@ -1373,8 +1401,12 @@ class _TodoPageState extends ConsumerState<TodoPage>
     return draft.listIdBasis == settings.lastViewedTodoListId ? picked : null;
   }
 
-  Future<void> _insertTask(TodoCaptureDraft add) async {
+  Future<void> _insertTask(TodoCaptureDraft add, {String? id}) async {
     try {
+      if (id != null &&
+          await ref.read(todoRepositoryProvider).getTask(id) != null) {
+        return;
+      }
       final lists = await _ensureDefaultList();
       final picked = await _pickedListId(add, lists);
       final repo = ref.read(todoRepositoryProvider);
@@ -1391,7 +1423,7 @@ class _TodoPageState extends ConsumerState<TodoPage>
       }
       final due = add.dueDate?.toUtc();
       final task = TodoTask(
-        id: newId(),
+        id: id ?? newId(),
         listId: listId,
         title: add.title,
         dueDate: due,
@@ -3038,6 +3070,7 @@ class _TodoPageState extends ConsumerState<TodoPage>
     ref.listen<bool>(startupPullPendingProvider, (_, pending) {
       if (!pending) _releaseHeldForPull();
     });
+    ref.listen(todoListsProvider, (_, _) => _releaseHeldIfListsAreHere());
     // Subtasks from another device: nothing else reaches the subtask cache,
     // which this page's own writes deliberately leave alone (BUG-251).
     ref.listen<int>(remoteTodoTasksEpochProvider, (_, _) {
@@ -3380,8 +3413,7 @@ class _TodoPageState extends ConsumerState<TodoPage>
               );
             }
 
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            return _TodoPageColumn(
               children: [
                 const SyncConflictBanner(),
                 Expanded(
@@ -3848,6 +3880,32 @@ class _TodoPageState extends ConsumerState<TodoPage>
       },
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('$e')),
+    );
+  }
+}
+
+/// The page under its sync conflict banner.
+///
+/// A landscape phone with the keyboard up has no height for both: the banner
+/// left the composer 19 px (BUG-792), so below [_bannerHeight] it waits until
+/// the keyboard goes.
+class _TodoPageColumn extends StatelessWidget {
+  const _TodoPageColumn({required this.children});
+
+  /// The banner, then the page.
+  final List<Widget> children;
+
+  static const _bannerHeight = 200.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: constraints.maxHeight >= _bannerHeight
+            ? children
+            : children.sublist(1),
+      ),
     );
   }
 }

@@ -104,8 +104,11 @@ class WeatherService {
     }
   }
 
-  Future<void> saveLocation(String query) async {
-    final geocoded = await _weatherApiClient.geocode(query);
+  /// Saves the place [query] names, and returns the label it was saved under.
+  /// `asTyped` is false when that label lacks a region the user typed, so the
+  /// place may not be the one they meant.
+  Future<({String label, bool asTyped})> saveLocation(String query) async {
+    final geocoded = await _geocode(query);
     final settings = await _settingsRepository.getSettings();
     final now = DateTime.now().toUtc();
     await _settingsRepository.saveSettings(
@@ -129,6 +132,45 @@ class WeatherService {
     });
     await refreshIfNeeded(force: true);
     await fetchForecastIfNeeded(force: true, resetArchive: true);
+    return (label: geocoded.label, asTyped: _isAsTyped(query, geocoded.label));
+  }
+
+  /// Countries whose states or provinces people write without the country.
+  static const _regionCountries = ['CA', 'US', 'GB', 'AU'];
+
+  /// OpenWeather ignores a region given without a country: "Waterloo,
+  /// Ontario" finds Waterloo, Iowa (BUG-776). With the country it finds that
+  /// region's city or nothing, so "City, Region" is asked again in each of
+  /// [_regionCountries] when the first answer dropped the region.
+  Future<({double lat, double lon, String label})> _geocode(
+    String query,
+  ) async {
+    final first = await _weatherApiClient.geocode(query);
+    if (_isAsTyped(query, first.label) || query.split(',').length != 2) {
+      return first;
+    }
+    final retries = await Future.wait([
+      for (final country in _regionCountries)
+        _weatherApiClient
+            .geocode('$query, $country')
+            .then<({double lat, double lon, String label})?>((r) => r)
+            // Not found there, which is the answer for most of them.
+            .catchError((Object _) => null),
+    ]);
+    return retries.nonNulls
+            .where((r) => _isAsTyped(query, r.label))
+            .firstOrNull ??
+        first;
+  }
+
+  /// Whether [label] has every region typed after the city in [query]. Two
+  /// letters are a country code, which OpenWeather does honour.
+  static bool _isAsTyped(String query, String label) {
+    List<String> regions(String place) => [
+      for (final part in place.split(',').skip(1)) part.trim().toLowerCase(),
+    ];
+    final found = regions(label);
+    return regions(query).every((r) => r.length <= 2 || found.contains(r));
   }
 
   /// Applies a newer weather location from Firestore settings, if present.

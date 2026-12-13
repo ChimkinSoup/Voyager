@@ -392,4 +392,27 @@ void main() {
     expect(find.text('Copy code'), findsNothing);
     expect(find.text('Copy all code'), findsOneWidget);
   }, variant: windows);
+
+  testWidgets("a message's highlight ends with its line", (tester) async {
+    const line = 'Short line';
+    const asked = '$line\n\nA second line, longer than the first by a lot';
+    await pump(tester, asked, 'Answer');
+    final state = tester
+        .stateList<EditableTextState>(find.byType(EditableText))
+        .firstWhere((state) => state.textEditingValue.text == asked);
+    final editable = state.renderEditable;
+    final end = editable
+        .getLocalRectForCaret(const TextPosition(offset: line.length))
+        .left;
+    // With the line's break and without.
+    for (final to in [line.length, line.length + 1]) {
+      final boxes = editable.getBoxesForSelection(
+        TextSelection(baseOffset: 6, extentOffset: to),
+      );
+      expect(boxes, isNotEmpty);
+      for (final box in boxes) {
+        expect(box.right, lessThanOrEqualTo(end + 1), reason: 'to $to');
+      }
+    }
+  }, variant: windows);
 }

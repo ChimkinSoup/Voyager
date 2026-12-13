@@ -13,7 +13,9 @@ import 'package:voyager/core/layout/window_size_class.dart';
 import 'package:voyager/core/motion/motion.dart';
 import 'package:voyager/core/sync/pending_flush_registry.dart';
 import 'package:voyager/core/sync/sync_activity.dart';
+import 'package:voyager/core/sync/sync_foreground_service.dart';
 import 'package:voyager/core/theme/voyager_spacing.dart';
+import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/utils/time_format.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/core/widgets/weather_icon.dart';
@@ -201,6 +203,7 @@ void _handleSystemBack(
     navigationShell.goBranch(homeIndex);
     return;
   }
+  if (SyncForegroundService.instance.keepAliveOnBack()) return;
   SystemNavigator.pop();
 }
 
@@ -795,7 +798,7 @@ class _RailDestinationButtonState extends State<_RailDestinationButton> {
     final theme = Theme.of(context);
     final selectionDuration = shellNavSelectionDuration(context);
     final foreground = widget.selected
-        ? widget.accent
+        ? themedLabelInk(theme, widget.accent)
         : theme.colorScheme.onSurface;
     final backgroundColor = widget.selected
         ? shellNavSelectedFill(theme)

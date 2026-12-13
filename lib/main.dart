@@ -23,6 +23,7 @@ import 'package:voyager/core/reminders/device_registration.dart';
 import 'package:voyager/core/sync/outbox_sync_worker.dart';
 import 'package:voyager/core/sync/pull_progress_toast.dart';
 import 'package:voyager/core/sync/remote_sync_service.dart';
+import 'package:voyager/core/sync/sync_foreground_service.dart';
 import 'package:voyager/routing/app_router.dart';
 import 'package:voyager/core/tags/tag_palette.dart';
 import 'package:voyager/core/dev/dev_flags.dart';
@@ -199,6 +200,7 @@ class _VoyagerBootstrapState extends ConsumerState<VoyagerBootstrap>
     super.initState();
     _hotkeys = createHotkeyService();
     WidgetsBinding.instance.addObserver(this);
+    if (isAndroid) SyncForegroundService.instance.attach();
     if (desktopWindowChromeActive) windowManager.addListener(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrap());
     _minuteTickTimer = Timer.periodic(
@@ -274,6 +276,8 @@ class _VoyagerBootstrapState extends ConsumerState<VoyagerBootstrap>
       if (_startupPullDone) unawaited(_resumeMediaAfterReconnect());
       // Weather isn't part of it: it runs on its own minute timer.
       await ref.read(remoteSyncServiceProvider).pullAll();
+      // It may have completed a first restore the startup pull didn't.
+      if (mounted) ref.read(autoBackupServiceProvider).pullEnded();
     } catch (error, stackTrace) {
       FlutterError.reportError(
         FlutterErrorDetails(
@@ -335,6 +339,9 @@ class _VoyagerBootstrapState extends ConsumerState<VoyagerBootstrap>
                 documentId,
                 forceCrdtOverwrite: forceCrdtOverwrite,
               ),
+      withOperationLogs: (collection, documentIds, push) => ref
+          .read(remoteSyncServiceProvider)
+          .withOperationLogs(collection, documentIds, push),
       beforeDrain: () => ref.read(remoteSyncServiceProvider).catchUpIfAway(),
     );
 
@@ -466,11 +473,19 @@ class _VoyagerBootstrapState extends ConsumerState<VoyagerBootstrap>
             () => router.routerDelegate.navigatorKey.currentState?.overlay,
             restoring: !await remoteSync.hasPulledBefore(),
           );
+          final backgroundJob = SyncForegroundService.instance.begin();
           try {
-            await remoteSync.pullAll(onProgress: progressToast.report);
+            await remoteSync.pullAll(
+              onProgress: (done, total) {
+                progressToast.report(done, total);
+                backgroundJob.report(done, total);
+              },
+            );
           } catch (_) {
             progressToast.cancel();
             rethrow;
+          } finally {
+            backgroundJob.end();
           }
           // Signed out during the pull: the sign-out reset stands, and the
           // next sign-in runs a warmup of its own.

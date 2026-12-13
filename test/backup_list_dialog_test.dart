@@ -107,9 +107,13 @@ void main() {
     await tester.tap(find.byTooltip('Show menu').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Restore…'));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 500)),
-    );
+    // Read, then verified on another isolate, under a spinner.
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     await tester.pumpAndSettle();
     await tester.tap(find.text('Restore'));
     await tester.pump(const Duration(milliseconds: 300));

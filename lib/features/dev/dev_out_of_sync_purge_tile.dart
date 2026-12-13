@@ -36,7 +36,7 @@ class _DevOutOfSyncPurgeSectionState
       final report = await ref
           .read(remoteSyncCompareServiceProvider)
           .compareAllJournalEntries();
-      if (!mounted) return;
+      if (!mounted || report == null) return;
       ref.read(lastJournalCompareProvider.notifier).state = (
         uid: uid,
         report: report,

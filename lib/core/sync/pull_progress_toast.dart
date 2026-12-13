@@ -1,8 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/widgets/voyager_toast.dart';
 
 /// Shows the startup pull's progress, once it has run long enough to be
@@ -13,6 +14,10 @@ import 'package:voyager/core/widgets/voyager_toast.dart';
 /// minutes (BUG-002), and without this the app just looks half-empty while it
 /// fills in. The weekly full pull can run long enough to raise it too, and is
 /// worded as a sync, not a restore: nothing on the device was missing.
+///
+/// On a phone the toast covers the status strip and the top of the page, so
+/// there it says its piece and then shrinks to a thin bar along the top edge
+/// until the pull ends (BUG-787).
 class PullProgressToast {
   PullProgressToast(
     this._overlay, {
@@ -33,6 +38,11 @@ class PullProgressToast {
   late final Timer _timer;
   VoyagerToast? _toast;
 
+  /// How long a phone shows the toast before the bar takes over.
+  static const _phoneToastTime = Duration(seconds: 4);
+  Timer? _shrinkTimer;
+  OverlayEntry? _bar;
+
   /// Whether the delay has passed, so the toast shows as soon as there is
   /// something to count.
   var _due = false;
@@ -49,6 +59,7 @@ class PullProgressToast {
       _show();
     } else {
       _toast?.update(message: _progressMessage);
+      _bar?.markNeedsBuild();
     }
   }
 
@@ -56,11 +67,25 @@ class PullProgressToast {
   void complete() {
     _timer.cancel();
     _due = false;
+    final message =
+        '${restoring ? 'Restored' : 'Synced'} ${_count.format(_done)} items';
+    const dwell = Duration(seconds: 4);
+    if (_removeBar()) {
+      final overlay = _overlay();
+      if (overlay == null || !overlay.mounted) return;
+      showVoyagerToastIn(
+        overlay,
+        message: message,
+        icon: PhosphorIconsRegular.check,
+        dwell: dwell,
+        origin: 'Sync',
+      );
+      return;
+    }
     _toast?.update(
-      message:
-          '${restoring ? 'Restored' : 'Synced'} ${_count.format(_done)} items',
+      message: message,
       icon: PhosphorIconsRegular.check,
-      dwell: const Duration(seconds: 4),
+      dwell: dwell,
     );
   }
 
@@ -69,7 +94,45 @@ class PullProgressToast {
   void cancel() {
     _timer.cancel();
     _due = false;
+    _removeBar();
     _toast?.dismiss();
+  }
+
+  void _shrinkToBar() {
+    final overlay = _overlay();
+    if (overlay == null || !overlay.mounted) return;
+    _toast?.dismiss();
+    overlay.insert(
+      _bar = OverlayEntry(
+        builder: (context) => Positioned(
+          top: MediaQuery.paddingOf(context).top,
+          left: 0,
+          right: 0,
+          child: IgnorePointer(
+            child: LinearProgressIndicator(
+              value: _total == 0 ? null : _done / _total,
+              minHeight: 3,
+              // The default track is close to the accent in some themes.
+              backgroundColor: Theme.of(
+                context,
+              ).colorScheme.primary.withValues(alpha: 0.2),
+              semanticsLabel: _progressMessage,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Whether the bar had taken over from the toast.
+  bool _removeBar() {
+    _shrinkTimer?.cancel();
+    final bar = _bar;
+    if (bar == null) return false;
+    _bar = null;
+    bar.remove();
+    bar.dispose();
+    return true;
   }
 
   void _onDelay() {
@@ -90,6 +153,7 @@ class PullProgressToast {
       // Background work: the page the user happens to be on had no part in it.
       origin: 'Sync',
     );
+    if (isAndroid) _shrinkTimer = Timer(_phoneToastTime, _shrinkToBar);
   }
 
   String get _progressMessage {
