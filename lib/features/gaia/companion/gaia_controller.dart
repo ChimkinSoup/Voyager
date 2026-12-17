@@ -178,7 +178,9 @@ class GaiaController extends ChangeNotifier {
        zoom = zoom ?? GaiaZoomLevel(),
        commandUses = commandUses ?? GaiaCommandUses(),
        history = history ?? GaiaCommandHistory(),
-       _greetings = greetings ?? GaiaGreetings();
+       _greetings = greetings ?? GaiaGreetings() {
+    _utility?.aborted = () => aborted;
+  }
 
   final GaiaPipe _pipe;
   final GaiaWindow _window;
@@ -979,7 +981,7 @@ class GaiaController extends ChangeNotifier {
     _newChatAuto = null;
     seeScreenWarning = false;
     if (!forgot) {
-    _draftHistories[_keyOf(currentChatId)] = draftUndo.saveHistory();
+      _draftHistories[_keyOf(currentChatId)] = draftUndo.saveHistory();
     }
     if (pickedTier case final tier?) _tierPicks[_keyOf(currentChatId)] = tier;
     pickedTier = _tierPicks.remove(_keyOf(chatId));
@@ -1881,11 +1883,57 @@ class GaiaController extends ChangeNotifier {
   final _lastPersist = <String, DateTime>{};
 
   /// Replies whose backend is retrying a failed model call, by message id,
-  /// with when the next attempt is due: shown under the reply until the
-  /// next event comes. Not saved.
+  /// or side questions by theirs, with when the next attempt is due: shown
+  /// under the reply until the next event comes. Not saved.
   final _retrying = <String, GaiaRetry>{};
 
   GaiaRetry? retryingOf(String messageId) => _retrying[messageId];
+
+  /// Keeps [event] as [id]'s retry, or ends the one it had; true when that
+  /// changed.
+  bool _noteRetry(String id, GaiaAgentEvent event) {
+    if (event is! GaiaRetrying) return _retrying.remove(id) != null;
+    _retrying[id] = (
+      retry: event,
+      due: switch (event.delay) {
+        final delay? => DateTime.now().add(delay),
+        null => null,
+      },
+    );
+    return true;
+  }
+
+  /// Replies and side questions whose text has had nothing new for
+  /// [_waitAfter], by id, with when the last of it came: a model call that
+  /// goes quiet partway says nothing until it picks up again. Not saved.
+  final _waiting = <String, DateTime>{};
+  final _waitTimers = <String, Timer>{};
+  static const _waitAfter = Duration(seconds: 4);
+
+  DateTime? waitingSince(String id) => _waiting[id];
+
+  /// Times [id]'s wait afresh, its text having just changed, or ends it when
+  /// it isn't [writing]. [changed] redraws it.
+  void _noteWriting(
+    String id, {
+    required bool writing,
+    required void Function() changed,
+  }) {
+    _waitTimers.remove(id)?.cancel();
+    if (_waiting.remove(id) != null) changed();
+    if (!writing) return;
+    final at = DateTime.now();
+    _waitTimers[id] = Timer(_waitAfter, () {
+      _waitTimers.remove(id);
+      _waiting[id] = at;
+      changed();
+    });
+  }
+
+  void _endWait(String id) {
+    _waitTimers.remove(id)?.cancel();
+    _waiting.remove(id);
+  }
 
   /// Replies whose backend is compacting the session's context, by message
   /// id: shown under the reply until what follows the compaction shows, or
@@ -1998,6 +2046,13 @@ class GaiaController extends ChangeNotifier {
       _sentFrom == currentChatId &&
       messages.length == 1 &&
       messages.first.role == GaiaMessageRole.user;
+
+  /// The prompts run here that weren't sent from this window: the queue's,
+  /// going by themselves, and a paired device's.
+  final _sentAway = <String>{};
+
+  /// Whether the prompt [messageId] ran here without being sent from here.
+  bool sentAway(String messageId) => _sentAway.contains(messageId);
 
   bool isRunning(String chatId) => _running.contains(chatId);
 
@@ -5363,15 +5418,15 @@ class GaiaController extends ChangeNotifier {
   /// Debug menu: made-up side questions on the open chat, one of each kind
   /// the panel shows (GAIA_BTW_HLD.md §8), in place of its own, and the
   /// panel opened. Held here only: never stored, synced or run. The newest
-  /// streams in as a running one does, and can be stopped. They go when the
-  /// chat's side questions are next read, or are cleared; none is forked.
+  /// streams in as a running one does; the others running here are held at
+  /// one thing each that can hold one up. Any can be stopped, and one that
+  /// failed or was stopped retried, which adds one that stays answering. They
+  /// go when the chat's side questions are next read, or are cleared; none is
+  /// forked.
   void previewBtws() {
     final chatId = currentChatId;
     if (chatId == null) return;
-    _btwPreviewTimer?.cancel();
-    for (final id in _btwPreviews) {
-      _liveBtws.remove(id);
-    }
+    _endBtwPreviews();
     final now = utcNow();
     var minutes = 0;
     GaiaBtw made(
@@ -5382,7 +5437,7 @@ class GaiaController extends ChangeNotifier {
       String? deviceId,
       String device = '',
     }) {
-      final at = now.subtract(Duration(minutes: 30 - 5 * minutes++));
+      final at = now.subtract(Duration(minutes: 70 - 5 * minutes++));
       return GaiaBtw(
         id: _uuid.v4(),
         chatId: chatId,
@@ -5434,13 +5489,67 @@ class GaiaController extends ChangeNotifier {
         device: 'Laptop',
       ),
     ];
+    // Running here, each held at one thing that can hold it up.
+    GaiaBtw held(String question, {String answer = ''}) {
+      final btw = made(
+        question,
+        answer: answer,
+        status: GaiaMessageStatus.streaming,
+      );
+      previews.add(btw);
+      return _liveBtws[btw.id] = btw;
+    }
+
+    void retry(String question, {int? status, required Duration delay}) =>
+        _noteRetry(
+          held(question).id,
+          GaiaRetrying(
+            attempt: 3,
+            maxRetries: 10,
+            status: status,
+            delay: delay,
+          ),
+        );
+
+    held('Waiting for the first word');
+    _quietBtws.add(held('No response for 20 seconds').id);
+    _quietBtws.add(
+      held(
+        'No response partway through the answer',
+        answer: 'The parser reads each line as it comes, and',
+      ).id,
+    );
+    final waiting = held(
+      'Nothing new for a few seconds, partway through the answer',
+      answer: 'The parser reads each line as it comes, and',
+    );
+    _waiting[waiting.id] = DateTime.now().subtract(_waitAfter);
+    _resentBtws.add(held('No response for 45 seconds, asked again').id);
+    retry(
+      'Connection lost, the next try counting down',
+      delay: const Duration(minutes: 1),
+    );
+    retry('Connection lost, trying now', delay: Duration.zero);
+    retry(
+      'The API is overloaded',
+      status: 529,
+      delay: const Duration(minutes: 1),
+    );
+    _cutOff[held('Cut off partway, starting over').id] = '';
+    // Just under the one streaming: its Retry is a key away.
+    previews.add(
+      made(
+        'Failed after being asked again',
+        status: GaiaMessageStatus.error,
+        error: 'API Error: Unable to connect to API (ETIMEDOUT)',
+      ),
+    );
     var live = made(
       'What is it doing right now?',
       status: GaiaMessageStatus.streaming,
     );
-    _btwPreviews
-      ..clear()
-      ..addAll([...previews.map((btw) => btw.id), live.id]);
+    previews.add(live);
+    _btwPreviews.addAll(previews.map((btw) => btw.id));
     _btws[chatId] = previews;
     _liveBtws[live.id] = live;
     notifyListeners();
@@ -5462,14 +5571,12 @@ class GaiaController extends ChangeNotifier {
         );
       } else {
         timer.cancel();
-        _liveBtws.remove(live.id);
-        _btws[chatId] = [
-          ...?_btws[chatId],
+        _settleBtw(
           live.copyWith(
             answer: words.join(' '),
             status: GaiaMessageStatus.complete,
           ),
-        ];
+        );
         notifyListeners();
       }
       btwStreamed.value++;
@@ -5485,6 +5592,7 @@ class GaiaController extends ChangeNotifier {
     _btwPreviewTimer?.cancel();
     for (final id in _btwPreviews) {
       _liveBtws.remove(id);
+      _clearBtwTrouble(id);
     }
     _btwPreviews.clear();
   }
@@ -7890,6 +7998,30 @@ class GaiaController extends ChangeNotifier {
     ];
   }
 
+  /// Side questions whose backend has gone quiet for [_btwQuietAfter] where
+  /// it shouldn't: a dropped connection can take the CLI minutes to notice,
+  /// and it says nothing until then. Not saved.
+  final _quietBtws = <String>{};
+  static const _btwQuietAfter = Duration(seconds: 20);
+
+  bool btwQuiet(String id) => _quietBtws.contains(id);
+
+  /// Side questions asked again, having had no response at all in
+  /// [_btwResendAfter], until that one gets one. Not saved.
+  final _resentBtws = <String>{};
+  static const _btwResendAfter = Duration(seconds: 45);
+
+  bool btwResent(String id) => _resentBtws.contains(id);
+
+  /// Btw [id] held up by nothing any more.
+  void _clearBtwTrouble(String id) {
+    _quietBtws.remove(id);
+    _resentBtws.remove(id);
+    _retrying.remove(id);
+    _cutOff.remove(id);
+    _endWait(id);
+  }
+
   /// Whether btw [id] is running here, so it can be stopped.
   bool btwRunning(String id) => _liveBtws.containsKey(id);
 
@@ -7932,8 +8064,9 @@ class GaiaController extends ChangeNotifier {
   /// run of its own, keyed by the btw, and never enters the chat. With no
   /// tools, on a native fork of the chat's session here where there is one
   /// (§5.1), else by handoff (§5.2): the chat's transcript up to the btw's
-  /// anchor.
-  Future<void> askBtw(String question) async {
+  /// anchor. [retried] is the quotes of one asked again, in place of the
+  /// draft's, which stay on it.
+  Future<void> askBtw(String question, {List<GaiaQuotePart>? retried}) async {
     final chatId = currentChatId;
     final chat = chatId == null ? null : _chat(chatId);
     if (chat == null) {
@@ -7945,8 +8078,8 @@ class GaiaController extends ChangeNotifier {
     }
     if (aborted) return _note('Gaia is aborted', 'Rearm to ask.', error: true);
     // The draft's quote chips go with it, and off the draft (§8.4).
-    final quotes = [...draftQuotes];
-    draftQuotes.clear();
+    final quotes = retried ?? [...draftQuotes];
+    if (retried == null) draftQuotes.clear();
     if (!_messages.containsKey(chat.id)) await _load(chat.id);
     final messages = [
       for (final message in _messages[chat.id] ?? const <GaiaMessage>[])
@@ -8016,6 +8149,24 @@ class GaiaController extends ChangeNotifier {
     // No provider in dummy mode, as for a chat's reply: the dummy script.
     final dummy = debug.dummyMode;
     var builder = GaiaTurnBuilder();
+    Timer? quiet;
+    // Claude Code only: Codex doesn't say when its model starts answering,
+    // so a long think would look the same.
+    void listenForQuiet() {
+      quiet?.cancel();
+      if (dummy || agent?.adapter != kGaiaClaudeCodeAdapter) return;
+      quiet = Timer(_btwQuietAfter, () {
+        _quietBtws.add(btw.id);
+        btwStreamed.value++;
+      });
+    }
+
+    // Asked again once, when nothing at all comes back: a new process has a
+    // new connection, where the first could wait minutes on a dead one.
+    Timer? resend;
+    Future<void>? resending;
+    var resent = false;
+
     try {
       if (agent == null || runner == null) {
         throw GaiaRunException(
@@ -8056,11 +8207,32 @@ class GaiaController extends ChangeNotifier {
           throw StateError('Stopped.');
         }
         void onEvent(GaiaAgentEvent event) {
-          if (!_liveBtws.containsKey(btw.id) || !builder.apply(event)) {
-            return;
+          if (resending != null || !_liveBtws.containsKey(btw.id)) return;
+          if (_noteRetry(btw.id, event)) btwStreamed.value++;
+          final changed = builder.apply(event);
+          // It's answering, or has said it's retrying. Thinking comes after
+          // a message's start and shows nothing, so only text is timed on.
+          if (changed || event is GaiaMessageStart || event is GaiaRetrying) {
+            quiet?.cancel();
+            resend?.cancel();
+            if (_quietBtws.remove(btw.id) | _resentBtws.remove(btw.id)) {
+              btwStreamed.value++;
+            }
+          }
+          if (!changed) return;
+          listenForQuiet();
+          if (event is GaiaBlocksAbandoned) {
+            _cutOff[btw.id] = '';
+          } else if (event is! GaiaTextStart) {
+            _cutOff.remove(btw.id);
           }
           btw = _liveBtws[btw.id] = btw.copyWith(answer: _btwAnswer(builder));
           btwStreamed.value++;
+          _noteWriting(
+            btw.id,
+            writing: btw.answer.isNotEmpty,
+            changed: () => btwStreamed.value++,
+          );
           if (DateTime.now().difference(lastSave) > _persistEvery) {
             unawaited(save());
           }
@@ -8076,7 +8248,13 @@ class GaiaController extends ChangeNotifier {
             tools: const _NoTools(),
           );
         }
-        return runner.send(
+        // The chat's, which its system prompt lists: the btw's fork reads
+        // the chat's prompt cache only with the same (GAIA_BTW_HLD.md §6).
+        final directories = await _runDirectories(
+          chat.id,
+          _messages[chat.id] ?? const [],
+        );
+        Future<GaiaTurnResult> send() => runner.send(
           chatId: key,
           sessionId: null,
           model: agent.model,
@@ -8084,12 +8262,7 @@ class GaiaController extends ChangeNotifier {
           prompt: prompt,
           account: account,
           promptId: btw.id,
-          // The chat's, which its system prompt lists: the btw's fork reads
-          // the chat's prompt cache only with the same (GAIA_BTW_HLD.md §6).
-          directories: await _runDirectories(
-            chat.id,
-            _messages[chat.id] ?? const [],
-          ),
+          directories: directories,
           fork: fork == null
               ? null
               : (sessionId: fork.sourceSessionId, keepAt: fork.keepAt),
@@ -8100,6 +8273,33 @@ class GaiaController extends ChangeNotifier {
           tier: tier,
           onEvent: onEvent,
         );
+
+        listenForQuiet();
+        if (!resent && agent.adapter == kGaiaClaudeCodeAdapter) {
+          resend = Timer(_btwResendAfter, () {
+            debugPrint('[gaia] side question ${btw.id}: no response, resent');
+            resent = true;
+            resending = runner.stop(key);
+            _resentBtws.add(btw.id);
+            btwStreamed.value++;
+          });
+        }
+        try {
+          final result = await send();
+          if (resending == null) return result;
+        } catch (_) {
+          if (resending == null) rethrow;
+        } finally {
+          resend?.cancel();
+        }
+        // The silent one's gone before its key is run again.
+        await resending;
+        runner.forgetStop(key);
+        resending = null;
+        if (aborted || !_liveBtws.containsKey(btw.id)) {
+          throw StateError('Stopped.');
+        }
+        return send();
       }
 
       // A reply running with a tool call made: cut inside it, so the btw
@@ -8205,6 +8405,8 @@ class GaiaController extends ChangeNotifier {
         error: failed ? gaiaRunErrorText('$error', account) : null,
       );
     }
+    quiet?.cancel();
+    _clearBtwTrouble(btw.id);
     // Shown as it ended while it's saved; one cleared meanwhile isn't.
     if (_liveBtws.containsKey(btw.id)) _liveBtws[btw.id] = btw;
     btwStreamed.value++;
@@ -8422,11 +8624,15 @@ class GaiaController extends ChangeNotifier {
     required int lastSeq,
   }) async {
     // Read again once captioned, which writes the captions to them.
-    List<GaiaMessage> unseen() => gaiaUnseenTurns(
-      _messages[chatId] ?? const [],
-      lastSeq: lastSeq,
-      beforeSeq: anchorSeq + 1,
-    );
+    // Not a CLI command left unsent, as the chat's catch-up (BUG-799).
+    List<GaiaMessage> unseen() => [
+      for (final message in gaiaUnseenTurns(
+        _messages[chatId] ?? const [],
+        lastSeq: lastSeq,
+        beforeSeq: anchorSeq + 1,
+      ))
+        if (!message.nativeCommand) message,
+    ];
     if (unseen().isEmpty) return '';
     await _caption(unseen()).timeout(_captionWait, onTimeout: () {});
     final (older, recent) = gaiaSplitHandoff(unseen());
@@ -8450,18 +8656,40 @@ class GaiaController extends ChangeNotifier {
     );
   }
 
+  /// Asks [btw], which failed or was stopped, again as a new one about the
+  /// chat as it now stands (§3): an ended btw never changes.
+  Future<void> retryBtw(GaiaBtw btw) async {
+    if (!_btwPreviews.contains(btw.id)) {
+      return askBtw(btw.question, retried: btw.quotes);
+    }
+    // A preview's: shown answering, until it's stopped; nothing runs.
+    final now = utcNow();
+    final again = GaiaBtw(
+      id: _uuid.v4(),
+      chatId: btw.chatId,
+      question: btw.question,
+      status: GaiaMessageStatus.streaming,
+      anchorSeq: btw.anchorSeq,
+      deviceId: _deviceId,
+      createdAt: now,
+      updatedAt: now,
+    );
+    _btwPreviews.add(again.id);
+    _btws[btw.chatId] = [...?_btws[btw.chatId], again];
+    _liveBtws[again.id] = again;
+    notifyListeners();
+    _btwOpens.add(again.id);
+  }
+
   /// Stops btw [id] (§3): it's kept as it got, cancelled. The chat's own run
   /// goes on.
   Future<void> stopBtw(String id) async {
     // A preview's: kept as it got, as a real one is; nothing ran.
     if (_btwPreviews.contains(id)) {
-      _btwPreviewTimer?.cancel();
-      final live = _liveBtws.remove(id);
+      final live = _liveBtws[id];
       if (live == null) return;
-      _btws[live.chatId] = [
-        ...?_btws[live.chatId],
-        live.copyWith(status: GaiaMessageStatus.cancelled),
-      ];
+      _settleBtw(live.copyWith(status: GaiaMessageStatus.cancelled));
+      _clearBtwTrouble(id);
       btwStreamed.value++;
       return notifyListeners();
     }
@@ -9231,18 +9459,29 @@ class GaiaController extends ChangeNotifier {
     // A command the CLI runs itself goes as typed, alone: the CLI reads one
     // only when it starts the message (GAIA_NATIVE_COMMANDS.md §5). Only the
     // ones the palette offers: a Gaia name the CLI shares is Gaia's.
+    final natives = [
+      for (final item in gaiaPaletteItems(
+        commands,
+        accounts: accounts,
+        natives: nativeCommands ?? const [],
+      ))
+        ?item.native,
+    ];
+    // A retry of one goes as one too, unless it carries what a command
+    // can't (BUG-800).
     final native =
-        remote == null && resent == null && text.trimLeft().startsWith('/')
-        ? gaiaNativeIn(text, [
-            for (final item in gaiaPaletteItems(
-              commands,
-              accounts: accounts,
-              natives: nativeCommands ?? const [],
-            ))
-              ?item.native,
-          ])
+        remote == null &&
+            (resent == null ||
+                (resent.quotes.isEmpty &&
+                    resent.context == null &&
+                    resent.control == null &&
+                    images.isEmpty &&
+                    files.isEmpty)) &&
+            text.trimLeft().startsWith('/')
+        ? gaiaNativeIn(text, natives)
         : null;
     if (native != null &&
+        resent == null &&
         (images.isNotEmpty ||
             files.isNotEmpty ||
             draftQuotes.isNotEmpty ||
@@ -9459,7 +9698,7 @@ class GaiaController extends ChangeNotifier {
       role: GaiaMessageRole.user,
       parts: [
         GaiaTextPart(shown),
-            ...pastes,
+        ...pastes,
         for (final (i, image) in labeled.indexed)
           GaiaImagePart(
             mediaId: uploading[i],
@@ -9476,8 +9715,10 @@ class GaiaController extends ChangeNotifier {
       status: GaiaMessageStatus.complete,
       createdAt: sentAt,
       updatedAt: sentAt,
+      nativeCommand: native != null,
     );
     if (list.isEmpty && chatId == currentChatId) _sentFrom = chatId;
+    if (remote != null) _sentAway.add(question.id);
     list.add(question);
     notifyListeners();
     final imageParts = <GaiaImagePart>[];
@@ -9530,13 +9771,13 @@ class GaiaController extends ChangeNotifier {
           // What was typed in it since goes back to a new chat with the rest.
           if (_drafts.remove(chatId) case final typed?) {
             _giveBack(
-          null,
-          typed.text.text,
-          typed.images,
-          typed.files,
-          typed.pastes,
+              null,
+              typed.text.text,
+              typed.images,
+              typed.files,
+              typed.pastes,
               typed.quotes,
-        );
+            );
           }
         }
       }
@@ -9812,6 +10053,7 @@ class GaiaController extends ChangeNotifier {
         status: GaiaMessageStatus.complete,
         createdAt: now,
         updatedAt: now,
+        nativeCommand: question.nativeCommand,
       ),
     );
     if (isNew) {
@@ -10091,11 +10333,16 @@ class GaiaController extends ChangeNotifier {
         ?gaiaMemoriesPreamble(recalled),
         askedText,
       ].join('\n\n');
-      List<GaiaMessage> unseen() => gaiaUnseenTurns(
-        _messages[chatId] ?? list,
-        lastSeq: session?.lastSeq ?? fork?.lastSeq ?? -1,
-        beforeSeq: question.seq,
-      );
+      // Not a CLI command left unsent, as a stopped `/compact`: there's
+      // nothing in it to catch up on (BUG-799).
+      List<GaiaMessage> unseen() => [
+        for (final message in gaiaUnseenTurns(
+          _messages[chatId] ?? list,
+          lastSeq: session?.lastSeq ?? fork?.lastSeq ?? -1,
+          beforeSeq: question.seq,
+        ))
+          if (!message.nativeCommand) message,
+      ];
       final captioning = unseen();
       if (captioning.isEmpty) return asked;
       // Catching the session up would put the chat ahead of the command,
@@ -10173,18 +10420,7 @@ class GaiaController extends ChangeNotifier {
         routineRunner.context(chatId, event.tokens);
         notifyListeners();
       }
-      if (event is GaiaRetrying) {
-        _retrying[reply.id] = (
-          retry: event,
-          due: switch (event.delay) {
-            final delay? => DateTime.now().add(delay),
-            null => null,
-          },
-        );
-        notifyListeners();
-      } else if (_retrying.remove(reply.id) != null) {
-        notifyListeners();
-      }
+      if (_noteRetry(reply.id, event)) notifyListeners();
       if (event case GaiaCompacting(
         active: true,
       ) when !_compacting.containsKey(reply.id)) {
@@ -10203,6 +10439,11 @@ class GaiaController extends ChangeNotifier {
         reply,
         reply.copyWith(parts: _keepChecks(reply, withRecall(builder.parts))),
         textOnly: event is GaiaTextDelta,
+      );
+      _noteWriting(
+        reply.id,
+        writing: reply.parts.lastOrNull is GaiaTextPart,
+        changed: notifyListeners,
       );
       if (event case GaiaToolUse(
         name: 'Agent' || 'Task',
@@ -10226,8 +10467,7 @@ class GaiaController extends ChangeNotifier {
             .join('\n\n');
         notifyListeners();
         // Not for a new text block's start, which shows nothing yet.
-      } else if (event is! GaiaTextStart &&
-          _cutOff.remove(reply.id) != null) {
+      } else if (event is! GaiaTextStart && _cutOff.remove(reply.id) != null) {
         notifyListeners();
       }
       final last = _lastPersist[reply.id];
@@ -10554,9 +10794,9 @@ class GaiaController extends ChangeNotifier {
         chatId,
         _messages[chatId] ?? list,
       );
-      // Stopped while its chat was saved or its context gathered: no runner
-      // had started to hear it, so it ends here, cancelled.
-      if (_stopping.contains(chatId)) throw StateError('Stopped.');
+      // Stopped or aborted while its chat was saved or its context gathered:
+      // no runner had started to hear it, so it ends here.
+      if (aborted || _stopping.contains(chatId)) throw StateError('Stopped.');
       // From here a stop's turn may be in the agent's session (§9.6).
       runnerHeard = script == null && runner != null;
       var result = script != null
@@ -10831,6 +11071,7 @@ class GaiaController extends ChangeNotifier {
       persistSoon?.cancel();
       _lastPersist.remove(reply.id);
       _retrying.remove(reply.id);
+      _endWait(reply.id);
       if (_compacting.remove(reply.id) case final at?) {
         _compactEnded(reply.id, at);
       }
@@ -11078,7 +11319,7 @@ class GaiaController extends ChangeNotifier {
       gaiaTranscriptText(turns),
     );
     // Sent again meanwhile: its next idle reads these turns too.
-    if (summary == null || _running.contains(chatId)) return;
+    if (summary == null || aborted || _running.contains(chatId)) return;
     final seq = turns.last.seq;
     try {
       await _pipe.request('setSummary', {
@@ -11512,11 +11753,11 @@ class GaiaController extends ChangeNotifier {
     ],
   });
 
-  /// A reply that finished while Gaia was hidden, or its window behind other
-  /// apps, raises a Windows toast (§14), one that ends on a question saying
-  /// so (§10.1). In front, Gaia's own toast says the same, unless the chat is
-  /// the one in view; a floater, topmost and so still on screen while
-  /// another app has focus, shows it for every chat.
+  /// A reply that finished while Gaia was hidden, or its window covered by
+  /// other apps, raises a Windows toast (§14), one that ends on a question
+  /// saying so (§10.1). In front, Gaia's own toast says the same, unless the
+  /// chat is the one in view; still on screen while another app has focus (a
+  /// floater, or the window beside that app), it shows it for every chat.
   void _reportDone(String chatId, GaiaMessage reply) {
     if (!_notifyOnDone || draining != null) return;
     if (_window.foreground && chatId == currentChatId) return;
@@ -11606,7 +11847,7 @@ class GaiaController extends ChangeNotifier {
     _window.attend();
   }
 
-  /// In front, or floating, Gaia's own toast; otherwise a Windows one. Its
+  /// Most of Gaia on screen, Gaia's own toast; otherwise a Windows one. Its
   /// title is the chat's, after [tag] when there is one, the icon saying
   /// it's Gaia's; [title] only with no chat title to show.
   void _toast(
@@ -11618,9 +11859,6 @@ class GaiaController extends ChangeNotifier {
     bool question = false,
     String? btwId,
   }) {
-    final front = _window.foreground;
-    final floating =
-        _window.shown == GaiaMode.small || _window.shown == GaiaMode.large;
     final chatTitle = _chat(chatId)?.title ?? '';
     final toast = (
       chatId: chatId,
@@ -11633,7 +11871,7 @@ class GaiaController extends ChangeNotifier {
       error: error,
       question: question,
     );
-    if (front || floating) {
+    if (_window.visible) {
       if (btwId == null) {
         _toasts.add(toast);
       } else {
@@ -11711,7 +11949,8 @@ class GaiaController extends ChangeNotifier {
     }
     notifyListeners();
     _scripted.killAll();
-    await Future.wait([_killAll(), ...saves]);
+    // And the utility model's jobs: titles, summaries, the curator (§15.7).
+    await Future.wait([_killAll(), ?_utility?.killAll(), ...saves]);
   }
 
   Future<void> rearm() async {
@@ -12013,6 +12252,7 @@ class GaiaController extends ChangeNotifier {
     final title = await _utility?.title(prompt, reply);
     _titling.remove(chatId);
     final waiting = _titleReplies.remove(chatId);
+    if (aborted) return;
     final current = _chat(chatId);
     if (current == null || current.title != from) return;
     if (title == null) {

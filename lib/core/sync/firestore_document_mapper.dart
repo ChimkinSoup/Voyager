@@ -4706,6 +4706,7 @@ Map<String, dynamic> gaiaMessageToFirestore(GaiaMessage message) => {
   'contextWindow': message.contextWindow,
   if (message.origin != null) 'origin': message.origin,
   'chapter': message.chapter,
+  if (message.nativeCommand) 'nativeCommand': true,
   'createdAt': _dateToFirestoreRequired(message.createdAt),
   'updatedAt': _dateToFirestoreRequired(message.updatedAt),
   'version': message.version,
@@ -4750,6 +4751,8 @@ GaiaMessage mergeGaiaMessageFromRemote(
     chapter: data.containsKey('chapter')
         ? data['chapter'] as String?
         : local?.chapter,
+    nativeCommand:
+        data['nativeCommand'] as bool? ?? local?.nativeCommand ?? false,
     createdAt:
         parseFirestoreDate(data['createdAt']) ??
         local?.createdAt ??

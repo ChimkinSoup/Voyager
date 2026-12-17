@@ -13,7 +13,9 @@ import 'package:voyager/features/hotkeys/quick_capture.dart';
 typedef HeldTodoTask = ({String id, TodoCaptureDraft draft});
 
 /// Keeps the tasks To-Do holds for a pull on this device, so Android ending
-/// the app before the lists arrive doesn't lose them (BUG-786).
+/// the app before the lists arrive doesn't lose them (BUG-786). Each
+/// account's in a file of its own, so another account signing in next
+/// doesn't get them.
 class HeldTodoTaskStore {
   /// [directory] defaults to [appDataDirectory]. Tests point it somewhere
   /// temporary.
@@ -25,12 +27,19 @@ class HeldTodoTaskStore {
   /// Writes are chained so an older list can never land after a newer one.
   Future<void> _chain = Future<void>.value();
 
-  Future<File> _file() async =>
-      File(p.join((await _directory()).path, 'held_todo_tasks.json'));
+  Future<File> _file(String uid) async =>
+      File(
+        p.join(
+          (await _directory()).path,
+          // Escaped: a uid needn't be a valid file name.
+          'held_todo_tasks_${Uri.encodeComponent(uid)}.json',
+        ),
+      );
 
-  Future<List<HeldTodoTask>> load() async {
+  /// What [uid]'s account holds.
+  Future<List<HeldTodoTask>> load(String uid) async {
     try {
-      final file = await _file();
+      final file = await _file(uid);
       if (!await file.exists()) return [];
       return [
         for (final held in jsonDecode(await file.readAsString()) as List)
@@ -51,8 +60,8 @@ class HeldTodoTaskStore {
     }
   }
 
-  /// Replaces what is kept with [tasks].
-  Future<void> save(List<HeldTodoTask> tasks) {
+  /// Replaces what [uid]'s account keeps with [tasks].
+  Future<void> save(String uid, List<HeldTodoTask> tasks) {
     final json = jsonEncode([
       for (final (:id, :draft) in tasks)
         {
@@ -66,7 +75,7 @@ class HeldTodoTaskStore {
     ]);
     return _chain = _chain.then((_) async {
       try {
-        final file = await _file();
+        final file = await _file(uid);
         if (tasks.isNotEmpty) {
           await file.writeAsString(json, flush: true);
         } else if (await file.exists()) {

@@ -791,8 +791,10 @@ void main() {
         async.elapse(const Duration(seconds: 1));
         expect(toasts, hasLength(2));
 
-        // Behind other apps: the Windows one, which opens it too.
-        window.behind = true;
+        // Covered by other apps: the Windows one, which opens it too.
+        window
+          ..behind = true
+          ..covered = true;
         runner.turns.add(reply('Away.'));
         controller.send('/btw elsewhere?');
         async.elapse(const Duration(seconds: 1));
@@ -801,7 +803,9 @@ void main() {
         expect(notified.last, (chatId, 'Side question · Hi', away.id));
 
         // In front, shown in the panel as it's answered: none.
-        window.behind = false;
+        window
+          ..behind = false
+          ..covered = false;
         controller.btwOpens.listen((id) => controller.btwShown = id);
         runner.turns.add(reply('Seen.'));
         controller.send('/btw watched?');
@@ -918,7 +922,8 @@ void main() {
           GaiaMessageStatus.complete,
           GaiaMessageStatus.error,
           GaiaMessageStatus.cancelled,
-          GaiaMessageStatus.streaming,
+          for (var i = 0; i < 10; i++) GaiaMessageStatus.streaming,
+          GaiaMessageStatus.error,
           GaiaMessageStatus.streaming,
         ]);
         final live = shown.last;
@@ -935,6 +940,15 @@ void main() {
           GaiaMessageStatus.cancelled,
         );
         expect(runner.stopped, isEmpty);
+
+        // Retried: another, answering until it's stopped.
+        final failed = shown[shown.length - 2];
+        controller.retryBtw(failed);
+        async.flushMicrotasks();
+        final again = controller.btwsFor(chatId).last;
+        expect(again.question, failed.question);
+        expect(opened.last, again.id);
+        expect(controller.btwRunning(again.id), isTrue);
 
         controller.forkBtw(shown.first);
         async.flushMicrotasks();

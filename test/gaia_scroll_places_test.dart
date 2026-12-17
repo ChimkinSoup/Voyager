@@ -152,6 +152,46 @@ void main() {
     });
   }
 
+  /// Keeps what's sent from here on starting, its reply yet to come.
+  void holdSends() {
+    final answer = main.onRequest!;
+    main.onRequest = (method, params) => method == 'takeLease'
+        ? Completer<Object?>().future
+        : answer(method, params);
+  }
+
+  testWidgets('a prompt the queue sent leaves the chat where it is', (
+    tester,
+  ) async {
+    await start(tester);
+    holdSends();
+    scroll(tester).jumpTo(600);
+    await settle(tester);
+    final (seq, top) = reading(tester, 'a');
+    final count = controller.messages.length;
+    unawaited(
+      controller.send(
+        'queued',
+        remote: (chatId: 'a', tier: null, projectId: null),
+        fromQueue: true,
+      ),
+    );
+    await settle(tester);
+    expect(controller.messages.length, greaterThan(count));
+    expect(tester.getTopLeft(marker('a', seq)).dy, moreOrLessEquals(top));
+  });
+
+  testWidgets('a prompt sent from here goes down to it', (tester) async {
+    await start(tester);
+    holdSends();
+    scroll(tester).jumpTo(600);
+    await settle(tester);
+    unawaited(controller.send('mine'));
+    await settle(tester);
+    expect(find.text('mine'), findsWidgets);
+    expect(scroll(tester).offset, 0);
+  });
+
   testWidgets('far up, coming back never shows the newest first, even a '
       'frame', (tester) async {
     await start(tester);

@@ -4,6 +4,7 @@
 
 import 'dart:io';
 
+import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:voyager/core/sync/debouncer.dart';
 import 'package:voyager/core/sync/firestore_collections.dart';
@@ -192,6 +193,37 @@ void main() {
     server.answerFromCache = false;
     await sync.pullCalendars();
     expect(server.lastSince(FirestoreCollections.calendars), isNull);
+  });
+
+  test('BUG-793: a pull after reconnecting fails while Firestore still answers '
+      'from its cache', () async {
+    await writeCalendar('cal-1', 'Work');
+    server.answerFromCache = true;
+    await expectLater(
+      sync.pullAllFromServer(),
+      throwsA(
+        isA<FirebaseException>().having((e) => e.code, 'code', 'unavailable'),
+      ),
+    );
+
+    server.answerFromCache = false;
+    await sync.pullAllFromServer();
+    expect(watermarks.watermarks, contains(FirestoreCollections.calendars));
+  });
+
+  test('BUG-793: joining a follow-up pull another caller queued still hears '
+      'that it came from the cache', () async {
+    await writeCalendar('cal-1', 'Work');
+    server.answerFromCache = true;
+    final running = sync.pullAll();
+    final queued = sync.pullAll();
+    await expectLater(
+      sync.pullAllFromServer(),
+      throwsA(
+        isA<FirebaseException>().having((e) => e.code, 'code', 'unavailable'),
+      ),
+    );
+    await Future.wait([running, queued]);
   });
 
   test('a collection is pulled whole again once its last full pull is a '

@@ -435,9 +435,7 @@ void main() {
   String linkText(WidgetTester tester) =>
       links(tester).map((span) => span.text).join();
 
-  testWidgets("with no menu given, right-click shows Gaia's", (
-    tester,
-  ) async {
+  testWidgets("with no menu given, right-click shows Gaia's", (tester) async {
     await pump(tester, 'Some words to select.');
     final word = tester.getCenter(find.byType(RichText));
     // A double click selects the word under it.
@@ -1008,6 +1006,19 @@ void main() {
       expect(plain(tester), contains(r'$HOME/$PATH, $FOO,$BAR'));
     });
 
+    testWidgets('math opening with a command may touch what follows', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        r'Negate the conclusion. Work with the premises and '
+        r'$\neg$(conclusion), or $\neg$P.',
+      );
+      expect(typeset(tester), [MathStyle.text, MathStyle.text]);
+      expect(plain(tester), contains('(conclusion), or '));
+      expect(plain(tester), isNot(contains(r'$')));
+    });
+
     testWidgets('an equation is typeset once it closes, mid-stream', (
       tester,
     ) async {
@@ -1191,6 +1202,98 @@ void main() {
       await tester.pump();
       await copy(tester);
       expect(copied, written);
+    });
+
+    group('clicking an equation', () {
+      Future<void> click(
+        WidgetTester tester,
+        Offset at,
+        int times, {
+        Offset? dragTo,
+      }) async {
+        // Past the last click's, so as not to add to them.
+        await tester.pump(const Duration(seconds: 1));
+        for (var i = 1; i <= times; i++) {
+          final gesture = await tester.startGesture(
+            at,
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pump(const Duration(milliseconds: 50));
+          if (i == times && dragTo != null) {
+            await gesture.moveTo(dragTo);
+            await tester.pump();
+          }
+          await gesture.up();
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        await copy(tester);
+      }
+
+      for (final (name, text, line) in [
+        ('mid-line', r'Area $x^2$ and', null),
+        ('starting the line', r'$x^2$ is the area', null),
+        ('ending the line', r'The area is $x^2$', null),
+        ('cut to wrap', r'So $a = b + c$ holds', null),
+        ('alone, cut to wrap', r'$a = b + c$', null),
+        ('in a list', '- one\n- so \$x\$ is\n- two', r'so $x$ is'),
+        ('in bold', r'So **bold $x$ here** is', r'So bold $x$ here is'),
+        ('on the first line', 'One \$x\$ a\ntwo\nthree', r'One $x$ a'),
+        ('on a middle line', 'One\ntwo \$x\$ a\nthree', r'two $x$ a'),
+        ('on the last line', 'One\ntwo \$x\$ a', r'two $x$ a'),
+        ('starting a middle line', 'One\n\$x\$ a\nthree', r'$x$ a'),
+        ('starting the last line', 'One\n\$x\$ a', r'$x$ a'),
+        ('ending a middle line', 'One\na \$x\$\nthree', r'a $x$'),
+        ('alone on a line', 'One\n\$a = b\$\nthree', r'$a = b$'),
+        (
+          'in a table',
+          '| A | B |\n|---|---|\n| so \$x\$ is | b |',
+          r'so $x$ is',
+        ),
+        ('displayed', 'One\n\n\$\$x^2\$\$\n\ntwo', r'$$x^2$$'),
+      ]) {
+        testWidgets('three times takes its line, $name', (tester) async {
+          await pump(tester, text);
+          await tester.pumpAndSettle();
+          for (final math in find.byType(Math).evaluate().toList()) {
+            final rect = tester.getRect(find.byWidget(math.widget));
+            copied = null;
+            await click(tester, rect.center, 3);
+            expect(copied, line ?? text);
+            copied = null;
+            await click(
+              tester,
+              rect.center,
+              3,
+              dragTo: rect.center + const Offset(3, 0),
+            );
+            expect(copied, line ?? text, reason: 'moved as it clicked');
+          }
+        }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+      }
+
+      testWidgets('three times, then dragged, goes on by the line', (
+        tester,
+      ) async {
+        const lines = 'So \$x\$\n\nmid\n\n\$y\$ is';
+        await pump(tester, lines);
+        await tester.pumpAndSettle();
+        final top = tester.getCenter(find.byType(Math).first);
+        final bottom = tester.getCenter(find.byType(Math).last);
+        final mid = tester.getCenter(find.text('mid'));
+        await click(tester, top, 3, dragTo: bottom);
+        expect(copied, 'So \$x\$\nmid\n\$y\$ is');
+        await click(tester, mid, 3, dragTo: bottom);
+        expect(copied, 'mid\n\$y\$ is');
+        await click(tester, mid, 3, dragTo: top);
+        expect(copied, 'So \$x\$\nmid');
+      }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+      testWidgets('twice takes only it', (tester) async {
+        await pump(tester, r'Area $x^2$ and');
+        await tester.pumpAndSettle();
+        await click(tester, tester.getCenter(find.byType(Math)), 2);
+        expect(copied, r'$x^2$');
+      }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
     });
 
     testWidgets('a long inline list wraps at its commas, copied whole', (

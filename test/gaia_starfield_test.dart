@@ -266,6 +266,79 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('a star turning past an edge fades there, leaning or not', (
+    tester,
+  ) async {
+    // Wide, so the lean (3% of the cursor's distance from the middle, here
+    // up to 30 px) is more than the edges' 20 px fade.
+    tester.view.physicalSize = const Size(2000, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    active = ValueNotifier(true);
+    addTearDown(active.dispose);
+    late void Function(double) turn;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: GaiaStarfield(
+          active: active,
+          child: Builder(
+            builder: (context) {
+              turn = GaiaStarfield.of(context)!;
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      ),
+    );
+    final box = tester.renderObject<RenderBox>(find.byType(CustomPaint).first);
+    List<Offset> stars() {
+      final canvas = TestRecordingCanvas();
+      box.paint(TestRecordingPaintingContext(canvas), Offset.zero);
+      return [
+        for (final call in canvas.invocations)
+          if (call.invocation.memberName == #drawCircle)
+            call.invocation.positionalArguments[0] as Offset,
+      ];
+    }
+
+    // The cursor in the top left corner leans the stars up and left; let
+    // the lean catch up.
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: const Offset(1, 1));
+    await mouse.moveBy(const Offset(1, 1));
+    for (var i = 0; i < 300 && ticking(tester); i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+
+    // Turning a little at a time, every star well inside the edges' fade
+    // is still there, a little on, in the next frame.
+    final size = box.size;
+    var before = stars();
+    for (var i = 0; i < 400; i++) {
+      turn(-0.0005);
+      await tester.pump();
+      final after = stars();
+      for (final star in before) {
+        final inside = min(
+          min(star.dx, size.width - star.dx),
+          min(star.dy, size.height - star.dy),
+        );
+        if (inside < 22) continue;
+        expect(
+          after.any((next) => (next - star).distance < 2),
+          isTrue,
+          reason: '$star vanished',
+        );
+      }
+      before = after;
+    }
+
+    active.value = false;
+    await tester.pump();
+  });
+
   testWidgets('a glow repaints the stars', (tester) async {
     await pumpField(tester);
     late void Function(double) glow;

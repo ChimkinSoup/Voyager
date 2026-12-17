@@ -128,6 +128,8 @@ alias) stays Gaia's, as in the palette. Then:
   - A turn that would need the session caught up (a new session for a chat with history, as
     after an account or agent switch) fails with "… hasn't caught up on this chat yet. Send
     a message first." Sending the command anyway would put the handoff text ahead of it.
+    Earlier commands, as one that was stopped, aren't turns to catch up on (BUG-799).
+  - Retry on a command's error sends it as a command too (BUG-800).
 - **The router is skipped** in a new chat. The command belongs to the CLI whose palette row
   it came from.
 - **The prompt keeps its uuid.** The `uuid` Gaia sends becomes the uuid of the command's

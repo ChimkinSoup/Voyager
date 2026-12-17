@@ -543,6 +543,24 @@ void main() {
     },
   );
 
+  test('aborted, no job or spare process starts', () async {
+    final dir = await Directory.systemTemp.createTemp('gaia_utility_aborted');
+    addTearDown(() => dir.delete(recursive: true));
+    final runner = ClaudeUtilityRunner(workingDirectory: dir.path)
+      ..aborted = () => true;
+    await runner.warm();
+    await expectLater(
+      runner.generate(
+        'x',
+        'y',
+        timeout: const Duration(seconds: 5),
+        source: 'check',
+      ),
+      throwsA(isA<GaiaRunException>()),
+    );
+    expect(dir.listSync(), isEmpty);
+  });
+
   test('each job counts its tokens under its own name', () async {
     final runner = FakeUtilityRunner((_) => 'A title');
     final utility = GaiaUtility(runner);

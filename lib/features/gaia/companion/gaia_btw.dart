@@ -9,6 +9,8 @@ import 'package:voyager/features/gaia/companion/gaia_controller.dart';
 import 'package:voyager/features/gaia/companion/gaia_debug.dart';
 import 'package:voyager/features/gaia/companion/gaia_markdown.dart';
 import 'package:voyager/features/gaia/companion/gaia_notch.dart';
+import 'package:voyager/features/gaia/companion/gaia_orb_materials.dart';
+import 'package:voyager/features/gaia/companion/gaia_retry_line.dart';
 import 'package:voyager/features/gaia/companion/gaia_scroll_fade.dart';
 import 'package:voyager/features/gaia/companion/gaia_spinner.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
@@ -282,6 +284,11 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
   static bool _forkable(GaiaBtw btw) =>
       btw.status != GaiaMessageStatus.streaming;
 
+  /// One that ended without its whole answer.
+  static bool _retryable(GaiaBtw btw) =>
+      btw.status != GaiaMessageStatus.streaming &&
+      btw.status != GaiaMessageStatus.complete;
+
   void _copy(GaiaBtw btw) {
     unawaited(Clipboard.setData(ClipboardData(text: btw.answer)));
     showGaiaToast(
@@ -461,8 +468,20 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
       spacing: 10,
       children: [
         if (current.answer.isNotEmpty) GaiaMarkdown(text: current.answer),
-        if (_status(current, ours: ours) case final status?)
+        if (_trouble(current) case final trouble?)
+          trouble
+        else if (_status(current, ours: ours) case final status?)
           Text(status, style: const TextStyle(fontSize: 12, color: _faint)),
+        if (_retryable(current))
+          Align(
+            alignment: Alignment.centerLeft,
+            child: GaiaButton(
+              label: 'Retry',
+              size: 28,
+              padding: 12,
+              onPressed: () => unawaited(_controller.retryBtw(current)),
+            ),
+          ),
       ],
     );
     final behavior = ScrollConfiguration.of(context);
@@ -630,6 +649,36 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
         !_controller.btwRunning(btw.id),
     onTap: () => _select(btw.id),
   );
+
+  /// What's holding up a side question running here, as under a chat's
+  /// reply; null for nothing.
+  Widget? _trouble(GaiaBtw btw) {
+    const style = TextStyle(fontSize: 12, color: kGaiaStatusRose);
+    if (!_controller.btwRunning(btw.id)) return null;
+    if (_controller.retryingOf(btw.id) case final retry?) {
+      return GaiaRetryLine(key: ValueKey(retry), retry: retry, style: style);
+    }
+    if (_controller.cutOff(btw.id)) {
+      return const Text('Connection dropped, retrying…', style: style);
+    }
+    if (_controller.btwResent(btw.id)) {
+      return const Text('No response, asked again. Waiting…', style: style);
+    }
+    if (_controller.btwQuiet(btw.id)) {
+      return const Text(
+        'No response for a while, the connection may have dropped…',
+        style: style,
+      );
+    }
+    if (_controller.waitingSince(btw.id) case final since?) {
+      return GaiaWaitingLine(
+        key: ValueKey(since),
+        since: since,
+        style: const TextStyle(fontSize: 12, color: _faint),
+      );
+    }
+    return null;
+  }
 
   /// What the answer's end says of how it ended, or that it hasn't.
   static String? _status(GaiaBtw btw, {required bool ours}) =>

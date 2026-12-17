@@ -59630,6 +59630,21 @@ class $GaiaMessagesTableTable extends GaiaMessagesTable
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _nativeCommandMeta = const VerificationMeta(
+    'nativeCommand',
+  );
+  @override
+  late final GeneratedColumn<bool> nativeCommand = GeneratedColumn<bool>(
+    'native_command',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("native_command" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -59692,6 +59707,7 @@ class $GaiaMessagesTableTable extends GaiaMessagesTable
     contextWindow,
     origin,
     chapter,
+    nativeCommand,
     createdAt,
     updatedAt,
     version,
@@ -59814,6 +59830,15 @@ class $GaiaMessagesTableTable extends GaiaMessagesTable
         chapter.isAcceptableOrUnknown(data['chapter']!, _chapterMeta),
       );
     }
+    if (data.containsKey('native_command')) {
+      context.handle(
+        _nativeCommandMeta,
+        nativeCommand.isAcceptableOrUnknown(
+          data['native_command']!,
+          _nativeCommandMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -59911,6 +59936,10 @@ class $GaiaMessagesTableTable extends GaiaMessagesTable
         DriftSqlType.string,
         data['${effectivePrefix}chapter'],
       ),
+      nativeCommand: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}native_command'],
+      )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -59968,6 +59997,9 @@ class GaiaMessagesTableData extends DataClass
 
   /// The title of the chapter the message starts (GAIA_CHAPTERS_HLD.md §3).
   final String? chapter;
+
+  /// Sent as a command the CLI runs itself (BUG-799).
+  final bool nativeCommand;
   final DateTime createdAt;
   final DateTime updatedAt;
   final int version;
@@ -59988,6 +60020,7 @@ class GaiaMessagesTableData extends DataClass
     this.contextWindow,
     this.origin,
     this.chapter,
+    required this.nativeCommand,
     required this.createdAt,
     required this.updatedAt,
     required this.version,
@@ -60027,6 +60060,7 @@ class GaiaMessagesTableData extends DataClass
     if (!nullToAbsent || chapter != null) {
       map['chapter'] = Variable<String>(chapter);
     }
+    map['native_command'] = Variable<bool>(nativeCommand);
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     map['version'] = Variable<int>(version);
@@ -60069,6 +60103,7 @@ class GaiaMessagesTableData extends DataClass
       chapter: chapter == null && nullToAbsent
           ? const Value.absent()
           : Value(chapter),
+      nativeCommand: Value(nativeCommand),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       version: Value(version),
@@ -60099,6 +60134,7 @@ class GaiaMessagesTableData extends DataClass
       contextWindow: serializer.fromJson<int?>(json['contextWindow']),
       origin: serializer.fromJson<String?>(json['origin']),
       chapter: serializer.fromJson<String?>(json['chapter']),
+      nativeCommand: serializer.fromJson<bool>(json['nativeCommand']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       version: serializer.fromJson<int>(json['version']),
@@ -60124,6 +60160,7 @@ class GaiaMessagesTableData extends DataClass
       'contextWindow': serializer.toJson<int?>(contextWindow),
       'origin': serializer.toJson<String?>(origin),
       'chapter': serializer.toJson<String?>(chapter),
+      'nativeCommand': serializer.toJson<bool>(nativeCommand),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'version': serializer.toJson<int>(version),
@@ -60147,6 +60184,7 @@ class GaiaMessagesTableData extends DataClass
     Value<int?> contextWindow = const Value.absent(),
     Value<String?> origin = const Value.absent(),
     Value<String?> chapter = const Value.absent(),
+    bool? nativeCommand,
     DateTime? createdAt,
     DateTime? updatedAt,
     int? version,
@@ -60171,6 +60209,7 @@ class GaiaMessagesTableData extends DataClass
         : this.contextWindow,
     origin: origin.present ? origin.value : this.origin,
     chapter: chapter.present ? chapter.value : this.chapter,
+    nativeCommand: nativeCommand ?? this.nativeCommand,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     version: version ?? this.version,
@@ -60199,6 +60238,9 @@ class GaiaMessagesTableData extends DataClass
           : this.contextWindow,
       origin: data.origin.present ? data.origin.value : this.origin,
       chapter: data.chapter.present ? data.chapter.value : this.chapter,
+      nativeCommand: data.nativeCommand.present
+          ? data.nativeCommand.value
+          : this.nativeCommand,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       version: data.version.present ? data.version.value : this.version,
@@ -60224,6 +60266,7 @@ class GaiaMessagesTableData extends DataClass
           ..write('contextWindow: $contextWindow, ')
           ..write('origin: $origin, ')
           ..write('chapter: $chapter, ')
+          ..write('nativeCommand: $nativeCommand, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('version: $version, ')
@@ -60249,6 +60292,7 @@ class GaiaMessagesTableData extends DataClass
     contextWindow,
     origin,
     chapter,
+    nativeCommand,
     createdAt,
     updatedAt,
     version,
@@ -60273,6 +60317,7 @@ class GaiaMessagesTableData extends DataClass
           other.contextWindow == this.contextWindow &&
           other.origin == this.origin &&
           other.chapter == this.chapter &&
+          other.nativeCommand == this.nativeCommand &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.version == this.version &&
@@ -60296,6 +60341,7 @@ class GaiaMessagesTableCompanion
   final Value<int?> contextWindow;
   final Value<String?> origin;
   final Value<String?> chapter;
+  final Value<bool> nativeCommand;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<int> version;
@@ -60317,6 +60363,7 @@ class GaiaMessagesTableCompanion
     this.contextWindow = const Value.absent(),
     this.origin = const Value.absent(),
     this.chapter = const Value.absent(),
+    this.nativeCommand = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.version = const Value.absent(),
@@ -60339,6 +60386,7 @@ class GaiaMessagesTableCompanion
     this.contextWindow = const Value.absent(),
     this.origin = const Value.absent(),
     this.chapter = const Value.absent(),
+    this.nativeCommand = const Value.absent(),
     required DateTime createdAt,
     required DateTime updatedAt,
     this.version = const Value.absent(),
@@ -60368,6 +60416,7 @@ class GaiaMessagesTableCompanion
     Expression<int>? contextWindow,
     Expression<String>? origin,
     Expression<String>? chapter,
+    Expression<bool>? nativeCommand,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<int>? version,
@@ -60390,6 +60439,7 @@ class GaiaMessagesTableCompanion
       if (contextWindow != null) 'context_window': contextWindow,
       if (origin != null) 'origin': origin,
       if (chapter != null) 'chapter': chapter,
+      if (nativeCommand != null) 'native_command': nativeCommand,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (version != null) 'version': version,
@@ -60414,6 +60464,7 @@ class GaiaMessagesTableCompanion
     Value<int?>? contextWindow,
     Value<String?>? origin,
     Value<String?>? chapter,
+    Value<bool>? nativeCommand,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
     Value<int>? version,
@@ -60436,6 +60487,7 @@ class GaiaMessagesTableCompanion
       contextWindow: contextWindow ?? this.contextWindow,
       origin: origin ?? this.origin,
       chapter: chapter ?? this.chapter,
+      nativeCommand: nativeCommand ?? this.nativeCommand,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       version: version ?? this.version,
@@ -60492,6 +60544,9 @@ class GaiaMessagesTableCompanion
     if (chapter.present) {
       map['chapter'] = Variable<String>(chapter.value);
     }
+    if (nativeCommand.present) {
+      map['native_command'] = Variable<bool>(nativeCommand.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -60528,6 +60583,7 @@ class GaiaMessagesTableCompanion
           ..write('contextWindow: $contextWindow, ')
           ..write('origin: $origin, ')
           ..write('chapter: $chapter, ')
+          ..write('nativeCommand: $nativeCommand, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('version: $version, ')
@@ -96973,6 +97029,7 @@ typedef $$GaiaMessagesTableTableCreateCompanionBuilder =
       Value<int?> contextWindow,
       Value<String?> origin,
       Value<String?> chapter,
+      Value<bool> nativeCommand,
       required DateTime createdAt,
       required DateTime updatedAt,
       Value<int> version,
@@ -96996,6 +97053,7 @@ typedef $$GaiaMessagesTableTableUpdateCompanionBuilder =
       Value<int?> contextWindow,
       Value<String?> origin,
       Value<String?> chapter,
+      Value<bool> nativeCommand,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
       Value<int> version,
@@ -97084,6 +97142,11 @@ class $$GaiaMessagesTableTableFilterComposer
 
   ColumnFilters<String> get chapter => $composableBuilder(
     column: $table.chapter,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get nativeCommand => $composableBuilder(
+    column: $table.nativeCommand,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -97192,6 +97255,11 @@ class $$GaiaMessagesTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get nativeCommand => $composableBuilder(
+    column: $table.nativeCommand,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -97273,6 +97341,11 @@ class $$GaiaMessagesTableTableAnnotationComposer
   GeneratedColumn<String> get chapter =>
       $composableBuilder(column: $table.chapter, builder: (column) => column);
 
+  GeneratedColumn<bool> get nativeCommand => $composableBuilder(
+    column: $table.nativeCommand,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 
@@ -97341,6 +97414,7 @@ class $$GaiaMessagesTableTableTableManager
                 Value<int?> contextWindow = const Value.absent(),
                 Value<String?> origin = const Value.absent(),
                 Value<String?> chapter = const Value.absent(),
+                Value<bool> nativeCommand = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> version = const Value.absent(),
@@ -97362,6 +97436,7 @@ class $$GaiaMessagesTableTableTableManager
                 contextWindow: contextWindow,
                 origin: origin,
                 chapter: chapter,
+                nativeCommand: nativeCommand,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 version: version,
@@ -97385,6 +97460,7 @@ class $$GaiaMessagesTableTableTableManager
                 Value<int?> contextWindow = const Value.absent(),
                 Value<String?> origin = const Value.absent(),
                 Value<String?> chapter = const Value.absent(),
+                Value<bool> nativeCommand = const Value.absent(),
                 required DateTime createdAt,
                 required DateTime updatedAt,
                 Value<int> version = const Value.absent(),
@@ -97406,6 +97482,7 @@ class $$GaiaMessagesTableTableTableManager
                 contextWindow: contextWindow,
                 origin: origin,
                 chapter: chapter,
+                nativeCommand: nativeCommand,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 version: version,

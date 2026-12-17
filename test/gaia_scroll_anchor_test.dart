@@ -673,6 +673,8 @@ void main() {
     }
 
     expect(scroll(tester).offset, 0);
+    // Past the wait its text gone quiet is timed on.
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('a prompt still running here, its chat left and the list built '

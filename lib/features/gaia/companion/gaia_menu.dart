@@ -104,11 +104,27 @@ Widget gaiaSelectionMenu(
   items: [
     ...first,
     for (final button in state.contextMenuButtonItems)
-      _fromButton(context, button),
+      _fromButton(
+        context,
+        button.type == ContextMenuButtonType.copy
+            ? button.copyWith(onPressed: () => _copySelection(state, button))
+            : button,
+      ),
     ...extra,
   ],
   onClose: state.hideToolbar,
 );
+
+/// As Ctrl+C does, by the copy of what the text is in, such as a message's,
+/// if it has one.
+void _copySelection(SelectableRegionState state, ContextMenuButtonItem button) {
+  const intent = CopySelectionTextIntent.copy;
+  if (Actions.maybeFind<CopySelectionTextIntent>(state.context) == null) {
+    return button.onPressed!();
+  }
+  Actions.invoke(state.context, intent);
+  state.hideToolbar();
+}
 
 GaiaMenuItem _fromButton(BuildContext context, ContextMenuButtonItem button) {
   final (icon, shortcut) = switch (button.type) {

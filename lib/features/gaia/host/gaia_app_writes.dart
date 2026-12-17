@@ -35,10 +35,15 @@ class GaiaAppWrites implements GaiaVoyagerWrites {
     _todosChanged();
   }
 
-  void _todosChanged() => _container
-    ..invalidate(todoTasksProvider)
-    ..invalidate(allTodoTasksProvider)
-    ..invalidate(todoListStatsProvider);
+  // The epoch too: an open edit panel and the rows' subtask counts re-read
+  // only on it, so a subtask Gaia changed kept its old look there (BUG-801).
+  void _todosChanged() {
+    _container
+      ..invalidate(todoTasksProvider)
+      ..invalidate(allTodoTasksProvider)
+      ..invalidate(todoListStatsProvider);
+    _container.read(remoteTodoTasksEpochProvider.notifier).state++;
+  }
 
   @override
   Future<void> saveEvent(CalendarEvent event) async {

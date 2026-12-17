@@ -645,6 +645,64 @@ void main() {
     expect(await strip() / open, lessThan(0.9));
   });
 
+  testWidgets("a streak's tail isn't dimmed by what was drawn before it", (
+    tester,
+  ) async {
+    active = ValueNotifier(true);
+    addTearDown(active.dispose);
+    // A trail satellite, which always flares on its way, among meteors.
+    Widget trail(int send) => GaiaSky(
+      active: active,
+      shown: true,
+      sent: false,
+      rotation: 6,
+      stars: 0,
+      twinkle: 0,
+      sparkles: 0,
+      traceSpeed: 80,
+      figures: false,
+      eventInterval: 2,
+      aurora: 0,
+      exit: GaiaSkyExit.fade,
+      exitTime: 1,
+      satellite: GaiaSatellite.trail,
+      satelliteTest: send,
+      rareSatellites: false,
+      moon: GaiaSkyMoon.off,
+      comets: false,
+      random: Random(1),
+      child: const SizedBox.expand(),
+    );
+    await tester.pumpWidget(trail(0));
+    await tester.pumpWidget(trail(1));
+    final painter = find
+        .descendant(
+          of: find.byType(GaiaSky),
+          matching: find.byType(CustomPaint),
+        )
+        .first;
+    // A shader's colours are scaled by its paint's opacity: a tail drawn
+    // with whatever opacity the paint was last left at would come and go.
+    var tails = 0;
+    for (var i = 0; i < 300; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(
+        tester.renderObject(painter),
+        paints..everything((method, arguments) {
+          if (method != #drawLine) return true;
+          final paint = arguments[2] as Paint;
+          if (paint.shader == null) return true;
+          tails++;
+          if (paint.color.a == 1) return true;
+          throw 'A tail was drawn at opacity ${paint.color.a}.';
+        }),
+        reason: 'at ${i / 10} s',
+      );
+    }
+    expect(tails, greaterThan(0));
+    active.value = false;
+  });
+
   testWidgets('stops when disposed', (tester) async {
     await pumpSky(tester);
     active.value = true;

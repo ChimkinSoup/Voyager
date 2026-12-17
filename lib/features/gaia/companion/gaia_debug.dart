@@ -1963,6 +1963,14 @@ const _scripts = {
     GaiaDebugText('Starting on it. First I will read the config and then'),
     GaiaDebugCrash(),
   ]),
+  '/stall': GaiaDebugScript(
+    'Text that goes quiet for 15 seconds partway, then picks up',
+    [
+      GaiaDebugText("It's not niche. You've used this move in other sections:"),
+      GaiaDebugPause(Duration(seconds: 15)),
+      GaiaDebugText('The MGF of a linear function is the first of them.'),
+    ],
+  ),
   '/retry': GaiaDebugScript(
     'Connection lost while thinking: three retries, then the reply',
     [

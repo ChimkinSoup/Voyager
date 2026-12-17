@@ -603,6 +603,7 @@ class _StarPainter extends CustomPainter {
     final size = Size(whole.width, max(0, whole.height - top));
     canvas.translate(0, top);
     stars.size = size;
+    if (size.isEmpty) return;
     final count = min(_pool, (size.width * size.height / _areaPerStar).ceil());
     final paint = Paint();
     final from = max(0.0, left?.value ?? 0);
@@ -636,8 +637,11 @@ class _StarPainter extends CustomPainter {
       double depth, [
       int tint = 0,
     ]) {
-      final px = x * size.width + stars.lean.dx * depth;
-      final py = y * size.height + stars.lean.dy * depth;
+      // Wrapped after leaning, as [_Stars._turn] wraps before it: else a
+      // star leant in from the far edge pops out where it wraps, short of
+      // that edge's fade.
+      final px = (x * size.width + stars.lean.dx * depth) % size.width;
+      final py = (y * size.height + stars.lean.dy * depth) % size.height;
       final nearest = min(
         min(px - from - r, size.width - px - r),
         min(py - r, size.height - py - r),

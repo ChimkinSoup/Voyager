@@ -89,6 +89,12 @@ On send:
 - **Stop.** Esc closes the panel and doesn't stop the btw. The panel's stop button
   (shown while the selected btw streams) stops it: `cancelled`, with the text so far
   kept. The chat's stop button never stops a btw, and a btw's stop never stops the chat.
+- **A stall** (Claude Code only) shows under the answer: no response for 20 s, or the
+  CLI's own retries. With no response at all in 45 s its process is stopped and it's
+  asked again, once: the CLI can wait minutes on a dead connection before it says so.
+- **Retry**, under one that failed or ended unfinished (stopped, aborted, interrupted), asks
+  its question and quotes again as a new btw, about the chat as it now stands. The old one
+  stays: an ended btw never changes (§2). The draft and its quotes aren't touched.
 - **A notification** when a btw is answered or fails, by a reply's rules (`notifyOnDone`,
   §14): a Windows toast while Gaia is hidden or behind other apps, else Gaia's own toast,
   unless the panel is showing that btw. A stopped one raises none. Clicked, it opens

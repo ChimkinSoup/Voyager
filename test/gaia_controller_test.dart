@@ -2063,7 +2063,7 @@ void main() {
       },
     );
 
-    test('behind other apps, it is the Windows toast after all', () async {
+    test('covered by other apps, it is the Windows toast after all', () async {
       final toasts = <GaiaRunToast>[];
       controller.toasts.listen(toasts.add);
       await controller.openWindow();
@@ -2071,7 +2071,9 @@ void main() {
       final sent = controller.send('/msg6');
       await settle();
       controller.newChat();
-      window.behind = true;
+      window
+        ..behind = true
+        ..covered = true;
       await sent;
       await settle();
 
@@ -2081,15 +2083,33 @@ void main() {
     });
 
     test(
-      'the chat in view, behind other apps, raises the Windows toast',
+      'the chat in view, covered by other apps, raises the Windows toast',
       () async {
         await controller.openWindow();
-        window.behind = true;
+        window
+          ..behind = true
+          ..covered = true;
         await controller.send('/error');
         await settle();
 
         final (_, done) = main.events.singleWhere((e) => e.$1 == 'runDone');
         expect(done['title'], 'Failed · /error');
+      },
+    );
+
+    test(
+      "the window out of focus but still in sight shows Gaia's toast, even "
+      'for its own chat',
+      () async {
+        final toasts = <GaiaRunToast>[];
+        controller.toasts.listen(toasts.add);
+        await controller.openWindow();
+        window.behind = true;
+        await controller.send('/error');
+        await settle();
+
+        expect(main.events.where((e) => e.$1 == 'runDone'), isEmpty);
+        expect(toasts.single.title, 'Failed · /error');
       },
     );
 
@@ -6341,6 +6361,38 @@ void main() {
       runner.turns.addAll(claudeFixtureTurns('single_turn.jsonl'));
       await controller.send('Hi');
       expect(runner.sent, hasLength(1));
+    });
+
+    test('kills the helper jobs too: a router waiting at Abort starts no '
+        'run', () async {
+      final utility = FakeUtilityRunner((_) => 'quick')..hold = Completer();
+      await startCompanion(utility: GaiaUtility(utility));
+      runner.turns.addAll(claudeFixtureTurns('single_turn.jsonl'));
+      final sending = controller.send('Hi');
+      await settle();
+      expect(utility.jobs, isNotEmpty);
+
+      await main.pipe.request('abort');
+      await sending;
+      await settle();
+
+      expect(utility.killed, 1);
+      expect(runner.sent, isEmpty);
+    });
+
+    test('a run whose agent had not heard it at Abort never starts', () async {
+      await startCompanion();
+      runner.turns.addAll(claudeFixtureTurns('single_turn.jsonl'));
+      main.holdLease = Completer();
+      final sending = controller.send('Hi');
+      await settle();
+
+      await main.pipe.request('abort');
+      main.holdLease!.complete();
+      await sending;
+      await settle();
+
+      expect(runner.sent, isEmpty);
     });
 
     test('an Abort from before the companion started still holds', () async {

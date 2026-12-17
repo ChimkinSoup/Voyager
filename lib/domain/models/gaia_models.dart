@@ -2646,6 +2646,7 @@ class GaiaMessage extends SoftDeletable {
     this.contextWindow,
     this.origin,
     this.chapter,
+    this.nativeCommand = false,
   });
 
   final String chatId;
@@ -2686,6 +2687,11 @@ class GaiaMessage extends SoftDeletable {
   /// The title of the chapter this message starts (GAIA_CHAPTERS_HLD.md §3);
   /// null for none. Never empty.
   final String? chapter;
+
+  /// A user message sent as a command the CLI runs itself
+  /// (GAIA_NATIVE_COMMANDS.md), not as a prompt: a catch-up leaves it out
+  /// (BUG-799).
+  final bool nativeCommand;
 
   /// The uuid this message's entry has in a Claude Code session.
   String get entryId => origin ?? id;
@@ -2734,6 +2740,7 @@ class GaiaMessage extends SoftDeletable {
     contextWindow: contextWindow ?? this.contextWindow,
     origin: origin,
     chapter: clearChapter ? null : (chapter ?? this.chapter),
+    nativeCommand: nativeCommand,
   );
 
   Map<String, Object?> toJson() => {
@@ -2756,6 +2763,7 @@ class GaiaMessage extends SoftDeletable {
     'contextWindow': contextWindow,
     'origin': origin,
     'chapter': chapter,
+    if (nativeCommand) 'nativeCommand': true,
   };
 
   factory GaiaMessage.fromJson(Map<String, Object?> json) {
@@ -2780,6 +2788,7 @@ class GaiaMessage extends SoftDeletable {
       contextWindow: (json['contextWindow'] as num?)?.toInt(),
       origin: json['origin'] as String?,
       chapter: json['chapter'] as String?,
+      nativeCommand: json['nativeCommand'] == true,
     );
   }
 }

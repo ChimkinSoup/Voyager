@@ -703,6 +703,22 @@ void main() {
       expect(back.toJson(), message.toJson());
     });
 
+    test('BUG-799: a message sent as a CLI command stays tagged through '
+        'Firestore and the pipe', () {
+      final message = GaiaMessage.fromJson({
+        ..._message('m', 1).toJson(),
+        'nativeCommand': true,
+      });
+      expect(message.nativeCommand, isTrue);
+      expect(
+        mergeGaiaMessageFromRemote(gaiaMessageToFirestore(message), 'm')
+            .nativeCommand,
+        isTrue,
+      );
+      expect(GaiaMessage.fromJson(message.toJson()).nativeCommand, isTrue);
+      expect(_message('m', 1).toJson(), isNot(contains('nativeCommand')));
+    });
+
     test('an older remote copy loses to the local one', () {
       final local = _message('m', 1).copyWith(version: 5);
       final remote = gaiaMessageToFirestore(

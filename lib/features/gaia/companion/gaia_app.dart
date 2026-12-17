@@ -62,6 +62,7 @@ import 'package:voyager/features/gaia/companion/gaia_lightbox.dart';
 import 'package:voyager/features/gaia/companion/gaia_markdown.dart';
 import 'package:voyager/features/gaia/companion/gaia_memory_card.dart';
 import 'package:voyager/features/gaia/companion/gaia_notch.dart';
+import 'package:voyager/features/gaia/companion/gaia_retry_line.dart';
 import 'package:voyager/features/gaia/companion/gaia_scroll_fade.dart';
 import 'package:voyager/features/gaia/companion/gaia_search.dart';
 import 'package:voyager/features/gaia/companion/gaia_stats.dart';
@@ -3722,8 +3723,10 @@ class _MessagesState extends State<_Messages>
         was.id != now.id &&
         was.chatId == now.chatId;
     // Down at once on sending too, not once its images are attached and its
-    // reply starts. Not on switching to a chat running here.
+    // reply starts. Not on switching to a chat running here, nor for a prompt
+    // the queue or a paired device sent: the user may be reading further up.
     if ((!(sent && sameChat) && !replied) ||
+        (question != null && widget.controller.sentAway(question.id)) ||
         !_scroll.hasClients ||
         _scroll.offset == 0) {
       return;
@@ -5776,10 +5779,24 @@ class _MessageView extends StatelessWidget {
                   controller.retryingOf(message.id),
                   controller.cutOff(message.id),
                 )) {
-                  (null, false) => const SizedBox.shrink(),
+                  // Text that stopped coming, with nothing said of why.
+                  (null, false) => switch (controller.waitingSince(
+                    message.id,
+                  )) {
+                    final since? when !controller.compacting(message.id) =>
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: GaiaWaitingLine(
+                          key: ValueKey(since),
+                          since: since,
+                          style: muted,
+                        ),
+                      ),
+                    _ => const SizedBox.shrink(),
+                  },
                   (final retry?, _) => Padding(
                     padding: const EdgeInsets.only(top: 6),
-                    child: _RetryLine(
+                    child: GaiaRetryLine(
                       key: ValueKey(retry),
                       retry: retry,
                       style: muted?.copyWith(color: kGaiaStatusRose),
@@ -5877,15 +5894,20 @@ class _MessageView extends StatelessWidget {
               left: indent + _bubblePadding.left - kGaiaOrbSize - _orbGap,
               bottom:
                   _bubbleMargin + _replyPadding.bottom + 10 - kGaiaOrbSize / 2,
-              child: GaiaOrb(
-                key: orbKey,
-                tier: tier.index,
-                startedAt: message.createdAt,
-                state: !streaming
-                    ? GaiaOrbState.glyph
-                    : message.parts.lastOrNull is GaiaTextPart
-                    ? GaiaOrbState.speaking
-                    : GaiaOrbState.thinking,
+              // Rebuilt with the controller: a wait isn't on the message.
+              child: ListenableBuilder(
+                listenable: controller,
+                builder: (context, _) => GaiaOrb(
+                  key: orbKey,
+                  tier: tier.index,
+                  startedAt: message.createdAt,
+                  state: !streaming
+                      ? GaiaOrbState.glyph
+                      : message.parts.lastOrNull is GaiaTextPart &&
+                            controller.waitingSince(message.id) == null
+                      ? GaiaOrbState.speaking
+                      : GaiaOrbState.thinking,
+                ),
               ),
             ),
         ],
@@ -6344,62 +6366,6 @@ class _HoverActionsState extends State<_HoverActions>
           ],
         ),
       ),
-    );
-  }
-}
-
-/// "Connection lost, retrying in 12s (3/10)", counting down to the attempt,
-/// then "retrying now" while it runs.
-class _RetryLine extends StatefulWidget {
-  const _RetryLine({super.key, required this.retry, this.style});
-
-  final GaiaRetry retry;
-  final TextStyle? style;
-
-  @override
-  State<_RetryLine> createState() => _RetryLineState();
-}
-
-class _RetryLineState extends State<_RetryLine> {
-  late final Timer _tick;
-
-  @override
-  void initState() {
-    super.initState();
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      setState(() {});
-      if (_left == null) _tick.cancel();
-    });
-  }
-
-  @override
-  void dispose() {
-    _tick.cancel();
-    super.dispose();
-  }
-
-  /// Whole seconds to the attempt, rounded up; null once it's due, or
-  /// when that isn't known.
-  int? get _left {
-    final due = widget.retry.due;
-    if (due == null) return null;
-    final ms = due.difference(DateTime.now()).inMilliseconds;
-    return ms <= 0 ? null : (ms / 1000).ceil();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final GaiaRetrying(:attempt, :maxRetries, :status) = widget.retry.retry;
-    final left = _left;
-    final when = left != null
-        ? 'retrying in ${left}s'
-        : widget.retry.due == null
-        ? 'retrying'
-        : 'retrying now';
-    return Text(
-      '${status == null ? 'Connection lost' : 'API error $status'}, '
-      '$when ($attempt/$maxRetries)…',
-      style: widget.style,
     );
   }
 }

@@ -46,6 +46,39 @@ class GaiaWindow {
   /// On screen and in front: not behind other apps or minimised.
   bool get foreground => shown != null && GetForegroundWindow() == _hwnd;
 
+  /// Most of it can be seen: in front, or behind another app's window that
+  /// leaves most of it uncovered, not a sliver. Not minimised, nor on another
+  /// virtual desktop. Sampled at a grid of points over the window, five of
+  /// the nine uncovered. A floater is
+  /// topmost, and click-through while Gaia sends input, which sampling
+  /// would miss: shown is seen.
+  bool get visible {
+    if (foreground) return true;
+    if (shown == GaiaMode.small || shown == GaiaMode.large) return true;
+    if (shown == null || IsIconic(_hwnd) != 0 || !_onScreen(_hwnd)) {
+      return false;
+    }
+    final frame = _readFrame(_hwnd);
+    final point = calloc<POINT>();
+    var uncovered = 0;
+    try {
+      for (final fx in const [0.1, 0.5, 0.9]) {
+        for (final fy in const [0.1, 0.5, 0.9]) {
+          point.ref
+            ..x = frame.left + (frame.width * fx).round()
+            ..y = frame.top + (frame.height * fy).round();
+          final under = WindowFromPoint(point.ref);
+          if (under != 0 && GetAncestor(under, GA_ROOT) == _hwnd) {
+            uncovered++;
+          }
+        }
+      }
+      return uncovered >= 5;
+    } finally {
+      free(point);
+    }
+  }
+
   /// Where the client area starts on screen, in physical pixels.
   ({int x, int y}) get clientOrigin {
     final origin = calloc<POINT>();

@@ -891,6 +891,71 @@ void main() {
         await settle(tester);
       });
 
+      testWidgets(
+        'BUG-799: after a stopped /compact, /compact still goes as one',
+        (tester) async {
+          final runner = await startNative(tester);
+          runner
+            ..sendError = null
+            ..takeBackRefusal = 'kept'
+            ..turns.addAll(claudeFixtureTurns('single_turn.jsonl'));
+          await controller.send('hi');
+          await tester.pump(const Duration(seconds: 1));
+          runner.turns.add(const []);
+          controller.send('/compact');
+          await tester.pump();
+          await controller.stop(controller.currentChatId!);
+          await tester.pump(const Duration(seconds: 1));
+          expect(
+            controller.messages.where((m) => m.shownText == '/compact'),
+            hasLength(1),
+          );
+          // Tagged as sent: the catch-up goes by that, not the text.
+          expect(
+            controller.messages
+                .singleWhere((m) => m.shownText == '/compact')
+                .nativeCommand,
+            isTrue,
+          );
+          expect(
+            controller.messages
+                .singleWhere((m) => m.shownText == 'hi')
+                .nativeCommand,
+            isFalse,
+          );
+          runner.turns.addAll(claudeFixtureTurns('single_turn.jsonl'));
+          await controller.send('/compact');
+          await tester.pump(const Duration(seconds: 1));
+          expect(runner.sent.last.prompt, '/compact');
+          expect(controller.messages.last.error, isNull);
+          // The curator's wait after a reply.
+          await tester.pump(const Duration(minutes: 11));
+          await settle(tester);
+        },
+      );
+
+      testWidgets('BUG-800: Retry on a refused /compact refuses it again', (
+        tester,
+      ) async {
+        final runner = await startNative(tester);
+        runner
+          ..sendError = null
+          ..turns.add(const [
+            ClaudeResult(sessionId: 's1', isError: true, text: 'Overloaded'),
+          ]);
+        await controller.send('hi');
+        await tester.pump(const Duration(seconds: 1));
+        await controller.send('/compact');
+        await tester.pump(const Duration(seconds: 1));
+        expect(controller.messages.last.error, contains('caught up'));
+        expect(runner.sent, hasLength(1));
+        await controller.retryFailed();
+        await tester.pump(const Duration(seconds: 1));
+        expect(runner.sent, hasLength(1));
+        expect(controller.messages.last.error, contains('caught up'));
+        await settle(tester);
+      });
+
       testWidgets('beside attachments, picking one gives them back unsent', (
         tester,
       ) async {

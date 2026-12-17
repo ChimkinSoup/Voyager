@@ -183,6 +183,15 @@ class _VoyagerBootstrapState extends ConsumerState<VoyagerBootstrap>
   bool? _wasOnline;
   var _resumingSync = false;
 
+  /// The startup sync, for a reconnect that lands while it still runs.
+  Future<void>? _startupSync;
+
+  /// The next try at a pull Firestore couldn't answer — see
+  /// [_retryPullLater].
+  Timer? _pullRetry;
+  static const _firstPullRetry = Duration(seconds: 5);
+  static const _maxPullRetry = Duration(minutes: 1);
+
   /// Whether the startup pull has run, and with it the merge that makes this
   /// device's registration safe to write — see [registerThisDevice].
   var _startupPullDone = false;
@@ -261,10 +270,14 @@ class _VoyagerBootstrapState extends ConsumerState<VoyagerBootstrap>
     unawaited(_resumeSyncAfterReconnect());
   }
 
-  Future<void> _resumeSyncAfterReconnect() async {
+  Future<void> _resumeSyncAfterReconnect({
+    Duration retryDelay = _firstPullRetry,
+  }) async {
     if (_resumingSync || !mounted) return;
     if (!ref.read(authNotifierProvider).isAuthenticated) return;
+    _pullRetry?.cancel();
     _resumingSync = true;
+    final session = _authSession;
     try {
       if (OutboxSyncWorker.isInitialized) {
         // Idempotent — a drain already running simply keeps going.
@@ -274,11 +287,30 @@ class _VoyagerBootstrapState extends ConsumerState<VoyagerBootstrap>
       // parked, and nothing else retries it (BUG-223). Not before the startup
       // pull is done: its own requeue sends all of them then.
       if (_startupPullDone) unawaited(_resumeMediaAfterReconnect());
+      // The warmup is yet to start the startup sync, or before the dev flags
+      // load, to be scheduled at all: it will, now online, and pulls from
+      // there itself.
+      if (!_devFlagsLoaded) return;
+      if (_postAuthWarmupStarted && _startupSync == null) return;
+      await _startupSync?.catchError((Object _) {});
+      if (!mounted || session != _authSession) return;
       // Weather isn't part of it: it runs on its own minute timer.
-      await ref.read(remoteSyncServiceProvider).pullAll();
+      if (!_startupPullDone && !DevFlags.disableCache) {
+        // The startup pull failed, and with it all that follows one: live
+        // sync, and the pages reading what was pulled.
+        ref.read(startupPullPendingProvider.notifier).state = true;
+        await _syncOnStartup(session);
+        if (!mounted || session != _authSession) return;
+      }
+      await ref.read(remoteSyncServiceProvider).pullAllFromServer();
       // It may have completed a first restore the startup pull didn't.
       if (mounted) ref.read(autoBackupServiceProvider).pullEnded();
     } catch (error, stackTrace) {
+      if (_isUnavailable(error)) {
+        debugPrint('[sync] pull after reconnecting: Firestore unavailable');
+        _retryPullLater(session, retryDelay);
+        return;
+      }
       FlutterError.reportError(
         FlutterErrorDetails(
           exception: error,
@@ -290,6 +322,29 @@ class _VoyagerBootstrapState extends ConsumerState<VoyagerBootstrap>
     } finally {
       _resumingSync = false;
     }
+  }
+
+  static bool _isUnavailable(Object error) =>
+      error is FirebaseException && error.code == 'unavailable';
+
+  /// Tries a pull again after [delay], then at doubling intervals.
+  ///
+  /// The connectivity probe doesn't go through Firestore, which can still be
+  /// backing off from the outage, for up to a minute or so, when the probe
+  /// says online: the one pull made then failed, and a first restore stayed
+  /// empty until a restart (BUG-793). While offline, the next reconnect pulls.
+  void _retryPullLater(int session, Duration delay) {
+    if (!mounted || session != _authSession || _wasOnline == false) return;
+    final next = delay * 2;
+    _pullRetry?.cancel();
+    _pullRetry = Timer(
+      delay,
+      () => unawaited(
+        _resumeSyncAfterReconnect(
+          retryDelay: next > _maxPullRetry ? _maxPullRetry : next,
+        ),
+      ),
+    );
   }
 
   Future<void> _resumeMediaAfterReconnect() async {
@@ -442,10 +497,6 @@ class _VoyagerBootstrapState extends ConsumerState<VoyagerBootstrap>
     if (DevFlags.disableCache) return;
     final session = _authSession;
 
-    final sync = ref.read(syncEngineProvider);
-    final lazy = ref.read(lazyLoadProvider);
-    final backgroundSync = ref.read(backgroundSyncOrchestratorProvider);
-    final router = ref.read(routerProvider);
     final quotesFuture = ref.read(quotesLoadedProvider.future);
     final shellWarmupFuture = ref.read(shellDataWarmupProvider.future);
 
@@ -456,6 +507,27 @@ class _VoyagerBootstrapState extends ConsumerState<VoyagerBootstrap>
     // only thing it needs from the pull, and it syncs that for itself.
     final weatherWarmup = _warmUpWeather();
 
+    try {
+      await (_startupSync = _syncOnStartup(session));
+    } catch (error) {
+      // A reconnect waiting on this sync pulls next itself.
+      if (_isUnavailable(error) && !_resumingSync) {
+        _retryPullLater(session, _firstPullRetry);
+      }
+      rethrow;
+    }
+    if (!mounted) return;
+    await weatherWarmup;
+    if (!mounted) return;
+    await shellWarmupFuture;
+  }
+
+  /// The startup pull and everything that waits for it.
+  Future<void> _syncOnStartup(int session) async {
+    final sync = ref.read(syncEngineProvider);
+    final lazy = ref.read(lazyLoadProvider);
+    final backgroundSync = ref.read(backgroundSyncOrchestratorProvider);
+    final router = ref.read(routerProvider);
     final warmupTracker = ref.read(warmupTrackerProvider);
     warmupTracker.begin('Startup sync');
     final syncStopwatch = Stopwatch()..start();
@@ -593,10 +665,6 @@ class _VoyagerBootstrapState extends ConsumerState<VoyagerBootstrap>
     } finally {
       _endStartupPull();
     }
-    if (!mounted) return;
-    await weatherWarmup;
-    if (!mounted) return;
-    await shellWarmupFuture;
   }
 
   Future<void> _warmUpWeather() async {
@@ -694,9 +762,11 @@ class _VoyagerBootstrapState extends ConsumerState<VoyagerBootstrap>
       // So signing in to another account pulls it the way a launch does,
       // progress toast and all, instead of trickling in through live sync.
       _postAuthWarmupTimer?.cancel();
+      _pullRetry?.cancel();
       _endStartupPull();
       _authSession++;
       _postAuthWarmupStarted = false;
+      _startupSync = null;
       _startupPullDone = false;
       if (isWindows) GaiaHost.instance.signedOut();
       _liveSync?.close();
@@ -724,6 +794,7 @@ class _VoyagerBootstrapState extends ConsumerState<VoyagerBootstrap>
     WidgetsBinding.instance.removeObserver(this);
     if (desktopWindowChromeActive) windowManager.removeListener(this);
     _postAuthWarmupTimer?.cancel();
+    _pullRetry?.cancel();
     _weatherRefreshTimer?.cancel();
     _minuteTickTimer?.cancel();
     _hotkeys.dispose();

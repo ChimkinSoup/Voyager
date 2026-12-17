@@ -3255,6 +3255,7 @@ class _SkyPainter extends CustomPainter {
           s.at,
           paint
             ..strokeWidth = 1.5
+            ..color = Colors.white
             ..shader = ui.Gradient.linear(s.at, end, [
               Colors.white.withValues(alpha: 0.85 * glow),
               Colors.white.withValues(alpha: 0),
@@ -3331,6 +3332,7 @@ class _SkyPainter extends CustomPainter {
             s.at,
             paint
               ..strokeWidth = 1
+              ..color = Colors.white
               ..shader = ui.Gradient.linear(s.at, end, [white(0.4), white(0)]),
           )
           ..drawCircle(

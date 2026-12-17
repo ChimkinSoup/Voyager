@@ -736,11 +736,14 @@ void main() {
       () => Directory.systemTemp.createTemp('held'),
     ))!;
     addTearDown(() => directory.deleteSync(recursive: true));
-    final kept = File('${directory.path}/held_todo_tasks.json');
     final db = AppDatabase.inMemory();
     addTearDown(db.close);
     final auth = InMemoryAuthRepository();
     await auth.signInWithEmail('qa@example.com', 'password');
+    final kept = File(
+      '${directory.path}/held_todo_tasks_'
+      '${Uri.encodeComponent(auth.currentUserId!)}.json',
+    );
 
     Future<void> frames() async {
       for (var i = 0; i < 10; i++) {
@@ -751,10 +754,13 @@ void main() {
       }
     }
 
-    Future<ProviderContainer> launch({required bool pulling}) async {
+    Future<ProviderContainer> launch({
+      required bool pulling,
+      AppDatabase? database,
+    }) async {
       final container = ProviderContainer(
         overrides: [
-          databaseProvider.overrideWithValue(db),
+          databaseProvider.overrideWithValue(database ?? db),
           authRepositoryProvider.overrideWithValue(auth),
           syncRepositoryProvider.overrideWithValue(InMemorySyncRepository()),
           weatherApiClientProvider.overrideWithValue(FakeWeatherApiClient()),
@@ -786,6 +792,20 @@ void main() {
     await frames();
     expect(kept.existsSync(), isTrue);
     await kill(app);
+
+    // Another account signing in next doesn't get it.
+    await auth.signInWithEmail('other@example.com', 'password');
+    final otherDb = AppDatabase.inMemory();
+    addTearDown(otherDb.close);
+    final otherRepo = DriftTodoRepository(otherDb);
+    app = await launch(pulling: false, database: otherDb);
+    await otherRepo.upsertList(_list('theirs'));
+    app.invalidate(todoListsProvider);
+    await frames();
+    expect(await otherRepo.listTasks('theirs'), isEmpty);
+    expect(kept.existsSync(), isTrue, reason: 'still kept for its account');
+    await kill(app);
+    await auth.signInWithEmail('qa@example.com', 'password');
 
     // The next launch's page can be up before its pull has begun.
     final repo = DriftTodoRepository(db);

@@ -16,6 +16,7 @@ import 'package:voyager/features/gaia/companion/gaia_activity_chip.dart';
 import 'package:voyager/features/gaia/companion/gaia_action_icon.dart';
 import 'package:voyager/features/gaia/companion/gaia_appear.dart';
 import 'package:voyager/features/gaia/companion/gaia_attachments.dart';
+import 'package:voyager/features/gaia/companion/gaia_btw_fork_showcase.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_button_studies.dart';
 import 'package:voyager/features/gaia/companion/gaia_calendar_draft.dart';
@@ -141,6 +142,8 @@ class _DebugMenuState extends State<_DebugMenu> {
       const GaiaControlsShowcase(),
       heading('Heading colour studies'),
       const GaiaHeadingPaletteStudy(),
+      heading('Side question fork animations'),
+      const GaiaBtwForkStudies(),
       heading('Image lightbox study'),
       const GaiaLightboxStudy(),
       heading('Calendar draft'),
@@ -399,9 +402,10 @@ class _DebugMenuState extends State<_DebugMenu> {
       ),
       heading('Connection drops'),
       Text(
-        'Each plays in the open chat as a real run would show it: retries '
-        'under the reply, a cut-off reply faded until it is written again, '
-        'and the two ways a run ends in an error. Needs scripted replies.',
+        'Each plays in the open chat as a real run would show it: text that '
+        'goes quiet for 15 seconds then picks up, retries under the reply, a '
+        'cut-off reply faded until it is written again, and the two ways a '
+        'run ends in an error. Needs scripted replies.',
         style: muted,
       ),
       const SizedBox(height: 8),
@@ -410,6 +414,7 @@ class _DebugMenuState extends State<_DebugMenu> {
         runSpacing: 8,
         children: [
           for (final (label, command) in const [
+            ('Goes quiet', '/stall'),
             ('Retries', '/retry'),
             ('Overloaded', '/retry2'),
             ('Cut off, retried', '/cut'),
@@ -612,8 +617,11 @@ class _DebugMenuState extends State<_DebugMenu> {
       Text(
         "The /btw panel and chip on the open chat, with made-up side "
         'questions in place of its own: answered, with a notice, failed, '
-        'stopped, answering on another device, and one streaming here, '
-        'which Stop stops. Nothing is stored, synced or run; Clear history '
+        'stopped, answering on another device, one for each thing that can '
+        'hold one up (no response, gone quiet, retrying, cut off), and one '
+        'streaming here. Up and Down move between them; Stop stops one, and Retry on a '
+        'failed or stopped one adds one that stays answering. Nothing is '
+        'stored, synced or run; Clear history '
         'clears only these, and Fork is refused. They go when the chat is '
         'opened again.',
         style: muted,

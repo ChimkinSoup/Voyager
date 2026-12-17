@@ -2358,6 +2358,10 @@ class GaiaMessagesTable extends Table {
 
   /// The title of the chapter the message starts (GAIA_CHAPTERS_HLD.md §3).
   TextColumn get chapter => text().nullable()();
+
+  /// Sent as a command the CLI runs itself (BUG-799).
+  BoolColumn get nativeCommand =>
+      boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
   IntColumn get version => integer().withDefault(const Constant(0))();
@@ -2687,7 +2691,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 212;
+  int get schemaVersion => 213;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -5096,6 +5100,15 @@ class AppDatabase extends _$AppDatabase {
           'pending_uploads_table',
           pendingUploadsTable,
           pendingUploadsTable.unsentEdits,
+        );
+      }
+      if (from >= 169 && from < 213) {
+        // Messages sent as CLI commands (BUG-799).
+        await _addColumnIfNotExists(
+          migrator,
+          'gaia_messages_table',
+          gaiaMessagesTable,
+          gaiaMessagesTable.nativeCommand,
         );
       }
     },

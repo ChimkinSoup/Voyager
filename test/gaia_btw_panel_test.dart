@@ -15,6 +15,7 @@ import 'package:voyager/features/gaia/companion/gaia_debug.dart';
 import 'package:voyager/features/gaia/companion/gaia_file_card.dart';
 import 'package:voyager/features/gaia/companion/gaia_markdown.dart';
 import 'package:voyager/features/gaia/companion/gaia_notch.dart';
+import 'package:voyager/features/gaia/companion/gaia_orb.dart';
 import 'package:voyager/features/gaia/companion/gaia_steady_list.dart';
 import 'package:voyager/features/gaia/companion/gaia_text_field.dart';
 import 'package:voyager/features/gaia/companion/gaia_window.dart';
@@ -448,6 +449,231 @@ void main() {
     position.jumpTo(position.maxScrollExtent);
     await stream(41);
     expect(position.pixels, position.maxScrollExtent);
+    await controller.stopBtw(id);
+    await tester.pump();
+  });
+
+  testWidgets('one held up says so, until it answers', (tester) async {
+    final controller = await pump(tester, btws: []);
+    runner.turns.add([]);
+    controller.send('/btw a stalled one?');
+    await tester.pump(const Duration(seconds: 1));
+    final id = controller.btwsFor('c1').single.id;
+    final quiet = find.textContaining('the connection may have dropped');
+    expect(find.text('Answering…'), findsOneWidget);
+    expect(quiet, findsNothing);
+
+    // Nothing at all from the CLI: asked again, once.
+    await tester.pump(const Duration(seconds: 20));
+    expect(quiet, findsOneWidget);
+    expect(find.text('Answering…'), findsNothing);
+    runner.turns.add([]);
+    await tester.pump(const Duration(seconds: 23));
+    expect(runner.sent, hasLength(1));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(find.text('No response, asked again. Waiting…'), findsOneWidget);
+    expect(runner.stopped, ['btw:$id']);
+    expect(runner.sent, hasLength(2));
+    expect(runner.sent.last.prompt, runner.sent.first.prompt);
+    await tester.pump(const Duration(seconds: 60));
+    expect(runner.sent, hasLength(2));
+    expect(find.text('No response, asked again. Waiting…'), findsOneWidget);
+
+    // It noticed.
+    runner.play('btw:$id', const ClaudeRetry(attempt: 1, maxRetries: 10));
+    await tester.pump();
+    expect(find.text('Connection lost, retrying (1/10)…'), findsOneWidget);
+    expect(quiet, findsNothing);
+
+    // Thinking, however long, isn't a stall.
+    runner.play('btw:$id', const ClaudeMessageStart());
+    await tester.pump(const Duration(seconds: 60));
+    expect(find.text('Answering…'), findsOneWidget);
+
+    // Cut off partway, then quiet, then answered.
+    runner.play('btw:$id', const ClaudeTextStart(block: 0));
+    runner.play('btw:$id', const ClaudeTextDelta('Half'));
+    await tester.pump(const Duration(seconds: 3));
+    final waiting = find.textContaining('Waiting for more…');
+    expect(waiting, findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+    expect(waiting, findsOneWidget);
+    await tester.pump(const Duration(seconds: 15));
+    expect(quiet, findsOneWidget);
+    expect(waiting, findsNothing);
+    runner.play('btw:$id', const ClaudeAbandoned(0));
+    await tester.pump();
+    expect(find.text('Connection dropped, retrying…'), findsOneWidget);
+    runner.play('btw:$id', const ClaudeTextDelta('Whole'));
+    await tester.pump();
+    expect(find.textContaining('dropped'), findsNothing);
+    expect(answerShown(tester), 'Whole');
+
+    await controller.stopBtw(id);
+    await tester.pump(const Duration(seconds: 30));
+    expect(find.textContaining('dropped'), findsNothing);
+  });
+
+  testWidgets("a reply whose text goes quiet says so and its orb thinks, until "
+      'more comes (BUG-798)', (tester) async {
+    final controller = await pump(tester, btws: []);
+    runner.turns.add([
+      const ClaudeMessageStart(),
+      const ClaudeTextStart(block: 0),
+      const ClaudeTextDelta('Half'),
+    ]);
+    unawaited(controller.send('a question'));
+    // Real time too: a run's start writes files.
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    final waiting = find.textContaining('Waiting for more…');
+    GaiaOrbState orb() => tester
+        .widgetList<GaiaOrb>(find.byType(GaiaOrb))
+        .lastWhere((orb) => orb.state != GaiaOrbState.glyph)
+        .state;
+    expect(waiting, findsNothing);
+    expect(orb(), GaiaOrbState.speaking);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    expect(waiting, findsOneWidget);
+    expect(orb(), GaiaOrbState.thinking);
+
+    // A retry says more.
+    runner.play('c1', const ClaudeRetry(attempt: 1, maxRetries: 10));
+    await tester.pump();
+    expect(waiting, findsNothing);
+    expect(find.text('Connection lost, retrying (1/10)…'), findsOneWidget);
+
+    runner.play('c1', const ClaudeTextDelta(' and whole'));
+    await tester.pump();
+    expect(waiting, findsNothing);
+    expect(orb(), GaiaOrbState.speaking);
+
+    // A tool running isn't text gone quiet.
+    runner.play('c1', const ClaudeToolUse('Bash', id: 't1', block: 1));
+    await tester.pump(const Duration(seconds: 10));
+    expect(waiting, findsNothing);
+    unawaited(controller.stop('c1'));
+    await tester.pump(const Duration(seconds: 10));
+    expect(waiting, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(hours: 3));
+  });
+
+  testWidgets('stopped as it is asked again, it is not', (tester) async {
+    final controller = await pump(tester, btws: []);
+    runner.turns.add([]);
+    controller.send('/btw a stalled one?');
+    await tester.pump(const Duration(seconds: 1));
+    final id = controller.btwsFor('c1').single.id;
+    await controller.stopBtw(id);
+    await tester.pump(const Duration(seconds: 60));
+    expect(runner.sent, hasLength(1));
+  });
+
+  testWidgets('one thinking past 30 seconds is not asked again', (
+    tester,
+  ) async {
+    final controller = await pump(tester, btws: []);
+    runner.turns.add([const ClaudeMessageStart()]);
+    controller.send('/btw a hard one?');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 60));
+    expect(runner.sent, hasLength(1));
+    expect(find.text('Answering…'), findsOneWidget);
+    await controller.stopBtw(controller.btwsFor('c1').single.id);
+    await tester.pump();
+  });
+
+  testWidgets('the debug menu shows each thing that holds one up', (
+    tester,
+  ) async {
+    final controller = await pump(tester, btws: []);
+    controller.previewBtws();
+    await tester.pump(const Duration(seconds: 1));
+    // Up from the newest, past the one streaming.
+    for (final line in [
+      'API Error: Unable to connect',
+      'Connection dropped, retrying…',
+      'API error 529, retrying in',
+      'Connection lost, retrying now (3/10)…',
+      'Connection lost, retrying in',
+      'No response, asked again. Waiting…',
+      'Waiting for more…',
+      'No response for a while',
+      'No response for a while',
+      'Answering…',
+      'Answering on Laptop…',
+    ]) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.textContaining(line), findsOneWidget, reason: line);
+    }
+    await controller.clearBtws();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('retrying'), findsNothing);
+  });
+
+  testWidgets('a failed or stopped one has Retry, which asks it again as a new '
+      "one, with its quotes and not the draft's", (tester) async {
+    final controller = await pump(
+      tester,
+      btws: [
+        btw('b1', 'Answered?', 'Yes.', 0),
+        GaiaBtw(
+          id: 'b2',
+          chatId: 'c1',
+          question: 'Failed?',
+          quotes: const [
+            GaiaQuotePart(role: GaiaMessageRole.user, text: 'its own'),
+          ],
+          status: GaiaMessageStatus.error,
+          error: 'boom',
+          anchorSeq: 1,
+          deviceId: 'laptop',
+          createdAt: at.add(const Duration(minutes: 1)),
+          updatedAt: at.add(const Duration(minutes: 1)),
+        ),
+      ],
+    );
+    controller.openBtws();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('boom'), findsOneWidget);
+    controller.draftQuotes.add(
+      const GaiaQuotePart(role: GaiaMessageRole.user, text: 'the draft'),
+    );
+
+    runner.turns.add([]);
+    await tester.tap(find.text('Retry'));
+    await tester.pump(const Duration(seconds: 1));
+    final again = controller.btwsFor('c1').last;
+    expect(again.id, isNot('b2'));
+    expect(again.question, 'Failed?');
+    expect(again.quotes.single.text, 'its own');
+    expect(runner.sent.single.prompt, contains('its own'));
+    expect(controller.draftQuotes.single.text, 'the draft');
+    expect(controller.btwsFor('c1')[1].status, GaiaMessageStatus.error);
+    // The panel's at the new one, with no Retry while it answers.
+    expect(find.text('Answering…'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+
+    // Stopped, as it's stored.
+    stored.add(again.copyWith(status: GaiaMessageStatus.cancelled));
+    await controller.stopBtw(again.id);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Stopped.'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+
+    await controller.revealBtw('c1', 'b1');
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Yes.'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
   });
 
   testWidgets('a row lights under the mouse', (tester) async {

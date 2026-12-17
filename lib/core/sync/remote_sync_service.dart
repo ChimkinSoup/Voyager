@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 // ignore_for_file: prefer_initializing_formals
+import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:flutter/foundation.dart';
 import 'package:voyager/core/dev/error_logger.dart';
 import 'package:voyager/core/dev/perf_stall_logger.dart';
@@ -1944,17 +1945,9 @@ class RemoteSyncService {
     for (final collection in FirestoreCollections.records) {
       final mark = await _watermarkStore.read(collection);
       if (mark != null && mark.lastFullPullAt.isBefore(cutoff)) {
-        final fromCache = <String>[];
-        await runZoned(pullAll, zoneValues: {_servedFromCacheKey: fromCache});
-        // Firestore answers from its cache without complaint while the
-        // connection is still coming back; such a pull never saw the
-        // tombstones it is here for.
-        if (fromCache.isNotEmpty) {
-          throw StateError(
-            'catch-up pull served from the cache: ${fromCache.join(', ')}',
-          );
-        }
-        return;
+        // A pull served from the cache never saw the tombstones it is here
+        // for.
+        return pullAllFromServer();
       }
     }
   }
@@ -1975,7 +1968,7 @@ class RemoteSyncService {
   /// the backfill — must not wait for it to finish.
   static const _catchingUpKey = #remoteSyncCatchingUp;
 
-  /// Zone key under which [catchUpIfAway]'s pull collects the collections
+  /// Zone key under which [pullAllFromServer] collects the collections
   /// whose listing came from the local cache rather than the server.
   static const _servedFromCacheKey = #remoteSyncServedFromCache;
 
@@ -2039,20 +2032,48 @@ class RemoteSyncService {
   /// then pulls once more — what changed after the running one listed — and
   /// every call made in that wait shares the follow-up. Only the call that
   /// starts a pull hears its [onProgress].
-  Future<void> pullAll({void Function(int done, int total)? onProgress}) {
+  Future<void> pullAll({void Function(int done, int total)? onProgress}) =>
+      _pullAll(onProgress);
+
+  /// [pullAll], completing with the collections its pull listed from the
+  /// cache: every caller sharing a pull hears them, whoever started it.
+  Future<List<String>> _pullAll(
+    void Function(int done, int total)? onProgress,
+  ) {
     final running = _runningPull;
     if (running == null) return _startPull(onProgress);
-    return _queuedPull ??= running.catchError((Object _) {}).then((_) {
-      _queuedPull = null;
-      return _startPull(onProgress);
-    });
+    return _queuedPull ??= running
+        .catchError((Object _) => const <String>[])
+        .then((_) {
+          _queuedPull = null;
+          return _startPull(onProgress);
+        });
   }
 
-  Future<void>? _runningPull;
-  Future<void>? _queuedPull;
+  /// [pullAll], failing as `unavailable` if any collection was listed from
+  /// Firestore's cache: it answers from there without complaint while its
+  /// connection is still coming back.
+  Future<void> pullAllFromServer() async {
+    final fromCache = await _pullAll(null);
+    if (fromCache.isEmpty) return;
+    throw FirebaseException(
+      plugin: 'cloud_firestore',
+      code: 'unavailable',
+      message: 'Pull served from the cache: ${fromCache.join(', ')}',
+    );
+  }
 
-  Future<void> _startPull(void Function(int done, int total)? onProgress) {
-    final pull = _pull(onProgress);
+  Future<List<String>>? _runningPull;
+  Future<List<String>>? _queuedPull;
+
+  Future<List<String>> _startPull(
+    void Function(int done, int total)? onProgress,
+  ) {
+    final fromCache = <String>[];
+    final pull = runZoned(
+      () => _pull(onProgress),
+      zoneValues: {_servedFromCacheKey: fromCache},
+    ).then((_) => fromCache);
     _runningPull = pull;
     pull.whenComplete(() {
       if (identical(_runningPull, pull)) _runningPull = null;

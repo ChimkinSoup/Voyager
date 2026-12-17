@@ -45,6 +45,13 @@ class ClaudeUtilityRunner {
   /// starting under the old settings isn't kept.
   var _generation = 0;
 
+  /// The processes running a job now, for [killAll].
+  final _busy = <Process>{};
+
+  /// Whether Gaia is aborted (GAIA_HLD.md §15.7): no job or spare starts
+  /// while it is.
+  bool Function() aborted = () => false;
+
   /// A change lets go of the processes started ahead. [account] is the
   /// key of the account [configDir] is, which the jobs' tokens count for.
   void configure({
@@ -62,7 +69,7 @@ class ClaudeUtilityRunner {
 
   /// Starts processes for the next [count] jobs, less those waiting already.
   Future<void> warm([int count = 1]) async {
-    while (_spares.length + _starting < count) {
+    while (!aborted() && _spares.length + _starting < count) {
       final generation = _generation;
       _starting++;
       final Process process;
@@ -96,6 +103,7 @@ class ClaudeUtilityRunner {
     List<GaiaImageInput> images = const [],
     String? usage,
   }) async {
+    if (aborted()) throw GaiaRunException('Gaia is aborted.');
     final tokensFor = (
       account: _account,
       source: '$kGaiaTokensUtility$source',
@@ -114,6 +122,12 @@ class ClaudeUtilityRunner {
     );
     final process = ahead ? _spares.removeAt(0) : await _start();
     if (_spares.isEmpty) _spareIdle?.cancel();
+    // Aborted while it started: [killAll] didn't see it.
+    if (aborted()) {
+      unawaited(_kill(process));
+      throw GaiaRunException('Gaia is aborted.');
+    }
+    _busy.add(process);
     try {
       return await _reply(
         process,
@@ -124,13 +138,26 @@ class ClaudeUtilityRunner {
         ahead,
       ).timeout(timeout - elapsed.elapsed);
     } on TimeoutException {
-      // Through cmd, so the tree: killing cmd alone leaves claude running.
-      unawaited(
-        Process.run('taskkill', ['/t', '/f', '/pid', '${process.pid}']),
-      );
+      unawaited(_kill(process));
       rethrow;
+    } finally {
+      _busy.remove(process);
     }
   }
+
+  /// Abort (GAIA_HLD.md §15.7): every job's process killed, and those
+  /// started ahead let go. Each job throws.
+  Future<void> killAll() async {
+    _generation++;
+    _dropSpares();
+    final busy = [..._busy];
+    _busy.clear();
+    await Future.wait(busy.map(_kill));
+  }
+
+  // Through cmd, so the tree: killing cmd alone leaves claude running.
+  Future<void> _kill(Process process) =>
+      Process.run('taskkill', ['/t', '/f', '/pid', '${process.pid}']);
 
   Future<String> _reply(
     Process process,

@@ -1,0 +1,23 @@
+final now = DateTime.now().toUtc();
+final today = DateTime.now();
+final r = c.read(remoteSyncServiceProvider);
+final jr = c.read(journalRepositoryProvider);
+final j = Journal(id: 'm23-journal', createdAt: now, updatedAt: now, version: 1, name: 'M23 Journal', colorValue: 0xFF8FB8E0);
+await jr.upsertJournal(j); r.pushJournal(j);
+for (var i = 0; i < 300; i++) { final d = DateTime(today.year, today.month, today.day - 1 - i, 9); final en = JournalEntry(id: 'm23-je-' + i.toString().padLeft(3, '0'), createdAt: now, updatedAt: now, version: 1, journalId: 'm23-journal', title: 'M23 entry ' + i.toString().padLeft(3, '0'), body: List.generate(30 + i % 60, (k) => 'M23 sentence ' + k.toString() + ' of entry ' + i.toString() + ' with some words to wrap.').join(' '), entryDate: d, mood: i % 11); await jr.upsertEntry(en); r.pushJournalEntryNow(en); }
+debugPrint('M23SEED journal');
+final tr = c.read(todoRepositoryProvider);
+final list = TodoListModel(id: 'm23-list', createdAt: now, updatedAt: now, version: 1, name: 'M23 List');
+await tr.upsertList(list); r.pushTodoList(list);
+for (var i = 0; i < 300; i++) { final t = TodoTask(id: 'm23-task-' + i.toString().padLeft(3, '0'), createdAt: now, updatedAt: now, version: 1, listId: 'm23-list', title: 'M23 task ' + i.toString().padLeft(3, '0'), dueDate: i % 3 == 0 ? DateTime(today.year, today.month, today.day - 20 + i % 60) : null, sortOrder: i * 1000); await tr.upsertTask(t); r.pushTodoTaskInBackground(t); }
+debugPrint('M23SEED todo');
+final rr = c.read(rankingRepositoryProvider);
+final cat = RankingCategory(id: 'm23-cat', createdAt: now, updatedAt: now, version: 1, name: 'M23 Map', colorValue: 0xFF4CAF50, locationEnabled: true);
+await rr.upsertCategory(cat); r.pushRankingCategory(cat);
+final ps = <RankingParent>[];
+for (var i = 0; i < 200; i++) { final spot = i % 40; final id = 'm23-m-' + i.toString().padLeft(3, '0'); ps.add(RankingParent(id: id, createdAt: now, updatedAt: now, version: 1, categoryId: cat.id, title: 'M23 pin ' + i.toString().padLeft(3, '0'), overallScore: (i % 11) * 0.5, queueSortOrder: i, locations: [RankingLocation(id: id + '-loc', latitude: 43.440 + (spot ~/ 8) * 0.012 + (i ~/ 40) * 0.0006, longitude: -80.560 + (spot % 8) * 0.010 + (i ~/ 40) * 0.0008, address: 'Spot ' + spot.toString() + ' Seed Street, Waterloo, ON')])); }
+for (final p in ps) { await rr.upsertParent(p); }
+await r.pushRankingParentsBatch(ps);
+await c.read(settingsRepositoryProvider).saveRankingsDeviceLocation((latitude: 43.4643, longitude: -80.5204));
+invalidateAllDataProvidersIn(c);
+debugPrint('M23SEED done');

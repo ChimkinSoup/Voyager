@@ -64,6 +64,12 @@ class GaiaUtility {
     defaultTier = gaiaTierFromName(settings['defaultTier']);
   }
 
+  /// Abort (GAIA_HLD.md §15.7): every job running stops, and fails.
+  Future<void> killAll() => _runner.killAll();
+
+  /// Whether Gaia is aborted: no job starts while it is.
+  set aborted(bool Function() value) => _runner.aborted = value;
+
   /// A new chat is being written: the router will be asked soon, and memory
   /// recall too with [recall] (GAIA_MEMORY_TOPICS_HLD.md §4.3).
   void warm({bool recall = false}) {

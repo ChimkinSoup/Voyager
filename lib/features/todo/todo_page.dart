@@ -893,7 +893,7 @@ class _TodoPageState extends ConsumerState<TodoPage>
     // has to be caught however the text got there, a paste included.
     _taskController.text = ref.read(todoCaptureDraftProvider).title;
     _taskController.addListener(_handleComposerTextChanged);
-    _heldLoaded = _loadHeldForPull();
+    _holdForSignedInAccount();
     // Set once, here, because FocusNode.onKeyEvent is a single slot and the
     // bar's field is inflated and torn down repeatedly as it opens and closes.
     _listSearchFocusNode.onKeyEvent = _handleListSearchKey;
@@ -1327,6 +1327,7 @@ class _TodoPageState extends ConsumerState<TodoPage>
     _taskController.clear();
     if (_titleFromBar) notifier.state = const TodoCaptureDraft();
     if (_holdingForPull) {
+      _holdForSignedInAccount();
       setState(() => _heldForPull.add((id: newId(), draft: add)));
       unawaited(_saveHeldForPull());
       return Future.value();
@@ -1350,18 +1351,41 @@ class _TodoPageState extends ConsumerState<TodoPage>
   /// during (BUG-786).
   final _heldForPull = <HeldTodoTask>[];
   late final _heldStore = ref.read(heldTodoTaskStoreProvider);
-  late final Future<void> _heldLoaded;
+  Future<void> _heldLoaded = Future.value();
 
-  Future<void> _loadHeldForPull() async {
-    final kept = await _heldStore.load();
-    if (kept.isEmpty || !mounted) return;
+  /// The account [_heldForPull] is held for: another's are left in its own
+  /// file, not added to this one's lists.
+  String? _heldFor;
+
+  /// Makes what's held the signed-in account's, loading what it kept, when
+  /// another account's was held. False when no one is signed in.
+  bool _holdForSignedInAccount() {
+    final uid = ref.read(authNotifierProvider).userId;
+    if (uid == null) return false;
+    if (uid != _heldFor) {
+      _heldFor = uid;
+      _heldForPull.clear();
+      _heldLoaded = _loadHeldForPull(uid);
+    }
+    return true;
+  }
+
+  Future<void> _loadHeldForPull(String uid) async {
+    final kept = await _heldStore.load(uid);
+    if (kept.isEmpty || !mounted || uid != _heldFor) return;
     setState(() => _heldForPull.insertAll(0, kept));
     _releaseHeldIfListsAreHere();
   }
 
-  /// After the load, so what an earlier run held isn't written over.
-  Future<void> _saveHeldForPull() =>
-      _heldLoaded.then((_) => _heldStore.save(_heldForPull));
+  /// After the load, so what an earlier run held isn't written over; not
+  /// once another account's are held.
+  Future<void> _saveHeldForPull() {
+    final uid = _heldFor;
+    if (uid == null) return Future.value();
+    return _heldLoaded.then((_) {
+      if (uid == _heldFor) return _heldStore.save(uid, _heldForPull);
+    });
+  }
 
   /// For tasks an earlier run held: the pull they waited for can be over, or
   /// not begun, by the time this page opens. With no lists yet, the latter
@@ -1377,9 +1401,9 @@ class _TodoPageState extends ConsumerState<TodoPage>
       (ref.read(todoListsProvider).valueOrNull ?? const []).isEmpty;
 
   void _releaseHeldForPull() {
-    if (_heldForPull.isEmpty) return;
-    // Signed out before the pull finished: kept for the next sign-in's pull.
-    if (!ref.read(authNotifierProvider).isAuthenticated) return;
+    // Signed out before the pull finished: kept for that account's next
+    // sign-in.
+    if (!_holdForSignedInAccount() || _heldForPull.isEmpty) return;
     final held = List.of(_heldForPull);
     setState(_heldForPull.clear);
     unawaited(

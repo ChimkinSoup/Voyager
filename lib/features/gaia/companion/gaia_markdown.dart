@@ -17,6 +17,7 @@ import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:voyager/core/theme/app_fonts.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
+import 'package:voyager/features/gaia/companion/gaia_copy.dart';
 import 'package:voyager/features/gaia/companion/gaia_notch.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
 
@@ -99,6 +100,7 @@ class _GaiaMarkdownState extends State<GaiaMarkdown> {
     Uri? link;
     String? table;
     String? code;
+    String? latex;
     int? headingLine;
     String? section;
     // From the innermost out.
@@ -106,6 +108,8 @@ class _GaiaMarkdownState extends State<GaiaMarkdown> {
       switch (entry.target) {
         case TextSpan(recognizer: _LinkTap(:final target)):
           link = target;
+        case _RenderMathSelectable(:final equation?):
+          latex = equation.textContent.trim();
         case RenderMetaData(metaData: final md.Element node):
           switch (node.tag) {
             case 'table':
@@ -124,7 +128,15 @@ class _GaiaMarkdownState extends State<GaiaMarkdown> {
       section: section,
       table: table,
       code: code,
+      latex: latex,
     );
+  }
+
+  /// Copies what's selected, as Markdown too.
+  void _copySelection() {
+    final plain = _selection.getSelectedContent()?.plainText;
+    if (plain == null) return;
+    unawaited(gaiaCopyText(plain, markdown: _selection.markdown()));
   }
 
   /// The same function every build, so a streaming reply doesn't rebuild its
@@ -177,13 +189,24 @@ class _GaiaMarkdownState extends State<GaiaMarkdown> {
       // The menu opens from the blank space beside a text too.
       behavior: HitTestBehavior.translucent,
       onPointerDown: _findTarget,
-      child: SelectionArea(
-        contextMenuBuilder: _contextMenu,
-        child: SelectionContainer(
-          delegate: _selection,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: _spaced(blocks, _blockGap),
+      // In place of the area's own copy, for Ctrl+C and the menu's.
+      child: Actions(
+        actions: {
+          CopySelectionTextIntent: CallbackAction<CopySelectionTextIntent>(
+            onInvoke: (_) {
+              _copySelection();
+              return null;
+            },
+          ),
+        },
+        child: SelectionArea(
+          contextMenuBuilder: _contextMenu,
+          child: SelectionContainer(
+            delegate: _selection,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: _spaced(blocks, _blockGap),
+            ),
           ),
         ),
       ),
@@ -198,6 +221,7 @@ class GaiaMarkdownTarget {
     this.section,
     this.table,
     this.code,
+    this.latex,
     this.selected,
   });
 
@@ -212,6 +236,9 @@ class GaiaMarkdownTarget {
   /// The code block's.
   final String? code;
 
+  /// The equation's, without its dollar signs.
+  final String? latex;
+
   /// The text selected when the menu opened.
   final String? selected;
 
@@ -220,6 +247,7 @@ class GaiaMarkdownTarget {
     section: section,
     table: table,
     code: code,
+    latex: latex,
     selected: selected == null || selected.trim().isEmpty ? null : selected,
   );
 
@@ -231,6 +259,7 @@ class GaiaMarkdownTarget {
           link: link,
           table: table,
           code: code,
+          latex: latex,
           selected: selected,
         )
       : this;
@@ -266,6 +295,12 @@ class GaiaMarkdownTarget {
       ),
     if (code case final code?)
       (label: 'Copy code', icon: Icons.code, onPressed: () => _copy(code)),
+    if (latex case final latex?)
+      (
+        label: 'Copy LaTeX',
+        icon: Icons.functions,
+        onPressed: () => _copy(latex),
+      ),
   ];
 
   static void _copy(String text) =>
@@ -611,16 +646,162 @@ class _LineSelection extends StaticSelectionContainerDelegate {
         : forEnd
         ? selectable.value.startSelectionPoint
         : selectable.value.endSelectionPoint;
-    if (selectable != null && point != null) {
+    final edge = selectable == null || point == null
+        ? null
+        : MatrixUtils.transformPoint(
+            selectable.getTransformTo(null),
+            point.localPosition + Offset(0, -point.lineHeight / 2),
+          );
+    if (edge != null) {
       updateLastSelectionEdgeLocation(
-        globalSelectionEdgeLocation: MatrixUtils.transformPoint(
-          selectable.getTransformTo(null),
-          point.localPosition + Offset(0, -point.lineHeight / 2),
-        ),
+        globalSelectionEdgeLocation: edge,
         forEnd: !forEnd,
       );
     }
+    // A triple click that moves goes on by the line, on an equation too, and
+    // a double click by the whole equation.
+    final at = event.globalPosition;
+    final whole = switch (event.granularity) {
+      TextGranularity.paragraph => _mathLine(at),
+      TextGranularity.word => _cutEquation(at),
+      _ => null,
+    };
+    if (whole != null) {
+      final (:start, :end, text: _) = whole;
+      final before = edge == null
+          ? !forEnd
+          : end.dy < edge.dy ||
+                (event.granularity == TextGranularity.word &&
+                    start.dy < edge.dy &&
+                    end.dx < edge.dx);
+      final to = before ? start : end;
+      event = forEnd
+          ? SelectionEdgeUpdateEvent.forEnd(
+              globalPosition: to,
+              granularity: event.granularity,
+            )
+          : SelectionEdgeUpdateEvent.forStart(
+              globalPosition: to,
+              granularity: event.granularity,
+            );
+    }
     return super.handleSelectionEdgeUpdate(event);
+  }
+
+  /// The line of text with an equation in it at [position], as a triple click
+  /// takes it: a point on its words, if any, and its two ends. Null off an
+  /// equation, or on one in a block of its own.
+  ({Offset? text, Offset start, Offset end})? _mathLine(Offset position) {
+    if (_mathAt(position) case (math: _, :final paragraph)) {
+      final plain = paragraph.text.toPlainText(includeSemanticsLabels: false);
+      final at = paragraph
+          .getPositionForOffset(paragraph.globalToLocal(position))
+          .offset;
+      final from = plain.substring(0, at).lastIndexOf('\n') + 1;
+      final to = plain.indexOf('\n', at);
+      Rect? first;
+      Rect? last;
+      Offset? text;
+      for (var i = from; i < (to == -1 ? plain.length : to); i++) {
+        final rect = paragraph
+            .getBoxesForSelection(
+              TextSelection(baseOffset: i, extentOffset: i + 1),
+            )
+            .firstOrNull
+            ?.toRect();
+        if (rect == null || rect.isEmpty) continue;
+        first ??= rect;
+        last = rect;
+        if (plain.codeUnitAt(i) != PlaceholderSpan.placeholderCodeUnit) {
+          text ??= paragraph.localToGlobal(rect.center);
+        }
+      }
+      // Just inside, as an edge on the line's bounds can be the next line's.
+      return (
+        text: text,
+        start: paragraph.localToGlobal(first!.deflate(0.5).topLeft),
+        end: paragraph.localToGlobal(last!.deflate(0.5).bottomRight),
+      );
+    }
+    return null;
+  }
+
+  /// The equation in a line of text at [position], and the text; null for
+  /// none.
+  ({_RenderMathSelectable math, RenderParagraph paragraph})? _mathAt(
+    Offset position,
+  ) {
+    for (final selectable in selectables) {
+      final box =
+          (selectable as State).context.findRenderObject()! as RenderBox;
+      final hit = BoxHitTestResult();
+      box.hitTest(hit, position: box.globalToLocal(position));
+      final around = hit.path
+          .map((entry) => entry.target)
+          .skipWhile((target) => target is! _RenderMathSelectable);
+      final paragraph = around.whereType<RenderParagraph>().firstOrNull;
+      if (paragraph != null) {
+        return (
+          math: around.first as _RenderMathSelectable,
+          paragraph: paragraph,
+        );
+      }
+    }
+    return null;
+  }
+
+  /// The two ends of the equation at [position], if it's cut to wrap.
+  ({Offset? text, Offset start, Offset end})? _cutEquation(Offset position) {
+    final at = _mathAt(position);
+    if (at == null || at.math.equation == null) return null;
+    final pieces = <_RenderMathSelectable>[];
+    void find(RenderObject object) {
+      if (object is! _RenderMathSelectable) return object.visitChildren(find);
+      if (identical(object.equation, at.math.equation)) pieces.add(object);
+    }
+
+    at.paragraph.visitChildren(find);
+    if (pieces.length < 2) return null;
+    Rect inside(RenderBox piece) => (Offset.zero & piece.size).deflate(0.5);
+    return (
+      text: null,
+      start: pieces.first.localToGlobal(inside(pieces.first).topLeft),
+      end: pieces.last.localToGlobal(inside(pieces.last).bottomRight),
+    );
+  }
+
+  SelectionResult _selectBetween(Offset start, Offset end) {
+    handleClearSelection(const ClearSelectionEvent());
+    handleSelectionEdgeUpdate(
+      SelectionEdgeUpdateEvent.forStart(globalPosition: start),
+    );
+    return handleSelectionEdgeUpdate(
+      SelectionEdgeUpdateEvent.forEnd(globalPosition: end),
+    );
+  }
+
+  /// On an equation cut to wrap, all its pieces: one's source alone isn't
+  /// an equation.
+  @override
+  SelectionResult handleSelectWord(SelectWordSelectionEvent event) {
+    final equation = _cutEquation(event.globalPosition);
+    return equation == null
+        ? super.handleSelectWord(event)
+        : _selectBetween(equation.start, equation.end);
+  }
+
+  /// On an equation in a line, the line: Flutter stops at the equation.
+  @override
+  SelectionResult handleSelectParagraph(SelectParagraphSelectionEvent event) {
+    final line = event.absorb ? null : _mathLine(event.globalPosition);
+    if (line == null) return super.handleSelectParagraph(event);
+    if (line.text case final text?) {
+      return super.handleSelectParagraph(
+        SelectParagraphSelectionEvent(globalPosition: text),
+      );
+    }
+    // Nothing but equations, or the pieces of one.
+    return _selectBetween(line.start, line.end);
   }
 
   /// All of it while something in it is selected, so a right-click anywhere
@@ -636,25 +817,280 @@ class _LineSelection extends StaticSelectionContainerDelegate {
     return geometry.copyWith(selectionRects: [Offset.zero & containerSize]);
   }
 
+  /// What's selected in each text with any, in order. A text the selection
+  /// only touches the edge of has nothing in it, and no line of its own.
+  List<(Selectable, String)> get _selected => [
+    for (final selectable in selectables)
+      if (selectable.getSelectedContent() case final content?
+          when content.plainText.isNotEmpty)
+        (selectable, content.plainText),
+  ];
+
   @override
   SelectedContent? getSelectedContent() {
     final parts = [
-      for (final selectable in selectables)
-        // A text the selection only touches the edge of has nothing in it,
-        // and no line of its own.
-        if (selectable.getSelectedContent() case final content?
-            when content.plainText.isNotEmpty)
-          content.plainText,
+      for (final (selectable, text) in _selected)
+        (text: text, nests: _nestsOf(selectable)),
     ];
     // Without the line break a triple click takes with its line, which a
     // terminal would run the command on as it's pasted.
     return parts.isEmpty
         ? null
         : SelectedContent(
-            plainText: parts.join('\n').replaceFirst(_trailingBreaks, ''),
+            plainText: _joined(
+              parts,
+              markdown: false,
+            ).replaceFirst(_trailingBreaks, ''),
           );
   }
+
+  /// What's selected, as Markdown; null for nothing.
+  String? markdown() {
+    final selected = _selected;
+    if (selected.isEmpty) return null;
+    final alone = selected.length == 1;
+    return _joined([
+      for (final (selectable, text) in selected)
+        (
+          text: _markdownOf(selectable, text, alone: alone),
+          nests: _nestsOf(selectable),
+        ),
+    ], markdown: true).replaceFirst(_trailingBreaks, '');
+  }
+
+  /// [selectable]'s selected [text] as Markdown: not marked as a heading or
+  /// as code when it's [alone], as a word taken from one isn't one.
+  static String _markdownOf(
+    Selectable selectable,
+    String text, {
+    required bool alone,
+  }) {
+    final context = (selectable as State).context;
+    final block = context.findAncestorWidgetOfExactType<GaiaCodeBlock>();
+    if (block != null) {
+      if (alone) return text;
+      final fence = _fenceFor(text, 3);
+      final code = text.replaceFirst(_trailingBreaks, '');
+      return '$fence${block.language ?? ''}\n$code\n$fence';
+    }
+    // A table's own container is inside the scrollable that's registered.
+    _SelectableCellsState? cells;
+    void find(Element element) {
+      if (cells != null) return;
+      if (element case StatefulElement(
+        state: final _SelectableCellsState state,
+      )) {
+        cells = state;
+      } else {
+        element.visitChildren(find);
+      }
+    }
+
+    (context as Element).visitChildren(find);
+    if (cells?._selection.markdown() case final table?) return table;
+    final inline = context.findAncestorWidgetOfExactType<_Inline>();
+    final range = selectable.getSelection();
+    if (inline == null || range == null) return text;
+    final written = _inlineMarkdown(
+      inline.nodes,
+      min(range.startOffset, range.endOffset),
+      max(range.startOffset, range.endOffset),
+    );
+    return alone ? written : '${inline.prefix}$written';
+  }
 }
+
+/// A list's item or a quote, for a copy to mark what's in it.
+class _Nest extends StatelessWidget {
+  const _Nest({required this.marker, this.task = false, required this.child});
+
+  /// As Markdown has it: `1. `, `- ` or `> `.
+  final String marker;
+
+  /// Whether its checkbox is its marker.
+  final bool task;
+  final Widget child;
+
+  bool get quote => marker == '> ';
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+/// A text's [nodes], for a copy to write as Markdown, after [prefix] for a
+/// heading's.
+class _Inline extends StatelessWidget {
+  const _Inline({required this.nodes, this.prefix = '', required this.child});
+
+  final List<md.Node> nodes;
+  final String prefix;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+/// The [_Nest]s [selectable] is in, from the outermost.
+List<Element> _nestsOf(Selectable selectable) {
+  final nests = <Element>[];
+  (selectable as State).context.visitAncestorElements((ancestor) {
+    if (ancestor.widget is _Nest) nests.add(ancestor);
+    return ancestor.widget is! GaiaMarkdown;
+  });
+  return nests.reversed.toList();
+}
+
+/// [parts] a line each, or a block each in [markdown]. Items are marked and
+/// indented once there's more than one, so a word or a line copied from a
+/// list is only itself; in [markdown], also next to what isn't in the list.
+String _joined(
+  List<({String text, List<Element> nests})> parts, {
+  required bool markdown,
+}) {
+  _Nest nest(Element element) => element.widget as _Nest;
+  Element? itemOf(List<Element> nests) =>
+      nests.where((element) => !nest(element).quote).lastOrNull;
+  // The items with text of their own selected, null for what's in none.
+  final items = {for (final part in parts) itemOf(part.nests)};
+  final marked = markdown
+      ? items.length > 1
+      : items.whereType<Element>().length > 1;
+  final out = StringBuffer();
+  final begun = <Element>{};
+  List<Element>? last;
+  for (final (:text, :nests) in parts) {
+    var first = '';
+    var rest = '';
+    var starts = false;
+    for (final element in nests) {
+      final _Nest(:marker, :task, :quote) = nest(element);
+      if (quote) {
+        if (!markdown || parts.length == 1) continue;
+        first += marker;
+        rest += marker;
+      } else if (marked && items.contains(element)) {
+        final indent = ' ' * marker.length;
+        starts = begun.add(element);
+        first += !starts
+            ? indent
+            : task && !markdown
+            ? ''
+            : marker;
+        rest += indent;
+      } else if (markdown && task && text.startsWith(_taskBox)) {
+        first += marker;
+      }
+    }
+    if (last != null) {
+      final sameQuote =
+          nests.isNotEmpty &&
+          nest(nests.first).quote &&
+          last.firstOrNull == nests.first;
+      out.write(
+        !markdown || (starts && itemOf(last) != null)
+            ? '\n'
+            : sameQuote
+            ? '\n>\n'
+            : '\n\n',
+      );
+    }
+    out.write(first + text.replaceAll('\n', '\n$rest'));
+    last = nests;
+  }
+  return out.toString();
+}
+
+final _taskBox = RegExp(r'\[[ x]\] ');
+
+/// The run of backticks, at least [least], that [code] can go between.
+String _fenceFor(String code, int least) {
+  var length = least;
+  for (final run in RegExp('`+').allMatches(code)) {
+    length = max(length, run[0]!.length + 1);
+  }
+  return '`' * length;
+}
+
+/// [nodes] as Markdown, from [start] to [end] of their text as a selection
+/// counts it: an equation's piece, or a checkbox, as one character.
+String _inlineMarkdown(List<md.Node> nodes, int start, int end) {
+  var at = 0;
+  String clip(String text) {
+    final from = at;
+    at += text.length;
+    final first = max(start, from);
+    final last = min(end, at);
+    return first < last ? text.substring(first - from, last - from) : '';
+  }
+
+  // Markers don't count beside a space inside them.
+  String wrap(String text, String marker) {
+    final inner = text.trim();
+    if (inner.isEmpty) return text;
+    final from = text.indexOf(inner);
+    return '${text.substring(0, from)}$marker$inner$marker'
+        '${text.substring(from + inner.length)}';
+  }
+
+  String write(List<md.Node> nodes) => nodes.map((node) {
+    if (node is md.Text) return clip(node.text);
+    if (node is! md.Element) return '';
+    final children = node.children ?? const <md.Node>[];
+    switch (node.tag) {
+      case 'strong':
+        return wrap(write(children), '**');
+      case 'em':
+        return wrap(write(children), '*');
+      case 'del':
+        return wrap(write(children), '~~');
+      case 'code':
+        final code = clip(node.textContent);
+        if (code.isEmpty) return '';
+        final fence = _fenceFor(code, 1);
+        // A space each side keeps its own backticks off the fence's.
+        final pad = code.startsWith('`') || code.endsWith('`') ? ' ' : '';
+        return '$fence$pad$code$pad$fence';
+      case 'a':
+        final text = write(children);
+        final href = node.attributes['href'];
+        if (text.isEmpty || href == null) return text;
+        // A bare URL is a link as it is: its text the href, or the href
+        // without the scheme an autolink adds.
+        final shown = node.textContent;
+        if (href.endsWith(shown) &&
+            RegExp(
+              r'^(?:(?:https?|ftp)://|mailto:)?$',
+            ).hasMatch(href.substring(0, href.length - shown.length))) {
+          return text;
+        }
+        return href.contains(RegExp(r'[\s()]'))
+            ? '[$text](<$href>)'
+            : '[$text]($href)';
+      case 'math':
+        final source = node.attributes['source']!;
+        // One that doesn't parse is shown as written.
+        if (Math.tex(node.textContent).parseError != null) return clip(source);
+        return [
+          for (final piece in _BlockState._mathPieces(node))
+            if (clip(' ').isNotEmpty) piece.attributes['source']!,
+        ].join();
+      case 'br':
+        return clip('\n');
+      case 'img':
+        return clip(node.attributes['alt'] ?? '');
+      case 'input':
+        if (clip(' ').isEmpty) return '';
+        return node.attributes[_shownChecked] == 'true' ? '[x] ' : '[ ] ';
+      default:
+        return write(children);
+    }
+  }).join();
+
+  return write(nodes);
+}
+
+/// On a checkbox, whether it's shown checked, which a tap changes.
+const _shownChecked = 'data-checked';
 
 final _trailingBreaks = RegExp(r'[\r\n]+$');
 
@@ -728,6 +1164,46 @@ class _CellSelection extends _LineSelection {
           ].join('\t'),
       ].join('\n'),
     );
+  }
+
+  /// A cell alone as its text, more as a table, headed by the table's own
+  /// header if that's selected.
+  @override
+  String? markdown() {
+    final cells = <(int, int), String>{};
+    for (final (selectable, text) in _selected) {
+      final cell = (selectable as State).context
+          .findAncestorWidgetOfExactType<_Cell>()!;
+      cells[(cell.row, cell.column)] = _LineSelection._markdownOf(
+        selectable,
+        text,
+        alone: true,
+      );
+    }
+    if (cells.length < 2) return cells.values.firstOrNull;
+    final rows = cells.keys.map((at) => at.$1);
+    final columns = cells.keys.map((at) => at.$2);
+    String line(String Function(int column) cell) => [
+      '|',
+      for (
+        var column = columns.reduce(min);
+        column <= columns.reduce(max);
+        column++
+      )
+        ' ${cell(column)} |',
+    ].join();
+    String row(int row) => line(
+      (column) => (cells[(row, column)] ?? '')
+          .trim()
+          .replaceAll(_breaks, ' ')
+          .replaceAll('|', r'\|'),
+    );
+    final top = rows.reduce(min);
+    return [
+      top == 0 ? row(0) : line((_) => ''),
+      line((_) => '---'),
+      for (var i = max(top, 1); i <= rows.reduce(max); i++) row(i),
+    ].join('\n');
   }
 }
 
@@ -838,26 +1314,29 @@ class _BlockState extends State<_Block> {
           child: _heading(context, node, style),
         ),
         'ul' || 'ol' => _list(context, node, style, depth),
-        'blockquote' => Container(
-          padding: const EdgeInsets.only(left: 10),
-          decoration: BoxDecoration(
-            border: Border(
-              left: BorderSide(
-                color: theme.colorScheme.outlineVariant,
-                width: 3,
+        'blockquote' => _Nest(
+          marker: '> ',
+          child: Container(
+            padding: const EdgeInsets.only(left: 10),
+            decoration: BoxDecoration(
+              border: Border(
+                left: BorderSide(
+                  color: theme.colorScheme.outlineVariant,
+                  width: 3,
+                ),
               ),
             ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: _spaced(
-              _blocks(
-                context,
-                node.children ?? const [],
-                style.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                depth: depth,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: _spaced(
+                _blocks(
+                  context,
+                  node.children ?? const [],
+                  style.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  depth: depth,
+                ),
+                _blockGap,
               ),
-              _blockGap,
             ),
           ),
         ),
@@ -901,10 +1380,12 @@ class _BlockState extends State<_Block> {
   /// doesn't parse. Scrolling sideways inside what's selected, if [scrolls]:
   /// a selection the scrollable passes on loses the drag past it. In
   /// [frame], if given, inside what's selected too. [inSpan] for math in a
-  /// line of text, whose span scales it with the text already.
+  /// line of text, whose span scales it with the text already. A piece of
+  /// [whole], if given.
   static Widget _math(
     md.Element math,
     TextStyle style, {
+    md.Element? whole,
     bool scrolls = false,
     bool inSpan = false,
     Widget Function(Widget math)? frame,
@@ -953,7 +1434,11 @@ class _BlockState extends State<_Block> {
         : measured;
     final framed = frame?.call(shown) ?? shown;
     return typeset.parseError == null
-        ? _SelectableMath(source: source, child: framed)
+        ? _SelectableMath(
+            source: source,
+            equation: whole ?? math,
+            child: framed,
+          )
         : framed;
   }
 
@@ -1181,8 +1666,13 @@ class _BlockState extends State<_Block> {
   Widget _paragraph(
     BuildContext context,
     List<md.Node> nodes,
-    TextStyle style,
-  ) => Text.rich(TextSpan(children: _spans(context, nodes, style)));
+    TextStyle style, {
+    String prefix = '',
+  }) => _Inline(
+    nodes: nodes,
+    prefix: prefix,
+    child: Text.rich(TextSpan(children: _spans(context, nodes, style))),
+  );
 
   /// h1 in gold; h2 in the text's colour; h3 to h6 in matte hues drifting a
   /// step a level from the accent's periwinkle through sky and teal to the
@@ -1210,6 +1700,7 @@ class _BlockState extends State<_Block> {
           fontWeight: FontWeight.w600,
           color: color,
         ),
+        prefix: '${'#' * int.parse(node.tag.substring(1))} ',
       ),
     );
   }
@@ -1263,49 +1754,54 @@ class _BlockState extends State<_Block> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: _spaced([
         for (final (i, item) in items.indexed)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // A task's checkbox is its marker.
-              if (item.attributes['class'] != 'task-list-item')
-                SelectionContainer.disabled(
-                  child: SizedBox(
-                    width: markerWidth,
-                    child: ordered
-                        ? Text('${start + i}.', style: style)
-                        // Centred where a task's checkbox is.
-                        : Padding(
-                            padding: EdgeInsets.only(right: fontSize * 0.4),
-                            child: Text(
-                              _bullets[depth % _bullets.length],
-                              style: style,
-                              textAlign: TextAlign.center,
+          _Nest(
+            marker: ordered ? '${start + i}. ' : '- ',
+            task: item.attributes['class'] == 'task-list-item',
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // A task's checkbox is its marker.
+                if (item.attributes['class'] != 'task-list-item')
+                  SelectionContainer.disabled(
+                    child: SizedBox(
+                      width: markerWidth,
+                      child: ordered
+                          ? Text('${start + i}.', style: style)
+                          // Centred where a task's checkbox is.
+                          : Padding(
+                              padding: EdgeInsets.only(right: fontSize * 0.4),
+                              child: Text(
+                                _bullets[depth % _bullets.length],
+                                style: style,
+                                textAlign: TextAlign.center,
+                              ),
                             ),
-                          ),
+                    ),
+                  ),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: _spaced([
+                      for (final (j, block) in _blocks(
+                        context,
+                        item.children ?? const [],
+                        style,
+                        depth: depth + 1,
+                      ).indexed)
+                        // Under a task's text, past its checkbox.
+                        if (j > 0 &&
+                            item.attributes['class'] == 'task-list-item')
+                          Padding(
+                            padding: EdgeInsets.only(left: fontSize * 1.5),
+                            child: block,
+                          )
+                        else
+                          block,
+                    ], _itemGap),
                   ),
                 ),
-              Flexible(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: _spaced([
-                    for (final (j, block) in _blocks(
-                      context,
-                      item.children ?? const [],
-                      style,
-                      depth: depth + 1,
-                    ).indexed)
-                      // Under a task's text, past its checkbox.
-                      if (j > 0 && item.attributes['class'] == 'task-list-item')
-                        Padding(
-                          padding: EdgeInsets.only(left: fontSize * 1.5),
-                          child: block,
-                        )
-                      else
-                        block,
-                  ], _itemGap),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
       ], _itemGap),
     );
@@ -1334,21 +1830,24 @@ class _BlockState extends State<_Block> {
                       horizontal: 8,
                       vertical: 4,
                     ),
-                    child: Text.rich(
-                      TextSpan(
-                        children: _spans(
-                          context,
-                          cell.children ?? const [],
-                          cell.tag == 'th'
-                              ? style.copyWith(fontWeight: FontWeight.w600)
-                              : style,
+                    child: _Inline(
+                      nodes: cell.children ?? const [],
+                      child: Text.rich(
+                        TextSpan(
+                          children: _spans(
+                            context,
+                            cell.children ?? const [],
+                            cell.tag == 'th'
+                                ? style.copyWith(fontWeight: FontWeight.w600)
+                                : style,
+                          ),
                         ),
+                        textAlign: switch (cell.attributes['align']) {
+                          'center' => TextAlign.center,
+                          'right' => TextAlign.right,
+                          _ => TextAlign.left,
+                        },
                       ),
-                      textAlign: switch (cell.attributes['align']) {
-                        'center' => TextAlign.center,
-                        'right' => TextAlign.right,
-                        _ => TextAlign.left,
-                      },
                     ),
                   ),
                 ),
@@ -1481,6 +1980,7 @@ class _BlockState extends State<_Block> {
                 child: _math(
                   piece,
                   style,
+                  whole: node,
                   scrolls: true,
                   inSpan: true,
                   frame: (math) => DecoratedBox(
@@ -1537,6 +2037,7 @@ class _BlockState extends State<_Block> {
           final checked =
               (node.attributes['checked'] == 'true') !=
               widget.checks.contains(task);
+          node.attributes[_shownChecked] = '$checked';
           spans.add(
             WidgetSpan(
               alignment: PlaceholderAlignment.middle,
@@ -1685,8 +2186,9 @@ class _TaskCircle extends StatelessWidget {
 /// LaTeX in a message: `$$…$$` or `\[…\]` displayed, `\(…\)` or `$…$`
 /// inline. A single `$` opens only before a non-space and closes only after
 /// one and not before a digit, so prices stay text, nor before what continues
-/// a shell variable's name or opens the next, so `$A/$B` does; `\$` is a
-/// dollar sign. `\[…\]` right before `(` is an escaped link, `\[a\](x)`.
+/// a shell variable's name or opens the next, so `$A/$B` does; one opening
+/// with a command, `$\neg$(P)`, is neither and closes before anything. `\$` is
+/// a dollar sign. `\[…\]` right before `(` is an escaped link, `\[a\](x)`.
 ///
 /// Matched as the block streams in, so an equation is typeset once it's
 /// closed, before the reply finishes.
@@ -1702,12 +2204,13 @@ class _MathSyntax extends md.InlineSyntax {
 
 final _mathPattern = RegExp(
   r'\$\$([\s\S]+?)\$\$|\\\[((?:(?!\\\])[\s\S])+?)\\\](?!\()|\\\(([\s\S]+?)\\\)'
+  r'|\$(\\[a-zA-Z](?:\\.|[^$\\\n])*?)(?<!\s)\$'
   r'|\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<!\s)\$(?![\w{(])',
 );
 
 md.Element _mathElement(Match match) {
   final display = match[1] ?? match[2];
-  final tex = (display ?? match[3] ?? match[4]!).trim();
+  final tex = (display ?? match[3] ?? match[4] ?? match[5]!).trim();
   return md.Element('math', [md.Text(tex)])
     ..attributes['display'] = '${display != null}'
     ..attributes['source'] = match[0]!;
@@ -1936,9 +2439,16 @@ class _RenderMathBaseline extends RenderProxyBox {
 /// aren't text a selection can take. A task's circle copies the same way. After Flutter's [SelectableRegion]
 /// adapter sample.
 class _SelectableMath extends StatefulWidget {
-  const _SelectableMath({required this.source, required this.child});
+  const _SelectableMath({
+    required this.source,
+    this.equation,
+    required this.child,
+  });
 
   final String source;
+
+  /// What it's a piece of, or all of; null for a task's circle.
+  final md.Element? equation;
   final Widget child;
 
   @override
@@ -1965,6 +2475,7 @@ class _SelectableMathState extends State<_SelectableMath> {
         cursor: SystemMouseCursors.text,
         child: _MathSelectable(
           source: widget.source,
+          equation: widget.equation,
           registrar: _container,
           child: widget.child,
         ),
@@ -1976,17 +2487,20 @@ class _SelectableMathState extends State<_SelectableMath> {
 class _MathSelectable extends SingleChildRenderObjectWidget {
   const _MathSelectable({
     required this.source,
+    required this.equation,
     required this.registrar,
     required super.child,
   });
 
   final String source;
+  final md.Element? equation;
   final SelectionRegistrar registrar;
 
   @override
   _RenderMathSelectable createRenderObject(BuildContext context) =>
       _RenderMathSelectable(
         source,
+        equation,
         DefaultSelectionStyle.of(context).selectionColor!,
         registrar,
       );
@@ -1998,6 +2512,7 @@ class _MathSelectable extends SingleChildRenderObjectWidget {
   ) {
     renderObject
       ..source = source
+      ..equation = equation
       ..selectionColor = DefaultSelectionStyle.of(context).selectionColor!
       ..registrar = registrar;
   }
@@ -2005,8 +2520,12 @@ class _MathSelectable extends SingleChildRenderObjectWidget {
 
 class _RenderMathSelectable extends RenderProxyBox
     with Selectable, SelectionRegistrant {
-  _RenderMathSelectable(this.source, this._selectionColor, SelectionRegistrar r)
-    : _geometry = ValueNotifier(_noSelection) {
+  _RenderMathSelectable(
+    this.source,
+    this.equation,
+    this._selectionColor,
+    SelectionRegistrar r,
+  ) : _geometry = ValueNotifier(_noSelection) {
     registrar = r;
     _geometry.addListener(markNeedsPaint);
   }
@@ -2017,6 +2536,7 @@ class _RenderMathSelectable extends RenderProxyBox
   );
 
   String source;
+  md.Element? equation;
   final ValueNotifier<SelectionGeometry> _geometry;
 
   Color _selectionColor;

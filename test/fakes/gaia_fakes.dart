@@ -155,11 +155,17 @@ class FakeGaiaWindow implements GaiaWindow {
   /// Shown, but with another app in front.
   var behind = false;
 
+  /// Behind, and that app's window covers it entirely.
+  var covered = false;
+
   /// The frame the last [show] was given.
   GaiaFrame? frame;
 
   @override
   bool get foreground => shown != null && !behind;
+
+  @override
+  bool get visible => shown != null && (!behind || !covered);
 
   @override
   ({int x, int y}) get clientOrigin => (x: 0, y: 0);
@@ -538,6 +544,13 @@ class FakeUtilityRunner implements ClaudeUtilityRunner {
   var model = '';
   var configDir = '';
 
+  /// Set, each job waits on it, and [killAll] fails them.
+  Completer<void>? hold;
+  var killed = 0;
+
+  @override
+  bool Function() aborted = () => false;
+
   @override
   String get workingDirectory => '';
 
@@ -553,6 +566,14 @@ class FakeUtilityRunner implements ClaudeUtilityRunner {
 
   @override
   Future<void> warm([int count = 1]) async => warmed += count;
+
+  @override
+  Future<void> killAll() async {
+    killed++;
+    if (hold case final hold? when !hold.isCompleted) {
+      hold.completeError(GaiaRunException('Killed.'));
+    }
+  }
 
   /// Each job's usage label, null for none, in order.
   final usages = <String?>[];
@@ -574,6 +595,7 @@ class FakeUtilityRunner implements ClaudeUtilityRunner {
     inputs.add(input);
     this.images.add(images);
     usages.add(usage);
+    await hold?.future;
     return answer(job);
   }
 }
