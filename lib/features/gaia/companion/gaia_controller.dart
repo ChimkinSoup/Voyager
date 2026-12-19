@@ -3895,11 +3895,12 @@ class GaiaController extends ChangeNotifier {
     _meteorsSeen = 0;
   }
 
-  /// A prompt sent: today is a day active, sent once a day; and a chat
-  /// started, if it was [isNew].
-  void _noteSent({required bool isNew}) {
+  /// A prompt sent, counted if it was the user's [own]: today is a day
+  /// active, sent once a day; and a chat started, if it was [isNew].
+  void _noteSent({required bool isNew, required bool own}) {
     if (debug.dummyMode) return;
     if (isNew) _pipe.notify('statsSeen', {'kind': 'chat'});
+    if (own) _pipe.notify('statsSeen', {'kind': 'prompt'});
     final day = gaiaStatsDay(DateTime.now());
     if (day == _dayNoted) return;
     _dayNoted = day;
@@ -3998,7 +3999,11 @@ class GaiaController extends ChangeNotifier {
         status = GaiaStatus.fromJson(params);
         notifyListeners();
       case 'changed':
-        unawaited(_refresh().then((_) => _drainIdle()));
+        if (_refreshHeld != null) {
+          _refreshHeld = true;
+        } else {
+          unawaited(_refresh().then((_) => _drainIdle()));
+        }
         // The tab in view asks again; one out of view does when it shows
         // (GAIA_SETTINGS_HLD.md §3.1).
         if (panel.open && panel.tab == GaiaPanelTab.actions) {
@@ -7974,14 +7979,38 @@ class GaiaController extends ChangeNotifier {
 
   /// Whether the side questions are open: the chip shows only while they're
   /// not (§8.2).
-  bool get btwPanelOpen => _btwPanelOpen;
-  set btwPanelOpen(bool open) {
-    if (_btwPanelOpen == open) return;
-    _btwPanelOpen = open;
+  bool get btwPanelOpen => _btwOpenOn != null;
+
+  /// The chat the side questions are open on; null while closed. Here, not
+  /// in the panel, so a panel built afresh, as the window switching to or
+  /// from a floater builds it, opens again as it was.
+  String? get btwOpenOn => _btwOpenOn;
+  set btwOpenOn(String? chatId) {
+    if (_btwOpenOn == chatId) return;
+    _btwOpenOn = chatId;
     notifyListeners();
   }
 
-  var _btwPanelOpen = false;
+  String? _btwOpenOn;
+
+  /// Set while a side question's fork flies: a refresh the host asks for
+  /// then (as the fork's own save brings) would rebuild all of Gaia
+  /// mid-flight, so it waits until the flight lands.
+  set refreshHeld(bool held) {
+    if (held) {
+      _refreshHeld ??= false;
+      return;
+    }
+    final asked = _refreshHeld ?? false;
+    _refreshHeld = null;
+    if (asked) unawaited(_refresh().then((_) => _drainIdle()));
+  }
+
+  /// Null when not held; true once a refresh was asked for meanwhile.
+  bool? _refreshHeld;
+
+  /// The btw last shown on each chat, which the panel opens at again.
+  final btwLastViewed = <String, String>{};
 
   /// The btw the panel shows while open, so its end raises no toast.
   String? btwShown;
@@ -10108,7 +10137,8 @@ class GaiaController extends ChangeNotifier {
         unawaited(_retitle(chatId, topic));
       }
     }
-    _noteSent(isNew: isNew);
+    // A routine's item turn is the run's prompt, not the user's.
+    _noteSent(isNew: isNew, own: routine == null);
     // Sent: the main instance keeps its own copies.
     for (final image in images) {
       for (final path in {image.path, ?image.preview}) {

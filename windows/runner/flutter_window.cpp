@@ -255,10 +255,15 @@ bool FlutterWindow::OnCreate() {
           ::MultiByteToWideChar(CP_UTF8, 0, label.data(),
                                 static_cast<int>(label.size()), wide.data(),
                                 size);
-          gaia_border_.Show(wide,
-                            static_cast<unsigned int>(
-                                args->at(flutter::EncodableValue("accent"))
-                                    .LongValue()), ParseFlash(*args).style);
+          const auto accent = static_cast<unsigned int>(
+              args->at(flutter::EncodableValue("accent")).LongValue());
+          const auto style = ParseFlash(*args).style;
+          // A turn done with the screen: its last word, then a fade.
+          if (args->count(flutter::EncodableValue("done"))) {
+            gaia_border_.Finish(wide, accent, style);
+          } else {
+            gaia_border_.Show(wide, accent, style);
+          }
         } else {
           gaia_border_.Hide();
         }

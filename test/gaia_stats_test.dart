@@ -30,6 +30,8 @@ void main() {
       await counter.add({'kind': 'meteors', 'n': 2});
       await counter.add({'kind': 'comet'});
       await counter.add({'kind': 'chat'});
+      await counter.add({'kind': 'prompt'});
+      await counter.add({'kind': 'prompt'});
       await counter.add({'kind': 'day', 'day': '2026-11-22'});
       await counter.add({'kind': 'day', 'day': '2026-11-22'});
       await counter.add({'kind': 'day', 'day': '2026-11-23'});
@@ -43,6 +45,7 @@ void main() {
       expect(stats.meteors, 5);
       expect(stats.comets, 1);
       expect(stats.chats, 1);
+      expect(stats.prompts, 2);
       expect(stats.days, {'2026-11-22', '2026-11-23'});
     },
   );
@@ -68,6 +71,7 @@ void main() {
       auroras: const {'mauve': GaiaSeen(count: 1)},
       meteors: 120,
       chats: 9,
+      prompts: 40,
       days: const {'2026-11-22'},
     );
     final back = GaiaStats.fromJson(stats.toJson());

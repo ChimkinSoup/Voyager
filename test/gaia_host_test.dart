@@ -346,8 +346,9 @@ void main() {
       backend: controlBackend,
       settle: Duration.zero,
     ),
-    showBorder: (label, accent) async {
-      borders.add(label);
+    showBorder: (label, accent, done) async {
+      // A turn's last word, before the border fades.
+      borders.add(done ? 'done: $label' : label);
       borderAccents.add(accent);
     },
     cursorTarget: () => underCursor,
@@ -1252,6 +1253,16 @@ void main() {
       };
       const go = {'chatId': 'c1', 'cardId': 'card', 'once': true};
 
+      /// The companion says which chats' turns are running.
+      void turns(FakeAsync async, List<String> chats) {
+        companions.single.pipe.notify('runs', {
+          'runs': [
+            for (final chatId in chats) {'chatId': chatId, 'title': ''},
+          ],
+        });
+        async.flushMicrotasks();
+      }
+
       test('off by default, and a plan refuses', () {
         run(show: true, (async, host) {
           connect(async);
@@ -1261,20 +1272,47 @@ void main() {
         });
       });
 
-      test('on, a plan runs; the border shows while it is on', () {
+      test('on, a plan runs; the border shows while its turn uses the '
+          'screen, and says when it is done', () {
         run(show: true, (async, host) {
           connect(async);
           request(async, 'putChat', {'chat': chat()});
           expect(borders.last, isNull);
           request(async, 'setCanControl', {'chatId': 'c1', 'on': true});
-          expect(borders.last, 'Gaia is in control: A chat');
+          // Nothing at rest.
+          expect(borders.last, isNull);
+          turns(async, ['c1']);
+          expect(borders.last, isNull);
           final card = request(async, 'osPlan', plan)! as Map;
+          async.flushMicrotasks();
+          expect(borders.last, 'Gaia is in control: A chat');
           expect(card['app'], 'Notepad');
           expect(controlBackend.sent, isEmpty);
           final result = request(async, 'osRun', go)! as Map;
           expect(result['ran'], 1);
           expect(controlBackend.sent, hasLength(2));
+          turns(async, []);
+          expect(borders.last, "done: Gaia's done · A chat");
+          final shown = borders.length;
+          // Gone already: nothing more to say.
           request(async, 'setCanControl', {'chatId': 'c1', 'on': false});
+          expect(borders, hasLength(shown));
+        });
+      });
+
+      test('the grant turned off mid-turn takes the border, with no last '
+          'word', () {
+        run(show: true, (async, host) {
+          connect(async);
+          request(async, 'putChat', {'chat': chat()});
+          request(async, 'setCanControl', {'chatId': 'c1', 'on': true});
+          turns(async, ['c1']);
+          request(async, 'osPlan', plan);
+          async.flushMicrotasks();
+          expect(borders.last, 'Gaia is in control: A chat');
+          request(async, 'setCanControl', {'chatId': 'c1', 'on': false});
+          expect(borders.last, isNull);
+          turns(async, []);
           expect(borders.last, isNull);
         });
       });
@@ -1331,6 +1369,10 @@ void main() {
             ),
           );
           write(on);
+          expect(borders.last, isNull);
+          turns(async, ['c1']);
+          request(async, 'osPlan', plan);
+          async.flushMicrotasks();
           expect(borders.last, 'Gaia is in control: A chat');
           final shown = borders.length;
           // Nothing the border says changed: its windows are left alone.
@@ -1433,6 +1475,10 @@ void main() {
             request(async, 'setSeeScreen', {'chatId': 'c1', 'on': true});
             request(async, 'setCanControl', {'chatId': 'c1', 'on': true});
             request(async, 'setCanControl', {'chatId': 'c2', 'on': true});
+            turns(async, ['c1', 'c2']);
+            request(async, 'osPlan', plan);
+            request(async, 'osPlan', {...plan, 'chatId': 'c2'});
+            async.flushMicrotasks();
             expect(borders.last, 'Gaia is in control: 2 chats');
 
             pressRevoke(async);
@@ -1443,7 +1489,8 @@ void main() {
               refused('can control'),
             );
             expect(() => request(async, 'osRead', osRead), refused('can see'));
-            // Not an abort: the grant can go straight back on.
+            // Not an abort: the grant can go straight back on, and the turn
+            // still running is shown again.
             request(async, 'setCanControl', {'chatId': 'c1', 'on': true});
             expect(borders.last, 'Gaia is in control: A chat');
           });
@@ -1459,6 +1506,9 @@ void main() {
           async.flushMicrotasks();
           expect(borders, hasLength(hidden));
           request(async, 'setCanControl', {'chatId': 'c1', 'on': true});
+          turns(async, ['c1']);
+          request(async, 'osPlan', plan);
+          async.flushMicrotasks();
           expect(borderAccents.last, 0xFF112233);
           host.accent = 0xFF445566;
           async.flushMicrotasks();
@@ -1567,7 +1617,8 @@ void main() {
             expect(grant['laptop'], containsPair('seeScreen', true));
             expect(grant['laptop'], containsPair('canControl', true));
             expect(grant['laptop'], containsPair('auto', true));
-            expect(borders.last, 'Gaia · Auto · A chat');
+            // Nothing at rest, Auto or not.
+            expect(borders.last, isNull);
           });
         });
 
@@ -1576,7 +1627,6 @@ void main() {
             start(async, host);
             request(async, 'setSeeScreen', {'chatId': 'c1', 'on': false});
             expect(request(async, 'isAuto', {'chatId': 'c1'}), isFalse);
-            expect(borders.last, 'Gaia is in control: A chat');
             // Seeing again doesn't bring Auto back: it's chosen each time.
             request(async, 'setSeeScreen', {'chatId': 'c1', 'on': true});
             expect(request(async, 'isAuto', {'chatId': 'c1'}), isFalse);
@@ -1608,7 +1658,23 @@ void main() {
             expect(borders.last, 'Gaia · Auto · A chat · Esc to stop');
             running([]);
             async.flushMicrotasks();
-            expect(borders.last, 'Gaia · Auto · A chat');
+            expect(borders.last, "done: Gaia's done · A chat");
+          });
+        });
+
+        test("the border's last word says the user stopped it", () {
+          run(show: true, (async, host) {
+            start(async, host);
+            running(['c1']);
+            async.flushMicrotasks();
+            request(async, 'osPlan', plan);
+            controlBackend.escape = true;
+            async.elapse(const Duration(milliseconds: 40));
+            controlBackend.escape = false;
+            async.flushMicrotasks();
+            running([]);
+            async.flushMicrotasks();
+            expect(borders.last, 'done: Stopped · A chat');
           });
         });
 
@@ -1701,7 +1767,7 @@ void main() {
         });
       });
 
-      test('a chat that comes with the grant shows the border', () {
+      test('a chat that comes with the grant shows nothing at rest', () {
         run(show: true, (async, host) {
           connect(async);
           request(async, 'putChat', {
@@ -1715,7 +1781,7 @@ void main() {
               },
             ),
           });
-          expect(borders.last, 'Gaia is in control: A chat');
+          expect(borders.last, isNull);
         });
       });
     });

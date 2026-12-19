@@ -3,7 +3,8 @@
 Status: **Done (2026-11-22). Phase 1 built and checked live 2026-11-22 (§8.1); Phase 2
 built and checked live 2026-11-22 (§8.2), with a later layout pass (§8.3).** A small lifetime tracker for Gaia, separate
 from `/usage`: lifetime tokens (moved out of `/usage`), the rare satellites and rare
-auroras you've seen, meteors seen, chats started and days active.
+auroras you've seen, comets seen, chats started, prompts sent and days active. Meteors
+are still counted but no longer shown (§8.5).
 
 ## 1. Summary
 
@@ -11,7 +12,7 @@ auroras you've seen, meteors seen, chats started and days active.
 - **Shown** as a dialog, like `/usage` (`showDialog`, `gaia_app.dart:7699`), in Gaia's
   look (§5).
 - **What it holds:**
-  - A row of headline numbers: days active, chats started, meteors seen, comets seen, lifetime tokens.
+  - A row of headline numbers: days active, chats started, prompts sent, comets seen, lifetime tokens.
   - **Rare satellites**: one tile for each of ISS, Array, Hubble and Dish, showing its
     icon, count and first-seen date.
   - **Rare auroras**: one tile for each of crimson, mauve, twilight and gold, the same way.
@@ -62,6 +63,7 @@ all of these are true at that moment:
 | **Meteor** | Each meteor, ordinary or from a shower, created while 1-4 hold. |
 | **Comet** | As a rare satellite: 3 s in total inside the sky's visible area while 1-4 hold, once per comet. |
 | **Chat started** | The first prompt of a new chat is saved (`isNew` in the send path, `gaia_controller.dart:6430`). Forks, side questions and Ask Gaia chats don't count. |
+| **Prompt sent** | Any prompt is sent in a chat, the first included, and a retry again. Side questions and a routine's own item turns don't count. |
 | **Day active** | Any prompt is sent. The day is your local date. |
 
 ### 3.2 Where it's detected
@@ -73,7 +75,7 @@ all of these are true at that moment:
   flag. The flag is the AND of 1, 2 and 4 above, set by `GaiaSky` from widget
   parameters. Keeping the window state outside `_Sky` keeps it testable without a
   window.
-- **Chats and days** are reported by `GaiaController` from the send path.
+- **Chats, prompts and days** are reported by `GaiaController` from the send path.
 
 ### 3.3 Natural rolls only
 
@@ -87,7 +89,7 @@ all of these are true at that moment:
 
 ### 3.4 Batching
 
-Rare sightings, chats and days are sent straight away, since they're rare. Meteors
+Rare sightings, chats, prompts and days are sent straight away, since they're rare. Meteors
 are frequent, so the companion adds them up and sends the running count every 60 s
 and when the window blurs or hides.
 
@@ -98,7 +100,7 @@ and when the window blurs or hides.
 The companion sends one notification for everything:
 
 ```
-statsSeen {kind: 'satellite'|'aurora'|'meteors'|'comet'|'chat'|'day', id?, n?, day?}
+statsSeen {kind: 'satellite'|'aurora'|'meteors'|'comet'|'chat'|'prompt'|'day', id?, n?, day?}
 ```
 
 `id` is the satellite's or aurora's enum name. `n` is the meteor batch. `day` is
@@ -118,6 +120,7 @@ auroras:    { crimson: {count, first}, mauve: {...}, twilight: {...}, gold: {...
 meteors:    int
 comets:     int
 chats:      int
+prompts:    int
 days:       { '2026-11-22': true, ... }
 ```
 
@@ -138,6 +141,7 @@ days:       { '2026-11-22': true, ... }
 ### 4.3 What starts at zero
 
 There is no history for sightings, chats or days, so they count from when this ships.
+Prompts sent was added later (§8.5) and counts from then.
 Tokens keep their existing lifetime totals.
 
 ## 5. The dialog
@@ -148,7 +152,7 @@ From top to bottom, 80% of the window's width:
 
 1. **Title** "Stats", with × on the right.
 2. **Headline row**: four stat tiles, each a large number with a small label. Days
-   active, chats started, meteors seen, comets seen, and lifetime tokens (compact, e.g. "48.2M").
+   active, chats started, prompts sent, comets seen, and lifetime tokens (compact, e.g. "48.2M").
 3. **Rare satellites**: a row of four tiles, rarest last (Dish, Array, Hubble, ISS).
    Each shows its icon, name, "×3" and "First seen 14 Nov 2026".
 4. **Rare auroras**: four tiles in the same style, rarest last (crimson, twilight,
@@ -324,6 +328,12 @@ Splitting the work keeps each diff reviewable.
 - **Checked:** scratch renders of half-unlocked, fully populated, narrow, mid-rise and
   mid-flare states, then deleted. `gaia_stats_test`, `gaia_composer_text_test` and
   `gaia_debug_test` pass. Not run in the companion yet.
+
+### 8.5 Prompts sent in place of meteors (2026-12-17)
+
+- **Headline row:** "Prompts sent" replaces "Meteors seen". Meteors are still detected,
+  sent and stored as before; only the dialog leaves them out.
+- **Prompts** are a new `prompts` count, reported by `_noteSent` as `{kind: 'prompt'}`.
 
 ## 9. How it's checked
 

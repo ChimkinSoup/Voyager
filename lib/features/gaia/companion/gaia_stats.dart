@@ -119,7 +119,7 @@ Future<void> showGaiaStats(
                           _Headlines([
                             (compact(stats?.days.length), 'Days active'),
                             (compact(stats?.chats), 'Chats started'),
-                            (compact(stats?.meteors), 'Meteors seen'),
+                            (compact(stats?.prompts), 'Prompts sent'),
                             (compact(stats?.comets), 'Comets seen'),
                             (
                               compact(

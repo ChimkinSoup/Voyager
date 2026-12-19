@@ -1325,6 +1325,10 @@ constexpr UINT kCursorMoved = WM_APP + 1;
 // The notch shrinking or opening, over kOpenTime ms.
 constexpr UINT_PTR kNotchTimer = 1;
 constexpr float kOpenTime = 160;
+// Finish: its label held kFinishHold ms, then faded over kFinishFade ms.
+constexpr UINT_PTR kFinishTimer = 2;
+constexpr UINT kFinishHold = 2200;
+constexpr float kFinishFade = 450;
 std::atomic<HWND> g_notch{nullptr};
 std::atomic<LONG> g_cursor_x{0};
 std::atomic<LONG> g_cursor_y{0};
@@ -1369,8 +1373,9 @@ void GaiaControlBorder::Show(const std::wstring& label, unsigned int accent,
                              GaiaEffectStyle style) {
   // The strips are painted in the accent and style; the label is only on the
   // notch, which is relaid in place, as rebuilding flashes the whole border.
+  // A finish under way, maybe faded, starts over whole.
   const bool rebuild = windows_.empty() || !notch_ || !button_window_ ||
-                       accent != accent_ || style != style_;
+                       accent != accent_ || style != style_ || finishing_;
   label_ = label;
   accent_ = accent;
   style_ = style;
@@ -1403,12 +1408,43 @@ void GaiaControlBorder::Hide() {
   collapsed_ = false;
   revealed_ = false;
   open_ = 1;
+  finishing_ = false;
+  fade_ = 1;
   notch_ = nullptr;
   button_window_ = nullptr;
   hover_ = false;
   pressed_ = false;
   for (HWND window : windows_) ::DestroyWindow(window);
   windows_.clear();
+}
+
+void GaiaControlBorder::Finish(const std::wstring& label, unsigned int accent,
+                               GaiaEffectStyle style) {
+  Show(label, accent, style);
+  if (!notch_) {
+    Hide();
+    return;
+  }
+  finishing_ = true;
+  finish_start_ = ::GetTickCount64();
+  ::SetTimer(notch_, kFinishTimer, kFinishHold, nullptr);
+}
+
+void GaiaControlBorder::StepFinish() {
+  const float t =
+      (static_cast<float>(::GetTickCount64() - finish_start_) - kFinishHold) /
+      kFinishFade;
+  if (t >= 1) {
+    Hide();
+    return;
+  }
+  // Every frame from here; the same id replaces the hold's timer.
+  ::SetTimer(notch_, kFinishTimer, 15, nullptr);
+  ::ShowWindow(button_window_, SW_HIDE);
+  fade_ = 1 - Ease(t);
+  for (HWND window : windows_) {
+    if (window != button_window_) SetAlpha(window, fade_);
+  }
 }
 
 void GaiaControlBorder::Rebuild() {
@@ -1596,10 +1632,12 @@ void GaiaControlBorder::PaintNotch(const POINT* at) {
     DrawLabel(canvas, kButtonText, button_, TextSize(monitor),
               kButtonTextLift, alpha);
   }
+  // A repaint mid-fade keeps to it.
+  const auto alpha = static_cast<BYTE>(255 * fade_);
   if (at) {
-    canvas.PresentAt(notch_, *at, 255);
+    canvas.PresentAt(notch_, *at, alpha);
   } else {
-    canvas.Present(notch_);
+    canvas.Present(notch_, alpha);
   }
 }
 
@@ -1659,8 +1697,11 @@ void GaiaControlBorder::StepOpen() {
   PaintNotch();
   if (t < 1) return;
   ::KillTimer(notch_, kNotchTimer);
-  // The button takes clicks only once the notch is whole again.
-  if (!collapsed_) ::ShowWindow(button_window_, SW_SHOWNOACTIVATE);
+  // The button takes clicks only once the notch is whole again, and not
+  // while it fades.
+  if (!collapsed_ && fade_ == 1) {
+    ::ShowWindow(button_window_, SW_SHOWNOACTIVATE);
+  }
 }
 
 HWND GaiaControlBorder::AddWindow(int left, int top, int width, int height,
@@ -1731,6 +1772,9 @@ LRESULT CALLBACK GaiaControlBorder::WindowProc(HWND hwnd, UINT message,
     case WM_TIMER:
       if (self && hwnd == self->notch_ && wparam == kNotchTimer) {
         self->StepOpen();
+      }
+      if (self && hwnd == self->notch_ && wparam == kFinishTimer) {
+        self->StepFinish();
       }
       return 0;
     case kCursorMoved:

@@ -633,10 +633,11 @@ class GaiaChatStore {
 
   /// Live chats with *can control* on, on this device, and whether each is in
   /// Auto: what the border names (§15.6).
-  Future<List<({String title, bool auto})>> controlledChats() async => [
+  Future<List<({String id, String title, bool auto})>>
+  controlledChats() async => [
     for (final chat in await _repository.listChats())
       if (!chat.isDeleted && (chat.grants[deviceId]?.canControl ?? false))
-        (title: chat.title, auto: chat.grants[deviceId]!.isAuto),
+        (id: chat.id, title: chat.title, auto: chat.grants[deviceId]!.isAuto),
   ];
 
   /// Every chat's grants on this device off: Abort (§15.7), and Re-arm leaves

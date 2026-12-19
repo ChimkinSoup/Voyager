@@ -204,12 +204,12 @@ void main() {
     var shown = 0;
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 16));
-      // The nearest over the list: the one hiding it while it's put back.
+      // Those over the list: one hides it while it's put back.
       final opacity = tester
-          .widget<Opacity>(
-            find.ancestor(of: list, matching: find.byType(Opacity)).first,
+          .widgetList<Opacity>(
+            find.ancestor(of: list, matching: find.byType(Opacity)),
           )
-          .opacity;
+          .fold(1.0, (shown, opacity) => shown * opacity.opacity);
       if (opacity == 0) continue;
       shown++;
       expect(marker('a', 30), findsNothing);
@@ -453,10 +453,10 @@ void main() {
     await open(tester, 'b');
 
     double opacity() => tester
-        .widget<Opacity>(
-          find.ancestor(of: list, matching: find.byType(Opacity)).first,
+        .widgetList<Opacity>(
+          find.ancestor(of: list, matching: find.byType(Opacity)),
         )
-        .opacity;
+        .fold(1.0, (shown, opacity) => shown * opacity.opacity);
     unawaited(controller.selectChat('a'));
     for (var i = 0; i < 10 && opacity() == 1; i++) {
       await tester.pump(const Duration(milliseconds: 16));

@@ -9,6 +9,7 @@ import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/adapters/gaia_agent_runner.dart';
 import 'package:voyager/features/gaia/companion/gaia_comet.dart';
 import 'package:voyager/features/gaia/companion/gaia_compacting.dart';
+import 'package:voyager/features/gaia/companion/gaia_context_count.dart';
 import 'package:voyager/features/gaia/companion/gaia_moon.dart';
 import 'package:voyager/features/gaia/companion/gaia_sky.dart';
 import 'package:voyager/features/gaia/tools/gaia_mcp.dart';
@@ -185,6 +186,9 @@ class GaiaDebug extends ChangeNotifier {
   /// How [GaiaCompactLook.stardustAlone] hands over to what replaces it.
   var compactEnding = GaiaCompactEnding.comet;
 
+  /// How the context count under the composer marks a change.
+  var countFlash = GaiaCountFlash.aurora;
+
   /// How the sky's comets look.
   var skyComet = GaiaCometLook.greatV3;
 
@@ -295,6 +299,8 @@ class GaiaDebug extends ChangeNotifier {
       compactEnding =
           GaiaCompactEnding.values.asNameMap()[json['compactEnding']] ??
           compactEnding;
+      countFlash =
+          GaiaCountFlash.values.asNameMap()[json['countFlash']] ?? countFlash;
       skyComet = GaiaCometLook.values.asNameMap()[json['skyComet']] ?? skyComet;
       skyCometHead =
           GaiaCometHead.values.asNameMap()[json['skyCometHead']] ??
@@ -456,6 +462,9 @@ class GaiaDebug extends ChangeNotifier {
     compactEnding = value;
   });
 
+  Future<void> setCountFlash(GaiaCountFlash value) =>
+      _set(() => countFlash = value);
+
   Future<void> setSkyComet(GaiaCometLook value) => _set(() => skyComet = value);
 
   Future<void> setSkyCometHead(GaiaCometHead value) =>
@@ -599,6 +608,7 @@ class GaiaDebug extends ChangeNotifier {
           'skySatellite': skySatellite.name,
           'compactLook': compactLook.name,
           'compactEnding': compactEnding.name,
+          'countFlash': countFlash.name,
           'skyComet': skyComet.name,
           'skyCometHead': skyCometHead.name,
           'skyAuroraExit': skyAuroraExit.name,
@@ -941,6 +951,7 @@ gaiaStatsPreviews() {
         meteors: 148,
         comets: 1,
         chats: 31,
+        prompts: 164,
         days: days(12),
       ),
       tokens: tokens(1, accounts: false),
@@ -962,6 +973,7 @@ gaiaStatsPreviews() {
         meteors: 9620,
         comets: 7,
         chats: 1380,
+        prompts: 9240,
         days: days(214),
       ),
       tokens: tokens(10, accounts: true),
@@ -973,6 +985,7 @@ gaiaStatsPreviews() {
         auroras: {'gold': GaiaSeen(count: 1)},
         meteors: 3,
         chats: 1,
+        prompts: 1,
         days: {},
       ),
       tokens: const [],
@@ -990,6 +1003,7 @@ gaiaStatsPreviews() {
         meteors: 98765432,
         comets: 123456,
         chats: 1234567,
+        prompts: 12345678,
         days: days(3650),
       ),
       tokens: tokens(2000, accounts: true),

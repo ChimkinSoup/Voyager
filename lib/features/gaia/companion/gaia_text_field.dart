@@ -12,6 +12,7 @@ import 'package:voyager/core/vim/vim_text_scope.dart';
 import 'package:voyager/core/widgets/autocorrect_flash_layer.dart';
 import 'package:voyager/core/widgets/field_hint_style.dart';
 import 'package:voyager/core/widgets/field_scroll_padding.dart';
+import 'package:voyager/core/widgets/scroll_offset_follower.dart';
 import 'package:voyager/core/widgets/selection_highlight_layer.dart';
 import 'package:voyager/core/widgets/spell_check_field_support.dart';
 import 'package:voyager/core/widgets/spell_check_squiggle_layer.dart';
@@ -50,6 +51,7 @@ class GaiaTextField extends StatefulWidget {
     this.fill,
     this.edge = true,
     this.inputFormatters = const [],
+    this.ghost,
   });
 
   final TextEditingController controller;
@@ -94,6 +96,10 @@ class GaiaTextField extends StatefulWidget {
 
   /// Run on each typed edit, after the field's own.
   final List<TextInputFormatter> inputFormatters;
+
+  /// Faint text drawn just past the end of the text, such as what a
+  /// command's arguments still take; null for none.
+  final String? Function(TextEditingValue value)? ghost;
 
   @override
   State<GaiaTextField> createState() => _GaiaTextFieldState();
@@ -383,6 +389,16 @@ class _GaiaTextFieldState extends State<GaiaTextField>
             ),
           ),
         ),
+        if (widget.ghost case final ghost?)
+          layer(
+            _GhostText(
+              controller: widget.controller,
+              ghost: ghost,
+              style: style,
+              hintStyle: fieldHintStyle(context, style),
+              scrollController: _scroll,
+            ),
+          ),
         // The field is empty while it hides: only Vim's block caret to lose.
         if ((session != null || snippets != null) && !hideCaret)
           layer(
@@ -491,6 +507,54 @@ class _GaiaTextFieldState extends State<GaiaTextField>
 
 /// Has the composer box's content glide with its top edge as the text's
 /// line count changes; see [GaiaComposerGlide].
+/// [GaiaTextField.ghost]'s text, after the field's text laid out again
+/// unseen in the same style, so it starts where the text ends.
+class _GhostText extends StatelessWidget {
+  const _GhostText({
+    required this.controller,
+    required this.ghost,
+    required this.style,
+    required this.hintStyle,
+    required this.scrollController,
+  });
+
+  final TextEditingController controller;
+  final String? Function(TextEditingValue value) ghost;
+  final TextStyle style;
+  final TextStyle? hintStyle;
+  final ScrollController scrollController;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: controller,
+    builder: (context, _) {
+      final text = ghost(controller.value);
+      if (text == null) return const SizedBox.shrink();
+      return ScrollOffsetFollower(
+        controller: scrollController,
+        child: RichText(
+          text: TextSpan(
+            style: style,
+            children: [
+              TextSpan(
+                text: controller.text,
+                style: const TextStyle(color: Colors.transparent),
+              ),
+              TextSpan(text: text, style: hintStyle),
+            ],
+          ),
+          // The strut EditableText falls back to without one of its own.
+          strutStyle: StrutStyle.fromTextStyle(style, forceStrutHeight: true),
+          textScaler: MediaQuery.textScalerOf(context),
+          textHeightBehavior: DefaultTextHeightBehavior.maybeOf(context),
+          textDirection: Directionality.of(context),
+          overflow: TextOverflow.visible,
+        ),
+      );
+    },
+  );
+}
+
 class _GlideOnLines extends SingleChildRenderObjectWidget {
   const _GlideOnLines({
     required this.glide,

@@ -3130,7 +3130,9 @@ class _CommandsSection extends ConsumerWidget {
         Text(
           r'Type /name in Gaia, then anything after it: it becomes the '
           r'template, with $ARGUMENTS (what you typed after the name), $1 to '
-          r'$9 (its words), $REST (the words after the last $1 to $9 used), $CLIPBOARD, '
+          r'$9 (its words), ${any name} (its parts between |, in order, for '
+          r'arguments with spaces in them), $REST (what follows the last one '
+          r'used), $CLIPBOARD, '
           r'$SELECTION (the text selected '
           r'where you opened Gaia) and $DATE filled in.',
           style: muted,
@@ -3244,9 +3246,11 @@ class _CommandDialogState extends State<_CommandDialog> {
               controller: _template,
               minLines: 3,
               maxLines: 10,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Template',
                 hintText: r'e.g. Explain this in plain words: $ARGUMENTS',
+                helperText: gaiaCommandTemplateWarning(_template.text),
+                helperMaxLines: 3,
               ),
               onChanged: (_) => setState(() {}),
             ),

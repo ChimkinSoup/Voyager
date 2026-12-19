@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/adapters/claude_code/claude_code_events.dart';
 import 'package:flutter/material.dart';
+import 'package:voyager/features/gaia/companion/gaia_activity_chip.dart';
 import 'package:voyager/features/gaia/companion/gaia_app.dart';
 import 'package:voyager/features/gaia/companion/gaia_btw.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
@@ -1188,6 +1189,116 @@ void main() {
     controller.openBtws();
     await tester.pumpAndSettle();
     expect(answerShown(tester), 'Older answer.');
+  });
+
+  for (final motion in GaiaLiftMotion.values) {
+    testWidgets('they stay open, at the one viewed, from the window to a '
+        'floater and back (${motion.name}), without coming in again', (
+      tester,
+    ) async {
+      final controller = await pump(tester);
+      await controller.debug.setLiftMotion(motion);
+      controller.openBtws();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(answerShown(tester), 'Older answer.');
+
+      for (final key in ['large', 'window']) {
+        await tester.runAsync(() => controller.onHotkey(key));
+        await tester.pump();
+        // Simply there, at once: not rising or fading in again.
+        final shown = find.descendant(
+          of: find.byType(GaiaBtwDock),
+          matching: find.byType(Opacity),
+        );
+        expect(shown, findsWidgets);
+        expect(tester.widget<Opacity>(shown.first).opacity, 1);
+        await tester.pumpAndSettle();
+        expect(controller.btwPanelOpen, isTrue, reason: key);
+        expect(answerShown(tester), 'Older answer.', reason: key);
+      }
+
+      // And they close as before.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(controller.btwPanelOpen, isFalse);
+      expect(find.byType(GaiaMarkdown), findsNothing);
+    });
+  }
+
+  testWidgets('what was opened in a reply stays open from the window to a '
+      'floater and back; each opens on its own', (tester) async {
+    final reply = GaiaMessage(
+      id: 'm1',
+      chatId: 'c1',
+      seq: 1,
+      role: GaiaMessageRole.assistant,
+      parts: [
+        const GaiaActivityPart(['Bash', 'Bash'], details: ['ls -la', 'pwd']),
+        const GaiaRecallPart([(id: 'r1', text: 'Likes tea', topic: null)]),
+        const GaiaCardPart(
+          id: 'card1',
+          kind: GaiaCardKind.control,
+          state: GaiaCardState.accepted,
+          tool: 'activity',
+          input: {
+            'activity': true,
+            'app': 'Gmail',
+            'total': 1,
+            'steps': [
+              {'label': 'Click Button "Archive"', 'resolved': true},
+            ],
+          },
+          answer: {
+            'ran': 1,
+            'committed': {'steps': 1},
+          },
+        ),
+        const GaiaTextPart('Done.'),
+      ],
+      status: GaiaMessageStatus.complete,
+      createdAt: at,
+      updatedAt: at,
+    );
+    final controller = await pump(tester, messages: [reply]);
+    final tools = find.text('ls -la');
+    final memory = find.text('Likes tea');
+    final steps = find.text('Click Button "Archive"');
+    expect(tools, findsNothing);
+    expect(memory, findsNothing);
+    expect(steps, findsNothing);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(GaiaActivityChip),
+        matching: find.byIcon(Icons.build_outlined),
+      ),
+    );
+    await tester.tap(find.text('Recalled 1 memory'));
+    await tester.tap(find.text('1 action in Gmail'));
+    await tester.pumpAndSettle();
+    expect(tools, findsOneWidget);
+    expect(memory, findsOneWidget);
+    expect(steps, findsOneWidget);
+
+    for (final key in ['large', 'window']) {
+      await tester.runAsync(() => controller.onHotkey(key));
+      await tester.pumpAndSettle();
+      expect(tools, findsOneWidget, reason: key);
+      expect(memory, findsOneWidget, reason: key);
+      expect(steps, findsOneWidget, reason: key);
+    }
+
+    // Closed, they stay closed through it too; and one closed alone leaves
+    // the others open.
+    await tester.tap(find.text('Recalled 1 memory'));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => controller.onHotkey('large'));
+    await tester.pumpAndSettle();
+    expect(memory, findsNothing);
+    expect(tools, findsOneWidget);
+    expect(steps, findsOneWidget);
   });
 
   testWidgets('mid-reply, the button sends /btw, /queue and /remember rather '

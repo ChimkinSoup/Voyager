@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:voyager/features/gaia/companion/gaia_action_icon.dart';
-import 'package:voyager/features/gaia/companion/gaia_appear.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_markdown.dart';
 import 'package:voyager/features/gaia/companion/gaia_orb.dart';
@@ -14,47 +13,62 @@ import 'package:voyager/features/gaia/companion/gaia_pinned_prompt.dart';
 import 'package:voyager/features/gaia/companion/gaia_scroll_fade.dart';
 import 'package:voyager/features/gaia/companion/gaia_style.dart';
 import 'package:voyager/features/gaia/companion/gaia_text_field.dart';
-import 'package:voyager/features/gaia/companion/gaia_vanish.dart';
 
 part 'gaia_btw_fork_samples.dart';
 
 /// How a side question forked into its own chat could get there.
 enum GaiaBtwForkStyle {
-  current(
-    'Current',
-    'As it is now: the panel goes at once, the old chat waits for the fork, '
-        "then the new chat's messages rise in.",
-    Duration(milliseconds: 650),
+  softFocus(
+    'Soft focus',
+    "The card's box lifts off as the question's bubble and is set down in "
+        'its place, as its answer glides to the reply; the panel blurs a '
+        'little, sinks a touch and fades. Where the question lands out of '
+        'view, it goes there all the same.',
   ),
-  glide(
-    'Glide',
-    'The card opens out into the chat: its question glides into a prompt, its '
-        'answer into a reply, and the history moves up to make room.',
-    Duration(milliseconds: 520),
+  landThenScroll(
+    'Land, then scroll',
+    'Soft focus, but where the question would land out of view, or half out '
+        'of it, the new chat opens scrolled up to it, and once it has landed '
+        'scrolls on down to its end.',
+    reveals: true,
   ),
-  expand(
-    'Expand',
-    'The panel grows up over the old chat until it is the new one.',
-    Duration(milliseconds: 520),
+  openAtQuestion(
+    'Open at the question',
+    'Soft focus, but where the question would land out of view, or half out '
+        'of it, the new chat opens with it in view and stays there, to read '
+        'the answer from its start.',
+    reveals: true,
   ),
-  slide(
-    'Slide',
-    'The panel sinks away, as when closed, and the new chat rises in.',
-    Duration(milliseconds: 760),
+  leaveAtSpeed(
+    'Leave at speed',
+    'Soft focus, but where the question lands out of view it speeds up as '
+        'it goes rather than slowing, and leaves over the top without '
+        'settling against it. Half out of view, it lands as Soft focus does.',
   ),
-  particles(
-    'Particles',
-    'The card dissolves, the history moves up, and the question and answer '
-        'gather in as messages.',
-    Duration(milliseconds: 1500),
+  dissolve(
+    'Dissolve',
+    'Soft focus, but where the question lands out of view it goes as far '
+        'as the top of the chat, at its right, and blurs and fades there as '
+        'the panel does, to say it is up there. Half out of view, it lands as '
+        'Soft focus does.',
   );
 
-  const GaiaBtwForkStyle(this.label, this.description, this.duration);
+  const GaiaBtwForkStyle(this.label, this.description, {this.reveals = false});
 
   final String label;
   final String description;
-  final Duration duration;
+
+  /// The new chat opens scrolled so the question lands in full view.
+  final bool reveals;
 }
+
+/// The fork's animation; after it, [GaiaBtwForkStyle.landThenScroll]'s
+/// scroll.
+const _duration = Duration(milliseconds: 720);
+const _scrollDuration = Duration(milliseconds: 480);
+
+/// How far the panel blurs as it goes, and a question as it dissolves.
+const _blurSigma = 2.5;
 
 /// The debug menu's way into [GaiaBtwForkShowcase], which needs the window.
 class GaiaBtwForkStudies extends StatelessWidget {
@@ -107,9 +121,9 @@ enum _Phase { open, forking, running }
 class _Places {
   _Places({
     required this.area,
-    required this.panel,
     required this.card,
     required this.pair,
+    required this.bubble,
     required this.question,
     required this.questionImage,
     required this.questionBy,
@@ -117,16 +131,29 @@ class _Places {
     required this.answerImage,
     required this.answerBy,
     required this.historyBy,
+    required this.far,
+    required this.questionWidth,
+    required this.answerWidth,
+    required this.replyWidth,
+    required this.shift,
+    required this.rest,
+    required this.offView,
+    required this.questionHidden,
+    required this.fadedAbove,
+    required this.fadedBelow,
+    required this.opensAtAnswer,
   });
 
   final Size area;
-  final Rect panel;
 
   /// What shows of the card in the panel.
   final Rect card;
 
   /// The question and answer's rows in the new chat.
   final Rect pair;
+
+  /// The question's bubble in the new chat.
+  final Rect bubble;
 
   /// The card's question and answer, and how far each one's message starts
   /// from its own place, so its text starts on the card's.
@@ -138,6 +165,33 @@ class _Places {
   /// when that's too far to follow, and it fades across.
   final double? historyBy;
 
+  /// The answer's message starts too far from the card's to follow, and
+  /// [questionBy] and [answerBy] only drift it a little.
+  final bool far;
+
+  /// The widths the card's question and answer are laid out at, and the
+  /// reply's text.
+  final double questionWidth, answerWidth, replyWidth;
+
+  /// How far down the new chat is, from where it opens at its end, as the
+  /// question lands; and after, once scrolled.
+  final double shift, rest;
+
+  /// The question's bubble lands wholly above the chat's top.
+  final bool offView;
+
+  /// The card's question was scrolled out of the panel's view, and [question]
+  /// is the view's top, where it fades in.
+  final bool questionHidden;
+
+  /// How much of the panel's scroll fades show over the card's top and
+  /// bottom, 0 to 1, as [GaiaScrollFade] has them.
+  final double fadedAbove, fadedBelow;
+
+  /// The new chat opens at the lines the panel showed, so the answer's text
+  /// hardly moves.
+  final bool opensAtAnswer;
+
   void dispose() {
     questionImage.dispose();
     answerImage.dispose();
@@ -145,13 +199,32 @@ class _Places {
 }
 
 class _GaiaBtwForkShowcaseState extends State<GaiaBtwForkShowcase>
-    with SingleTickerProviderStateMixin {
-  late final _motion = AnimationController(vsync: this);
+    with TickerProviderStateMixin {
+  late final _motion = AnimationController(vsync: this, duration: _duration);
+  late final _scroll = AnimationController(
+    vsync: this,
+    duration: _scrollDuration,
+  );
   var _sample = _samples.first;
-  var _style = GaiaBtwForkStyle.glide;
+  var _style = GaiaBtwForkStyle.dissolve;
   var _slower = 1;
   var _wait = const Duration(milliseconds: 150);
   var _branch = true;
+
+  /// The panel and a dissolving question blur at full strength from the
+  /// start, the blurred copy fading in over the sharp one, rather than the
+  /// blur growing: Skia builds a GPU program per blur radius the first time
+  /// it draws one, and a growing blur goes through a dozen, missing frames on
+  /// the first fork.
+  var _crossfade = true;
+
+  /// The panel as the fork starts, its card gone: what [_crossfade] blurs,
+  /// as the panel itself can't be drawn twice.
+  ui.Image? _panelShot;
+
+  /// The new chat opens at the lines the panel showed, so the answer's text
+  /// glides across into it, however long it is.
+  var _tooLong = _TooLong.openAt;
 
   var _phase = _Phase.open;
 
@@ -159,54 +232,44 @@ class _GaiaBtwForkShowcaseState extends State<GaiaBtwForkShowcase>
   var _run = 0;
   _Places? _places;
 
-  /// Let go as the particles may gather.
-  Completer<void>? _gather;
-
   final _area = GlobalKey();
-  final _panel = GlobalKey();
   final _cardView = GlobalKey();
   final _card = GlobalKey();
   final _cardQuestion = GlobalKey();
   final _cardAnswer = GlobalKey();
-  final _vanish = GlobalKey<GaiaVanishState>();
   final _oldAnchor = GlobalKey();
   final _newAnchor = GlobalKey();
   final _pair = GlobalKey();
   final _bubble = GlobalKey();
   final _reply = GlobalKey();
-
-  @override
-  void initState() {
-    super.initState();
-    _motion.addListener(() {
-      if (_motion.value >= 0.4) _letGather();
-    });
-  }
+  final _panel = GlobalKey();
 
   @override
   void dispose() {
     timeDilation = 1;
-    _letGather();
     _motion.dispose();
+    _scroll.dispose();
     _places?.dispose();
+    _panelShot?.dispose();
     super.dispose();
-  }
-
-  void _letGather() {
-    if (_gather case final gather? when !gather.isCompleted) gather.complete();
   }
 
   void _reset() {
     _run++;
     _motion.stop();
-    _letGather();
+    _scroll.value = 0;
     final places = _places;
+    final shot = _panelShot;
     setState(() {
       _places = null;
+      _panelShot = null;
       _phase = _Phase.open;
     });
     // Still painted until the next frame.
-    WidgetsBinding.instance.addPostFrameCallback((_) => places?.dispose());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      places?.dispose();
+      shot?.dispose();
+    });
   }
 
   /// From the panel open again, held a moment to be seen.
@@ -223,20 +286,27 @@ class _GaiaBtwForkShowcaseState extends State<GaiaBtwForkShowcase>
     setState(() => _phase = _Phase.forking);
     await Future<void>.delayed(_wait);
     if (!mounted || run != _run) return;
-    _gather = Completer<void>();
-    _motion
-      ..duration = _style.duration
-      ..value = 0;
+    _motion.value = 0;
+    _scroll.value = 0;
     // The new chat's laid out unseen first, to find where everything goes.
     setState(() => _phase = _Phase.running);
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || run != _run) return;
-    if (_style != GaiaBtwForkStyle.current) {
-      final places = _measure();
-      setState(() => _places = places);
+    final places = _measure();
+    setState(() => _places = places);
+    final motion = _motion.forward();
+    if (_crossfade) {
+      // Once the panel's drawn without its card, as it starts to go.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || run != _run) return;
+      final shot =
+          (_panel.currentContext!.findRenderObject()! as RenderRepaintBoundary)
+              .toImageSync(pixelRatio: MediaQuery.devicePixelRatioOf(context));
+      setState(() => _panelShot = shot);
     }
-    if (_style == GaiaBtwForkStyle.particles) _vanish.currentState?.vanish();
-    unawaited(_motion.forward());
+    await motion;
+    if (!mounted || run != _run || places.rest == places.shift) return;
+    await _scroll.forward();
   }
 
   Rect _rect(GlobalKey key) {
@@ -253,21 +323,61 @@ class _GaiaBtwForkShowcaseState extends State<GaiaBtwForkShowcase>
         (key.currentContext!.findRenderObject()! as RenderRepaintBoundary)
             .toImageSync(pixelRatio: MediaQuery.devicePixelRatioOf(context));
     final area = _area.currentContext!.size!;
-    final question = _rect(_cardQuestion).topLeft;
+    final view = _rect(_cardView);
+    // Scrolled out of the panel's view above, the question starts at its
+    // top, where its box does, rather than out of sight.
+    final questionHidden = _rect(_cardQuestion).bottom <= view.top;
+    final question = questionHidden
+        ? Offset(_rect(_cardQuestion).left, view.top + 10)
+        : _rect(_cardQuestion).topLeft;
     final answer = _rect(_cardAnswer).topLeft;
-    var questionBy = question - _rect(_bubble).topLeft - _bubblePadding.topLeft;
-    var answerBy = answer - _rect(_reply).topLeft - _replyPadding.topLeft;
+    // The new chat as it's laid out, at its end; for [_Sample.peek], down
+    // so the question's half above the top, as a reply just too tall would
+    // have it; and down again for its question to land in view, if the
+    // style does that.
+    final opens = _rect(_bubble);
+    final peek = _sample.peek ? max(0.0, -opens.height / 2 - opens.top) : 0.0;
+    final reveal = _style.reveals && opens.top + peek < 0
+        ? _revealMargin - opens.top - peek
+        : 0.0;
+    var shift = peek + reveal;
+    Rect fresh(GlobalKey key) => _rect(key).shift(Offset(0, shift));
+    Offset answerTo() => answer - fresh(_reply).topLeft - _replyPadding.topLeft;
+    bool tooFar(Offset by) => by.dy.abs() > area.height * 0.8;
+    // Opening at the answer, whatever its length, the chat opens at the
+    // lines the panel showed: no further up than its question in view, nor
+    // further down than its end.
+    final opensAtAnswer = _tooLong == _TooLong.openAt;
+    if (opensAtAnswer) {
+      shift += answerTo().dy.clamp(
+        -shift,
+        max(0.0, _revealMargin - fresh(_bubble).top),
+      );
+    }
+    final bubble = fresh(_bubble);
+    var questionBy = question - bubble.topLeft - _bubblePadding.topLeft;
+    var answerBy = answerTo();
     // A long answer's start is far above where its chat opens: it fades
     // across about where it is, rather than rushing by.
-    if (answerBy.dy.abs() > area.height * 0.8) {
-      questionBy = answerBy = Offset(answerBy.dx, 48);
+    final far = tooFar(answerBy);
+    final offView = bubble.bottom <= 0;
+    if (far) {
+      answerBy = Offset(answerBy.dx, 48);
+      // Dissolving, the question still goes to the chat's top.
+      if (!(offView && _style == GaiaBtwForkStyle.dissolve)) {
+        questionBy = answerBy;
+      }
     }
-    final historyBy = _rect(_oldAnchor).top - _rect(_newAnchor).top;
+    final historyBy = _rect(_oldAnchor).top - fresh(_newAnchor).top;
+    final card = _rect(_card);
+    // How far it's scrolled from each end, past the view's padding.
+    final scrolled = view.top + (_sample.others.isEmpty ? 8 : 0) - card.top;
+    final unseen = card.bottom + 4 - view.bottom;
     return _Places(
       area: area,
-      panel: _rect(_panel),
-      card: _rect(_card).intersect(_rect(_cardView)),
-      pair: _rect(_pair),
+      card: card.intersect(view),
+      pair: fresh(_pair),
+      bubble: bubble,
       question: question,
       questionImage: image(_cardQuestion),
       questionBy: questionBy,
@@ -275,6 +385,19 @@ class _GaiaBtwForkShowcaseState extends State<GaiaBtwForkShowcase>
       answerImage: image(_cardAnswer),
       answerBy: answerBy,
       historyBy: historyBy.abs() > area.height * 0.8 ? null : historyBy,
+      far: far,
+      questionWidth: _rect(_cardQuestion).width,
+      answerWidth: _rect(_cardAnswer).width,
+      replyWidth: _rect(_reply).width - _replyPadding.horizontal,
+      shift: shift,
+      rest: _style == GaiaBtwForkStyle.landThenScroll && !opensAtAnswer
+          ? peek
+          : shift,
+      offView: offView,
+      questionHidden: questionHidden,
+      fadedAbove: (scrolled / kGaiaScrollFade).clamp(0.0, 1.0),
+      fadedBelow: (unseen / kGaiaScrollFade).clamp(0.0, 1.0),
+      opensAtAnswer: opensAtAnswer,
     );
   }
 
@@ -303,7 +426,7 @@ class _GaiaBtwForkShowcaseState extends State<GaiaBtwForkShowcase>
         ],
       );
       final stage = AnimatedBuilder(
-        animation: _motion,
+        animation: Listenable.merge([_motion, _scroll]),
         builder: (context, _) => _stage(context),
       );
       return beside
@@ -441,6 +564,45 @@ class _GaiaBtwForkShowcaseState extends State<GaiaBtwForkShowcase>
           (wait) => setState(() => _wait = wait),
         ),
         choices(
+          'Blur',
+          const {true: 'Crossfade', false: 'Growing'},
+          _crossfade,
+          (crossfade) {
+            setState(() => _crossfade = crossfade);
+            unawaited(_replay());
+          },
+          _crossfade
+              ? 'At full strength throughout, fading in under the sharp '
+                    'copy: no GPU programs to build mid-motion.'
+              : 'Growing to full strength: smoothest, but the first fork '
+                    'after launch builds a GPU program per blur radius, and '
+                    'misses frames.',
+        ),
+        choices(
+          'Too-long answer',
+          const {
+            _TooLong.held: 'Held back',
+            _TooLong.inPlace: 'In place',
+            _TooLong.openAt: 'Open at the answer',
+          },
+          _tooLong,
+          (tooLong) {
+            setState(() => _tooLong = tooLong);
+            unawaited(_replay());
+          },
+          switch (_tooLong) {
+            _TooLong.held =>
+              'Gone as the question lifts off; the new chat\'s comes in as '
+                  'the question gets there.',
+            _TooLong.inPlace =>
+              'Crossing over midway, about where it was: it looks never '
+                  'to go.',
+            _TooLong.openAt =>
+              'For every answer: the new chat opens at the lines you were '
+                  'reading, and they glide across into it.',
+          },
+        ),
+        choices(
           'Sidebar',
           const {true: 'Branch grows', false: 'At once'},
           _branch,
@@ -521,30 +683,15 @@ class _GaiaBtwForkShowcaseState extends State<GaiaBtwForkShowcase>
   Widget _chatArea(BuildContext context, Size size) {
     final running = _phase == _Phase.running;
     final places = _places;
-    final background = Theme.of(context).scaffoldBackgroundColor;
-    final style = _style;
     // Laid out, not yet placed: the old chat and the panel still show.
-    final started =
-        running && (places != null || style == GaiaBtwForkStyle.current);
-    final moves =
-        style == GaiaBtwForkStyle.glide || style == GaiaBtwForkStyle.particles;
-    final particles = style == GaiaBtwForkStyle.particles;
-    final travel = particles
-        ? _at(0.2, 0.5, GaiaMotion.travel)
-        : _at(0, 1, GaiaMotion.travel);
-    final follows = started && moves && places?.historyBy != null;
-    final historyBy = follows ? places!.historyBy! : 0.0;
+    final started = running && places != null;
+    final travel = _at(0, 1, GaiaMotion.travel);
+    final follows = started && places.historyBy != null;
+    final historyBy = follows ? places.historyBy! : 0.0;
 
     // The old chat: all of it fades, or only what came after the question,
     // the rest being the new chat's history where it was.
-    final oldGone = switch (style) {
-      _ when !started => 0.0,
-      GaiaBtwForkStyle.current => 1.0,
-      GaiaBtwForkStyle.slide => _at(0, 0.15),
-      GaiaBtwForkStyle.expand => _motion.isCompleted ? 1.0 : 0.0,
-      GaiaBtwForkStyle.glide => _at(0, 0.4),
-      GaiaBtwForkStyle.particles => _at(0.15, 0.4),
-    };
+    final oldGone = started ? _at(0, 0.3) : 0.0;
     final old = KeyedSubtree(
       key: const ValueKey('old'),
       child: Transform.translate(
@@ -566,122 +713,66 @@ class _GaiaBtwForkShowcaseState extends State<GaiaBtwForkShowcase>
       ),
     );
 
-    final rises =
-        style == GaiaBtwForkStyle.current || style == GaiaBtwForkStyle.slide;
-    final count = _sample.copied + 2;
-    // As the chat's own messages come in when it opens.
-    Widget entering(int i, Widget child) {
-      if (!rises) return child;
-      // Sliding, once the old chat has gone.
-      final after = style == GaiaBtwForkStyle.slide ? 0.15 : 0.0;
-      final start = after + min(count - 1 - i, 7) * 0.06 * (1 - after);
-      final t = _at(start, start + 0.5 * (1 - after), Curves.easeOutCubic);
-      return Opacity(
-        opacity: t,
-        child: Transform.translate(
-          offset: Offset(0, 8 * (1 - t)),
-          child: child,
-        ),
-      );
-    }
-
-    final grown = places == null
-        ? null
-        : Rect.lerp(
-            places.panel,
-            Offset.zero & places.area,
-            _at(0, 0.85, GaiaMotion.travel),
+    // Measured unmoved, then moved to where the question lands, and on from
+    // there by the scroll after.
+    final chatShift = !started
+        ? 0.0
+        : ui.lerpDouble(
+            places.shift,
+            places.rest,
+            GaiaMotion.travel.transform(_scroll.value),
           )!;
-    Widget chatOf() => _Chat(
-      key: ValueKey((_run, 'new')),
-      width: size.width,
-      children: [
-        for (final (i, message)
-            in _sample.messages.take(_sample.copied).indexed)
-          entering(
-            i,
-            Opacity(
-              opacity: moves && !follows ? _at(0.5, 1) : 1,
-              child: Transform.translate(
-                offset: Offset(0, historyBy * (1 - travel)),
-                child: KeyedSubtree(
-                  key: i == _sample.copied - 1 ? _newAnchor : null,
-                  child: _message(message, size.width),
-                ),
-              ),
-            ),
-          ),
-        // Gliding, what glides stands in for it until it's there.
-        Opacity(
-          key: _pair,
-          opacity: style == GaiaBtwForkStyle.glide && !_motion.isCompleted
-              ? 0
-              : 1,
-          child: GaiaAppear(
-            play: particles,
-            ready: () => _gather!.future,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                entering(
-                  count - 2,
-                  _Prompt(
-                    bubble: _bubble,
-                    text: _sample.question,
-                    quote: _sample.quote,
-                    filled: particles ? _at(0.35, 0.55) : 1,
-                  ),
-                ),
-                entering(
-                  count - 1,
-                  _Reply(
-                    body: _reply,
-                    text: _sample.answer,
-                    indent: _replyIndent(size.width),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
     final fresh = !running
         ? null
         : KeyedSubtree(
             key: const ValueKey('new'),
             child: Opacity(
-              opacity: !started
-                  ? 0
-                  : style == GaiaBtwForkStyle.expand
-                  ? _at(0.32, 0.85)
-                  : 1,
-              child: ClipRect(
-                clipper: style == GaiaBtwForkStyle.expand && grown != null
-                    ? _RectClipper(grown)
-                    : null,
-                child: chatOf(),
+              opacity: started ? 1 : 0,
+              child: Transform.translate(
+                offset: Offset(0, chatShift),
+                child: _Chat(
+                  key: ValueKey((_run, 'new')),
+                  width: size.width,
+                  children: [
+                    for (final (i, message)
+                        in _sample.messages.take(_sample.copied).indexed)
+                      Opacity(
+                        opacity: follows ? 1 : _at(0.5, 1),
+                        child: Transform.translate(
+                          offset: Offset(0, historyBy * (1 - travel)),
+                          child: KeyedSubtree(
+                            key: i == _sample.copied - 1 ? _newAnchor : null,
+                            child: _message(message, size.width),
+                          ),
+                        ),
+                      ),
+                    // What moves stands in for it until it's there.
+                    Opacity(
+                      key: _pair,
+                      opacity: _motion.isCompleted ? 1 : 0,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _Prompt(
+                            bubble: _bubble,
+                            text: _sample.question,
+                            quote: _sample.quote,
+                          ),
+                          _Reply(
+                            body: _reply,
+                            text: _sample.answer,
+                            indent: _replyIndent(size.width),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           );
 
-    // The panel goes at once as it is now; otherwise it waits for the fork.
-    final panelShown = style == GaiaBtwForkStyle.current
-        ? _phase == _Phase.open
-        : !started || !_motion.isCompleted;
-    final sunk = !started
-        ? 0.0
-        : switch (style) {
-            GaiaBtwForkStyle.slide => _at(0, 0.22, Curves.easeInCubic),
-            GaiaBtwForkStyle.glide => _at(0, 0.25),
-            _ => 0.0,
-          };
-    final panelGone = !started
-        ? 0.0
-        : style == GaiaBtwForkStyle.expand
-        ? _at(0, 0.28)
-        : sunk;
-    final panel = !panelShown
+    final panel = started && _motion.isCompleted
         ? null
         : Positioned(
             key: const ValueKey('panel'),
@@ -690,28 +781,21 @@ class _GaiaBtwForkShowcaseState extends State<GaiaBtwForkShowcase>
             bottom: 0,
             child: IgnorePointer(
               ignoring: _phase != _Phase.open,
-              child: Transform.translate(
-                offset: Offset(
-                  0,
-                  style == GaiaBtwForkStyle.expand && started
-                      ? grown!.top - places!.panel.top
-                      : GaiaMotion.lift * sunk,
-                ),
-                child: Opacity(
-                  opacity: 1 - panelGone,
+              child: _leaving(
+                started,
+                RepaintBoundary(
+                  key: _panel,
                   child: _SidePanel(
-                    key: _panel,
                     sample: _sample,
                     maxHeight: max(160, size.height - 24),
-                    chrome: started && particles ? 1 - _at(0.15, 0.4) : 1,
-                    cardShown: !(started && style == GaiaBtwForkStyle.glide),
-                    dissolved: started && particles,
+                    cardShown: !started,
                     viewKey: _cardView,
                     cardKey: _card,
                     questionKey: _cardQuestion,
                     answerKey: _cardAnswer,
-                    vanishKey: _vanish,
-                    forking: _phase == _Phase.forking,
+                    // From the click until it's gone, not back to the hint
+                    // once the fork's made.
+                    forking: _phase != _Phase.open,
                     onFork: () => unawaited(_fork()),
                   ),
                 ),
@@ -723,55 +807,153 @@ class _GaiaBtwForkShowcaseState extends State<GaiaBtwForkShowcase>
       fit: StackFit.expand,
       children: [
         old,
-        if (style == GaiaBtwForkStyle.expand) ...[
-          if (started && !_motion.isCompleted)
-            Positioned.fromRect(
-              key: const ValueKey('grown'),
-              rect: grown!,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Color.lerp(gaiaFieldFill, background, _at(0.2, 0.85)),
-                  border: Border(
-                    top: BorderSide(
-                      color: Theme.of(context).colorScheme.primary.withValues(
-                        alpha: 1 - _at(0.6, 0.85),
-                      ),
-                      width: 2,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ?panel,
-          ?fresh,
-        ] else ...[
-          ?fresh,
-          ?panel,
-        ],
-        if (style == GaiaBtwForkStyle.glide && started && !_motion.isCompleted)
-          _gliding(context, places!, travel),
+        ?fresh,
+        ?panel,
+        if (started && !_motion.isCompleted)
+          ..._pressing(context, places, travel),
       ],
     );
   }
 
-  /// The card on its way: its own box opening out into the chat's surface,
-  /// over the history, with its text turning into the messages' as it goes.
-  Widget _gliding(BuildContext context, _Places places, double travel) {
-    final box = Rect.lerp(
-      places.card,
-      places.pair.intersect(Offset.zero & places.area),
-      travel,
-    )!;
-    // In over it before it goes, so the text never dims on its way.
-    final fadeOut = 1 - _at(0.25, 0.55);
-    final fadeIn = _at(0.15, 0.45);
-    Widget was(ui.Image image, Offset from, Offset by) {
-      final at = from - by * travel - box.topLeft;
+  /// The side questions' panel on its way out, once [started]: blurring a
+  /// little, sinking a touch and fading.
+  Widget _leaving(bool started, Widget panel) {
+    if (!started) return panel;
+    final gone = _at(0, 0.35, Curves.easeOut);
+    final offset = Offset(0, GaiaMotion.lift * 0.5 * gone);
+    if (_crossfade) {
+      final shot = _panelShot;
+      return Transform.translate(
+        offset: offset,
+        child: Stack(
+          children: [
+            // Kept in place, unseen, once its picture stands in for it.
+            Opacity(opacity: shot == null ? 1 - gone : 0, child: panel),
+            if (shot != null)
+              Positioned.fill(
+                child: _softFocus(
+                  gone,
+                  RawImage(image: shot, fit: BoxFit.fill),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+    return Transform.translate(
+      offset: offset,
+      child: ImageFiltered(
+        enabled: gone > 0,
+        imageFilter: ui.ImageFilter.blur(
+          sigmaX: _blurSigma * gone,
+          sigmaY: _blurSigma * gone,
+        ),
+        child: Opacity(opacity: 1 - gone, child: panel),
+      ),
+    );
+  }
+
+  /// [child] going by [amount], 0 to 1: fading to `1 - amount`, as the
+  /// growing blur does, as a copy blurred at [_blurSigma] fades in under it.
+  /// The sharp copy's opacity keeps the two together at that, rather than
+  /// both fading and the whole fading again. Drawn twice, so with no global
+  /// keys.
+  Widget _softFocus(double amount, Widget child) {
+    final blurred = amount * (1 - amount);
+    final sharp = (1 - amount - blurred) / (1 - blurred);
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        Opacity(
+          opacity: blurred,
+          child: ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(
+              sigmaX: _blurSigma,
+              sigmaY: _blurSigma,
+            ),
+            child: child,
+          ),
+        ),
+        Opacity(opacity: sharp, child: child),
+      ],
+    );
+  }
+
+  /// The card on its way: its box lifting off as the question's bubble, its
+  /// shadow under it, and set down in its place, as its answer glides to
+  /// Gaia's reply. Each text is one copy, restyled and rewrapped as it goes;
+  /// unless the answer has too far to go, and the two fade across.
+  List<Widget> _pressing(BuildContext context, _Places places, double travel) {
+    final theme = Theme.of(context);
+    final accent = theme.colorScheme.primary;
+    final live = !places.far;
+    // The text moves for 560 ms on its curve; what's after is the shadow
+    // going as it meets the surface.
+    final moved = _at(0, 0.78, GaiaMotion.travel);
+    // Where the question lands wholly out of view, as some styles take it:
+    // speeding up as it goes; or going as far as the chat's top and
+    // dissolving there, however far the answer has to go.
+    final speeds =
+        live && places.offView && _style == GaiaBtwForkStyle.leaveAtSpeed;
+    final dissolves = places.offView && _style == GaiaBtwForkStyle.dissolve;
+    final questionMoved = speeds ? _at(0, 0.78, Curves.easeInCubic) : moved;
+    // Dissolving, it goes as far as the chat's top, its bubble against it,
+    // to say it's up there.
+    final questionBy = dissolves
+        ? places.questionBy + Offset(0, places.bubble.top)
+        : places.questionBy;
+    final dissolved = dissolves ? _at(0.55, 0.9, Curves.easeOut) : 0.0;
+    // Still drifting up into the top as it goes, rather than stopped at it.
+    final drift = Offset(0, -_dissolveDrift * (dissolves ? _at(0.55, 0.9) : 0));
+    Widget dissolving(Widget child) => dissolved <= 0
+        ? child
+        : _crossfade
+        ? _softFocus(dissolved, child)
+        : ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(
+              sigmaX: _blurSigma * dissolved,
+              sigmaY: _blurSigma * dissolved,
+            ),
+            child: Opacity(opacity: 1 - dissolved, child: child),
+          );
+    final target = places.pair.intersect(Offset.zero & places.area);
+    final growing = Rect.lerp(places.card, target, moved)!;
+    // Opening at the answer, its text hardly moves, so a growing box would
+    // uncover the lines past the card's a line at a time: the box is the
+    // chat's height throughout, and those lines fade in together.
+    final spans = places.opensAtAnswer;
+    final box = spans
+        ? Rect.fromLTRB(
+            growing.left,
+            min(places.card.top, target.top),
+            growing.right,
+            max(places.card.bottom, target.bottom),
+          )
+        : growing;
+    final beyond = spans ? _at(0.15, 0.6, Curves.easeOut) : 1.0;
+
+    // One out before the other's in, never both at once.
+    final fadeOut = 1 - _at(0.2, 0.42, Curves.easeIn);
+    final fadeIn = _at(0.42, 0.65, Curves.easeOut);
+    // Scrolled out of view, the question fades in as it sets off.
+    final arriving = places.questionHidden ? _at(0, 0.2, Curves.easeOut) : 1.0;
+    // A held back answer, out as the question lifts off, in as it gets there.
+    final held = _tooLong == _TooLong.held;
+    final answerOut = held ? 1 - _at(0, 0.2, Curves.easeIn) : fadeOut;
+    final answerIn = held ? _at(0.55, 0.9, Curves.easeOut) : fadeIn;
+    Widget was(
+      ui.Image image,
+      Offset from,
+      Offset by, {
+      double shown = 1,
+      bool answer = false,
+    }) {
+      final at = from - by * moved - (answer ? box : growing).topLeft;
       return Positioned(
         left: at.dx,
         top: at.dy,
         child: Opacity(
-          opacity: fadeOut,
+          opacity: (answer ? answerOut : fadeOut) * shown,
           child: RawImage(
             image: image,
             scale: MediaQuery.devicePixelRatioOf(context),
@@ -781,70 +963,330 @@ class _GaiaBtwForkShowcaseState extends State<GaiaBtwForkShowcase>
     }
 
     // At the rows' own width, so it wraps just as they do.
-    Widget becomes(Offset by, Widget Function() of, {required bool answer}) {
-      final at = places.pair.topLeft + by * (1 - travel) - box.topLeft;
+    Widget becomes(Offset by, {required bool answer}) {
+      final at =
+          places.pair.topLeft +
+          by * (1 - moved) -
+          (answer ? box : growing).topLeft;
       return Positioned(
         left: at.dx,
         top: at.dy,
         width: places.pair.width,
         child: Opacity(
-          opacity: fadeIn,
+          opacity: answer ? answerIn : fadeIn,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Both, for the answer to sit right under the question's row.
               Opacity(
                 opacity: answer ? 0 : 1,
-                child: _Prompt(text: _sample.question, quote: _sample.quote),
+                // The card's box is the bubble.
+                child: _Prompt(
+                  text: _sample.question,
+                  quote: _sample.quote,
+                  filled: 0,
+                ),
               ),
-              if (answer) of(),
+              if (answer)
+                _Reply(
+                  text: _sample.answer,
+                  indent: _replyIndent(places.area.width),
+                ),
             ],
           ),
         ),
       );
     }
 
-    return Positioned.fromRect(
-      key: const ValueKey('gliding'),
-      rect: box,
-      child: Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: Color.lerp(
-            _tray,
-            Theme.of(context).scaffoldBackgroundColor,
-            _at(0.2, 0.9),
-          ),
-          borderRadius: BorderRadius.circular(GaiaRadius.row * (1 - travel)),
+    // How far off the surface the bubble is, 0 to 1: up as it sets off,
+    // down by the time it lands, unless it dissolves, still up. It and its
+    // text grow a touch with it.
+    final lowered = dissolves ? 0.0 : _at(0.6, 0.78, Curves.easeIn);
+    final lifted = _at(0, 0.2, Curves.easeOut) * (1 - lowered);
+    final scale = 1 + 0.02 * lifted;
+    // The shadow tightens and darkens as the bubble comes down, to a
+    // contact shadow that goes as it meets the surface.
+    final shadow = BoxShadow(
+      color: Colors.black.withValues(
+        alpha:
+            _at(0, 0.2, Curves.easeOut) *
+            (0.3 + 0.1 * lowered) *
+            (dissolves ? 1 : 1 - _at(0.78, 0.88)),
+      ),
+      blurRadius: 4 + 16 * lifted,
+      offset: Offset(0, 1.5 + 5 * lifted),
+    );
+
+    // The question as one text, from the card's look and width to the
+    // bubble's, and from the card's left to the bubble's right.
+    Widget liveQuestion() {
+      final moved = questionMoved;
+      final at = places.question - questionBy * moved + drift - growing.topLeft;
+      final base = DefaultTextStyle.of(context).style;
+      final style = TextStyle.lerp(
+        base.merge(_cardQuestionStyle(accent)),
+        base,
+        moved,
+      )!;
+      // The font has no weights between regular and bold, so a lerped weight
+      // would snap from one to the other in a frame. Its two faces share
+      // their widths, so the bold fades out over the regular instead, both
+      // wrapping alike.
+      final side = Alignment(-1 + 2 * moved, -1);
+      return Positioned(
+        left: at.dx,
+        top: at.dy,
+        width: ui.lerpDouble(
+          places.questionWidth,
+          places.bubble.width - _bubblePadding.horizontal,
+          moved,
         ),
-        foregroundDecoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(GaiaRadius.row * (1 - travel)),
-          border: Border.all(
-            color: _cardEdge.withValues(alpha: 1 - _at(0.2, 0.8)),
-          ),
-        ),
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            was(places.questionImage, places.question, places.questionBy),
-            was(places.answerImage, places.answer, places.answerBy),
-            becomes(
-              places.questionBy,
-              () => const SizedBox.shrink(),
-              answer: false,
-            ),
-            becomes(
-              places.answerBy,
-              () => _Reply(
-                text: _sample.answer,
-                indent: _replyIndent(places.area.width),
+        child: Transform.scale(
+          scale: scale,
+          child: dissolving(
+            Opacity(
+              opacity: arriving,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_sample.quote case final quote?) ...[
+                    Align(alignment: side, child: _Quote(quote)),
+                    SizedBox(height: ui.lerpDouble(8, 6, moved)),
+                  ],
+                  Align(
+                    alignment: side,
+                    child: Stack(
+                      children: [
+                        Text(
+                          _sample.question,
+                          style: style.copyWith(
+                            fontWeight: base.fontWeight ?? FontWeight.w400,
+                          ),
+                        ),
+                        Opacity(
+                          opacity: 1 - moved,
+                          child: Text(
+                            _sample.question,
+                            style: style.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // The answer as one text, rewrapping from the card's width to the
+    // reply's as it goes.
+    Widget liveAnswer() {
+      final at = places.answer - places.answerBy * moved - box.topLeft;
+      return Positioned(
+        left: at.dx,
+        top: at.dy,
+        width: ui.lerpDouble(places.answerWidth, places.replyWidth, moved),
+        child: GaiaMarkdown(text: _sample.answer),
+      );
+    }
+
+    final question = live || dissolves
+        ? [liveQuestion()]
+        : [
+            was(
+              places.questionImage,
+              places.question,
+              places.questionBy,
+              shown: arriving,
+            ),
+            becomes(places.questionBy, answer: false),
+          ];
+    final answer = live
+        ? [liveAnswer()]
+        : [
+            was(
+              places.answerImage,
+              places.answer,
+              places.answerBy,
               answer: true,
             ),
+            becomes(places.answerBy, answer: true),
+          ];
+    // What the box cuts off fades out at its edges midway, and not at all
+    // where it starts or lands.
+    final soft = spans
+        ? 0.0
+        : min(0.5, 18 / max(box.height, 1)) * 4 * moved * (1 - moved);
+    // Scrolled, the panel fades the card's edges; they go as it lifts off,
+    // rather than at once.
+    final leaving = 1 - _at(0, 0.3, Curves.easeOut);
+    Widget edged(Widget child, {required double height, double soft = 0}) {
+      final fade = min(0.5, kGaiaScrollFade / max(height, 1)) * leaving;
+      final above = max(soft, fade * places.fadedAbove);
+      final below = max(soft, fade * places.fadedBelow);
+      if (above <= 0 && below <= 0) return child;
+      return ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (bounds) => LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: const [
+            Colors.transparent,
+            Colors.white,
+            Colors.white,
+            Colors.transparent,
           ],
+          stops: [0, above, 1 - below, 1],
+        ).createShader(bounds),
+        child: child,
+      );
+    }
+
+    // Where the card's box goes: its question's bubble, or, too far to
+    // follow, where its text goes, fading as it gets there.
+    final bubbleTo = live || dissolves
+        ? places.bubble.shift(places.questionBy - questionBy)
+        : (places.question - places.questionBy - _bubblePadding.topLeft) &
+              places.bubble.size;
+    final shade = ((questionMoved - 0.1) / 0.75).clamp(0.0, 1.0);
+    final bubbleRect = Rect.lerp(
+      places.card,
+      bubbleTo,
+      questionMoved,
+    )!.shift(drift);
+    // Dissolving, it's solid, for crossing the answer on its way up.
+    final fill = Color.lerp(
+      _tray,
+      gaiaPromptColor(theme).withValues(alpha: dissolves ? 1 : 0.92),
+      shade,
+    )!;
+    Widget bubble(
+      String key, {
+      double shown = 1,
+      bool edge = true,
+      double shadowed = 1,
+    }) => Positioned.fromRect(
+      key: ValueKey(key),
+      rect: bubbleRect,
+      child: Opacity(
+        opacity: live || dissolves ? 1 : 1 - _at(0.4, 0.8),
+        child: Transform.scale(
+          scale: scale,
+          child: dissolving(
+            edged(
+              height: bubbleRect.height,
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: fill.withValues(alpha: fill.a * shown),
+                  borderRadius: BorderRadius.circular(
+                    ui.lerpDouble(
+                      GaiaRadius.row,
+                      GaiaRadius.panel,
+                      questionMoved,
+                    )!,
+                  ),
+                  border: edge
+                      ? Border.all(
+                          color: _cardEdge.withValues(
+                            alpha: 1 - (questionMoved / 0.5).clamp(0.0, 1.0),
+                          ),
+                        )
+                      : null,
+                  boxShadow: [
+                    if (shadow.color.a * shadowed > 0)
+                      shadow.copyWith(
+                        color: shadow.color.withValues(
+                          alpha: shadow.color.a * shadowed,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
+    // Past the card's top and bottom, faded by [beyond]; just inside them,
+    // the panel's own scroll fades, going as it lifts off, as [edged] has
+    // them.
+    Widget pastCard(Widget child) {
+      if (beyond >= 1) return child;
+      final h = max(box.height, 1.0);
+      final top = ((places.card.top - box.top) / h).clamp(0.0, 1.0);
+      final bottom = ((places.card.bottom - box.top) / h).clamp(top, 1.0);
+      final fade = min(kGaiaScrollFade, places.card.height / 2) / h;
+      final dim = Colors.white.withValues(alpha: beyond);
+      // [shown] of the way from opaque to the panel's full fade, never under
+      // what's past the card.
+      List<Color> edge(List<Color> colors, double shown) => [
+        for (final color in colors)
+          Colors.white.withValues(
+            alpha: max(beyond, 1 - shown * leaving * (1 - color.a)),
+          ),
+      ];
+      final above = gaiaFade(Colors.white, clear: top, full: top + fade);
+      final below = gaiaFade(Colors.white, clear: bottom, full: bottom - fade);
+      return ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (bounds) => LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            dim,
+            dim,
+            ...edge(above.colors, places.fadedAbove),
+            ...edge(below.colors, places.fadedBelow),
+            dim,
+            dim,
+          ],
+          stops: [0, top, ...above.stops, ...below.stops, bottom, 1],
+        ).createShader(bounds),
+        child: child,
+      );
+    }
+
+    // The question in the growing box, even opening at the answer: the box
+    // the chat's height would uncover what was scrolled out of the card.
+    Widget layer(String key, List<Widget> children, {bool answer = false}) =>
+        Positioned.fromRect(
+          key: ValueKey(key),
+          rect: answer ? box : growing,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(GaiaRadius.row * (1 - travel)),
+            // Spanning, the card's edges are [pastCard]'s, not the box's.
+            child: answer && spans
+                ? pastCard(Stack(clipBehavior: Clip.none, children: children))
+                : edged(
+                    Stack(clipBehavior: Clip.none, children: children),
+                    height: (answer ? box : growing).height,
+                    soft: soft,
+                  ),
+          ),
+        );
+
+    if (!dissolves) {
+      return [
+        bubble('bubble'),
+        if (spans) ...[
+          layer('answer', answer, answer: true),
+          layer('question', question),
+        ] else
+          layer('texts', [...question, ...answer]),
+      ];
+    }
+    // Dissolving, the bubble crosses the answer: it starts under it, as the
+    // card's box, and comes over it as it lifts off.
+    final over = _at(0.1, 0.3);
+    return [
+      if (over < 1) bubble('under', shadowed: 1 - over),
+      layer('answer', answer, answer: true),
+      bubble('over', shown: over, edge: false, shadowed: over),
+      layer('question', question),
+    ];
   }
 
   Widget _message(_Message message, double width) => message.mine
@@ -854,10 +1296,25 @@ class _GaiaBtwForkShowcaseState extends State<GaiaBtwForkShowcase>
 
 /// The stage's, as the chat has them.
 const _side = 16.0;
+
+/// Room kept over the question, where the new chat opens scrolled to it.
+const _revealMargin = 12.0;
+
+/// What a fork does with an answer too long for its text to follow.
+enum _TooLong { held, inPlace, openAt }
+
+/// How far [GaiaBtwForkStyle.dissolve]'s question drifts on into the chat's
+/// top as it goes.
+const _dissolveDrift = 12.0;
+
 const _bubblePadding = EdgeInsets.symmetric(horizontal: 12, vertical: 8);
 const _replyPadding = EdgeInsets.fromLTRB(12, 8, 12, 4);
 const _tray = Color(0xFF1C1C1F);
 const _cardEdge = Color(0xFF3F3F46);
+
+/// The card's question, as the panel shows it.
+TextStyle _cardQuestionStyle(Color accent) =>
+    TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: accent);
 
 /// Under each message: its hover icons' room.
 const _under = SizedBox(height: 4 + kGaiaActionIconExtent + 8);
@@ -867,18 +1324,6 @@ double _gutter(double width) => max(16.0, (width - 860) / 2);
 /// What a reply keeps clear for the orb, where the gutter doesn't.
 double _replyIndent(double width) =>
     max(0.0, 16 + kGaiaOrbSize + 10 - _gutter(width) - _bubblePadding.left);
-
-class _RectClipper extends CustomClipper<Rect> {
-  const _RectClipper(this.rect);
-
-  final Rect rect;
-
-  @override
-  Rect getClip(Size size) => rect;
-
-  @override
-  bool shouldReclip(_RectClipper oldClipper) => rect != oldClipper.rect;
-}
 
 /// Messages, at the newest. All laid out, unlike the chat's own list, so
 /// each can be found wherever it is.
@@ -929,17 +1374,15 @@ class _Prompt extends StatelessWidget {
             ).withValues(alpha: 0.92 * filled),
             borderRadius: BorderRadius.circular(GaiaRadius.panel),
           ),
-          child: GaiaAppearPart(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                if (quote case final quote?) ...[
-                  _Quote(quote),
-                  const SizedBox(height: 6),
-                ],
-                Text(text),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (quote case final quote?) ...[
+                _Quote(quote),
+                const SizedBox(height: 6),
               ],
-            ),
+              Text(text),
+            ],
           ),
         ),
       ),
@@ -965,7 +1408,7 @@ class _Reply extends StatelessWidget {
         child: Padding(
           key: body,
           padding: _replyPadding,
-          child: GaiaAppearPart(child: GaiaMarkdown(text: text)),
+          child: GaiaMarkdown(text: text),
         ),
       ),
       _under,
@@ -1011,32 +1454,23 @@ class _Quote extends StatelessWidget {
 /// The side questions' panel, as GaiaBtwDock draws it.
 class _SidePanel extends StatelessWidget {
   const _SidePanel({
-    super.key,
     required this.sample,
     required this.maxHeight,
-    required this.chrome,
     required this.cardShown,
-    required this.dissolved,
     required this.viewKey,
     required this.cardKey,
     required this.questionKey,
     required this.answerKey,
-    required this.vanishKey,
     required this.forking,
     required this.onFork,
   });
 
   final _Sample sample;
   final double maxHeight;
-
-  /// How much of all but the card shows.
-  final double chrome;
   final bool cardShown;
-
-  /// Turned to particles, which are all that's left of it.
-  final bool dissolved;
   final GlobalKey viewKey, cardKey, questionKey, answerKey;
-  final GlobalKey<GaiaVanishState> vanishKey;
+
+  /// Says so instead of the keys, once the fork's under way.
   final bool forking;
   final VoidCallback onFork;
 
@@ -1062,14 +1496,7 @@ class _SidePanel extends StatelessWidget {
               spacing: 8,
               children: [
                 if (sample.quote case final quote?) _Quote(quote),
-                Text(
-                  sample.question,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: accent,
-                  ),
-                ),
+                Text(sample.question, style: _cardQuestionStyle(accent)),
               ],
             ),
           ),
@@ -1083,110 +1510,93 @@ class _SidePanel extends StatelessWidget {
     return Container(
       constraints: BoxConstraints(maxHeight: maxHeight),
       decoration: BoxDecoration(
-        color: gaiaFieldFill.withValues(alpha: chrome),
+        color: gaiaFieldFill,
         borderRadius: const BorderRadius.vertical(
           top: Radius.circular(GaiaRadius.row),
         ),
-        border: Border(
-          top: BorderSide(color: accent.withValues(alpha: chrome), width: 2),
-        ),
+        border: Border(top: BorderSide(color: accent, width: 2)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (sample.others.isNotEmpty)
-            Opacity(
-              opacity: chrome,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(6, 6, 6, 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final (i, question) in [
-                      sample.question,
-                      ...sample.others,
-                    ].indexed)
-                      Container(
-                        height: 32,
-                        margin: const EdgeInsets.only(bottom: 2),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        alignment: Alignment.centerLeft,
-                        decoration: BoxDecoration(
-                          color: i == 0 ? accent.withValues(alpha: 0.16) : null,
-                          borderRadius: BorderRadius.circular(GaiaRadius.chip),
-                        ),
-                        child: Text(
-                          question,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: i == 0 ? Colors.white : GaiaInk.dim,
-                          ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 6, 6, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (i, question) in [
+                    sample.question,
+                    ...sample.others,
+                  ].indexed)
+                    Container(
+                      height: 32,
+                      margin: const EdgeInsets.only(bottom: 2),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      alignment: Alignment.centerLeft,
+                      decoration: BoxDecoration(
+                        color: i == 0 ? accent.withValues(alpha: 0.16) : null,
+                        borderRadius: BorderRadius.circular(GaiaRadius.chip),
+                      ),
+                      child: Text(
+                        question,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: i == 0 ? Colors.white : GaiaInk.dim,
                         ),
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
             ),
           Flexible(
             child: Opacity(
               opacity: cardShown ? 1 : 0,
-              child: GaiaVanish(
-                key: vanishKey,
-                builder: (context, vanishing) => Opacity(
-                  opacity: vanishing || dissolved ? 0 : 1,
-                  child: ConstrainedBox(
-                    key: viewKey,
-                    constraints: const BoxConstraints(maxHeight: 420),
-                    child: ScrollConfiguration(
-                      behavior: ScrollConfiguration.of(
-                        context,
-                      ).copyWith(scrollbars: false),
-                      child: GaiaScrollFade(
-                        child: SingleChildScrollView(
-                          padding: EdgeInsets.fromLTRB(
-                            8,
-                            sample.others.isEmpty ? 8 : 0,
-                            8,
-                            4,
-                          ),
-                          child: card,
-                        ),
+              child: ConstrainedBox(
+                key: viewKey,
+                constraints: const BoxConstraints(maxHeight: 420),
+                child: ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(
+                    context,
+                  ).copyWith(scrollbars: false),
+                  child: GaiaScrollFade(
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(
+                        8,
+                        sample.others.isEmpty ? 8 : 0,
+                        8,
+                        4,
                       ),
+                      child: card,
                     ),
                   ),
                 ),
               ),
             ),
           ),
-          Opacity(
-            opacity: chrome,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 8, 8),
-              child: Row(
-                spacing: 6,
-                children: [
-                  Expanded(
-                    child: Text(
-                      forking ? 'Forking…' : 'Alt+F to fork · Esc to close',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: GaiaInk.faint,
-                      ),
-                    ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 8, 8),
+            child: Row(
+              spacing: 6,
+              children: [
+                Expanded(
+                  child: Text(
+                    forking ? 'Forking…' : 'Alt+F to fork · Esc to close',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, color: GaiaInk.faint),
                   ),
-                  GaiaButton(
-                    icon: Icons.call_split,
-                    size: 28,
-                    tooltip: 'Continue as a chat',
-                    onPressed: forking ? null : onFork,
-                  ),
-                ],
-              ),
+                ),
+                GaiaButton(
+                  icon: Icons.call_split,
+                  size: 28,
+                  tooltip: 'Continue as a chat',
+                  onPressed: forking ? null : onFork,
+                ),
+              ],
             ),
           ),
         ],

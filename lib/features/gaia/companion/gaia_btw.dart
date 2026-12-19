@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
+import 'package:voyager/features/gaia/companion/gaia_btw_fork.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
 import 'package:voyager/features/gaia/companion/gaia_debug.dart';
@@ -67,6 +69,10 @@ const _rowExtent = 34.0;
 const _rowsShown = 5;
 const _listPad = EdgeInsets.fromLTRB(6, 6, 6, 4);
 
+/// Each controller's panel built last. A panel built afresh is built before
+/// the one it replaces goes.
+final _docks = Expando<GaiaBtwDockState>();
+
 class GaiaBtwDockState extends State<GaiaBtwDock> {
   /// The chat it was opened on; null while closed.
   String? _openOn;
@@ -78,6 +84,18 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
   var _rise = 0;
 
   bool get _shown => _openOn != null && !_leaving;
+
+  /// Saying so while the fork it's flying into its chat is made: it stays
+  /// as it is until the chat's there.
+  var _forking = false;
+
+  /// What flies: the panel, its card's view, the card, and its question and
+  /// answer.
+  final _panelKey = GlobalKey();
+  final _viewKey = GlobalKey();
+  final _cardKey = GlobalKey();
+  final _questionKey = GlobalKey();
+  final _answerKey = GlobalKey();
   String? _selected;
   final _focus = FocusNode(debugLabel: 'Side questions');
   final _list = ScrollController();
@@ -89,10 +107,12 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
   /// does; scrolled up from it, it's left where it is.
   var _following = true;
 
-  /// The btw last shown on each chat, which it opens at again.
-  final _lastViewed = <String, String>{};
-
   late final StreamSubscription<String?> _opens;
+
+  /// Open already as it's built: the panel before it went with the tree it
+  /// was in, as the window switching to or from a floater takes it. It's
+  /// simply there again, not coming in.
+  var _reopened = false;
 
   GaiaController get _controller => widget.controller;
 
@@ -100,6 +120,10 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
   void initState() {
     super.initState();
     _opens = _controller.btwOpens.listen(_open);
+    _docks[_controller] = this;
+    _openOn = _controller.btwOpenOn;
+    _reopened = _openOn != null;
+    if (_reopened) _selected = _controller.btwLastViewed[_openOn];
   }
 
   @override
@@ -108,13 +132,12 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
     _focus.dispose();
     _list.dispose();
     _answer.dispose();
-    // Not while the tree is torn down, which the chip's rebuild would be.
-    if (_openOn != null) {
-      scheduleMicrotask(() {
-        _controller
-          ..btwPanelOpen = false
-          ..btwShown = null;
-      });
+    // Left open on the controller, for the panel built in its place. Only
+    // what this one shows is forgotten, so its end raises a toast, and only
+    // with no panel built since: that one's is shown.
+    if (identical(_docks[_controller], this)) {
+      _docks[_controller] = null;
+      _controller.btwShown = null;
     }
     super.dispose();
   }
@@ -128,15 +151,16 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
   void _open(String? at) {
     if (!mounted) return;
     setState(() {
+      _reopened = false;
       if (_leaving) {
         _leaving = false;
         _rise++;
       }
       _openOn = _controller.currentChatId;
-      _selected = at ?? _lastViewed[_openOn];
+      _selected = at ?? _controller.btwLastViewed[_openOn];
       _following = true;
     });
-    _controller.btwPanelOpen = true;
+    _controller.btwOpenOn = _openOn;
     // Its keys work at once, as the dialog's did.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _openOn != null) _focus.requestFocus();
@@ -147,7 +171,7 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
   /// Selects the btw [by] rows down the list, or up for negative; false
   /// while closed, or with none to move along.
   bool move(int by) {
-    if (!_shown) return false;
+    if (!_shown || _forking) return false;
     final btws = _btws;
     final current = _current(btws);
     if (current == null) return false;
@@ -157,6 +181,7 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
   }
 
   void _select(String id) {
+    if (_forking) return;
     setState(() {
       _selected = id;
       _following = true;
@@ -202,13 +227,15 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
       if (_leaving && !animate) _left();
       return false;
     }
+    // Forking, only the new chat closes it, at once.
+    if (_forking && animate) return false;
     if (animate && !widget.covered) {
       setState(() => _leaving = true);
     } else {
       _left();
     }
     _focus.unfocus();
-    _controller.btwPanelOpen = false;
+    _controller.btwOpenOn = null;
     _controller.btwShown = null;
     return true;
   }
@@ -219,6 +246,7 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
     setState(() {
       _openOn = null;
       _leaving = false;
+      _forking = false;
     });
   }
 
@@ -248,9 +276,9 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
       case LogicalKeyboardKey.keyC:
         if (current != null && current.answer.isNotEmpty) _copy(current);
       case LogicalKeyboardKey.keyF:
-        if (current != null && _forkable(current)) _fork(current);
+        if (!_forking && current != null && _forkable(current)) _fork(current);
       case LogicalKeyboardKey.keyX:
-        unawaited(_clear());
+        if (!_forking) unawaited(_clear());
       default:
         return false;
     }
@@ -300,9 +328,98 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
   }
 
   void _fork(GaiaBtw btw) {
-    // At once: the chat it's in is about to change under it.
-    close(animate: false);
-    unawaited(_controller.forkBtw(btw));
+    final lander = gaiaBtwForkLanders[_controller];
+    // Flown into its chat (GaiaBtwForkFlight): only a whole answer, with
+    // nothing beside it the chat's reply wouldn't show.
+    if (lander == null ||
+        btw.status != GaiaMessageStatus.complete ||
+        btw.error != null ||
+        btw.answer.isEmpty ||
+        MediaQuery.disableAnimationsOf(context)) {
+      // At once: the chat it's in is about to change under it.
+      close(animate: false);
+      unawaited(_controller.forkBtw(btw));
+      return;
+    }
+    setState(() => _forking = true);
+    unawaited(_fly(btw, lander));
+  }
+
+  /// [btw] forked, its card flying into the new chat from where it is,
+  /// once it says it's forking.
+  Future<void> _fly(GaiaBtw btw, GaiaBtwForkLander lander) async {
+    await WidgetsBinding.instance.endOfFrame;
+    final card = mounted ? await _forkCard() : null;
+    if (card == null || !mounted) {
+      card?.dispose();
+      if (mounted) {
+        _forking = false;
+        close(animate: false);
+      }
+      return _controller.forkBtw(btw);
+    }
+    try {
+      await lander.land(btw, card, () => _controller.forkBtw(btw));
+    } finally {
+      // Gone already with the chat it was on, or the fork wasn't made.
+      if (mounted) {
+        _forking = false;
+        close(animate: false);
+      }
+    }
+  }
+
+  /// The panel and its card as they show, for [GaiaBtwForkLander.land];
+  /// null where any of it isn't laid out. Its pictures are drawn now, while
+  /// the fork is made, rather than on the flight's first frame.
+  Future<GaiaBtwForkCard?> _forkCard() async {
+    RenderBox? box(GlobalKey key) =>
+        switch (key.currentContext?.findRenderObject()) {
+          final RenderBox box when box.attached && box.hasSize => box,
+          _ => null,
+        };
+    final panel = box(_panelKey);
+    final view = box(_viewKey);
+    final card = box(_cardKey);
+    final question = box(_questionKey);
+    final answer = box(_answerKey);
+    if (panel is! RenderRepaintBoundary ||
+        view == null ||
+        card == null ||
+        question is! RenderRepaintBoundary ||
+        answer is! RenderRepaintBoundary) {
+      return null;
+    }
+    Rect at(RenderBox box) => box.localToGlobal(Offset.zero) & box.size;
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    final scrolled = _answer.hasClients ? _answer.position : null;
+    double faded(double extent) => (extent / kGaiaScrollFade).clamp(0.0, 1.0);
+    final places = (
+      panel: at(panel),
+      view: at(view),
+      card: at(card),
+      question: at(question),
+      answer: at(answer),
+      fadedAbove: scrolled == null ? 0.0 : faded(scrolled.extentBefore),
+      fadedBelow: scrolled == null ? 0.0 : faded(scrolled.extentAfter),
+    );
+    final [panelImage, questionImage, answerImage] = await Future.wait([
+      panel.toImage(pixelRatio: pixelRatio),
+      question.toImage(pixelRatio: pixelRatio),
+      answer.toImage(pixelRatio: pixelRatio),
+    ]);
+    return GaiaBtwForkCard(
+      panel: places.panel,
+      panelImage: panelImage,
+      view: places.view,
+      card: places.card,
+      question: places.question,
+      questionImage: questionImage,
+      answer: places.answer,
+      answerImage: answerImage,
+      fadedAbove: places.fadedAbove,
+      fadedBelow: places.fadedBelow,
+    );
   }
 
   /// All of them, with a toast to undo it (§4.2).
@@ -395,38 +512,44 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
             focusNode: _focus,
             onKeyEvent: (_, event) => _key(event),
             // Comes in as it opens. Only then: hidden under the palette and
-            // back, it keeps its state, so it's simply there again.
-            child: switch (_controller.debug.liftMotion) {
-              GaiaLiftMotion.lift => GaiaLiftIn(
-                key: ValueKey(_rise),
-                leaving: _leaving,
-                onLeft: _left,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  fit: StackFit.passthrough,
-                  children: [
-                    Container(decoration: decoration, child: panel),
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      top: 0,
-                      child: FractionalTranslation(
-                        translation: const Offset(0, -1),
-                        child: above,
+            // back, it keeps its state, so it's simply there again. Its own
+            // layer, which a fork takes a picture of.
+            child: RepaintBoundary(
+              key: _panelKey,
+              child: switch (_controller.debug.liftMotion) {
+                GaiaLiftMotion.lift => GaiaLiftIn(
+                  key: ValueKey(_rise),
+                  animate: !_reopened,
+                  leaving: _leaving,
+                  onLeft: _left,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    fit: StackFit.passthrough,
+                    children: [
+                      Container(decoration: decoration, child: panel),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        child: FractionalTranslation(
+                          translation: const Offset(0, -1),
+                          child: above,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              GaiaLiftMotion.slide => GaiaGrowIn(
-                key: ValueKey(_rise),
-                leaving: _leaving,
-                onLeft: _left,
-                above: above,
-                decoration: decoration,
-                child: panel,
-              ),
-            },
+                GaiaLiftMotion.slide => GaiaGrowIn(
+                  key: ValueKey(_rise),
+                  animate: !_reopened,
+                  leaving: _leaving,
+                  onLeft: _left,
+                  above: above,
+                  decoration: decoration,
+                  child: panel,
+                ),
+              },
+            ),
           ),
         ),
       ),
@@ -457,7 +580,18 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
         ),
       );
     }
-    _lastViewed[_openOn!] = current.id;
+    _controller.btwLastViewed[_openOn!] = current.id;
+    // One that would fly: a flight's drawn unseen beforehand, the first
+    // time, so the first fork doesn't build its GPU programs mid-flight.
+    if (!GaiaBtwForkWarmUp.done &&
+        current.status == GaiaMessageStatus.complete &&
+        current.error == null &&
+        current.answer.isNotEmpty &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => gaiaBtwForkLanders[_controller]?.warmUp(current),
+      );
+    }
     // Not while it slides away: close() has said it's gone, and its toast
     // should come.
     if (!_leaving) _controller.btwShown = current.id;
@@ -467,7 +601,11 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
       children: [
-        if (current.answer.isNotEmpty) GaiaMarkdown(text: current.answer),
+        if (current.answer.isNotEmpty)
+          RepaintBoundary(
+            key: _answerKey,
+            child: GaiaMarkdown(text: current.answer),
+          ),
         if (_trouble(current) case final trouble?)
           trouble
         else if (_status(current, ours: ours) case final status?)
@@ -494,6 +632,7 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
         Flexible(
           // No scrollbar of its own; a code block's keeps its.
           child: ConstrainedBox(
+            key: _viewKey,
             constraints: const BoxConstraints(maxHeight: _answerMax),
             child: ScrollConfiguration(
               behavior: behavior.copyWith(scrollbars: false),
@@ -525,13 +664,15 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
             children: [
               Expanded(
                 child: Text(
-                  [
-                    if (btws.length > 1) '↑/↓ to switch',
-                    'Alt+C to copy',
-                    'Alt+F to fork',
-                    'Alt+X to clear',
-                    'Esc to close',
-                  ].join(' · '),
+                  _forking
+                      ? 'Forking…'
+                      : [
+                          if (btws.length > 1) '↑/↓ to switch',
+                          'Alt+C to copy',
+                          'Alt+F to fork',
+                          'Alt+X to clear',
+                          'Esc to close',
+                        ].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 11, color: _faint),
@@ -561,7 +702,9 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
                 child: GaiaButton(
                   icon: Icons.call_split,
                   size: 28,
-                  onPressed: _forkable(current) ? () => _fork(current) : null,
+                  onPressed: !_forking && _forkable(current)
+                      ? () => _fork(current)
+                      : null,
                 ),
               ),
               Tooltip(
@@ -569,7 +712,7 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
                 child: GaiaButton(
                   icon: Icons.delete_sweep_outlined,
                   size: 28,
-                  onPressed: () => unawaited(_clear()),
+                  onPressed: _forking ? null : () => unawaited(_clear()),
                 ),
               ),
               closer,
@@ -592,6 +735,7 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
   /// The answer in an inset card, headed by its question in bold accent, so
   /// the question never reads as part of the answer.
   Widget _card(GaiaBtw btw, Widget answer, Color accent) => Container(
+    key: _cardKey,
     padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
     decoration: BoxDecoration(
       color: _tray,
@@ -602,18 +746,28 @@ class GaiaBtwDockState extends State<GaiaBtwDock> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
       children: [
-        for (final quote in btw.quotes)
-          GaiaQuoteReveal(
-            text: quote.text,
-            fill: true,
-            chip: _QuoteChip(quote.label),
-          ),
-        Text(
-          btw.question,
-          style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w700,
-            color: accent,
+        // Its own layer, which a fork takes a picture of.
+        RepaintBoundary(
+          key: _questionKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              for (final quote in btw.quotes)
+                GaiaQuoteReveal(
+                  text: quote.text,
+                  fill: true,
+                  chip: _QuoteChip(quote.label),
+                ),
+              Text(
+                btw.question,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: accent,
+                ),
+              ),
+            ],
           ),
         ),
         answer,

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
-import 'dart:ui' as ui show BoxWidthStyle;
+import 'dart:ui' as ui show BoxWidthStyle, Image, lerpDouble;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,7 +12,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart'
-    show RenderAbstractViewport, RenderFlex, FlexParentData;
+    show
+        RenderAbstractViewport,
+        RenderFlex,
+        FlexParentData,
+        RenderRepaintBoundary;
 import 'package:intl/intl.dart';
 import 'package:super_clipboard/super_clipboard.dart';
 import 'package:voyager/app/providers.dart'
@@ -34,6 +38,7 @@ import 'package:voyager/features/gaia/adapters/gaia_agent_runner.dart';
 import 'package:voyager/features/gaia/adapters/gaia_clis.dart';
 import 'package:voyager/features/gaia/companion/gaia_aurora_edge.dart';
 import 'package:voyager/features/gaia/companion/gaia_btw.dart';
+import 'package:voyager/features/gaia/companion/gaia_btw_fork.dart';
 import 'package:voyager/features/gaia/companion/gaia_button.dart';
 import 'package:voyager/features/gaia/companion/gaia_controls.dart';
 import 'package:voyager/features/gaia/companion/gaia_card_view.dart';
@@ -44,6 +49,7 @@ import 'package:voyager/features/dev/dev_fps_counter_tile.dart';
 import 'package:voyager/features/gaia/companion/gaia_composer_box.dart';
 import 'package:voyager/features/gaia/companion/gaia_anim_panel.dart';
 import 'package:voyager/features/gaia/companion/gaia_debug.dart';
+import 'package:voyager/features/gaia/companion/gaia_context_count.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
 import 'package:voyager/features/gaia/usage/gaia_usage.dart';
 import 'package:voyager/features/gaia/usage/gaia_usage_bar.dart';
@@ -2138,13 +2144,54 @@ class _SidebarState extends State<_Sidebar> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _tile(chat, open: true),
-        _ForkBracket(
+        // A side question's fork flying in grows in under it, its line
+        // drawn down to it when it's the chat's first.
+        ValueListenableBuilder(
           key: ValueKey('forks of ${chat.id}'),
-          children: [for (final fork in forks) _tile(fork)],
+          valueListenable: _growthOf(widget.controller),
+          builder: (context, growing, _) {
+            final fresh = {
+              for (final fork in forks)
+                if (growing != null && !growing.before.contains(fork.id))
+                  fork.id,
+            };
+            final motion = fresh.isEmpty
+                ? kAlwaysCompleteAnimation
+                : growing!.motion;
+            return AnimatedBuilder(
+              animation: motion,
+              builder: (context, _) {
+                final grown = fresh.isEmpty
+                    ? 1.0
+                    : Interval(
+                        0.1,
+                        0.8,
+                        curve: GaiaMotion.curve,
+                      ).transform(motion.value);
+                return _ForkBracket(
+                  drawn: fresh.length == forks.length ? grown : 1,
+                  children: [
+                    for (final fork in forks)
+                      _grown(fresh.contains(fork.id) ? grown : 1, _tile(fork)),
+                  ],
+                );
+              },
+            );
+          },
         ),
       ],
     );
   }
+
+  /// A fork's tile [grown] in under its chat, 0 to 1.
+  Widget _grown(double grown, Widget tile) => ClipRect(
+    clipBehavior: grown < 1 ? Clip.hardEdge : Clip.none,
+    child: Align(
+      alignment: Alignment.topCenter,
+      heightFactor: grown,
+      child: Opacity(opacity: grown, child: tile),
+    ),
+  );
 
   /// [groups] as a list whose chats drag up and down, forks and all;
   /// [nested] in a project's row, which is itself in a list.
@@ -3322,13 +3369,16 @@ const _forkIndent = 22.0;
 /// A chat's forks, in under it, with a line down from the chat that turns
 /// into the last of them.
 class _ForkBracket extends StatelessWidget {
-  const _ForkBracket({super.key, required this.children});
+  const _ForkBracket({required this.children, this.drawn = 1});
 
   final List<Widget> children;
 
+  /// How much of the line's drawn, 0 to 1.
+  final double drawn;
+
   @override
   Widget build(BuildContext context) => CustomPaint(
-    painter: const _ForkBracketPainter(),
+    painter: _ForkBracketPainter(drawn),
     child: Padding(
       padding: const EdgeInsets.only(left: _forkIndent),
       child: Column(
@@ -3340,7 +3390,9 @@ class _ForkBracket extends StatelessWidget {
 }
 
 class _ForkBracketPainter extends CustomPainter {
-  const _ForkBracketPainter();
+  const _ForkBracketPainter(this.drawn);
+
+  final double drawn;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -3348,13 +3400,15 @@ class _ForkBracketPainter extends CustomPainter {
     const radius = 6.0;
     // The last tile's middle: 36 high, then its 2 below.
     final y = size.height - 2 - 18;
+    final line = Path()
+      ..moveTo(x, 0)
+      ..lineTo(x, y - radius)
+      ..quadraticBezierTo(x, y, x + radius, y)
+      // Short of the tile, which starts at _forkIndent.
+      ..lineTo(_forkIndent - 4, y);
+    final metric = drawn < 1 ? line.computeMetrics().single : null;
     canvas.drawPath(
-      Path()
-        ..moveTo(x, 0)
-        ..lineTo(x, y - radius)
-        ..quadraticBezierTo(x, y, x + radius, y)
-        // Short of the tile, which starts at _forkIndent.
-        ..lineTo(_forkIndent - 4, y),
+      metric == null ? line : metric.extractPath(0, metric.length * drawn),
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1
@@ -3363,7 +3417,8 @@ class _ForkBracketPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ForkBracketPainter oldDelegate) => false;
+  bool shouldRepaint(_ForkBracketPainter oldDelegate) =>
+      drawn != oldDelegate.drawn;
 }
 
 /// The width messages keep to: about 115 characters a line.
@@ -3416,7 +3471,8 @@ GaiaMessage? _latestReply(List<GaiaMessage> messages) => messages
     .lastOrNull;
 
 class _MessagesState extends State<_Messages>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin
+    implements GaiaBtwForkLander {
   /// Whether `/routine`'s card is open over this chat (GAIA_ROUTINES_HLD.md
   /// §7.1), as the composer shows it.
   bool get _routineCardShown {
@@ -3425,6 +3481,21 @@ class _MessagesState extends State<_Messages>
   }
 
   final _scroll = ScrollController();
+
+  /// A side question's fork flying in ([land]); null while none is.
+  _Landing? _landing;
+
+  /// The side question a flight's drawn unseen with ([warmUp]); null while
+  /// none is.
+  GaiaBtw? _warmUp;
+
+  /// The list and what's over it, which a fork takes a picture of to fly
+  /// from.
+  final _shotKey = GlobalKey();
+
+  /// The bubbles a fork flew into, by message, found by [_fly] and kept
+  /// while their chat's shown, so they aren't built afresh.
+  final _bubbleKeys = <String, GlobalKey>{};
 
   /// One per chat, so its orb is carried on from one reply to the next: the
   /// last one's glyph flies to the new one, rather than a new orb blooming.
@@ -3523,7 +3594,15 @@ class _MessagesState extends State<_Messages>
   /// chat's, a frame on from switching, nor before it's back where it was
   /// left. Until then nothing's shown over the list, so what was over the
   /// last chat doesn't fade out over this one.
-  bool _overShown(String? chat) => chat == _chatId && _restoring == null;
+  bool _overShown(String? chat) => _overSettled(chat) && _landing == null;
+
+  /// [_overShown] but for a fork flying in, which what's over the list
+  /// fades out and back in for, rather than going and coming at once.
+  bool _overSettled(String? chat) => chat == _chatId && _restoring == null;
+
+  /// What's over the list at its top, the pinned prompt or chapter, for a
+  /// fork flying in to find.
+  final _pinnedKey = GlobalKey();
 
   /// The message whose chapter is being renamed in its divider, and its
   /// field.
@@ -3537,6 +3616,7 @@ class _MessagesState extends State<_Messages>
     _seen = {for (final message in widget.messages) message.id};
     _reply = _latestReply(widget.messages);
     _chatId = widget.messages.firstOrNull?.chatId;
+    if (!widget.readOnly) gaiaBtwForkLanders[widget.controller] = this;
     // The chapter being read, for the rail, before any scroll.
     _place();
     if (!_takeReveal()) _arrive(animate: false);
@@ -3686,6 +3766,30 @@ class _MessagesState extends State<_Messages>
     final chatId = widget.messages.firstOrNull?.chatId;
     final sameChat = chatId == _chatId;
     _chatId = chatId;
+    // A fork flying in ([land]): its chat shown, which it lands in, opened
+    // where it lands rather than entering; or another, and it's off.
+    var landing = false;
+    if (_landing case final flying? when !sameChat) {
+      if (flying.chat == null && _landsIn(flying.btw, widget.messages)) {
+        landing = true;
+        final [..., question, reply] = widget.messages;
+        final anchor = widget.messages.length > 2
+            ? widget.messages[widget.messages.length - 3]
+            : null;
+        flying
+          ..chat = chatId
+          ..question = question.id
+          ..reply = reply.id
+          ..anchor = anchor?.id;
+        _bubbleKeys[question.id] = GlobalKey();
+        _bubbleKeys[reply.id] = GlobalKey();
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => unawaited(_fly(flying)),
+        );
+      } else {
+        _endLanding(rebuild: false);
+      }
+    }
     // The user's latest message new while a reply's claimed here: just sent
     // from this window, so it gathers in. Its reply may already be in after
     // it. The controller adds to the list it gave last time, so it's told
@@ -3710,7 +3814,7 @@ class _MessagesState extends State<_Messages>
       _enter.value = 1;
     }
     // Not a first prompt sent from a new chat, which gathers in instead.
-    if (!sameChat && !revealed) _arrive(animate: !sent);
+    if (!sameChat && !revealed) _arrive(animate: !sent && !landing);
     final was = _reply;
     final now = _reply = _latestReply(widget.messages);
     // A new reply in the same chat, running here: a message was sent from
@@ -3755,8 +3859,272 @@ class _MessagesState extends State<_Messages>
     });
   }
 
+  /// Whether [messages] end in [btw] forked: its question and answer.
+  static bool _landsIn(GaiaBtw btw, List<GaiaMessage> messages) =>
+      switch (messages) {
+        [..., final question, final reply] =>
+          question.role == GaiaMessageRole.user &&
+              reply.role == GaiaMessageRole.assistant &&
+              reply.text == btw.answer &&
+              question.parts.whereType<GaiaTextPart>().firstOrNull?.text ==
+                  btw.question,
+        _ => false,
+      };
+
+  @override
+  Future<void> land(
+    GaiaBtw btw,
+    GaiaBtwForkCard card,
+    Future<void> Function() fork,
+  ) async {
+    final list = context.findRenderObject();
+    final shot = _shotKey.currentContext?.findRenderObject();
+    if (_landing != null ||
+        _restoring != null ||
+        list is! RenderBox ||
+        shot is! RenderRepaintBoundary ||
+        !_scroll.hasClients) {
+      card.dispose();
+      return fork();
+    }
+    // The last message the fork copies, which its history ends at.
+    final copied = widget.messages
+        .where((message) => message.seq <= btw.anchorSeq && !message.isDeleted)
+        .lastOrNull;
+    final anchor = _placed[copied?.id]?.findRenderObject();
+    final pinned = _pinnedKey.currentContext?.findRenderObject();
+    Rect local(Rect global) => list.globalToLocal(global.topLeft) & global.size;
+    final landing = _Landing(
+      btw: btw,
+      card: card,
+      panel: (panel: local(card.panel), view: local(card.view)),
+      oldChat: shot.toImageSync(
+        pixelRatio: MediaQuery.devicePixelRatioOf(context),
+      ),
+      oldAnchor: anchor is RenderBox && anchor.attached && anchor.hasSize
+          ? anchor.localToGlobal(Offset.zero, ancestor: list).dy
+          : null,
+      oldShared: anchor is RenderBox && anchor.attached && anchor.hasSize
+          ? anchor.localToGlobal(Offset.zero, ancestor: list).dy +
+                anchor.size.height
+          : null,
+      oldPinned: pinned is RenderBox && pinned.hasSize && !pinned.size.isEmpty
+          ? pinned.localToGlobal(Offset.zero, ancestor: list) & pinned.size
+          : null,
+      oldUnder: _under(),
+      motion: AnimationController(vsync: this, duration: kGaiaBtwForkDuration),
+    );
+    // Flown now: there's nothing left to draw beforehand.
+    GaiaBtwForkWarmUp.done = true;
+    _warmUp = null;
+    landing.motion.addListener(() {
+      if (!identical(_landing, landing) || landing.places == null) return;
+      // The history down from where the old chat had it by scrolling, so
+      // the list builds what comes into view.
+      if (landing.scrolled != 0 && _scroll.hasClients) {
+        // Less what it's scrolled itself since, as its foot's changed.
+        final jumped = landing.jumped;
+        if (jumped != null) landing.kept += _scroll.offset - jumped;
+        landing.jumped = max(
+          0.0,
+          landing.shift +
+              landing.scrolled * (1 - gaiaBtwForkMoved(landing.motion.value)) +
+              landing.kept,
+        );
+        _scroll.jumpTo(landing.jumped!);
+      }
+      // The fades at the chat's edges come in as the panel goes.
+      widget.controller.scrolledUnder.value = _under();
+      WidgetsBinding.instance.addPostFrameCallback((_) => _follow(landing));
+    });
+    // The chat as it was, over the list, until the new one's there.
+    setState(() => _landing = landing);
+    widget.controller.refreshHeld = true;
+    _growthOf(widget.controller).value = (
+      before: {for (final chat in widget.controller.chats) chat.id},
+      motion: landing.motion,
+    );
+    try {
+      await fork();
+    } catch (_) {
+      if (mounted && identical(_landing, landing)) _endLanding();
+      rethrow;
+    }
+    // Shown, the new chat is built a frame or so later.
+    for (var i = 0; i < 3 && identical(_landing, landing); i++) {
+      if (landing.chat != null) return;
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    if (mounted && identical(_landing, landing) && landing.chat == null) {
+      _endLanding();
+    }
+  }
+
+  @override
+  void warmUp(GaiaBtw btw) {
+    if (GaiaBtwForkWarmUp.done ||
+        _warmUp != null ||
+        _landing != null ||
+        !mounted) {
+      return;
+    }
+    setState(() => _warmUp = btw);
+  }
+
+  /// [landing]'s chat opened at the lines the panel showed, then the card
+  /// flown into it.
+  Future<void> _fly(_Landing landing) async {
+    bool gone() => !mounted || !identical(_landing, landing);
+    if (gone()) return;
+    final list = context.findRenderObject();
+    if (list is! RenderBox || !_scroll.hasClients) return _endLanding();
+    Rect? at(BuildContext? built) => switch (built?.findRenderObject()) {
+      final RenderBox box when box.attached && box.hasSize =>
+        box.localToGlobal(Offset.zero, ancestor: list) & box.size,
+      _ => null,
+    };
+    Rect? bubble(String? id) => at(_bubbleKeys[id]?.currentContext);
+    final room = 8 + GaiaPinnedPrompt.heightOf(context) + 8;
+    final reply = bubble(landing.reply);
+    if (reply == null) return _endLanding();
+    // The reply's text where the card's answer is, no further down than the
+    // chat's end; then no further up than its question in view, clear of
+    // the pinned prompt over the top, as in [_reveal].
+    final answer = list.globalToLocal(landing.card.answer.topLeft);
+    var shift = (answer.dy - reply.top - _MessageView._replyPadding.top).clamp(
+      0.0,
+      _scroll.position.maxScrollExtent,
+    );
+    _scroll.jumpTo(shift);
+    await WidgetsBinding.instance.endOfFrame;
+    if (gone()) return;
+    var question = bubble(landing.question);
+    if (question != null && question.top > room) {
+      shift = max(0.0, shift - (question.top - room));
+      _scroll.jumpTo(shift);
+      await WidgetsBinding.instance.endOfFrame;
+      if (gone()) return;
+      question = bubble(landing.question);
+    }
+    final landed = bubble(landing.reply);
+    if (question == null || landed == null) return _endLanding();
+    // The history from where the old chat had it, unless that's too far to
+    // follow, or wasn't built, and it fades across.
+    final from = landing.oldAnchor;
+    final to = at(_placed[landing.anchor]);
+    final historyBy = from == null || to == null ? null : from - to.top;
+    final follows =
+        historyBy != null && historyBy.abs() <= list.size.height * 0.8;
+    // As much of it as the list scrolls; the rest moved as a whole.
+    final scrolled = follows
+        ? historyBy.clamp(-shift, _scroll.position.maxScrollExtent - shift)
+        : 0.0;
+    landing
+      ..shift = shift
+      ..scrolled = scrolled;
+    _scroll.jumpTo(shift + scrolled);
+    landing.jumped = shift + scrolled;
+    setState(() {
+      landing
+        ..places = GaiaBtwForkPlaces.measure(
+          landing.card,
+          local: list.globalToLocal,
+          area: list.size,
+          bubble: question!,
+          reply: landed,
+        )
+        ..historyBy = follows ? historyBy : null
+        ..anchorTo = follows ? to?.top : null;
+    });
+    await landing.motion.forward();
+    if (!gone()) _endLanding();
+  }
+
+  /// [landing]'s places, and its history's way, moved with the chat as laid
+  /// out: the chat can still be moving under the flight once it's measured,
+  /// as the panel closing gives it room. The history still starts where the
+  /// old chat had it, and the card lands where its messages are.
+  void _follow(_Landing landing) {
+    final places = landing.places;
+    final list = context.findRenderObject();
+    if (!identical(_landing, landing) || places == null || list is! RenderBox) {
+      return;
+    }
+    double? top(RenderObject? box) =>
+        box is RenderBox && box.attached && box.hasSize
+        ? box.localToGlobal(Offset.zero, ancestor: list).dy
+        : null;
+    final historyBy = landing.historyBy;
+    final anchorTo = landing.anchorTo;
+    // Where the last copied message is, against where it's due: where it
+    // lands, and as far again as the history has still to come; else the
+    // question or reply, against where they land.
+    double? drift;
+    if (historyBy != null && anchorTo != null) {
+      final at = top(_placed[landing.anchor]?.findRenderObject());
+      if (at != null) {
+        drift =
+            at -
+            (anchorTo +
+                historyBy * (1 - gaiaBtwForkMoved(landing.motion.value)));
+      }
+    } else {
+      for (final (id, landed) in [
+        (landing.question, places.bubble),
+        (landing.reply, places.reply),
+      ]) {
+        final at = top(_bubbleKeys[id]?.currentContext?.findRenderObject());
+        if (at == null) continue;
+        drift = at - landed.top;
+        break;
+      }
+    }
+    if (drift == null || drift.abs() < 0.5) return;
+    setState(() {
+      landing.places = places.shifted(Offset(0, drift!));
+      if (historyBy != null && anchorTo != null) {
+        landing
+          ..anchorTo = anchorTo + drift
+          ..historyBy = historyBy - drift;
+      }
+    });
+  }
+
+  /// [_landing] done or off; with [rebuild], as it isn't mid-build.
+  void _endLanding({bool rebuild = true}) {
+    final landing = _landing;
+    if (landing == null) return;
+    if (rebuild) {
+      setState(() => _landing = null);
+    } else {
+      _landing = null;
+    }
+    final controller = widget.controller;
+    void release() {
+      controller.refreshHeld = false;
+      final growth = _growthOf(controller);
+      if (identical(growth.value?.motion, landing.motion)) growth.value = null;
+    }
+
+    // Mid-build, the sidebar listening to the growth isn't marked then.
+    if (rebuild) release();
+    // Its pictures are painted until the next frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!rebuild) release();
+      landing.dispose();
+    });
+    _place();
+  }
+
   @override
   void dispose() {
+    if (identical(gaiaBtwForkLanders[widget.controller], this)) {
+      gaiaBtwForkLanders[widget.controller] = null;
+    }
+    final growth = _growthOf(widget.controller);
+    if (identical(growth.value?.motion, _landing?.motion)) growth.value = null;
+    if (_landing != null) widget.controller.refreshHeld = false;
+    _landing?.dispose();
     _rename.dispose();
     _renameFocus.dispose();
     _scroll.dispose();
@@ -3781,20 +4149,38 @@ class _MessagesState extends State<_Messages>
 
   /// How far the list runs on under the header and the composer, over the
   /// fades there. None while it's unshown, going back to where it was.
-  ({double header, double composer}) _under() =>
-      _scroll.hasClients && _restoring == null
-      // Reversed: before is under the composer, after under the header.
-      ? (
-          header: (_scroll.position.extentAfter / kGaiaChatFade).clamp(
-            0.0,
-            1.0,
-          ),
-          composer: (_scroll.position.extentBefore / kGaiaChatFade).clamp(
-            0.0,
-            1.0,
-          ),
-        )
-      : (header: 0.0, composer: 0.0);
+  /// A fork flying in, they come in as its panel goes: the header's from
+  /// none, the old chat's picture having its own; the composer's from the
+  /// old chat's.
+  ({double header, double composer}) _under() {
+    final ({double header, double composer}) under =
+        _scroll.hasClients && _restoring == null
+        // Reversed: before is under the composer, after under the header.
+        ? (
+            header: (_scroll.position.extentAfter / kGaiaChatFade).clamp(
+              0.0,
+              1.0,
+            ),
+            composer: (_scroll.position.extentBefore / kGaiaChatFade).clamp(
+              0.0,
+              1.0,
+            ),
+          )
+        : (header: 0.0, composer: 0.0);
+    final landing = _landing;
+    if (landing == null) return under;
+    final shown = landing.places == null
+        ? 0.0
+        : gaiaBtwForkPanelGone(landing.motion.value);
+    return (
+      header: under.header * shown,
+      composer: ui.lerpDouble(
+        landing.oldUnder.composer,
+        under.composer,
+        shown,
+      )!,
+    );
+  }
 
   /// [_over] afresh once the list's laid out.
   void _place() {
@@ -4037,6 +4423,7 @@ class _MessagesState extends State<_Messages>
     required double gutter,
     required GaiaTier? orbTier,
     required GlobalKey? orbKey,
+    required GlobalKey? bubbleKey,
   }) {
     final uploading = {
       for (final part in message.parts)
@@ -4054,6 +4441,7 @@ class _MessagesState extends State<_Messages>
         last.gutter == gutter &&
         last.orbTier == orbTier &&
         identical(last.orbKey, orbKey) &&
+        identical(last.bubbleKey, bubbleKey) &&
         setEquals(last.uploading, uploading)) {
       return last;
     }
@@ -4071,6 +4459,7 @@ class _MessagesState extends State<_Messages>
       gutter: gutter,
       orbTier: orbTier,
       orbKey: orbKey,
+      bubbleKey: bubbleKey,
       appear: appear,
       scrolled: scrolled,
       onAppeared: () {
@@ -4088,6 +4477,8 @@ class _MessagesState extends State<_Messages>
         message.id: messages.length - 1 - i,
     };
     _views.removeWhere((id, _) => !indices.containsKey(id));
+    _bubbleKeys.removeWhere((id, _) => !indices.containsKey(id));
+    final landing = _landing;
     final held = messages.indexWhere((message) => message.id == _held);
     final latest = held >= 0
         ? held
@@ -4168,6 +4559,7 @@ class _MessagesState extends State<_Messages>
                 orbKey: i == latest
                     ? _orbKeys.putIfAbsent(message.chatId, GlobalKey.new)
                     : null,
+                bubbleKey: _bubbleKeys[message.id],
               );
               // The orb's reply is kept when scrolled out of the list, so
               // its orb doesn't bloom again on coming back.
@@ -4217,7 +4609,14 @@ class _MessagesState extends State<_Messages>
                               setState(() => _flashed = null);
                             }
                           },
-                          child: view,
+                          // A fork's question and answer, unseen as they fly
+                          // in.
+                          child: Opacity(
+                            opacity: landing?.hides(message.id) ?? false
+                                ? 0
+                                : 1,
+                            child: view,
+                          ),
                         ),
                       ],
                     ),
@@ -4248,205 +4647,364 @@ class _MessagesState extends State<_Messages>
           // newest doesn't flash up first.
           child: Opacity(
             opacity: _restoring == null ? 1 : 0,
-            child: Stack(
-              children: [
-                list,
-                // The chat going under the header, and under the pinned
-                // prompt while there is one, fades into the surface: its
-                // lines aren't cut through the middle at either's edge.
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: IgnorePointer(
-                    child: ValueListenableBuilder(
-                      valueListenable: widget.controller.scrolledUnder,
-                      builder: (context, under, _) => ValueListenableBuilder(
-                        valueListenable: _over,
-                        builder: (context, over, _) => _TopFade(
-                          color: Theme.of(context).scaffoldBackgroundColor,
-                          shown: under.header,
-                          band: 8 + GaiaPinnedPrompt.heightOf(context),
-                          covered:
-                              _overShown(over.chat) &&
-                              (over.pinned != null || over.chapterOff),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                // A new chat says what the composer takes, rather than
-                // nothing at all: only where there's room for it. Rising in
-                // with the sky, and across from one new chat's line to
-                // another's. Left, it stays as the sky's exit passes it,
-                // under the same key so it isn't swapped out, and where it
-                // was.
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  height: empty ? constraints.maxHeight : _greetingHeight,
-                  // Listening: the card opens and closes with no rebuild here.
-                  child: ListenableBuilder(
-                    listenable: widget.controller,
-                    builder: (context, _) => AnimatedSwitcher(
-                      duration: GaiaMotion.move,
-                      reverseDuration: GaiaMotion.quick,
-                      // Only going fades here: coming, it rises in itself.
-                      transitionBuilder: (child, animation) => AnimatedBuilder(
-                        animation: animation,
-                        child: child,
-                        builder: (context, child) => Opacity(
-                          opacity: animation.status == AnimationStatus.reverse
-                              ? animation.value
-                              : 1,
-                          child: child,
-                        ),
-                      ),
-                      // Not under `/routine`'s card, which floats over this
-                      // (BUG-443).
-                      child:
-                          greeting != null &&
-                              constraints.maxHeight >= 200 &&
-                              !_routineCardShown
-                          ? _EmptyChat(
-                              key: ValueKey(greeting),
-                              greeting: _greetingLine,
-                              moon: _placedMoon(
-                                widget.controller,
-                                GaiaMoonPlace.greeting,
-                                size: 22,
+            child: RepaintBoundary(
+              key: _shotKey,
+              child: Stack(
+                children: [
+                  // A fork flying in: unseen until it's opened where it lands,
+                  // then its history from where the old chat's was, under the
+                  // old chat going. Always this deep, so the list is kept.
+                  IgnorePointer(
+                    ignoring: landing != null,
+                    child: ClipRect(
+                      // Until then clipped away rather than unpainted, so it
+                      // isn't all painted for the first time on the flight's
+                      // first frame.
+                      clipper: landing != null && landing.places == null
+                          ? const _Unseen()
+                          : null,
+                      clipBehavior: landing == null ? Clip.none : Clip.hardEdge,
+                      child: AnimatedBuilder(
+                        animation: landing?.motion ?? kAlwaysCompleteAnimation,
+                        child: list,
+                        builder: (context, list) {
+                          final t = landing?.motion.value ?? 1;
+                          return Opacity(
+                            opacity: landing == null || landing.places == null
+                                ? 1
+                                : landing.historyBy == null
+                                ? const Interval(0.5, 1).transform(t)
+                                : 1,
+                            child: Transform.translate(
+                              offset: Offset(
+                                0,
+                                (landing?.moved ?? 0) *
+                                    (1 - gaiaBtwForkMoved(t)),
                               ),
-                              sendKey: '${_sendCombo(widget.controller)}',
-                              leaving: empty
-                                  ? null
-                                  : _greetingQuick
-                                  ? GaiaMotion.move
-                                  : Duration(
-                                      milliseconds:
-                                          (widget.controller.debug.skyExitTime *
-                                                  1000)
-                                              .round(),
-                                    ),
-                              back: _greetingBack,
-                              onLeft: () {
-                                if (_greetingLeaving == greeting) {
-                                  setState(() => _greetingLeaving = null);
-                                }
-                              },
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 8,
-                  left: left,
-                  right: gutter,
-                  child: ValueListenableBuilder(
-                    valueListenable: _over,
-                    builder: (context, over, _) {
-                      final shown = _overShown(over.chat);
-                      final pinned = !shown
-                          ? null
-                          : messages
-                                .where((message) => message.id == over.pinned)
-                                .firstOrNull;
-                      final chapter = shown && over.chapterOff
-                          ? messages
-                                .where(
-                                  (message) =>
-                                      message.id == over.chapter &&
-                                      message.chapter != null,
-                                )
-                                .firstOrNull
-                          : null;
-                      return AnimatedSwitcher(
-                        // Afresh as it's shown or not, so from one chat to
-                        // another nothing fades.
-                        key: ValueKey(shown),
-                        duration: GaiaMotion.quick,
-                        transitionBuilder: gaiaPinnedFade,
-                        child: pinned == null && chapter == null
-                            ? const SizedBox.shrink()
-                            // One key for every prompt, so only coming and
-                            // going fades the box.
-                            : GaiaPinnedPrompt(
-                                key: const ValueKey('pinned'),
-                                id: pinned?.id,
-                                text: pinned == null
-                                    ? null
-                                    : _pinnedLabel(pinned),
-                                onTap: pinned == null
-                                    ? null
-                                    : () => _reveal(pinned.id),
-                                chapterId: chapter?.id,
-                                chapter: chapter?.chapter,
-                                onChapterTap: chapter == null
-                                    ? null
-                                    : () => _reveal(chapter.id),
-                              ),
-                      );
-                    },
-                  ),
-                ),
-                if (chapters.isNotEmpty)
-                  Positioned(
-                    top: 8,
-                    left: 0,
-                    child: ValueListenableBuilder(
-                      valueListenable: _over,
-                      builder: (context, over, _) => _ChapterRail(
-                        chapters: chapters,
-                        current:
-                            chapters
-                                .where((entry) => entry.id == over.chapter)
-                                .map((entry) => entry.id)
-                                .firstOrNull ??
-                            chapters.first.id,
-                        onPick: (id) => unawaited(_reveal(id)),
-                      ),
-                    ),
-                  ),
-                Positioned(
-                  bottom: 20,
-                  left: 0,
-                  right: 0,
-                  // Above the composer's chips under it.
-                  child: GaiaAboveFloat(
-                    child: Center(
-                      child: ValueListenableBuilder(
-                        valueListenable: _over,
-                        // Not clicked while it fades out.
-                        builder: (context, over, _) {
-                          final shown = _overShown(over.chat);
-                          return IgnorePointer(
-                            ignoring: !(shown && over.scrolledUp),
-                            // Over the composer's halo, not faded into it
-                            // with the messages; outside the button's fade.
-                            child: GaiaHaloHole(
-                              child: AnimatedSwitcher(
-                                // As over the top.
-                                key: ValueKey(shown),
-                                duration: GaiaMotion.quick,
-                                transitionBuilder: gaiaPinnedFade,
-                                child: shown && over.scrolledUp
-                                    ? _ToBottom(onTap: _toBottom)
-                                    : const SizedBox.shrink(),
-                              ),
+                              child: list,
                             ),
                           );
                         },
                       ),
                     ),
                   ),
-                ),
-              ],
+                  // The chat going under the header, and under the pinned
+                  // prompt while there is one, fades into the surface: its
+                  // lines aren't cut through the middle at either's edge.
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: IgnorePointer(
+                      child: ValueListenableBuilder(
+                        valueListenable: widget.controller.scrolledUnder,
+                        builder: (context, under, _) => ValueListenableBuilder(
+                          valueListenable: _over,
+                          builder: (context, over, _) => _TopFade(
+                            color: Theme.of(context).scaffoldBackgroundColor,
+                            shown: under.header,
+                            band: 8 + GaiaPinnedPrompt.heightOf(context),
+                            covered:
+                                _overShown(over.chat) &&
+                                (over.pinned != null || over.chapterOff),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  // A new chat says what the composer takes, rather than
+                  // nothing at all: only where there's room for it. Rising in
+                  // with the sky, and across from one new chat's line to
+                  // another's. Left, it stays as the sky's exit passes it,
+                  // under the same key so it isn't swapped out, and where it
+                  // was.
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: empty ? constraints.maxHeight : _greetingHeight,
+                    // Listening: the card opens and closes with no rebuild here.
+                    child: ListenableBuilder(
+                      listenable: widget.controller,
+                      builder: (context, _) => AnimatedSwitcher(
+                        duration: GaiaMotion.move,
+                        reverseDuration: GaiaMotion.quick,
+                        // Only going fades here: coming, it rises in itself.
+                        transitionBuilder: (child, animation) =>
+                            AnimatedBuilder(
+                              animation: animation,
+                              child: child,
+                              builder: (context, child) => Opacity(
+                                opacity:
+                                    animation.status == AnimationStatus.reverse
+                                    ? animation.value
+                                    : 1,
+                                child: child,
+                              ),
+                            ),
+                        // Not under `/routine`'s card, which floats over this
+                        // (BUG-443).
+                        child:
+                            greeting != null &&
+                                constraints.maxHeight >= 200 &&
+                                !_routineCardShown
+                            ? _EmptyChat(
+                                key: ValueKey(greeting),
+                                greeting: _greetingLine,
+                                moon: _placedMoon(
+                                  widget.controller,
+                                  GaiaMoonPlace.greeting,
+                                  size: 22,
+                                ),
+                                sendKey: '${_sendCombo(widget.controller)}',
+                                leaving: empty
+                                    ? null
+                                    : _greetingQuick
+                                    ? GaiaMotion.move
+                                    : Duration(
+                                        milliseconds:
+                                            (widget
+                                                        .controller
+                                                        .debug
+                                                        .skyExitTime *
+                                                    1000)
+                                                .round(),
+                                      ),
+                                back: _greetingBack,
+                                onLeft: () {
+                                  if (_greetingLeaving == greeting) {
+                                    setState(() => _greetingLeaving = null);
+                                  }
+                                },
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 8,
+                    left: left,
+                    right: gutter,
+                    child: ValueListenableBuilder(
+                      key: _pinnedKey,
+                      valueListenable: _over,
+                      builder: (context, over, _) {
+                        final shown = _overShown(over.chat);
+                        final pinned = !shown
+                            ? null
+                            : messages
+                                  .where((message) => message.id == over.pinned)
+                                  .firstOrNull;
+                        final chapter = shown && over.chapterOff
+                            ? messages
+                                  .where(
+                                    (message) =>
+                                        message.id == over.chapter &&
+                                        message.chapter != null,
+                                  )
+                                  .firstOrNull
+                            : null;
+                        return AnimatedSwitcher(
+                          // Afresh as it's shown or not, so from one chat to
+                          // another nothing fades; but going as a fork flies
+                          // in, and coming as it's landed.
+                          key: ValueKey(_overSettled(over.chat)),
+                          duration: GaiaMotion.quick,
+                          transitionBuilder: gaiaPinnedFade,
+                          child: pinned == null && chapter == null
+                              ? const SizedBox.shrink()
+                              // One key for every prompt, so only coming and
+                              // going fades the box.
+                              : GaiaPinnedPrompt(
+                                  key: const ValueKey('pinned'),
+                                  id: pinned?.id,
+                                  text: pinned == null
+                                      ? null
+                                      : _pinnedLabel(pinned),
+                                  onTap: pinned == null
+                                      ? null
+                                      : () => _reveal(pinned.id),
+                                  chapterId: chapter?.id,
+                                  chapter: chapter?.chapter,
+                                  onChapterTap: chapter == null
+                                      ? null
+                                      : () => _reveal(chapter.id),
+                                ),
+                        );
+                      },
+                    ),
+                  ),
+                  if (chapters.isNotEmpty)
+                    Positioned(
+                      top: 8,
+                      left: 0,
+                      child: ValueListenableBuilder(
+                        valueListenable: _over,
+                        builder: (context, over, _) => _ChapterRail(
+                          chapters: chapters,
+                          current:
+                              chapters
+                                  .where((entry) => entry.id == over.chapter)
+                                  .map((entry) => entry.id)
+                                  .firstOrNull ??
+                              chapters.first.id,
+                          onPick: (id) => unawaited(_reveal(id)),
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    bottom: 20,
+                    left: 0,
+                    right: 0,
+                    // Above the composer's chips under it.
+                    child: GaiaAboveFloat(
+                      child: Center(
+                        child: ValueListenableBuilder(
+                          valueListenable: _over,
+                          // Not clicked while it fades out.
+                          builder: (context, over, _) {
+                            final shown = _overShown(over.chat);
+                            return IgnorePointer(
+                              ignoring: !(shown && over.scrolledUp),
+                              // Over the composer's halo, not faded into it
+                              // with the messages; outside the button's fade.
+                              child: GaiaHaloHole(
+                                child: AnimatedSwitcher(
+                                  // As over the top.
+                                  key: ValueKey(_overSettled(over.chat)),
+                                  duration: GaiaMotion.quick,
+                                  transitionBuilder: gaiaPinnedFade,
+                                  child: shown && over.scrolledUp
+                                      ? _ToBottom(onTap: _toBottom)
+                                      : const SizedBox.shrink(),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (landing != null)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: GaiaBtwForkFlight(
+                          motion: landing.motion,
+                          card: landing.card,
+                          panel: landing.panel,
+                          oldChat: landing.oldChat,
+                          places: landing.places,
+                          historyBy: landing.historyBy,
+                          oldShared: landing.oldShared,
+                          oldPinned: landing.oldPinned,
+                          btw: landing.btw,
+                        ),
+                      ),
+                    ),
+                  if (_warmUp case final btw? when landing == null)
+                    Positioned.fill(
+                      child: GaiaBtwForkWarmUp(
+                        btw: btw,
+                        onDone: () {
+                          if (mounted) setState(() => _warmUp = null);
+                        },
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         );
       },
     );
+  }
+}
+
+/// None of what it clips: the chat a fork flies into, until it's placed.
+class _Unseen extends CustomClipper<Rect> {
+  const _Unseen();
+
+  @override
+  Rect getClip(Size size) => Rect.zero;
+
+  @override
+  bool shouldReclip(_Unseen oldClipper) => false;
+}
+
+/// A side question's fork flying into the chat ([GaiaBtwForkLander]).
+/// A side question's fork flying in, by controller: the chats there were
+/// as it started, and its motion, which its tile in the sidebar grows in
+/// with.
+typedef _Growth = ({Set<String> before, Animation<double> motion});
+final _forkGrowth = Expando<ValueNotifier<_Growth?>>('btw fork growth');
+ValueNotifier<_Growth?> _growthOf(GaiaController controller) =>
+    _forkGrowth[controller] ??= ValueNotifier(null);
+
+class _Landing {
+  _Landing({
+    required this.btw,
+    required this.card,
+    required this.panel,
+    required this.oldChat,
+    required this.oldAnchor,
+    required this.oldShared,
+    required this.oldPinned,
+    required this.oldUnder,
+    required this.motion,
+  });
+
+  final GaiaBtw btw;
+  final GaiaBtwForkCard card;
+
+  /// The panel and its card's view, in the list's box.
+  final ({Rect panel, Rect view}) panel;
+
+  /// The chat it was forked from as it showed, the top of the last message
+  /// the fork copies there, unless it wasn't built, and how far the chat
+  /// ran under its edges.
+  final ui.Image oldChat;
+  final double? oldAnchor;
+
+  /// The bottom of the last message the fork copies, as [oldAnchor].
+  final double? oldShared;
+
+  /// Where the chat's pinned prompt was, if it had one.
+  final Rect? oldPinned;
+  final ({double header, double composer}) oldUnder;
+
+  final AnimationController motion;
+
+  /// The new chat, its question and reply, and the last message it copied,
+  /// once it's shown.
+  String? chat, question, reply, anchor;
+
+  /// Where everything is, once the new chat's opened where it lands; and how
+  /// far its history moves up from where the old chat had it, null for
+  /// fading across.
+  GaiaBtwForkPlaces? places;
+  double? historyBy;
+
+  /// Where the last message it copied lands, with [historyBy].
+  double? anchorTo;
+
+  /// Where the list was last scrolled to as the history moves, and how far
+  /// it's since scrolled itself, as its foot changes under the panel
+  /// closing: it keeps its text where it was so.
+  double? jumped;
+  double kept = 0;
+
+  /// Where the new chat's scrolled to as it lands, and how much of
+  /// [historyBy] it's scrolled from there as it starts; the rest, [moved],
+  /// moves the list as a whole.
+  double shift = 0, scrolled = 0;
+  double get moved => (historyBy ?? 0) - scrolled;
+
+  bool hides(String id) => id == question || id == reply;
+
+  void dispose() {
+    motion.dispose();
+    card.dispose();
+    oldChat.dispose();
   }
 }
 
@@ -5343,6 +5901,7 @@ class _MessageView extends StatelessWidget {
     required this.gutter,
     required this.orbTier,
     required this.orbKey,
+    this.bubbleKey,
     required this.appear,
     required this.scrolled,
     required this.onAppeared,
@@ -5373,6 +5932,9 @@ class _MessageView extends StatelessWidget {
 
   /// The chat's orb's, which carries it on from one reply to the next.
   final GlobalKey? orbKey;
+
+  /// Its bubble's, for a fork flying into it to find.
+  final GlobalKey? bubbleKey;
 
   /// A message of the user's just sent from this window, to gather in;
   /// [onAppeared] once it has.
@@ -5476,6 +6038,7 @@ class _MessageView extends StatelessWidget {
                   about != null ||
                   hasText)
                 _bubble(
+                  key: bubbleKey,
                   gaiaPromptColor(theme),
                   Alignment.centerRight,
                   GaiaAppearPart(
@@ -5551,6 +6114,7 @@ class _MessageView extends StatelessWidget {
     // fading behind it: behind each of its parts, not the widest one's
     // rectangle, so no starless band runs past a narrower card.
     final bubble = _bubble(
+      key: bubbleKey,
       indent: indent,
       padding: _replyPadding,
       null,
@@ -5594,6 +6158,7 @@ class _MessageView extends StatelessWidget {
                             controller.hasToolResult(message.chatId, id),
                         result: (id) =>
                             controller.toolResult(message.chatId, id),
+                        openId: 'gaia open activity ${message.id} $index',
                       ),
                     ),
                   ),
@@ -5603,6 +6168,7 @@ class _MessageView extends StatelessWidget {
                   child: GaiaRecallChip(
                     part: part,
                     onOpen: controller.openMemory,
+                    openId: 'gaia open recall ${message.id} $index',
                   ),
                 ),
                 // Padded as the compacting line it replaces is, so it lands
@@ -5944,24 +6510,28 @@ class _MessageView extends StatelessWidget {
     Widget child, {
     double indent = 0,
     EdgeInsets padding = _bubblePadding,
+    Key? key,
   }) {
     return Align(
       alignment: alignment,
       child: _menuArea(
-        Container(
+        Padding(
           // The user's keep clear of the left, so their side stays theirs.
-          margin: EdgeInsets.only(
+          padding: EdgeInsets.only(
             bottom: _bubbleMargin,
             left: alignment == Alignment.centerRight ? 48 : indent,
           ),
-          padding: padding,
-          decoration: color == null
-              ? null
-              : BoxDecoration(
-                  color: color.withValues(alpha: 0.92),
-                  borderRadius: BorderRadius.circular(GaiaRadius.panel),
-                ),
-          child: child,
+          child: Container(
+            key: key,
+            padding: padding,
+            decoration: color == null
+                ? null
+                : BoxDecoration(
+                    color: color.withValues(alpha: 0.92),
+                    borderRadius: BorderRadius.circular(GaiaRadius.panel),
+                  ),
+            child: child,
+          ),
         ),
       ),
     );
@@ -6994,6 +7564,19 @@ class _ComposerState extends State<_Composer> {
           !HardwareKeyboard.instance.isAltPressed) {
         _useSuggestion();
         return KeyEventResult.handled;
+      }
+      // Tab moves on to a user command's next argument, after a `|`.
+      if (event is KeyDownEvent &&
+          event.logicalKey == LogicalKeyboardKey.tab &&
+          !HardwareKeyboard.instance.isShiftPressed &&
+          !HardwareKeyboard.instance.isControlPressed &&
+          !HardwareKeyboard.instance.isAltPressed &&
+          !HardwareKeyboard.instance.isMetaPressed) {
+        if (gaiaNextArgument(_text.value, widget.controller.commands)
+            case final next?) {
+          _text.value = next;
+          return KeyEventResult.handled;
+        }
       }
       return _listKey(node, event);
     }
@@ -8055,6 +8638,12 @@ class _ComposerState extends State<_Composer> {
                                           null => 'Message Gaia',
                                         },
                                   onPaste: _paste,
+                                  // What a user command's arguments still
+                                  // take, as `$1 | $2`.
+                                  ghost: (value) => gaiaCommandHint(
+                                    value,
+                                    controller.commands,
+                                  ),
                                   undoController: controller.draftUndo,
                                   lists: true,
                                   // A typed edit that takes an image's token
@@ -8596,13 +9185,10 @@ class _ComposerStatus extends StatelessWidget {
                     '(${(tokens * 100 / window).round()}%)',
               _ => '',
             },
-      child: Text(
+      child: GaiaContextCount(
         tokens == null ? '' : '${_tokensK(tokens)} context',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
+        key: ValueKey(controller.currentChatId),
+        look: controller.debug.countFlash,
       ),
     );
     // The tier picker's account goes before the context count does (§6.5):

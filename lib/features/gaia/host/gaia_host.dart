@@ -161,7 +161,7 @@ class GaiaHost {
     captureControl,
     GaiaOsReads? osReads,
     GaiaOsControl? osControl,
-    Future<void> Function(String? label, int accent)? showBorder,
+    Future<void> Function(String? label, int accent, bool done)? showBorder,
   }) : _pipe = pipe ?? GaiaPipe(),
        _osReadsOverride = osReads,
        _osControlOverride = osControl,
@@ -207,16 +207,21 @@ class GaiaHost {
       );
 
   /// The "Gaia is in control" border (§15.6), with its label, in Gaia's accent;
-  /// off for null.
-  final Future<void> Function(String? label, int accent) _showBorder;
+  /// off for null. [done] shows the label a moment, then fades it all out.
+  final Future<void> Function(String? label, int accent, bool done) _showBorder;
 
   static const _borderChannel = MethodChannel('voyager/gaia_border');
 
-  static Future<void> _showBorderWindows(String? label, int accent) =>
-      _borderChannel.invokeMethod<void>(
-        'show',
-        label == null ? null : {'label': label, 'accent': accent & 0xFFFFFF},
-      );
+  static Future<void> _showBorderWindows(
+    String? label,
+    int accent,
+    bool done,
+  ) => _borderChannel.invokeMethod<void>(
+    'show',
+    label == null
+        ? null
+        : {'label': label, 'accent': accent & 0xFFFFFF, if (done) 'done': true},
+  );
 
   /// Whether the Secure Notes vault is unlocked. The `os_*` reads wait for
   /// [attach], so this is always the app's by then.
@@ -1178,6 +1183,15 @@ class GaiaHost {
   String? _borderLabel;
   int? _borderAccent;
 
+  /// Chats whose running turn has planned an `os_*` action: the border
+  /// shows for them, and for an Auto session, until the turn ends.
+  final _screenTurns = <String>{};
+
+  /// The chats the border last showed for, and those of them the user
+  /// stopped with Esc or a switch of window, for what its last word says.
+  var _borderChats = <String>{};
+  final _stoppedTurns = <String>{};
+
   /// Shares [messages]' images with [chatId]; on failure they just stay
   /// where they were.
   Future<void> _shareImages(String chatId, List<GaiaMessage> messages) async {
@@ -1192,16 +1206,23 @@ class GaiaHost {
     }
   }
 
-  /// The border shows while any chat here has *can control* on (§15.6), and
-  /// names it, for finding the toggle again. A chat in Auto is named with its
+  /// The border shows while a chat here with *can control* on (§15.6) is
+  /// using the screen: its turn has planned an action, or holds an Auto
+  /// session. Nothing at rest. It names the chat, and a chat in Auto with its
   /// mode, and while a turn acts, how to stop it (GAIA_AUTONOMY_HLD.md §4).
+  /// When the turn ends with the grant still on, it says so before it goes.
   Future<void> _syncBorder(GaiaChatStore store) async {
-    final chats = await store.controlledChats();
+    final controlled = await store.controlledChats();
     if (_revokingGrants > 0) return;
+    final session = _osControl.sessionChat;
+    final chats = [
+      for (final chat in controlled)
+        if (chat.id == session || _screenTurns.contains(chat.id)) chat,
+    ];
     final auto = chats.any((chat) => chat.auto);
     final named = switch (chats) {
       [] => null,
-      [(:final title, auto: _)] when title.isNotEmpty => title,
+      [(:final title, auto: _, id: _)] when title.isNotEmpty => title,
       [_] => '',
       _ => '${chats.length} chats',
     };
@@ -1216,7 +1237,7 @@ class GaiaHost {
     // (GAIA_ROUTINES_HLD.md §9.3).
     final edge = _routineEdge;
     final accent = edge == null ? _accent : kGaiaHandoffColor;
-    final label =
+    var label =
         edge ??
         switch (named) {
           null => null,
@@ -1225,6 +1246,37 @@ class GaiaHost {
           '' => 'Gaia is in control',
           _ => 'Gaia is in control: $named',
         };
+    // Done with the screen, the grant still on: a last word, then it fades.
+    // A grant taken away just takes the border.
+    final ended = [
+      for (final chat in controlled)
+        if (label == null && _borderChats.contains(chat.id)) chat,
+    ];
+    final stopped =
+        ended.isNotEmpty && ended.every((c) => _stoppedTurns.contains(c.id));
+    _borderChats = {for (final chat in chats) chat.id};
+    _stoppedTurns.retainAll(_borderChats);
+    if (ended.isNotEmpty) {
+      label = [
+        stopped ? 'Stopped' : "Gaia's done",
+        ...switch (ended) {
+          [(:final title, auto: _, id: _)] when title.isNotEmpty => [title],
+          [_] => const <String>[],
+          _ => ['${ended.length} chats'],
+        },
+      ].join(' · ');
+      _borderSynced = true;
+      _borderLabel = null;
+      _borderAccent = accent;
+      unawaited(
+        Future.sync(() => _showBorder(label, accent, true)).catchError((
+          Object error,
+        ) {
+          debugPrint('[gaia] border not shown: $error');
+        }),
+      );
+      return;
+    }
     // Showing repaints the notch (and rebuilds every window for a new accent),
     // and most changes don't touch it.
     if (_borderSynced &&
@@ -1237,7 +1289,9 @@ class GaiaHost {
     _borderAccent = accent;
     // Not waited for: a chat's save doesn't hang on a window.
     unawaited(
-      Future.sync(() => _showBorder(label, accent)).catchError((Object error) {
+      Future.sync(() => _showBorder(label, accent, false)).catchError((
+        Object error,
+      ) {
         debugPrint('[gaia] border not shown: $error');
       }),
     );
@@ -1329,6 +1383,10 @@ class GaiaHost {
               (chatId: chatId, title: title),
         ];
         _beacon?.setRuns(runs.value);
+        // A turn done with the screen takes the border with it.
+        final ended = _screenTurns.where((id) => !_running(id)).toList();
+        _screenTurns.removeAll(ended);
+        if (ended.isNotEmpty) unawaited(_attached.future.then(_syncBorder));
         // A session lasts as long as its turn (GAIA_AUTONOMY_HLD.md §5.1).
         if (_osControl.sessionChat case final chatId? when !_running(chatId)) {
           _osControl.endTurn(chatId);
@@ -1879,6 +1937,9 @@ class GaiaHost {
         await _checkControl(store, chatId);
         final auto = await _auto(store, chatId);
         final tool = params['tool']! as String;
+        if (_running(chatId) && _screenTurns.add(chatId)) {
+          unawaited(_syncBorder(store));
+        }
         try {
           _osControl.session(
             chatId,
@@ -2787,6 +2848,7 @@ class GaiaHost {
   /// Esc or a switch of window stopped [chatId]'s session (§5.3): its reply
   /// stops, and its queue doesn't carry on without the user.
   void _userStopped(GaiaChatStore store, String chatId) {
+    _stoppedTurns.add(chatId);
     unawaited(store.setDrain(chatId, false));
     unawaited(stop(chatId, why: _osControl.sessionStopped));
   }

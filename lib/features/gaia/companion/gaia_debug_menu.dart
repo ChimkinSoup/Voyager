@@ -24,6 +24,7 @@ import 'package:voyager/features/gaia/companion/gaia_card_view.dart';
 import 'package:voyager/features/gaia/companion/gaia_comet_studies.dart';
 import 'package:voyager/features/gaia/companion/gaia_compacting.dart';
 import 'package:voyager/features/gaia/companion/gaia_composer_box.dart';
+import 'package:voyager/features/gaia/companion/gaia_context_count.dart';
 import 'package:voyager/features/gaia/companion/gaia_control_showcase.dart';
 import 'package:voyager/features/gaia/companion/gaia_memory_card.dart';
 import 'package:voyager/features/gaia/companion/gaia_controller.dart';
@@ -467,6 +468,18 @@ class _DebugMenuState extends State<_DebugMenu> {
                   : null,
             ),
         ],
+      ),
+      heading('Context count'),
+      Text(
+        "The count under the composer as a turn's calls update it, lit "
+        'once each time the number changes. Updates every few seconds here. '
+        'Click one to use it.',
+        style: muted,
+      ),
+      const SizedBox(height: 8),
+      _ContextCountPreview(
+        picked: debug.countFlash,
+        onPick: (look) => unawaited(debug.setCountFlash(look)),
       ),
       heading('Remember toasts'),
       Text(
@@ -2961,6 +2974,89 @@ class _GaiaOrbMessagePreviewState extends State<GaiaOrbMessagePreview> {
       borderRadius: BorderRadius.circular(height / 2),
     ),
   );
+}
+
+/// The status line's own [GaiaContextCount] in each [GaiaCountFlash],
+/// climbing as a long turn's does. A row picks its look.
+class _ContextCountPreview extends StatefulWidget {
+  const _ContextCountPreview({required this.picked, required this.onPick});
+
+  final GaiaCountFlash picked;
+  final ValueChanged<GaiaCountFlash> onPick;
+
+  @override
+  State<_ContextCountPreview> createState() => _ContextCountPreviewState();
+}
+
+class _ContextCountPreviewState extends State<_ContextCountPreview> {
+  Timer? _next;
+  var _thousands = 84;
+
+  @override
+  void initState() {
+    super.initState();
+    _schedule();
+  }
+
+  void _update() {
+    setState(() => _thousands = _thousands >= 180 ? 84 : _thousands + 7);
+    _schedule();
+  }
+
+  void _schedule() {
+    _next?.cancel();
+    // Scaled by [timeDilation] so slow animations get the whole sweep.
+    _next = Timer(const Duration(milliseconds: 2500) * timeDilation, _update);
+  }
+
+  @override
+  void dispose() {
+    _next?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GaiaButton(label: 'Update now', onPressed: _update),
+        const SizedBox(height: 6),
+        for (final look in GaiaCountFlash.values)
+          Tooltip(
+            message: look.description,
+            waitDuration: const Duration(milliseconds: 600),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: () => widget.onPick(look),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(6),
+                  color: look == widget.picked
+                      ? theme.colorScheme.primary.withValues(alpha: 0.12)
+                      : null,
+                ),
+                constraints: const BoxConstraints(minHeight: 36),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 84,
+                      child: Text(
+                        look.label,
+                        style: theme.textTheme.labelMedium,
+                      ),
+                    ),
+                    GaiaContextCount('${_thousands}k context', look: look),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 /// Stardust alone with every [GaiaCompactEnding] at once, each cycling from

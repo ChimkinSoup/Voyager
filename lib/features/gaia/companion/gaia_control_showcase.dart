@@ -295,6 +295,30 @@ class _GaiaControlShowcaseState extends State<GaiaControlShowcase> {
     unawaited(_setBorderNative(on));
   }
 
+  /// A turn that used the screen ending: the border working for a moment,
+  /// then its last word, then its fade, as the host plays them.
+  void _playTurnEnd({required bool stopped}) {
+    _cancelTimers();
+    _setBorder(true);
+    _timers.add(
+      Timer(const Duration(seconds: 2), () {
+        if (!mounted) return;
+        setState(() => _border = false);
+        if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) return;
+        _borderChannel
+            .invokeMethod<void>('show', {
+              'label': stopped ? 'Stopped · Debug' : "Gaia's done · Debug",
+              'accent': _accent & 0xFFFFFF,
+              'style': _set.name,
+              'done': true,
+            })
+            .catchError((Object error) {
+              debugPrint('[gaia] border not shown: $error');
+            });
+      }),
+    );
+  }
+
   void _open({required bool unresolved}) {
     _cancelTimers();
     setState(() {
@@ -532,6 +556,29 @@ class _GaiaControlShowcaseState extends State<GaiaControlShowcase> {
               "notch's button only turns this off: no chat is touched.",
           value: _border,
           onChanged: _setBorder,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'A turn ending: the border working for 2 s, then its last word for '
+          '2.2 s, then the fade.',
+          style: muted,
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            GaiaButton(
+              icon: Icons.play_arrow,
+              label: 'Turn done',
+              onPressed: () => _playTurnEnd(stopped: false),
+            ),
+            GaiaButton(
+              icon: Icons.play_arrow,
+              label: 'Turn stopped',
+              onPressed: () => _playTurnEnd(stopped: true),
+            ),
+          ],
         ),
         const SizedBox(height: 8),
         Text("Ask's step preview", style: theme.textTheme.bodySmall),

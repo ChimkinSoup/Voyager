@@ -84,6 +84,113 @@ void main() {
     expect(run('/deck'), 'Make  slides about ');
   });
 
+  test('named arguments take the parts between |, trimmed', () {
+    String? run(String template, String draft) => expandGaiaCommand(
+      draft,
+      [GaiaCommand(name: 'c', template: template)],
+      clipboard: r'${unit}',
+      now: now,
+    );
+    expect(
+      run(
+        r'Notes on ${unit} in ${note name}',
+        '/c Propositional logic | Assessment Notes',
+      ),
+      'Notes on Propositional logic in Assessment Notes',
+    );
+    // In the order they first appear, each as often as it's used.
+    expect(run(r'${b} ${a} ${b}', '/c x | y'), 'x y x');
+    expect(run(r'[${a}] [${b}]', '/c only one'), '[only one] []');
+    expect(run(r'${a} then $REST', '/c a b | c | d e'), 'a b then c | d e');
+    expect(run(r'All: $ARGUMENTS', '/c a | b'), 'All: a | b');
+    // Numbered ones are left as typed beside named ones.
+    expect(run(r'${a} $1 $2', '/c x y | z'), r'x y $1 $2');
+    // A value isn't filled in again, and plain braces stay.
+    expect(run(r'${a} $CLIPBOARD', '/c x'), r'x ${unit}');
+    expect(
+      run(r'{"k": 1} ${ a } {a} {0} ${a}', '/c v'),
+      r'{"k": 1} ${ a } {a} {0} v',
+    );
+    // Plain braces alone don't make the arguments named.
+    expect(run(r'{name}: $1', '/c x'), '{name}: x');
+    // Without named ones, | is just text and $N take words.
+    expect(run(r'[$1] [$2]', '/c a | b'), '[a] [|]');
+  });
+
+  test('the editor warns of numbered arguments beside named ones', () {
+    expect(gaiaCommandTemplateWarning(r'${a} $1'), isNotNull);
+    expect(gaiaCommandTemplateWarning(r'${a} ${b}'), isNull);
+    expect(gaiaCommandTemplateWarning(r'{a} $1'), isNull);
+    expect(gaiaCommandTemplateWarning(r'$1 $2'), isNull);
+  });
+
+  group('argument hint', () {
+    const notes = [
+      GaiaCommand(name: 'notes', template: r'Notes on ${unit} in ${note name}'),
+      GaiaCommand(name: 'swap', template: r'$2 then $1'),
+      GaiaCommand(name: 'deck', template: r'${count} slides on $REST'),
+      GaiaCommand(name: 'explain', template: r'Explain: $ARGUMENTS'),
+      GaiaCommand(name: 'tidy', template: r'Tidy: $CLIPBOARD'),
+    ];
+    String? hint(String text) =>
+        gaiaCommandHint(TextEditingValue(text: text), notes);
+
+    test('shows the named arguments still to fill', () {
+      expect(hint('/notes '), 'unit | note name');
+      expect(hint('/notes Propositional'), ' | note name');
+      expect(hint('/notes Propositional logic'), ' | note name');
+      expect(hint('/notes Propositional logic |'), 'note name');
+      expect(hint('/notes Propositional logic | '), 'note name');
+      expect(hint('/notes Propositional logic | Assessment'), isNull);
+      expect(hint('/deck 5'), r' | $REST');
+    });
+
+    test(r'shows $N and $ARGUMENTS a word apart', () {
+      expect(hint('/swap '), r'$1 $2');
+      expect(hint('/swap a'), r' $2');
+      expect(hint('/swap a '), r'$2');
+      expect(hint('/swap a b'), isNull);
+      expect(hint('/explain '), r'$ARGUMENTS');
+      expect(hint('/explain tides'), isNull);
+    });
+
+    test('only for a command with arguments, caret at the end', () {
+      expect(hint('/notes'), isNull);
+      expect(hint('/tidy '), isNull);
+      expect(hint('/unknown '), isNull);
+      expect(hint('hi /notes '), isNull);
+      expect(
+        gaiaCommandHint(
+          const TextEditingValue(
+            text: '/notes a',
+            selection: TextSelection.collapsed(offset: 3),
+          ),
+          notes,
+        ),
+        isNull,
+      );
+    });
+
+    test('Tab puts in the break and moves on, for named ones', () {
+      String? next(String text) =>
+          gaiaNextArgument(TextEditingValue(text: text), notes)?.text;
+      expect(
+        next('/notes Propositional logic'),
+        '/notes Propositional logic | ',
+      );
+      expect(
+        next('/notes Propositional logic  '),
+        '/notes Propositional logic | ',
+      );
+      expect(next('/notes a | b'), isNull);
+      expect(next('/deck 5'), '/deck 5 | ');
+      expect(next('/deck 5 | jazz'), isNull);
+      expect(next('/swap a'), isNull);
+      expect(next('/explain tides'), isNull);
+      expect(next('/notes'), isNull);
+    });
+  });
+
   test('anything else is left alone', () {
     expect(expand('/unknown x'), isNull);
     expect(expand('explain /explain'), isNull);
@@ -408,6 +515,33 @@ void main() {
       filterGaiaPalette(items, 'ctrl', recent: ['usage']).first.name,
       'control-off',
     );
+  });
+
+  test('/stash stays above /stash-pop, and no other row moves', () {
+    final items = gaiaPaletteItems(commands);
+    List<String> names(String query, List<String> recent) => [
+      for (final item in filterGaiaPalette(items, query, recent: recent))
+        item.name,
+    ];
+    expect(names('stas', ['stash-pop', 'stash']).take(2), [
+      'stash',
+      'stash-pop',
+    ]);
+    expect(names('stas', ['stash-pop']).take(2), ['stash', 'stash-pop']);
+    expect(names('st', ['stash-pop', 'stop', 'stash']).take(3), [
+      'stash',
+      'stop',
+      'stash-pop',
+    ]);
+    // Already in order, or only the pop matching: as they were.
+    expect(names('st', ['stash', 'stop', 'stash-pop']).take(3), [
+      'stash',
+      'stop',
+      'stash-pop',
+    ]);
+    expect(names('stash-', ['stash-pop']), ['stash-pop']);
+    // Other commands still go by recency alone.
+    expect(names('queu', ['queue-pop', 'queue']).first, 'queue-pop');
   });
 
   test('rows of one recent name keep their order in a long palette', () {

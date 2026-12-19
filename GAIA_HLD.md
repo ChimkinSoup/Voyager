@@ -904,7 +904,9 @@ screen shows a toast. The palette no longer puts Gaia's own commands first:
 within a kind of match (exact name, prefix, substring, letters in order), the
 most recently used command comes first, kept per desktop in
 `gaia/commands.json`; ones never used keep the old order. So `/cont` picks
-`/control-off` until `/context` has been used.
+`/control-off` until `/context` has been used. The one exception is `/stash`,
+which always comes above `/stash-pop`: a pop empties the stash, so the next is
+never another.
 
 ### 9.3 Attachments and the "[image N]" question
 
@@ -2063,7 +2065,12 @@ Phase 9C as built (2026-11-01):
   (a window of its own, at alpha 1). Strips rather than
   one window with a hole, since a topmost window the size of a monitor reads as a
   full screen app. It shows while any chat here has the grant, across hides and
-  restarts, as §15.6 says. **The label names the chat (decided 2026-11-01)**, or how
+  restarts, as §15.6 says. **Changed 2026-12-16:** it shows only while a chat with
+  the grant is using the screen, from its turn's first planned action (or an Auto
+  session's start) to the turn's end, and nothing at rest. When such a turn ends
+  with the grant still on, the notch says "Gaia's done · ‹chat›" (or "Stopped · …"
+  after Esc or a switch of window) for 2.2 s, then the border fades out over
+  450 ms. A grant turned off, or the chat deleted, takes it at once. **The label names the chat (decided 2026-11-01)**, or how
   many, or a forgotten grant would leave a border nothing explains. It goes with
   Abort. The notch's text is Gaia's Iosevka Aile, loaded from the bundled asset and
   drawn with GDI+, and its button is a still `GaiaButton`, with nothing animated, so

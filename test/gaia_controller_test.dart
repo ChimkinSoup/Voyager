@@ -1698,7 +1698,8 @@ void main() {
         if (event == 'statsSeen') params,
     ];
 
-    test('a new chat counts as started; each day active only once', () async {
+    test('a new chat counts as started, every prompt as sent; each day active '
+        'only once', () async {
       await startCompanion();
       runner.turns.addAll([
         ...claudeFixtureTurns('single_turn.jsonl'),
@@ -1715,8 +1716,11 @@ void main() {
 
       expect(seen(), [
         {'kind': 'chat'},
+        {'kind': 'prompt'},
         {'kind': 'day', 'day': gaiaStatsDay(DateTime.now())},
+        {'kind': 'prompt'},
         {'kind': 'chat'},
+        {'kind': 'prompt'},
       ]);
     });
 

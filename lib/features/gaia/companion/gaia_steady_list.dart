@@ -13,6 +13,20 @@ class GaiaHoldInPlace extends Notification {
   final BuildContext context;
 }
 
+/// Whether what opens in the chat as [id] was left open. Kept in the
+/// route's page storage, not the widget, so it outlives the list being built
+/// afresh, as the window switching to or from a floater builds it. Always
+/// closed for a null [id].
+bool gaiaReadOpen(BuildContext context, String? id) =>
+    id != null &&
+    PageStorage.maybeOf(context)?.readState(context, identifier: id) == true;
+
+/// Keeps [open] for what [gaiaReadOpen] reads as [id]; nothing for null.
+void gaiaWriteOpen(BuildContext context, String? id, bool open) {
+  if (id == null) return;
+  PageStorage.maybeOf(context)?.writeState(context, open, identifier: id);
+}
+
 /// [child] opening and closing in a chat by its height, its top first,
 /// fading as it goes; closing, it's what it was until it's gone. With
 /// [hold], what it's in keeps its place on screen all the way, as

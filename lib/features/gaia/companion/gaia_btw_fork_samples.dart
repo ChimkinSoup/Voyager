@@ -14,6 +14,7 @@ class _Sample {
     required this.answer,
     this.quote,
     this.others = const [],
+    this.peek = false,
   });
 
   final String name;
@@ -33,6 +34,10 @@ class _Sample {
 
   /// The chat's other side questions, listed over the card.
   final List<String> others;
+
+  /// The new chat opens with the question half above its top, as a reply
+  /// just taller than the chat would have it.
+  final bool peek;
 }
 
 const _Message _tripAsk = (
@@ -77,6 +82,66 @@ const _Message _codeReply = (
       'Reversed, the offset counts from the end, and older rows land past it.',
 );
 
+const _breadMessages = <_Message>[
+  (mine: true, text: 'My sourdough comes out dense. What should I check?'),
+  (
+    mine: false,
+    text:
+        'Most often it is under-proofed. Let the dough grow by about half '
+        'before shaping, and go by the dough rather than the clock.',
+  ),
+];
+const _breadDay =
+    '## Morning\n\nFeed the starter and leave it somewhere warm. It is '
+    'ready when it has doubled and a spoonful floats.\n\n'
+    '| Time | Step |\n|---|---|\n| 08:00 | Feed the starter |\n'
+    '| 12:00 | Mix flour and water |\n| 13:00 | Add starter and salt |\n'
+    '| 18:00 | Shape |\n\n'
+    '## Midday\n\nMix the flour and water and rest them for an hour. This '
+    'starts the gluten without any kneading. Then work in the starter and '
+    'the salt until the dough feels even.\n\n'
+    '## Afternoon\n\nEvery half hour, fold it:\n\n'
+    '1. Wet your hands.\n2. Lift one side and stretch it up.\n'
+    '3. Fold it over the middle.\n4. Turn the bowl and repeat.\n\n'
+    'Four rounds is plenty. After that leave it alone until it has grown '
+    'by half, with bubbles at the edge of the bowl.\n\n'
+    '## Evening\n\nTurn it out gently, shape it into a tight ball and rest '
+    'it for twenty minutes. Shape it again, put it seam up in a floured '
+    'basket, cover it and chill it overnight.\n\n'
+    '## The next day\n\nHeat the oven with the pot inside, as hot as it '
+    'goes, for 45 minutes. Score the loaf and bake it covered for 20 '
+    'minutes, then uncovered for 25 until it is a deep brown.\n\n'
+    'Let it cool for at least an hour. Cut too soon, the crumb turns '
+    'gummy, which looks just like under-proofing.';
+
+/// More of [_breadDay], for an answer far longer than the chat.
+const _breadTroubles =
+    '\n\n## If it goes wrong\n\n'
+    '**Flat and spreading.** Over-proofed, or shaped too loosely. Shorten '
+    'the rise next time, and shape it tighter, dragging it toward you on an '
+    'unfloured bench until the skin feels taut.\n\n'
+    '**Dense with big holes at the top.** Under-proofed. Give it longer, '
+    'somewhere warmer, and go by the dough: it should feel airy and wobble '
+    'when you shake the bowl.\n\n'
+    '**Pale crust.** The oven or the pot was not hot enough. Heat both for '
+    'the full 45 minutes, and leave the lid off for longer at the end.\n\n'
+    '**Burnt base.** Put a baking sheet on the rack under the pot, or a '
+    'handful of semolina in it, to keep the bottom from scorching.\n\n'
+    '**Sour enough to notice.** The starter was past its peak. Use it '
+    'sooner after feeding, or keep the overnight rest in the fridge '
+    'shorter.\n\n'
+    '**Gummy crumb.** Cut too soon, or baked too short. Bake until it sounds '
+    'hollow when tapped underneath, and wait the full hour.\n\n'
+    '## Keeping it\n\n'
+    'Leave it cut side down on a board for the first day. After that, wrap '
+    'it in a cloth, not plastic, which softens the crust. Slice and freeze '
+    'what you will not eat in three days, and toast it straight from the '
+    'freezer.\n\n'
+    '## Next time\n\n'
+    'Once a plain loaf comes out well twice in a row, try swapping a fifth '
+    'of the flour for whole wheat or rye. Both drink more water, so add a '
+    'splash more, and expect the rise to go a little faster.';
+
 const _samples = [
   _Sample(
     name: 'Short answer',
@@ -108,38 +173,30 @@ const _samples = [
         'Scrolls in the panel and fills the chat, which opens at its end, so '
         'the question is out of view.',
     title: 'Learning to bake bread',
-    messages: [
-      (mine: true, text: 'My sourdough comes out dense. What should I check?'),
-      (
-        mine: false,
-        text:
-            'Most often it is under-proofed. Let the dough grow by about half '
-            'before shaping, and go by the dough rather than the clock.',
-      ),
-    ],
+    messages: _breadMessages,
     question: 'Walk me through a whole bake day, start to finish.',
-    answer:
-        '## Morning\n\nFeed the starter and leave it somewhere warm. It is '
-        'ready when it has doubled and a spoonful floats.\n\n'
-        '| Time | Step |\n|---|---|\n| 08:00 | Feed the starter |\n'
-        '| 12:00 | Mix flour and water |\n| 13:00 | Add starter and salt |\n'
-        '| 18:00 | Shape |\n\n'
-        '## Midday\n\nMix the flour and water and rest them for an hour. This '
-        'starts the gluten without any kneading. Then work in the starter and '
-        'the salt until the dough feels even.\n\n'
-        '## Afternoon\n\nEvery half hour, fold it:\n\n'
-        '1. Wet your hands.\n2. Lift one side and stretch it up.\n'
-        '3. Fold it over the middle.\n4. Turn the bowl and repeat.\n\n'
-        'Four rounds is plenty. After that leave it alone until it has grown '
-        'by half, with bubbles at the edge of the bowl.\n\n'
-        '## Evening\n\nTurn it out gently, shape it into a tight ball and rest '
-        'it for twenty minutes. Shape it again, put it seam up in a floured '
-        'basket, cover it and chill it overnight.\n\n'
-        '## The next day\n\nHeat the oven with the pot inside, as hot as it '
-        'goes, for 45 minutes. Score the loaf and bake it covered for 20 '
-        'minutes, then uncovered for 25 until it is a deep brown.\n\n'
-        'Let it cool for at least an hour. Cut too soon, the crumb turns '
-        'gummy, which looks just like under-proofing.',
+    answer: _breadDay,
+  ),
+  _Sample(
+    name: 'Very long answer',
+    note:
+        'Far longer than the chat, so the answer has too far to go to follow, '
+        'and fades across.',
+    title: 'Learning to bake bread',
+    messages: _breadMessages,
+    question: 'Walk me through a whole bake day, start to finish.',
+    answer: _breadDay + _breadTroubles,
+  ),
+  _Sample(
+    name: 'Half-hidden question',
+    note:
+        'The reply is just taller than the chat, which opens at its end, so '
+        'the question is half above its top.',
+    title: 'Learning to bake bread',
+    messages: _breadMessages,
+    question: 'Walk me through a whole bake day, start to finish.',
+    answer: _breadDay,
+    peek: true,
   ),
   _Sample(
     name: 'Asked mid-chat',

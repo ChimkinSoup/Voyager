@@ -35,10 +35,15 @@ class GaiaActivityChip extends StatefulWidget {
     this.subagents = const [],
     this.hasResult,
     this.result,
+    this.openId,
   });
 
   final String label;
   final GaiaActivityPart part;
+
+  /// What it's kept open as, so it's still open when built afresh (see
+  /// [gaiaReadOpen]); null: always built closed.
+  final String? openId;
   final List<GaiaSubagentStatus> subagents;
   final bool Function(String callId)? hasResult;
   final Future<GaiaToolResult?> Function(String callId)? result;
@@ -48,7 +53,7 @@ class GaiaActivityChip extends StatefulWidget {
 }
 
 class _GaiaActivityChipState extends State<GaiaActivityChip> {
-  var _open = false;
+  late var _open = gaiaReadOpen(context, widget.openId);
 
   /// Each kept result read so far, by its call's id.
   final _results = <String, Future<GaiaToolResult?>>{};
@@ -125,6 +130,7 @@ class _GaiaActivityChipState extends State<GaiaActivityChip> {
             onTap: () {
               GaiaHoldInPlace(context).dispatch(context);
               setState(() => _open = !_open);
+              gaiaWriteOpen(context, widget.openId, _open);
             },
             child: Semantics(button: true, expanded: _open, child: row),
           ),
@@ -203,17 +209,26 @@ class _GaiaActivityChipState extends State<GaiaActivityChip> {
 /// 3 memories", which opens to list each with its topic path. Clicking one
 /// calls [onOpen] with its id, where it can be shown; null where it can't.
 class GaiaRecallChip extends StatefulWidget {
-  const GaiaRecallChip({super.key, required this.part, this.onOpen});
+  const GaiaRecallChip({
+    super.key,
+    required this.part,
+    this.onOpen,
+    this.openId,
+  });
 
   final GaiaRecallPart part;
   final ValueChanged<String>? onOpen;
+
+  /// What it's kept open as, so it's still open when built afresh (see
+  /// [gaiaReadOpen]); null: always built closed.
+  final String? openId;
 
   @override
   State<GaiaRecallChip> createState() => _GaiaRecallChipState();
 }
 
 class _GaiaRecallChipState extends State<GaiaRecallChip> {
-  var _open = false;
+  late var _open = gaiaReadOpen(context, widget.openId);
 
   @override
   Widget build(BuildContext context) {
@@ -256,6 +271,7 @@ class _GaiaRecallChipState extends State<GaiaRecallChip> {
             onTap: () {
               GaiaHoldInPlace(context).dispatch(context);
               setState(() => _open = !_open);
+              gaiaWriteOpen(context, widget.openId, _open);
             },
             child: Semantics(button: true, expanded: _open, child: row),
           ),

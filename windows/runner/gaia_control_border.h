@@ -30,6 +30,10 @@ class GaiaControlBorder {
   void Show(const std::wstring& label, unsigned int accent,
             GaiaEffectStyle style = GaiaEffectStyle::kAstral);
   void Hide();
+  // Shows |label| a moment, then fades the border out and hides it: a turn is
+  // done with the screen. Show or Hide meanwhile cuts it short.
+  void Finish(const std::wstring& label, unsigned int accent,
+              GaiaEffectStyle style = GaiaEffectStyle::kAstral);
 
  private:
   static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam,
@@ -49,6 +53,8 @@ class GaiaControlBorder {
   void FollowCursor(POINT cursor);
   // A frame of the notch shrinking or opening.
   void StepOpen();
+  // Finish's hold ending, or a frame of its fade.
+  void StepFinish();
 
   std::function<void()> on_revoke_;
   std::vector<HWND> windows_;
@@ -69,6 +75,10 @@ class GaiaControlBorder {
   float open_ = 1;
   float open_from_ = 1;
   ULONGLONG open_start_ = 0;
+  // Finishing since |finish_start_|, at |fade_| (1 whole, 0 gone).
+  bool finishing_ = false;
+  ULONGLONG finish_start_ = 0;
+  float fade_ = 1;
   // Watches the user's cursor while the border shows.
   std::thread cursor_watch_;
   std::wstring label_;

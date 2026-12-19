@@ -95,6 +95,7 @@ class GaiaStatsCounter {
       },
       {'kind': 'comet'} => {'comets': FieldValue.increment(1)},
       {'kind': 'chat'} => {'chats': FieldValue.increment(1)},
+      {'kind': 'prompt'} => {'prompts': FieldValue.increment(1)},
       // A day is set, not counted, so two desktops on one day count it once.
       {'kind': 'day', 'day': final String day} => {
         'days': {day: true},

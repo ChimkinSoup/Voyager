@@ -29,6 +29,8 @@ void main() {
     'Short answer',
     'Code',
     'Long answer',
+    'Very long answer',
+    'Half-hidden question',
     'Asked mid-chat',
     'Several, with a quote',
     'Long question',
@@ -60,6 +62,75 @@ void main() {
     }
   }
 
+  testWidgets('the growing blur forks every chat too', (tester) async {
+    await pump(tester, const Size(1400, 900));
+    await tapChip(tester, 'Growing');
+    for (final style in const ['Soft focus', 'Dissolve']) {
+      for (final chat in chats) {
+        await tapChip(tester, chat);
+        await tapChip(tester, style);
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump(const Duration(milliseconds: 150));
+        for (var ms = 0; ms < 3000; ms += 50) {
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(tester.takeException(), isNull, reason: '$style, $chat');
+        }
+        expect(find.byTooltip('Continue as a chat'), findsNothing);
+      }
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final (style, stays) in const [
+    ('Land, then scroll', false),
+    ('Open at the question', true),
+  ]) {
+    testWidgets('$style lands the question in view', (tester) async {
+      await pump(tester, const Size(1400, 900));
+      // Its own landing, not the chat opening at the answer's lines.
+      await tapChip(tester, 'Held back');
+      const question = 'Walk me through a whole bake day, start to finish.';
+      for (final chat in const ['Long answer', 'Half-hidden question']) {
+        await tapChip(tester, chat);
+        await tapChip(tester, style);
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump(const Duration(milliseconds: 150));
+        // Landed, and only the new chat's left.
+        for (var ms = 0; ms < 800; ms += 50) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        // The chat's header, after the sidebar's row.
+        final top = tester
+            .getRect(
+              find
+                  .ancestor(
+                    of: find.textContaining('(btw)').last,
+                    matching: find.byType(Container),
+                  )
+                  .first,
+            )
+            .bottom;
+        expect(
+          tester.getRect(find.text(question)).top,
+          greaterThan(top),
+          reason: chat,
+        );
+        await tester.pump(const Duration(seconds: 1));
+        final after = tester.getRect(find.text(question));
+        if (stays) {
+          expect(after.top, greaterThan(top), reason: chat);
+        } else if (chat == 'Long answer') {
+          expect(after.bottom, lessThan(top), reason: chat);
+        } else {
+          // Half of it above the top again.
+          expect(after.top, lessThan(top), reason: chat);
+          expect(after.bottom, greaterThan(top), reason: chat);
+        }
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('opens from the menu, and closing it mid-play ends its slow '
       'motion', (tester) async {
     tester.view.physicalSize = const Size(1400, 900);
@@ -87,23 +158,23 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the panel waits for the fork, but not as it is now', (
-    tester,
-  ) async {
+  testWidgets('the hint says it is forking from the click until the panel '
+      'has gone, never back to the keys', (tester) async {
     await pump(tester, const Size(1400, 900));
     await tapChip(tester, '1 s');
-    Future<void> midway(String style) async {
-      await tapChip(tester, style);
-      await tester.pump(const Duration(milliseconds: 600));
-      await tester.pump(const Duration(milliseconds: 500));
-    }
-
-    await midway('Glide');
+    await tapChip(tester, 'Soft focus');
+    // The replay's pause, then halfway through making the fork.
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('Forking…'), findsOneWidget);
-    await midway('Current');
-    expect(find.text('Forking…'), findsNothing);
+    // Made, and the panel on its way out.
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byTooltip('Continue as a chat'), findsOneWidget);
+    expect(find.text('Forking…'), findsOneWidget);
+    expect(find.text('Alt+F to fork · Esc to close'), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
     expect(find.byTooltip('Continue as a chat'), findsNothing);
-    await tester.pump(const Duration(seconds: 3));
     await tester.pumpWidget(const SizedBox());
   });
 }

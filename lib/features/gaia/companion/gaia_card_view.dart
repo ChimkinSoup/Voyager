@@ -521,7 +521,9 @@ class _ActivityCard extends StatefulWidget {
 }
 
 class _ActivityCardState extends State<_ActivityCard> {
-  var _open = false;
+  /// Kept open as its card, so it's still open when built afresh.
+  String get _openId => 'gaia open card ${widget.card.id}';
+  late var _open = gaiaReadOpen(context, _openId);
 
   @override
   Widget build(BuildContext context) {
@@ -548,7 +550,10 @@ class _ActivityCardState extends State<_ActivityCard> {
         children: [
           InkWell(
             borderRadius: BorderRadius.circular(10),
-            onTap: () => setState(() => _open = !_open),
+            onTap: () {
+              setState(() => _open = !_open);
+              gaiaWriteOpen(context, _openId, _open);
+            },
             child: Padding(
               padding: const EdgeInsets.all(10),
               child: Row(

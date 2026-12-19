@@ -564,12 +564,16 @@ class GaiaGrowIn extends StatefulWidget {
     required this.decoration,
     required this.child,
     this.above,
+    this.animate = true,
     this.leaving = false,
     this.onLeft,
   });
 
   final BoxDecoration decoration;
   final Widget child;
+
+  /// False: there at once, as it was, rather than coming in.
+  final bool animate;
 
   /// Painted on its top edge, outside it, as wide as it is as it grows.
   final Widget? above;
@@ -583,8 +587,11 @@ class GaiaGrowIn extends StatefulWidget {
 }
 
 class _GaiaGrowInState extends State<GaiaGrowIn> with TickerProviderStateMixin {
-  late final _entrance = AnimationController(vsync: this, duration: _springTime)
-    ..forward();
+  late final _entrance = AnimationController(
+    vsync: this,
+    duration: _springTime,
+    value: widget.animate ? 0 : 1,
+  )..forward();
   late final _grown = CurvedAnimation(
     parent: _entrance,
     curve: const _SpringCurve(_shellSpring),
@@ -670,11 +677,15 @@ class GaiaLiftIn extends StatefulWidget {
   const GaiaLiftIn({
     super.key,
     required this.child,
+    this.animate = true,
     this.leaving = false,
     this.onLeft,
   });
 
   final Widget child;
+
+  /// False: there at once, as it was, rather than coming in.
+  final bool animate;
   final bool leaving;
   final VoidCallback? onLeft;
 
@@ -688,6 +699,7 @@ class _GaiaLiftInState extends State<GaiaLiftIn>
     vsync: this,
     duration: GaiaMotion.liftIn,
     reverseDuration: GaiaMotion.liftOut,
+    value: widget.animate ? 0 : 1,
   )..forward();
 
   @override

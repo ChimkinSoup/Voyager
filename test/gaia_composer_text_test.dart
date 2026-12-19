@@ -1010,7 +1010,8 @@ void main() {
           satellites: {
             'iss': GaiaSeen(count: 3, first: DateTime(2026, 11, 14)),
           },
-          meteors: 1200,
+          meteors: 3400,
+          prompts: 1200,
           days: const {'2026-11-21', '2026-11-22'},
         );
         await tester.pump();
@@ -1018,7 +1019,11 @@ void main() {
         expect(find.text('ISS'), findsOneWidget);
         expect(find.text('×3'), findsOneWidget);
         expect(find.text('since 14 Nov 2026'), findsOneWidget);
+        expect(find.text('Prompts sent'), findsOneWidget);
         expect(find.text('1.2K'), findsOneWidget);
+        // Still counted, not shown (GAIA_STATS_HLD.md §8.5).
+        expect(find.text('Meteors seen'), findsNothing);
+        expect(find.text('3.4K'), findsNothing);
         expect(find.text('2'), findsOneWidget);
         await settle(tester);
       });

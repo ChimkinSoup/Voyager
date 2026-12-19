@@ -24,8 +24,8 @@ class GaiaSeen {
 
 /// Gaia's lifetime stats, every desktop's (GAIA_STATS_HLD.md §4.2): the rare
 /// satellites and auroras seen, by their enum names; meteors and comets
-/// seen; chats started; and each local day a prompt was sent, as
-/// `yyyy-MM-dd`.
+/// seen; chats started; prompts sent; and each local day a prompt was sent,
+/// as `yyyy-MM-dd`.
 class GaiaStats {
   const GaiaStats({
     this.satellites = const {},
@@ -33,6 +33,7 @@ class GaiaStats {
     this.meteors = 0,
     this.comets = 0,
     this.chats = 0,
+    this.prompts = 0,
     this.days = const {},
   });
 
@@ -49,6 +50,7 @@ class GaiaStats {
       meteors: (json['meteors'] as num?)?.toInt() ?? 0,
       comets: (json['comets'] as num?)?.toInt() ?? 0,
       chats: (json['chats'] as num?)?.toInt() ?? 0,
+      prompts: (json['prompts'] as num?)?.toInt() ?? 0,
       days: {
         if (json['days'] case final Map days)
           for (final day in days.keys) '$day',
@@ -61,6 +63,7 @@ class GaiaStats {
   final int meteors;
   final int comets;
   final int chats;
+  final int prompts;
   final Set<String> days;
 
   Map<String, Object?> toJson() => {
@@ -74,6 +77,7 @@ class GaiaStats {
     'meteors': meteors,
     'comets': comets,
     'chats': chats,
+    'prompts': prompts,
     'days': {for (final day in days) day: true},
   };
 }

@@ -248,7 +248,17 @@ List<GaiaPaletteItem> filterGaiaPalette(
             ? a.$2 - b.$2
             : a.$3 - b.$3,
       );
-  return [for (final (_, _, _, item) in scored) item];
+  final rows = [for (final (_, _, _, item) in scored) item];
+  // `/stash` above `/stash-pop` however recent: a pop empties the stash, so
+  // the next is never another. They trade places, so no other row moves.
+  final stash = rows.indexWhere((i) => i.builtin == GaiaBuiltin.stash);
+  final pop = rows.indexWhere((i) => i.builtin == GaiaBuiltin.stashPop);
+  if (pop != -1 && pop < stash) {
+    final popRow = rows[pop];
+    rows[pop] = rows[stash];
+    rows[stash] = popRow;
+  }
+  return rows;
 }
 
 /// How well [name] matches [query]: -1 the very name, 0 a prefix, 1 a
@@ -297,12 +307,56 @@ GaiaPaletteToken? gaiaPaletteToken(TextEditingValue value) {
   );
 }
 
+/// What separates a command's named arguments: `/notes Propositional logic |
+/// Assessment Notes` for a template with `${unit}` and `${note name}`.
+const kGaiaArgumentBreak = '|';
+
+/// A named argument in a template: `${note name}`, letters, digits, `-` and
+/// `_` in words a space apart, so plain braces, as code's or JSON's, stay as
+/// they are.
+final _gaiaNamedArgument = RegExp(r'\$\{([\w-]+(?: [\w-]+)*)\}');
+
+/// [template]'s named arguments, each once, in the order they first appear:
+/// the order they're typed in, a [kGaiaArgumentBreak] apart.
+List<String> gaiaCommandArgumentNames(String template) => [
+  ...{
+    for (final match in _gaiaNamedArgument.allMatches(template))
+      match.group(1)!,
+  },
+];
+
+/// Why the command editor warns about [template]: named arguments with
+/// `$1`…`$9`, which are then left as typed. Null when it doesn't mix them.
+String? gaiaCommandTemplateWarning(String template) =>
+    gaiaCommandArgumentNames(template).isNotEmpty &&
+        _gaiaHighestArgument(template) > 0
+    ? r'Named arguments take the place of $1 to $9: those are ignored and '
+          'sent as typed.'
+    : null;
+
+/// [arguments] cut into what the template's arguments take: [named] at each
+/// [kGaiaArgumentBreak], each part trimmed; else at whitespace, a word each.
+List<String> _gaiaCommandParts(String arguments, {required bool named}) {
+  final trimmed = arguments.trim();
+  if (trimmed.isEmpty) return const [];
+  return named
+      ? [for (final part in trimmed.split(kGaiaArgumentBreak)) part.trim()]
+      : trimmed.split(RegExp(r'\s+'));
+}
+
+/// The highest `$N` [template] uses, 0 for none.
+int _gaiaHighestArgument(String template) => RegExp(r'\$([1-9])')
+    .allMatches(template)
+    .map((m) => int.parse(m.group(1)!))
+    .fold(0, (most, n) => n > most ? n : most);
+
 /// What a user command in [draft] expands to on send, or null when the
 /// draft doesn't start with one. `/name the rest`: `$ARGUMENTS` is the rest,
-/// `$1`…`$9` its words, `$REST` what follows the highest `$N` the
-/// template uses (all of it when it uses none), `$CLIPBOARD` the clipboard's text, `$SELECTION`
-/// the text selected where Gaia was summoned from, and `$DATE` today's
-/// date.
+/// `${note name}` and the template's other named arguments its parts between
+/// [kGaiaArgumentBreak]s, or without any, `$1`…`$9` its words; `$REST`
+/// is what follows the last one the template uses (all of it when it uses
+/// none), `$CLIPBOARD` the clipboard's text, `$SELECTION` the text
+/// selected where Gaia was summoned from, and `$DATE` today's date.
 String? expandGaiaCommand(
   String draft,
   List<GaiaCommand> commands, {
@@ -317,28 +371,133 @@ String? expandGaiaCommand(
   final command = commands.where((c) => c.name == match.group(1)).firstOrNull;
   if (command == null) return null;
   final arguments = (match.group(2) ?? '').trim();
-  final words = arguments.isEmpty
-      ? const <String>[]
-      : arguments.split(RegExp(r'\s+'));
-  final skip = RegExp(r'\$([1-9])')
-      .allMatches(command.template)
-      .map((m) => int.parse(m.group(1)!))
-      .fold(0, (most, n) => n > most ? n : most);
-  final rest =
-      RegExp(
-        '^(?:\\S+\\s+){$skip}([\\s\\S]*)\$',
-      ).firstMatch(arguments)?.group(1) ??
-      '';
+  final names = gaiaCommandArgumentNames(command.template);
+  final named = names.isNotEmpty;
+  final parts = _gaiaCommandParts(arguments, named: named);
+  final skip = _gaiaHighestArgument(command.template);
+  final rest = named
+      ? parts.skip(names.length).join(' $kGaiaArgumentBreak ')
+      : RegExp(
+              '^(?:\\S+\\s+){$skip}([\\s\\S]*)\$',
+            ).firstMatch(arguments)?.group(1) ??
+            '';
+  String part(int index) => index < parts.length ? parts[index] : '';
+  // One pass, so a value with a `$` or braces in it isn't filled in again.
   return command.template.replaceAllMapped(
-    RegExp(r'\$(ARGUMENTS|REST|CLIPBOARD|SELECTION|DATE|[1-9])'),
-    (m) => switch (m.group(1)!) {
+    RegExp(
+      r'\$(ARGUMENTS|REST|CLIPBOARD|SELECTION|DATE|[1-9])|'
+      '${_gaiaNamedArgument.pattern}',
+    ),
+    (m) => switch (m.group(1)) {
+      null => part(names.indexOf(m.group(2)!)),
       'ARGUMENTS' => arguments,
       'REST' => rest,
       'CLIPBOARD' => clipboard,
       'SELECTION' => selection,
       'DATE' => DateFormat('yyyy-MM-dd').format(now),
-      final n => int.parse(n) <= words.length ? words[int.parse(n) - 1] : '',
+      // Ignored beside named arguments: see [gaiaCommandTemplateWarning].
+      final n => named ? m.group(0)! : part(int.parse(n) - 1),
     },
+  );
+}
+
+/// What [template] takes after its name, for the composer's hint, and
+/// whether they're [named]: its named arguments, then `$REST` if it uses
+/// that; else `$1` to the highest `$N` it uses, then `$REST`; else
+/// `$ARGUMENTS` or `$REST` alone. Empty when it takes nothing.
+({List<String> slots, bool named}) gaiaCommandSlots(String template) {
+  final names = gaiaCommandArgumentNames(template);
+  final rest = template.contains(r'$REST');
+  if (names.isNotEmpty) {
+    return (slots: [...names, if (rest) r'$REST'], named: true);
+  }
+  final highest = _gaiaHighestArgument(template);
+  return (
+    slots: highest > 0
+        ? [for (var n = 1; n <= highest; n++) '\$$n', if (rest) r'$REST']
+        : template.contains(r'$ARGUMENTS')
+        ? const [r'$ARGUMENTS']
+        : rest
+        ? const [r'$REST']
+        : const [],
+    named: false,
+  );
+}
+
+/// The user command [value] starts with, once a space follows its name and
+/// the caret is at the end, with what's typed after it: what
+/// [gaiaCommandHint] and [gaiaNextArgument] work on. Null otherwise.
+({List<String> slots, bool named, String arguments})? _gaiaTypedArguments(
+  TextEditingValue value,
+  List<GaiaCommand> commands,
+) {
+  final text = value.text;
+  final selection = value.selection;
+  if (selection.isValid &&
+      (!selection.isCollapsed || selection.end != text.length)) {
+    return null;
+  }
+  final match = RegExp(r'^\s*/([\w-]+)\s([\s\S]*)$').firstMatch(text);
+  if (match == null) return null;
+  final command = commands.where((c) => c.name == match.group(1)).firstOrNull;
+  if (command == null) return null;
+  final (:slots, :named) = gaiaCommandSlots(command.template);
+  if (slots.isEmpty) return null;
+  return (slots: slots, named: named, arguments: match.group(2)!);
+}
+
+/// Which of the slots the end of [arguments] is in, from 0, and whether
+/// nothing's typed in it yet, read as [expandGaiaCommand] reads them.
+({int at, bool empty}) _gaiaArgumentAt(
+  String arguments, {
+  required bool named,
+}) {
+  if (named) {
+    final parts = arguments.split(kGaiaArgumentBreak);
+    return (at: parts.length - 1, empty: parts.last.trim().isEmpty);
+  }
+  final words = _gaiaCommandParts(arguments, named: false);
+  if (words.isEmpty || arguments.trimRight() != arguments) {
+    return (at: words.length, empty: true);
+  }
+  return (at: words.length - 1, empty: false);
+}
+
+/// The faint text the composer shows past the caret while a user command's
+/// arguments are typed: the slots still to fill, as `note name | file`
+/// or `$1 $2`, starting with the gap when the one the caret's in has text.
+/// Null when there's nothing left to fill, or [value] isn't a command's
+/// arguments.
+String? gaiaCommandHint(TextEditingValue value, List<GaiaCommand> commands) {
+  final typed = _gaiaTypedArguments(value, commands);
+  if (typed == null) return null;
+  final (:at, :empty) = _gaiaArgumentAt(typed.arguments, named: typed.named);
+  final left = typed.slots.skip(empty ? at : at + 1).toList();
+  if (left.isEmpty) return null;
+  final between = typed.named ? ' $kGaiaArgumentBreak ' : ' ';
+  return '${empty ? '' : between}${left.join(between)}';
+}
+
+/// [value] with a [kGaiaArgumentBreak] put at its end, for Tab to move on to
+/// a user command's next named argument; null when it has none past the one
+/// the caret's in, or its template has none.
+TextEditingValue? gaiaNextArgument(
+  TextEditingValue value,
+  List<GaiaCommand> commands,
+) {
+  final typed = _gaiaTypedArguments(value, commands);
+  if (typed == null || !typed.named) return null;
+  final trimmed = typed.arguments.trimRight();
+  final next = trimmed.isEmpty
+      ? '$kGaiaArgumentBreak '
+      : '$trimmed $kGaiaArgumentBreak ';
+  if (_gaiaArgumentAt(next, named: true).at >= typed.slots.length) return null;
+  final text =
+      value.text.substring(0, value.text.length - typed.arguments.length) +
+      next;
+  return TextEditingValue(
+    text: text,
+    selection: TextSelection.collapsed(offset: text.length),
   );
 }
 

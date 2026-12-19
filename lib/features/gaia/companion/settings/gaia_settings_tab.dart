@@ -723,7 +723,9 @@ class _CommandsSectionState extends State<_CommandsSection> {
         const GaiaPanelNote(
           r'Type /name in Gaia, then anything after it: it becomes the '
           r'template, with $ARGUMENTS (what you typed after the name), $1 to '
-          r'$9 (its words), $REST (the words after the last $1 to $9 used), $CLIPBOARD, '
+          r'$9 (its words), ${any name} (its parts between |, in order, for '
+          r'arguments with spaces in them), $REST (what follows the last one '
+          r'used), $CLIPBOARD, '
           r'$SELECTION (the text selected '
           r'where you opened Gaia) and $DATE filled in.',
         ),
@@ -858,6 +860,16 @@ class _CommandEditorState extends State<_CommandEditor> {
           minLines: 3,
           maxLines: 10,
         ),
+        if (gaiaCommandTemplateWarning(_template.text) case final warning?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 4, 0, 0),
+            child: Text(
+              warning,
+              style: GaiaType.label.copyWith(
+                color: gaiaAstralGoldFor(Theme.of(context).brightness),
+              ),
+            ),
+          ),
         const SizedBox(height: 4),
         GaiaPanelSwitch(
           title: 'Send as soon as it is picked',
