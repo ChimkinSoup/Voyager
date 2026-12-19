@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -28,19 +30,86 @@ int compareTrackerOrder(StatisticTracker a, StatisticTracker b) {
 /// shorter hold. The framework default ([ReorderableDelayedDragStartListener],
 /// via [DelayedMultiDragGestureRecognizer]) is [kLongPressTimeout] = 500 ms;
 /// stat rows drag from a 200 ms hold so reordering feels quicker without
-/// colliding with the plain tap that opens the detail popup.
+/// colliding with the plain tap that opens the detail popup. A mouse has to move
+/// after the hold too, or a slow click would lift the row instead of clicking.
+/// A finger lifts it at the end of the hold, before a long press can open the
+/// row's menu.
 class QuickDelayedDragStartListener extends ReorderableDragStartListener {
   const QuickDelayedDragStartListener({
     super.key,
     required super.child,
     required super.index,
+    super.enabled,
   });
-
-  static const _delay = Duration(milliseconds: 200);
 
   @override
   MultiDragGestureRecognizer createRecognizer() {
-    return DelayedMultiDragGestureRecognizer(delay: _delay, debugOwner: this);
+    return _QuickDragGestureRecognizer(debugOwner: this);
+  }
+}
+
+class _QuickDragGestureRecognizer extends DelayedMultiDragGestureRecognizer {
+  _QuickDragGestureRecognizer({required super.debugOwner})
+    : super(delay: const Duration(milliseconds: 200));
+
+  @override
+  MultiDragPointerState createNewPointerState(PointerDownEvent event) =>
+      event.kind == PointerDeviceKind.mouse
+      ? _HeldDragPointerState(
+          event.position,
+          delay,
+          event.kind,
+          gestureSettings,
+        )
+      : super.createNewPointerState(event);
+}
+
+/// Starts the drag once the pointer has been held for the delay and then moves.
+class _HeldDragPointerState extends MultiDragPointerState {
+  _HeldDragPointerState(
+    super.initialPosition,
+    Duration delay,
+    super.kind,
+    super.gestureSettings,
+  ) {
+    _hold = Timer(delay, () => _held = true);
+  }
+
+  late final Timer _hold;
+  var _held = false;
+
+  /// Set once the arena is won, which is at once when nothing else wants the
+  /// pointer.
+  GestureMultiDragStartCallback? _starter;
+
+  @override
+  void checkForResolutionAfterMove() {
+    if (pendingDelta!.distance <= computeHitSlop(kind, gestureSettings)) return;
+    if (!_held) {
+      _hold.cancel();
+      resolve(GestureDisposition.rejected);
+    } else if (_starter case final starter?) {
+      _starter = null;
+      starter(initialPosition);
+    } else {
+      resolve(GestureDisposition.accepted);
+    }
+  }
+
+  @override
+  void accepted(GestureMultiDragStartCallback starter) {
+    if (_held &&
+        pendingDelta!.distance > computeHitSlop(kind, gestureSettings)) {
+      starter(initialPosition);
+    } else {
+      _starter = starter;
+    }
+  }
+
+  @override
+  void dispose() {
+    _hold.cancel();
+    super.dispose();
   }
 }
 

@@ -64,6 +64,7 @@ class AutocorrectSession {
     required this.resolveEditableState,
     required this.isInsertMode,
     required this.knownWords,
+    required this.shiftFixFor,
     required this.replacementFor,
     required this.cascadeEnabled,
     required this.isSnippetTrigger,
@@ -102,6 +103,10 @@ class AutocorrectSession {
   /// bundled dictionary loads asynchronously and "Add to dictionary" moves the
   /// set under a field that is already open.
   final Set<String> Function() knownWords;
+
+  /// The recased word for a Shift slip, or null when the word as typed is not
+  /// one; see [VoyagerSpellCheckService.shiftFixFor].
+  final String? Function(String word) shiftFixFor;
 
   /// The replacement stored on a flagged word, or null when the lowercased
   /// token is not flagged or its flag carries none (`FLAGGED_WORDS.md` §5).
@@ -639,7 +644,7 @@ class AutocorrectSession {
     }
     if (isSkipped(text, token.start, token.end)) return;
     final correction =
-        pair ?? stuckShiftFix(word, known) ?? autocorrectFor(lower, known);
+        pair ?? shiftFixFor(word) ?? autocorrectFor(lower, known);
     if (correction == null) return;
 
     _queueCorrection(

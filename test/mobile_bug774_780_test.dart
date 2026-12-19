@@ -239,6 +239,26 @@ void main() {
         expect(client.geocodeCalls, 1, reason: query);
       }
     });
+
+    test('a country typed by name matches the code in the label', () async {
+      for (final (query, label) in [
+        ('Paris, France', 'Paris, Ile-de-France, FR'),
+        ('Chicago, U.S.A.', 'Chicago, Illinois, US'),
+        ('Chicago, Illinois, United States', 'Chicago, Illinois, US'),
+        ('Amsterdam, The Netherlands', 'Amsterdam, North Holland, NL'),
+        ('Istanbul, Türkiye', 'Istanbul, TR'),
+        ("Abidjan, Côte d'Ivoire", 'Abidjan, CI'),
+        ('Tbilisi, Georgia', 'Tbilisi, GE'),
+        ('Atlanta, Georgia', 'Atlanta, Georgia, US'),
+      ]) {
+        final client = _Geocoder({query: label});
+        expect((await saved(client, query)).asTyped, isTrue, reason: query);
+        expect(client.geocodeCalls, 1, reason: query);
+      }
+      // Another country's place is still not the one typed.
+      final other = _Geocoder({'Paris, France': 'Paris, Texas, US'});
+      expect((await saved(other, 'Paris, France')).asTyped, isFalse);
+    });
   });
 
   testWidgets('BUG-778: in Light a pale accent is darkened where it is text', (

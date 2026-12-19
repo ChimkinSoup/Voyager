@@ -32,6 +32,9 @@ class VoyagerSpellCheckService implements SpellCheckService {
   Set<String> _customWords = const {};
   Map<String, String?> _flaggedWords = const {};
   Set<String> _known = const {};
+
+  /// [_known] without the user's own words; see [shiftFixFor].
+  Set<String> _knownBundled = const {};
   final Map<String, List<String>> _suggestionCache = {};
 
   /// Bumped whenever the known-word set changes. Callers that keep their own
@@ -123,11 +126,21 @@ class VoyagerSpellCheckService implements SpellCheckService {
     final known = _dictionary.union(_customWords);
     if (_flaggedWords.isNotEmpty) known.removeAll(_flaggedWords.keys);
     _known = known;
+    _knownBundled = _flaggedWords.isEmpty
+        ? _dictionary
+        : _dictionary.difference(_flaggedWords.keys.toSet());
     _suggestionCache.clear();
     _fetchLastText = '';
     _fetchLastSpans = const [];
     _generation.value++;
   }
+
+  /// [stuckShiftFix] for [word], against the bundled words only.
+  ///
+  /// A word the user added is stored lowercased, so `LValue` and `Lvalue` are
+  /// one entry and nothing says which casing they meant. Neither is a slip
+  /// (AUTOCORRECT.md §4.7).
+  String? shiftFixFor(String word) => stuckShiftFix(word, _knownBundled);
 
   /// Full, from-scratch check: tokenizes and checks every word in [text].
   /// O(length of text) — callers that already have a previous (text, spans)
@@ -159,7 +172,7 @@ class VoyagerSpellCheckService implements SpellCheckService {
       if (_overlapsAny(skipped, range.start, range.end)) continue;
       final word = text.substring(range.start, range.end);
       final lower = normalizeCustomWord(word);
-      if (isKnownWord(lower, known) && stuckShiftFix(word, known) == null) {
+      if (isKnownWord(lower, known) && shiftFixFor(word) == null) {
         continue;
       }
       spans.add(_spanFor(range, word, includeSuggestions: includeSuggestions));
@@ -251,7 +264,7 @@ class VoyagerSpellCheckService implements SpellCheckService {
       }
       final word = newText.substring(absRange.start, absRange.end);
       final lower = normalizeCustomWord(word);
-      if (isKnownWord(lower, known) && stuckShiftFix(word, known) == null) {
+      if (isKnownWord(lower, known) && shiftFixFor(word) == null) {
         continue;
       }
       spans.add(
@@ -305,7 +318,7 @@ class VoyagerSpellCheckService implements SpellCheckService {
   /// A Shift slip (`THe`) has exactly one fix, the word itself recased; any
   /// other misspelling goes to the edit-distance search.
   List<String> _suggestionsFor(String word) {
-    final fix = stuckShiftFix(word, _known);
+    final fix = shiftFixFor(word);
     if (fix != null) return [fix];
     return _suggestionsForLower(normalizeCustomWord(word));
   }

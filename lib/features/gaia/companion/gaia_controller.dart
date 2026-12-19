@@ -3262,8 +3262,15 @@ class GaiaController extends ChangeNotifier {
   /// `GaiaSettings.toJson`'s shape, made to what the main instance has
   /// stored. They come back as the `settings` event. Throws a
   /// [GaiaPipeException] when it couldn't save.
-  Future<void> putSettings(Map<String, Object?> changes) =>
-      _pipe.request('putSettings', {'changes': changes});
+  Future<void> putSettings(Map<String, Object?> changes) async {
+    await _pipe.request('putSettings', {'changes': changes});
+    // The answer can beat the `settings` event, and a command's editor closes
+    // on it: its row would show the old text until then.
+    if (changes['commands'] case final edited?) {
+      commands = gaiaCommandsFromJson(edited);
+      notifyListeners();
+    }
+  }
 
   /// Voyager's own hotkeys by name, which a Gaia hotkey can't take.
   Future<Map<String, String>> voyagerHotkeys() async {
@@ -4493,14 +4500,105 @@ class GaiaController extends ChangeNotifier {
 
   /// One of the Memories tab's writes ([method], in `gaia_host.dart`), then
   /// the tab read again, so it shows the write without waiting for the
-  /// `memories` event. Throws a [GaiaPipeException] saying why it couldn't.
+  /// `memories` event. A memory's or topic's new text shows at once, and goes
+  /// back if it's refused. Throws a [GaiaPipeException] saying why it couldn't.
   Future<Object?> writeMemories(
     String method, [
     Map<String, Object?> params = const {},
   ]) async {
-    final answer = await _pipe.request(method, params);
+    final was = memoryList;
+    final shown = was == null ? null : _withNewText(was, method, params);
+    if (shown != null) {
+      memoryList = shown;
+      notifyListeners();
+    }
+    final Object? answer;
+    try {
+      answer = await _pipe.request(method, params);
+    } on GaiaPipeException {
+      if (shown != null) {
+        // Only this text goes back: the list may hold another edit by now.
+        final now = memoryList;
+        if (now != null) {
+          memoryList = _withOldText(now, was!, method, params);
+          notifyListeners();
+        }
+        unawaited(_loadMemories());
+      }
+      rethrow;
+    }
     await _loadMemories();
     return answer;
+  }
+
+  /// [list] with the text an `editMemory` or `renameTopic` of [params] gives
+  /// it; null for any other [method].
+  GaiaMemoryList? _withNewText(
+    GaiaMemoryList list,
+    String method,
+    Map<String, Object?> params,
+  ) {
+    final json = gaiaMemoryListToJson(list);
+    switch (method) {
+      case 'editMemory':
+        final tags = (params['tags'] as List?)?.cast<String>();
+        json['memories'] = [
+          for (final memory in list.memories)
+            gaiaMemoryToJson(
+              memory.id == params['memoryId']
+                  ? memory.copyWith(
+                      text: params['text']! as String,
+                      tags: tags == null ? null : gaiaMemoryTags(tags),
+                    )
+                  : memory,
+            ),
+        ];
+      case 'renameTopic' when params['name'] != '':
+        json['topics'] = [
+          for (final topic in list.topics)
+            gaiaMemoryTopicToJson(
+              topic.id == params['topicId']
+                  ? topic.copyWith(name: params['name']! as String)
+                  : topic,
+            ),
+        ];
+      default:
+        return null;
+    }
+    return gaiaMemoryListFromJson(json);
+  }
+
+  /// [list] with a refused write's [params] taken out: its memory or topic as
+  /// [was] had it, unless it has changed again since.
+  GaiaMemoryList _withOldText(
+    GaiaMemoryList list,
+    GaiaMemoryList was,
+    String method,
+    Map<String, Object?> params,
+  ) {
+    final json = gaiaMemoryListToJson(list);
+    if (method == 'editMemory') {
+      final old = was.memories.where((m) => m.id == params['memoryId']);
+      json['memories'] = [
+        for (final memory in list.memories)
+          gaiaMemoryToJson(
+            memory.id == params['memoryId'] && memory.text == params['text']
+                ? old.firstOrNull ?? memory
+                : memory,
+          ),
+      ];
+    } else {
+      final old = was.topics.where((t) => t.id == params['topicId']);
+      json['topics'] = [
+        for (final topic in list.topics)
+          gaiaMemoryTopicToJson(
+            topic.id == params['topicId'] && topic.name == params['name']
+                ? old.firstOrNull ?? topic
+                : topic,
+          ),
+      ];
+    }
+    return gaiaMemoryListFromJson(json);
   }
 
   /// Proposed memory [memory] remembered from the inbox, pinned too with
@@ -8985,10 +9083,30 @@ class GaiaController extends ChangeNotifier {
   }
 
   /// The settings panel's Queue tab (GAIA_SETTINGS_HLD.md §4): waiting
-  /// prompt [id] rewritten as [text]. The `queue` event brings it back.
+  /// prompt [id] rewritten as [text], shown at once.
   /// Throws [GaiaPipeException] when it couldn't save.
-  Future<void> editQueued(String id, String text) =>
-      _pipe.request('queueEdit', {'id': id, 'text': text});
+  Future<void> editQueued(String id, String text) async {
+    final was = queue.where((item) => item.id == id).firstOrNull;
+    queue = [
+      for (final item in queue)
+        item.id == id ? item.copyWith(text: text) : item,
+    ];
+    notifyListeners();
+    try {
+      await _pipe.request('queueEdit', {'id': id, 'text': text});
+    } on GaiaPipeException {
+      // Only this text goes back: the queue may hold another edit by now.
+      queue = [
+        for (final item in queue)
+          item.id == id && item.text == text && was != null
+              ? item.copyWith(text: was.text)
+              : item,
+      ];
+      notifyListeners();
+      unawaited(_loadQueue());
+      rethrow;
+    }
+  }
 
   /// The Queue tab's delete. Throws [GaiaPipeException] when it couldn't.
   Future<void> deleteQueued(String id) =>

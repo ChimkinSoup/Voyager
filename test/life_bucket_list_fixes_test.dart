@@ -126,6 +126,23 @@ void main() {
     }
   });
 
+  testWidgets('Enter shows a renamed item at once, never its old title', (
+    tester,
+  ) async {
+    final repo = await _open(tester);
+    await tester.tap(find.text('Climb'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Swim');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(find.text('Climb'), findsNothing, reason: 'frame $i');
+      expect(find.text('Swim'), findsOneWidget, reason: 'frame $i');
+    }
+    await tester.pumpAndSettle();
+    expect((await repo.getItem('item-0'))!.title, 'Swim');
+  });
+
   testWidgets('BUG-140 a long title wraps and the row grows', (tester) async {
     final long = 'L${'x' * 298}Z';
     await _open(tester, titles: [long, 'Short']);

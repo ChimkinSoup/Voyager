@@ -495,6 +495,84 @@ void main() {
     expect(find.text('Already remembered: I like green tea'), findsOneWidget);
   });
 
+  testWidgets('an edit and a rename show at once, and go back if refused', (
+    tester,
+  ) async {
+    final controller = await pump(tester);
+    await open(tester, controller);
+    var asked = Completer<void>();
+    final answer = main.onRequest!;
+    main.onRequest = (method, params) async {
+      if (method == 'editMemory' || method == 'renameTopic') await asked.future;
+      return answer(method, params);
+    };
+    refuse['editMemory'] = refuse['renameTopic'] = 'No';
+    Future<void> shows(Finder finder) async {
+      for (var i = 0; i < 40 && finder.evaluate().isEmpty; i++) {
+        await settle(tester);
+      }
+      expect(finder, findsOneWidget);
+    }
+
+    await tester.tap(inTab(find.text('I prefer metric units')));
+    await tester.pump();
+    await tester.enterText(inTab(find.byType(EditableText)).at(1), 'Metric');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(inTab(find.text('I prefer metric units')), findsNothing);
+    expect(inTab(find.text('Metric')), findsOneWidget);
+    asked.complete();
+    await shows(inTab(find.text('I prefer metric units')));
+
+    asked = Completer();
+    Finder named(String name) =>
+        find.descendant(of: chip('t3'), matching: find.text(name));
+    await rightClick(tester, chip('t3'));
+    await tester.tap(find.text('Rename'));
+    await tester.pump();
+    await tester.enterText(inTab(find.byType(EditableText)).at(1), 'Cooking');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(named('Cooking'), findsOneWidget);
+    asked.complete();
+    await shows(named('Food'));
+  });
+
+  testWidgets('two edits refused at once both go back', (tester) async {
+    final controller = await pump(tester);
+    await open(tester, controller);
+    final answer = main.onRequest!;
+    final asked = Completer<void>();
+    // The pipe is down: the tab can't be read again either.
+    main.onRequest = (method, params) async {
+      if (method == 'editMemory') await asked.future;
+      if (method == 'editMemory' || method == 'memories') {
+        throw GaiaPipeException('No');
+      }
+      return answer(method, params);
+    };
+    final edits = [
+      for (final (id, text) in [('m2', 'Tea'), ('m3', 'Metric')])
+        expectLater(
+          controller.writeMemories('editMemory', {
+            'memoryId': id,
+            'text': text,
+          }),
+          throwsA(isA<GaiaPipeException>()),
+        ),
+    ];
+    String text(String id) =>
+        controller.memoryList!.memories.firstWhere((m) => m.id == id).text;
+    expect((text('m2'), text('m3')), ('Tea', 'Metric'));
+    asked.complete();
+    await tester.runAsync(() => Future.wait(edits));
+    await settle(tester);
+    expect(
+      (text('m2'), text('m3')),
+      ('I like green tea', 'I prefer metric units'),
+    );
+  });
+
   testWidgets("a card's topics: a click takes one out, + Topic adds one from "
       'the picker or makes a new one', (tester) async {
     final controller = await pump(tester);

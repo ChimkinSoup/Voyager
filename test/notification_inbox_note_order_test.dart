@@ -1,6 +1,7 @@
 // The inbox's Reminders and Secure Notes: in the user's own order, dragged by
 // a held press on a note, saved in settings and synced with them.
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -105,10 +106,11 @@ Future<void> _drag(
   String name,
   String target, {
   required double dy,
+  PointerDeviceKind kind = PointerDeviceKind.touch,
 }) async {
   final from = tester.getCenter(find.text(name));
   final to = tester.getCenter(find.text(target)) + Offset(0, dy);
-  final gesture = await tester.startGesture(from);
+  final gesture = await tester.startGesture(from, kind: kind);
   await tester.pump(const Duration(milliseconds: 300));
   for (var i = 1; i <= 10; i++) {
     await gesture.moveTo(Offset.lerp(from, to, i / 10)!);
@@ -122,6 +124,35 @@ Future<AppSettings> _stored(ProviderContainer container) =>
     container.read(settingsRepositoryProvider).getSettings();
 
 void main() {
+  testWidgets('with a mouse a slow click edits, a held drag moves', (
+    tester,
+  ) async {
+    final container = await _container(tester);
+    await _show(tester, container);
+    await _drag(
+      tester,
+      'alpha',
+      'charlie',
+      dy: 12,
+      kind: PointerDeviceKind.mouse,
+    );
+    expect(_shown(tester), ['bravo', 'charlie', 'alpha']);
+
+    final click = await tester.startGesture(
+      tester.getCenter(find.text('bravo')),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await click.up();
+    await _settle(tester);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is EditableText && w.controller.text == 'bravo',
+      ),
+      findsOneWidget,
+    );
+  });
+
   // The list keys each row by its index too, so without a key carrying it
   // across, a drop rebuilt every row it moved from scratch.
   testWidgets("a drop keeps every row's state", (tester) async {

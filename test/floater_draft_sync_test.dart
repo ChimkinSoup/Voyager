@@ -13,6 +13,7 @@ import 'package:voyager/core/sync/pending_flush_registry.dart';
 import 'package:voyager/core/utils/ids.dart';
 import 'package:voyager/core/widgets/voyager_text_field.dart';
 import 'package:voyager/data/database/app_database.dart';
+import 'package:voyager/data/remote/firebase_auth_repository.dart';
 import 'package:voyager/data/remote/in_memory_sync.dart';
 import 'package:voyager/data/repositories/drift_repositories.dart';
 import 'package:voyager/domain/models/calendar_models.dart';
@@ -79,6 +80,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         databaseProvider.overrideWithValue(db),
+        authRepositoryProvider.overrideWithValue(InMemoryAuthRepository()),
         syncRepositoryProvider.overrideWithValue(InMemorySyncRepository()),
         weatherApiClientProvider.overrideWithValue(FakeWeatherApiClient()),
         floaterControllerProvider.overrideWith(_ManualFloater.new),

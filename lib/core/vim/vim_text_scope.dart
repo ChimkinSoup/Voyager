@@ -613,6 +613,7 @@ class _VimTextScopeState extends State<VimTextScope> {
         if (service == null || !service.dictionaryLoaded) return const {};
         return service.knownWords;
       },
+      shiftFixFor: (word) => _autocorrectScope.service?.shiftFixFor(word),
       // Read live off the same service, so a flag saved from the popover or
       // the Dictionary dialog reaches a field that is already open.
       replacementFor: (word) => _autocorrectScope.service?.replacementFor(word),

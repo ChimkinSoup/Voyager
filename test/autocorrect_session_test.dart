@@ -278,6 +278,15 @@ void main() {
       expect(controller.text, 'The ');
     });
 
+    _desktopWidgets('a word the user added is not a Shift slip (§4.7)', (
+      tester,
+    ) async {
+      service.updateCustomWords({'lvalue'});
+      await pumpField(tester);
+      await type(tester, 'LValue THe ');
+      expect(controller.text, 'LValue The ');
+    });
+
     _desktopWidgets('a plural acronym is not a Shift slip (§4.7)', (
       tester,
     ) async {

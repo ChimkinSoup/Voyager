@@ -1,3 +1,5 @@
+import 'dart:ui' as ui show BoxWidthStyle;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:voyager/core/text/list_text_editing.dart';
@@ -333,6 +335,9 @@ class _LabeledTextFieldState extends State<LabeledTextField> {
         expands: widget.expands,
         maxLines: widget.expands || widget.softWrap ? null : widget.maxLines,
         minLines: widget.expands ? null : widget.minLines,
+        // A soft-wrapped field keeps Flutter's own highlight, whose default
+        // runs each wrapped line out to the field's edge, past its text.
+        selectionWidthStyle: widget.softWrap ? ui.BoxWidthStyle.tight : null,
         // A pasted `\r\n` would otherwise leave an invisible `\r` behind.
         inputFormatters: [
           newlineFormatterFor(widget.expands ? null : widget.maxLines),

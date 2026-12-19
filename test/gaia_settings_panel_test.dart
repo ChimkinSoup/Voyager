@@ -379,6 +379,9 @@ void main() {
       await tester.pump();
       await tester.enterText(field, 'First, edited');
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(find.text('First global'), findsNothing);
+      expect(find.text('First, edited'), findsOneWidget);
       await settle(tester);
       expect(requests.where((r) => r.$1 == 'queueEdit').single.$2, {
         'id': 'q1',

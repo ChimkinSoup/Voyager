@@ -304,6 +304,22 @@ void main() {
         tester.widget<TextField>(field('Name')).controller!.text,
         'explain',
       );
+
+      // Its new name shows though the `settings` event is yet to come.
+      final answer = main.onRequest!;
+      main.onRequest = (method, params) async =>
+          method == 'putSettings' ? null : answer(method, params);
+      await tester.enterText(field('Name'), 'simplify');
+      await settle(tester);
+      await tap(
+        tester,
+        find.descendant(
+          of: find.byKey(const ValueKey('edit explain')),
+          matching: find.text('Save'),
+        ),
+      );
+      expect(find.text('/explain'), findsNothing);
+      expect(find.text('/simplify'), findsOneWidget);
     });
 
     _testWidgets("a key takes the combo pressed, unless Gaia or Voyager "

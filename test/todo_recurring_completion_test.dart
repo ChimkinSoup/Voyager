@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/data/database/app_database.dart';
+import 'package:voyager/data/remote/firebase_auth_repository.dart';
 import 'package:voyager/data/remote/in_memory_sync.dart';
 import 'package:voyager/data/repositories/drift_repositories.dart';
 import 'package:voyager/domain/models/recurrence_rule.dart';
@@ -85,6 +86,7 @@ Future<AppDatabase> _pumpWithRepeatingTask(
   final container = ProviderContainer(
     overrides: [
       databaseProvider.overrideWithValue(db),
+      authRepositoryProvider.overrideWithValue(InMemoryAuthRepository()),
       syncRepositoryProvider.overrideWithValue(InMemorySyncRepository()),
       weatherApiClientProvider.overrideWithValue(FakeWeatherApiClient()),
     ],

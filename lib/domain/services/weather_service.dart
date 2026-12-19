@@ -6,6 +6,7 @@ import 'package:voyager/domain/models/settings_models.dart';
 import 'package:voyager/domain/models/weather_models.dart';
 import 'package:voyager/domain/repositories/repositories.dart';
 import 'package:voyager/domain/repositories/weather_api_client.dart';
+import 'package:voyager/domain/services/country_codes.dart';
 import 'package:voyager/domain/services/weather_forecast_merge.dart';
 
 class WeatherService {
@@ -164,13 +165,19 @@ class WeatherService {
   }
 
   /// Whether [label] has every region typed after the city in [query]. Two
-  /// letters are a country code, which OpenWeather does honour.
+  /// letters are a country code, which OpenWeather does honour. [label] ends in
+  /// one, so a country typed by name is looked for by its code.
   static bool _isAsTyped(String query, String label) {
     List<String> regions(String place) => [
       for (final part in place.split(',').skip(1)) part.trim().toLowerCase(),
     ];
     final found = regions(label);
-    return regions(query).every((r) => r.length <= 2 || found.contains(r));
+    return regions(query).every(
+      (r) =>
+          r.length <= 2 ||
+          found.contains(r) ||
+          (found.isNotEmpty && found.last == countryCode(r)),
+    );
   }
 
   /// Applies a newer weather location from Firestore settings, if present.

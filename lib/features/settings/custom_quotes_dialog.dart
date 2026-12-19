@@ -122,7 +122,11 @@ class _CustomQuotesDialogState extends ConsumerState<_CustomQuotesDialog> {
     await ref.read(settingsRepositoryProvider).upsertCustomQuote(updated);
     ref.read(remoteSyncServiceProvider).pushCustomQuote(updated);
     ref.invalidate(customQuotesProvider);
-    if (!mounted) return;
+    // The editor stays until the list has the new text, or the row would show
+    // the old one first.
+    await ref.read(customQuotesProvider.future);
+    // Another quote's editor may have opened meanwhile.
+    if (!mounted || _editingId != quote.id) return;
     setState(() {
       _editingId = null;
       _editError = null;

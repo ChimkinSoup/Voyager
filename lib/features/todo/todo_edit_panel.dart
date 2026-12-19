@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui show BoxWidthStyle;
 
 import 'package:flutter/material.dart';
 import 'package:voyager/core/text/merge_aware_undo.dart';
@@ -44,6 +45,8 @@ import 'package:voyager/core/widgets/clamp_to_target_bounds.dart';
 import 'package:voyager/core/widgets/glass_button.dart';
 import 'package:voyager/domain/models/todo_models.dart';
 import 'package:voyager/domain/services/recurrence_engine.dart';
+import 'package:voyager/features/analytics/tracker_entry_row.dart'
+    show QuickDelayedDragStartListener;
 import 'package:voyager/features/todo/todo_list_actions.dart';
 import 'package:voyager/features/todo/todo_subtask_draft_store.dart';
 import 'package:voyager/core/widgets/scroll_offset_isolate.dart';
@@ -1535,9 +1538,8 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
           emptyLabel: 'No images yet',
         ),
         const SizedBox(height: 16),
-        // IntrinsicHeight so the "+" is exactly as tall as the field
-        // rather than approximately so: the two have unrelated padding
-        // rules, and stretch makes the shorter one follow the taller.
+        // Stretch grows the field to the phone's 48 button. The "+" is as tall
+        // as the field's first line and stays there as the text wraps.
         IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1557,21 +1559,35 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
                 ),
               ),
               const SizedBox(width: 8),
-              GlassButton(
-                dense: true,
-                // A fingertip's 48 on a phone (BUG-457); the row grows to it.
-                width: isAndroid ? 48 : null,
-                height: isAndroid ? 48 : null,
-                onPressed: _addSubtask,
-                color: listColor,
-                icon: const Icon(PhosphorIconsRegular.plus),
-                tooltip: 'Add subtask',
+              Align(
+                alignment: Alignment.topCenter,
+                child: GlassButton(
+                  dense: true,
+                  // A fingertip's 48 on a phone (BUG-457); the row grows to it.
+                  width: isAndroid ? 48 : null,
+                  height: isAndroid ? 48 : _oneLineFieldHeight(context),
+                  onPressed: _addSubtask,
+                  color: listColor,
+                  icon: const Icon(PhosphorIconsRegular.plus),
+                  tooltip: 'Add subtask',
+                ),
               ),
             ],
           ),
         ),
       ],
     );
+  }
+
+  /// The height of the "Add subtask" field with one line in it: a dense
+  /// [LabeledTextField]'s text has a line height of 1.0.
+  double _oneLineFieldHeight(BuildContext context) {
+    final theme = Theme.of(context);
+    return MediaQuery.textScalerOf(
+          context,
+        ).scale(theme.textTheme.bodyMedium!.fontSize!) +
+        _fieldContentPadding.vertical +
+        theme.visualDensity.baseSizeAdjustment.dy;
   }
 
   Widget _buildSubtaskList(Color listColor, {required Widget header}) {
@@ -1598,26 +1614,18 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
         onReorderItem: _reorderSubtasks,
         children: [
           for (var i = 0; i < _subtasks.length; i++)
-            // On a touch screen a swipe over the subtasks has to scroll the
-            // panel, so a subtask lifts on a long press there, as the task
-            // rows do (BUG-600).
-            (isAndroid
-                ? ReorderableDelayedDragStartListener.new
-                : ReorderableDragStartListener.new)(
+            _SubtaskRow(
               key: ValueKey(_subtasks[i].id),
               index: i,
-              child: _SubtaskRow(
-                subtask: _subtasks[i],
-                listColor: listColor,
-                onToggle: (completed) =>
-                    _toggleSubtask(_subtasks[i], completed),
-                onRename: (title) => _renameSubtask(_subtasks[i], title),
-                onDelete: () => _deleteSubtask(_subtasks[i]),
-                onPromote: () => _promoteSubtask(_subtasks[i]),
-                onSubmitRename: () {
-                  _subtaskFocusNode.requestFocus();
-                },
-              ),
+              subtask: _subtasks[i],
+              listColor: listColor,
+              onToggle: (completed) => _toggleSubtask(_subtasks[i], completed),
+              onRename: (title) => _renameSubtask(_subtasks[i], title),
+              onDelete: () => _deleteSubtask(_subtasks[i]),
+              onPromote: () => _promoteSubtask(_subtasks[i]),
+              onSubmitRename: () {
+                _subtaskFocusNode.requestFocus();
+              },
             ),
         ],
       ),
@@ -1697,6 +1705,8 @@ const EdgeInsets _kSubtaskContentPadding = EdgeInsets.symmetric(
 
 class _SubtaskRow extends StatefulWidget {
   const _SubtaskRow({
+    super.key,
+    required this.index,
     required this.subtask,
     required this.onToggle,
     required this.onRename,
@@ -1706,6 +1716,8 @@ class _SubtaskRow extends StatefulWidget {
     required this.listColor,
   });
 
+  /// The row's place in the reorderable list.
+  final int index;
   final TodoTask subtask;
   final ValueChanged<bool> onToggle;
   final ValueChanged<String> onRename;
@@ -1803,14 +1815,9 @@ class _SubtaskRowState extends State<_SubtaskRow>
     if (!_editing) return;
     setState(() => _editing = false);
     _editFocusNode.unfocus();
-    if (focusNext) {
-      widget.onSubmitRename();
-      Future.delayed(const Duration(milliseconds: 150), () {
-        if (mounted) widget.onRename(_editController.text);
-      });
-    } else {
-      widget.onRename(_editController.text);
-    }
+    if (focusNext) widget.onSubmitRename();
+    // In the same frame the field closes, or the row shows its old title.
+    widget.onRename(_editController.text);
   }
 
   void _handleToggle(bool? value) {
@@ -1935,6 +1942,9 @@ class _SubtaskRowState extends State<_SubtaskRow>
                               // text: Enter still submits, and a paste can't
                               // break it in two.
                               maxLines: null,
+                              // The default runs a wrapped line's highlight
+                              // out to the field's edge, past its text.
+                              selectionWidthStyle: ui.BoxWidthStyle.tight,
                               keyboardType: TextInputType.text,
                               inputFormatters: [
                                 FilteringTextInputFormatter.singleLineFormatter,
@@ -2031,10 +2041,21 @@ class _SubtaskRowState extends State<_SubtaskRow>
       ),
     );
 
-    return ContextMenuRegion(
-      key: _menuKey,
-      itemsBuilder: _menuItems,
-      child: row,
+    // A row lifts when the pointer moves after a hold, so a slow click still
+    // opens it for editing.
+    // On a touch screen the hold is a full long press, as on the task rows: a
+    // swipe over the subtasks has to scroll the panel (BUG-600). While the
+    // text is being edited, a press belongs to the text box.
+    return (isAndroid
+        ? ReorderableDelayedDragStartListener.new
+        : QuickDelayedDragStartListener.new)(
+      index: widget.index,
+      enabled: !_editing,
+      child: ContextMenuRegion(
+        key: _menuKey,
+        itemsBuilder: _menuItems,
+        child: row,
+      ),
     );
   }
 }

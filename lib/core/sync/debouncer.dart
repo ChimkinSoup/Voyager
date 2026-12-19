@@ -13,6 +13,8 @@ class Debouncer {
 
   Duration get debounceDelay => delay;
 
+  bool get isPending => _timer?.isActive ?? false;
+
   void schedule(DebouncedCallback callback) {
     _timer?.cancel();
     _timer = Timer(delay, () {

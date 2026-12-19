@@ -73,6 +73,10 @@ class _BucketListPopupState extends ConsumerState<BucketListPopup> {
   /// Id of the item whose title is currently being edited in place, if any.
   String? _editingId;
 
+  /// Renames not yet read back, by item id: each shows in its row meanwhile,
+  /// in place of the old title the provider still has.
+  final _pendingTitles = <String, String>{};
+
   /// Set while an add is in flight — see [_addItem].
   bool _adding = false;
 
@@ -219,19 +223,33 @@ class _BucketListPopupState extends ConsumerState<BucketListPopup> {
     final id = _editingId;
     if (id == null) return;
     final title = _editController.text.trim();
-    setState(() => _editingId = null);
-
     final items = ref.read(bucketListItemsProvider).valueOrNull;
     final item = items?.where((i) => i.id == id).firstOrNull;
     // An empty title would leave a blank row with no way back into it, so
     // treat clearing the field as "no change" rather than as a rename.
-    if (item == null || title.isEmpty || title == item.title) return;
+    final renamed =
+        item != null &&
+        title.isNotEmpty &&
+        title != (_pendingTitles[id] ?? item.title);
+    setState(() {
+      _editingId = null;
+      if (renamed) _pendingTitles[id] = title;
+    });
+    if (!renamed) return;
 
-    await ref
-        .read(bucketListRepositoryProvider)
-        .upsertItem(item.copyWith(title: title, updatedAt: utcNow()));
-    if (!mounted) return;
-    ref.invalidate(bucketListItemsProvider);
+    try {
+      await ref
+          .read(bucketListRepositoryProvider)
+          .upsertItem(item.copyWith(title: title, updatedAt: utcNow()));
+      if (!mounted) return;
+      ref.invalidate(bucketListItemsProvider);
+      await ref.read(bucketListItemsProvider.future);
+    } finally {
+      // Unless renamed again meanwhile.
+      if (mounted && _pendingTitles[id] == title) {
+        setState(() => _pendingTitles.remove(id));
+      }
+    }
   }
 
   void _cancelEdit() => setState(() => _editingId = null);
@@ -447,7 +465,10 @@ class _BucketListPopupState extends ConsumerState<BucketListPopup> {
                           padding: EdgeInsets.zero,
                           itemCount: items.length,
                           itemBuilder: (context, index) {
-                            final item = items[index];
+                            final stored = items[index];
+                            final item = stored.copyWith(
+                              title: _pendingTitles[stored.id],
+                            );
                             return _BucketListRow(
                               item: item,
                               accentColor: widget.accentColor,

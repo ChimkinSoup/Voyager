@@ -797,6 +797,74 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('Done shows an edited heading at once, never the old one', (
+    tester,
+  ) async {
+    await _pumpSheetHost(tester);
+    await _openSheet(tester);
+    await tester.tap(find.widgetWithText(Tooltip, 'Edit').first);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byWidgetPredicate(
+        (w) => w is EditableText && w.controller.text == 'ArrayList',
+      ),
+      'Lists',
+    );
+    await tester.tap(find.widgetWithText(Tooltip, 'Done').first);
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      // The heading, and its name in the rail, which follows the save.
+      if (find.widgetWithText(Tooltip, 'Done').evaluate().isEmpty) {
+        expect(find.text('ArrayList'), findsNothing, reason: 'frame $i');
+      }
+    }
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(Tooltip, 'Done'), findsNothing);
+    expect(find.text('Lists'), findsWidgets);
+  });
+
+  testWidgets('leaving Editing keeps what is typed as it leaves, label too', (
+    tester,
+  ) async {
+    final container = await _pumpSheetHost(tester, variedRows: true);
+    await _openSheet(tester);
+    await tester.tap(find.widgetWithText(Tooltip, 'Edit').first);
+    await tester.pumpAndSettle();
+    final label = find.byWidgetPredicate(
+      (w) => w is EditableText && w.controller.text == 'Append',
+    );
+    await tester.enterText(label, 'Push');
+    final description = find.byWidgetPredicate(
+      (w) => w is EditableText && w.controller.text == 'Appends to the back.',
+    );
+
+    // Typed once the first save is done and the sheet is being read back.
+    var reading = false;
+    final sub = container.listen(leetCodeCheatSheetProvider, (_, next) {
+      if (reading || !next.isLoading) return;
+      reading = true;
+      final field = tester.widget<EditableText>(description);
+      field.controller.text = 'Typed late.';
+      field.onChanged!('Typed late.');
+    });
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    sub.close();
+
+    expect(reading, isTrue);
+    expect(find.widgetWithText(Tooltip, 'Done'), findsNothing);
+    final entries = container
+        .read(leetCodeCheatSheetProvider)
+        .requireValue
+        .entriesOf('section-1');
+    expect(entries.map((e) => e.label), contains('Push'));
+    expect(entries.map((e) => e.description), contains('Typed late.'));
+  });
+
   testWidgets('a new section starts blank with its name field focused', (
     tester,
   ) async {

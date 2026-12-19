@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:voyager/app/providers.dart';
 import 'package:voyager/data/database/app_database.dart';
+import 'package:voyager/data/remote/firebase_auth_repository.dart';
 import 'package:voyager/data/remote/in_memory_sync.dart';
 import 'package:voyager/data/repositories/drift_repositories.dart';
 import 'package:voyager/domain/models/todo_models.dart';
@@ -129,6 +130,9 @@ Future<AppDatabase> pumpTodoPage(
   final container = ProviderContainer(
     overrides: [
       databaseProvider.overrideWithValue(db),
+      // Signed out: the page reads the account as it opens, and the real
+      // repository needs Firebase running.
+      authRepositoryProvider.overrideWithValue(InMemoryAuthRepository()),
       syncRepositoryProvider.overrideWithValue(InMemorySyncRepository()),
       weatherApiClientProvider.overrideWithValue(FakeWeatherApiClient()),
       ...extraOverrides,

@@ -113,6 +113,18 @@ void main() {
       );
     });
 
+    test('a word the user added is not a Shift slip', () {
+      final service = _serviceWith(known)..updateCustomWords({'lvalue'});
+      const text = "LValue LValue's Lvalue THe";
+      expect(_flaggedWords(text, service.checkTextSync(text)), ['THe']);
+      final spans = service.checkIncremental(
+        oldText: 'LValu',
+        oldSpans: const [],
+        newText: 'LValue',
+      );
+      expect(spans, isEmpty);
+    });
+
     test('is squiggled by the incremental check too', () {
       final service = _serviceWith(known);
       final spans = service.checkIncremental(

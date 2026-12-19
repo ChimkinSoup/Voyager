@@ -241,7 +241,15 @@ class _CheatSheetOverlayState extends ConsumerState<_CheatSheetOverlay>
 
   Future<void> _setEditing(bool editing) async {
     if (_editing == editing) return;
-    if (!editing) await _flushPendingEdits();
+    if (!editing) {
+      // Again for anything typed meanwhile: the fields are live until Reading
+      // replaces them.
+      do {
+        await _flushPendingEdits();
+        // Read back first, or Reading would show the old text for a moment.
+        await _container.read(leetCodeCheatSheetProvider.future);
+      } while (mounted && _hasPendingEdits);
+    }
     if (!mounted) return;
     setState(() {
       _editing = editing;
@@ -263,6 +271,10 @@ class _CheatSheetOverlayState extends ConsumerState<_CheatSheetOverlay>
     });
   }
 
+  bool get _hasPendingEdits =>
+      _entryEditors.values.any((e) => e.debouncer.isPending) ||
+      _sectionEditors.values.any((e) => e.debouncer.isPending);
+
   Future<void> _flushPendingEdits() async {
     final actions = LeetCodeCheatActions.detached(_container);
     for (final entry in _entryEditors.entries) {
@@ -270,6 +282,7 @@ class _CheatSheetOverlayState extends ConsumerState<_CheatSheetOverlay>
       await actions.saveEntry(
         entry.key,
         command: entry.value.command.text,
+        label: entry.value.label.text,
         description: entry.value.description.text,
         complexity: entry.value.complexity.text,
       );
