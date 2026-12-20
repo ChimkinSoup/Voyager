@@ -1,0 +1,26 @@
+(() { final dump = (() {
+  final b = WidgetsBinding.instance;
+  final view = b.platformDispatcher.implicitView!;
+  final dpr = view.devicePixelRatio;
+  final out = StringBuffer();
+  if (!b.semanticsEnabled) b.ensureSemantics();
+  final dynamic owner = b.renderViews.first.owner!.semanticsOwner;
+  if (owner == null) return '';
+  void v(dynamic n, List<dynamic> chain) {
+    final dynamic d = n.getSemanticsData();
+    final c = [...chain, n];
+    double l = n.rect.left, t = n.rect.top, r = n.rect.right, m = n.rect.bottom;
+    for (final dynamic x in c.reversed) {
+      final dynamic tr = x.transform;
+      if (tr == null) continue;
+      final dynamic z = tr.storage; final double a0 = z[0], a5 = z[5], tx = z[12], ty = z[13];
+      l = l * a0 + tx; r = r * a0 + tx; t = t * a5 + ty; m = m * a5 + ty;
+    }
+    final int a = d.actions;
+    String s(dynamic x) => x.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+    out.writeln([n.id, a, (l / dpr).toStringAsFixed(0), (t / dpr).toStringAsFixed(0), ((r - l) / dpr).toStringAsFixed(1), ((m - t) / dpr).toStringAsFixed(1), s(d.label), s(d.tooltip), s(d.value), s(d.hint), s(d.role), d.flagsCollection.toStrings().join(',')].join('\t'));
+    n.visitChildren((dynamic k) { v(k, c); return true; });
+  }
+  v(owner.rootSemanticsNode, const []);
+  return out.toString();
+}); final f = File('/data/user/0/com.example.voyager.qa/cache/m24_fast.tsv'); if (f.existsSync()) f.deleteSync(); Future(() async { var p = ''; var cur = ''; for (var i = 0; i < 40; i++) { await Future<void>.delayed(const Duration(milliseconds: 120)); try { cur = dump(); } catch (e) { cur = 'ERR ' + e.toString(); } final k = cur.split('\n').map((l) { final c = l.split('\t'); return c.length < 7 ? l : [...c.sublist(1, 6), c.sublist(6).join('\t').replaceAll(RegExp('[0-9.]+'), '')].join('\t'); }).join('\n'); if (cur != '' && k == p) break; p = k; } File(f.path + '.tmp')..writeAsStringSync(cur)..renameSync(f.path); }); return 'ok'; })()

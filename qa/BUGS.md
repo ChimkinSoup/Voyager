@@ -7942,3 +7942,98 @@ Entry format:
 - Expected: the panel and the count show Gaia's change as soon as it's saved, as they do for the user's own edits and for another device's.
 - Notes: cause: the edit panel reads its subtasks once and again only when `remoteTodoTasksEpochProvider` moves (BUG-251), and the To-Do page clears its subtask-count cache on the same signal. `GaiaAppWrites._todosChanged` invalidated the task providers but never moved the epoch.
 - Notes (fixed 2026-12-16, uncommitted): `_todosChanged` (`gaia_app_writes.dart`) moves `remoteTodoTasksEpochProvider` on too, for both saves and deletes. Test: "an open panel shows a subtask Gaia edited" in `test/gaia_app_writes_test.dart` (fails without the fix: the panel still shows the old title). **Fixed, not yet checked in the running app.**
+
+### BUG-802 [M24] Screen readers get no name for most icon buttons: the app turns tooltips off everywhere, and that also removes their accessibility label
+- Severity: Major
+- Found: 2026-12-19, OnePlus 12R portrait (361×794 dp), qa-130, debug build of `5fcbe320`, `lib/` clean.
+- Steps: turn TalkBack on (or read the accessibility tree) and go through any page.
+- Actual: icon-only buttons reach Android as a button with no text and no description. Seen on: Journal (Manage journals), To-Do (Search this list, Manage lists), Calendar (‹, ›, Manage calendars, Import events), Analytics (pencil, − and +), Finance (Search the ledger, the three + buttons), LeetCode (Cheat sheet), Rankings (Manage, every Pin to top), Jobs (Columns, Manage), Study (New), Workout (Start this workout, Add exercise), Gaia (Chat actions), Settings → Devices (Rename, Remove), the ⋯ and ✕ in the dialogs, Search's bookmark, weather and `/dream` ×.
+- Expected: each reads its tooltip, as the plan expects.
+- Notes: cause: `TooltipVisibility(visible: false)` around the whole app (`voyager_app.dart:556`). With it, Flutter's `Tooltip` returns its child without the semantics label. Nearly all these buttons already have the right `tooltip:`; Calendar's ‹ › and Analytics' buttons showed none. Control: the Jobs header turns tooltips back on (BUG-184) and its two copy buttons do carry their names. Checked with `uiautomator` on Journal, To-Do, Settings, Calendar and Analytics and with Flutter's semantics tree elsewhere; the speech itself wasn't heard.
+
+### BUG-803 [M24] Checkboxes, stars, colour swatches and switches have no name, role or state for a screen reader
+- Severity: Minor
+- Found: 2026-12-19, OnePlus 12R portrait (361×794 dp), qa-130, debug build of `5fcbe320`, `lib/` clean.
+- Steps: read the accessibility tree on To-Do, the bucket list, Rankings → Filter, Calendar → + and Settings → Editing / Pages.
+- Actual: To-Do's checkbox and star are plain tappable boxes: no label, not a checkbox, no checked state, so a done task can't be told from an open one. The same for the inbox's and Filter's checkboxes and the bucket list's circles. The new-event colour swatches and the settings switches have no name (a switch is separate from its row's text).
+- Expected: "M2 task 16, checkbox, not checked", "Star", a colour name, a switch that reads its row.
+- Notes: `VoyagerCheckbox` and To-Do's `_buildStar` are a bare `GestureDetector` with no `Semantics`. Related: the rows of Journal, Dreams, To-Do, Search, Finance, LeetCode, Jobs and Study have an unlabelled tappable box around the labelled one, and `GlassButton` isn't announced as a button (login page).
+
+### BUG-804 [M24] The delete toast's Undo covers the whole screen for a screen reader
+- Severity: Minor
+- Found: 2026-12-19, OnePlus 12R portrait (361×794 dp), qa-130, debug build of `5fcbe320`, `lib/` clean.
+- Steps: delete a journal entry and read the accessibility tree while the toast shows.
+- Actual: the "Undo" button is 361×794 dp, the whole screen, over everything else on the page. The drawn button is small, at the top right.
+- Expected: "Undo" has the bounds of its button.
+- Notes: M6 saw the same full-screen node in UI Automator. A touch at its centre hits the page under it.
+
+### BUG-805 [M24] Workout history at font size 2.0: the title prints one letter per line and fills the dialog
+- Severity: Minor
+- Found: 2026-12-19, OnePlus 12R portrait (361×794 dp), qa-130, debug build of `5fcbe320`, `lib/` clean.
+- Steps: font size 2.0, Workout → History.
+- Actual: "Workout history" runs down the left edge a letter at a time, the sessions are pushed out of view, and the row overflows by 8.5 px (`m24-f2-workouthistory.png`).
+- Expected: the title wraps between words or sits above its buttons.
+- Notes: `_Header` (`workout_history.dart:156`) gives the title what is left beside "Log past workout" and ✕.
+
+### BUG-806 [M24] LeetCode cheat sheet at font size 2.0: entries print one letter per line
+- Severity: Minor
+- Found: 2026-12-19, OnePlus 12R portrait (361×794 dp), qa-130, debug build of `5fcbe320`, `lib/` clean.
+- Steps: font size 2.0, LeetCode → Cheat sheet, open a section.
+- Actual: "list.add(e)" runs down the page a letter at a time beside its complexity tag, overflowing by 6.9 px; the tab's label is cut in half (`m24-f2-cheatsheet.png`).
+- Expected: the code gets its own line.
+
+### BUG-807 [M24] Date picker at font size 2.0: day numbers are cut and every day cell overflows
+- Severity: Minor
+- Found: 2026-12-19, OnePlus 12R portrait (361×794 dp), qa-130, debug build of `5fcbe320`, `lib/` clean.
+- Steps: font size 2.0, To-Do → open a task → Set date & time.
+- Actual: the days are cut through the middle with an overflow band in each (11 and 48 px), so two-digit dates can't be read; the time column is squeezed to a sliver (`m24-f2-taskdate.png`).
+- Expected: readable days, or a grid that doesn't scale, as Calendar's (BUG-609).
+- Notes: the picker is shared, so other date fields probably show it too (not checked).
+
+### BUG-808 [M24] Small overflows at font size 2.0: Rankings header, New subscription, Study deck tiles, LeetCode Track
+- Severity: Cosmetic
+- Found: 2026-12-19, OnePlus 12R portrait (361×794 dp), qa-130, debug build of `5fcbe320`, `lib/` clean.
+- Steps: font size 2.0, open each.
+- Actual: Rankings' status chips overflow by 45 px and its view row is cut; New subscription's "First due" row by 3.5 px (`finance_subscription_modal.dart:531`); a Study deck tile with a long name by 2 px; LeetCode → Track by 6.6 px; Manage jobs cuts "Categories" and "Seasons".
+- Expected: no overflow.
+- Notes: Study's + menu also overflows by 42 px, in its "Populate debug deck" row.
+
+### BUG-809 [M24] Touch targets still under 48 dp
+- Severity: Minor
+- Found: 2026-12-19, OnePlus 12R portrait (361×794 dp), qa-130, debug build of `5fcbe320`, `lib/` clean.
+- Steps: measure the semantics bounds at font size 1.0.
+- Actual: Login's four buttons 40 dp tall; To-Do checkbox 36 and star 32; Calendar ‹ › 32, calendar picker and Today 32 tall, Manage and Import 40, event chips 13 tall, the done marks 16; date picker days 26; event colour swatches 32; Rankings pin 40, score 30×20, List/Map/Score/Filter 25 tall; Jobs Include archived 21 tall, From clipboard × 40, Manage jobs' colour dots 16; Workout toolbar 25–29 tall; Finance + 32, Log transaction 44; inbox + and Clear all 34×26; reminder sticky buttons 29 tall; ⋯ in the Manage dialogs 38 wide; Search `/dream` × 40, the result dialog's date 32 tall.
+- Expected: 48 dp (`kMinTouchTarget`).
+- Notes: BUG-428, 439, 457, 635, 656, 669, 691, 709, 716, 735 and 749 fixed others; these are what is left. Pass: Search's result rows (72 dp), the result dialog's bookmark and weather (48), Gaia's chat search box.
+
+### BUG-810 [M24] Workout: "Active plan" and "Rest" are too faint to read
+- Severity: Cosmetic
+- Found: 2026-12-19, OnePlus 12R portrait (361×794 dp), qa-130, debug build of `5fcbe320`, `lib/` clean.
+- Steps: Workout → Week, Dark and Light.
+- Actual: "Active plan" is 1.2:1 in Dark (pale green on green) and 2.5:1 in Light; "Rest" 2.5:1 and 2.1:1; "1 exercise" 3.8:1 and 2.7:1.
+- Expected: 4.5:1 for text.
+- Notes: measured from screenshot pixels. Cause: `onSurface` at 0.4 and 0.32 alpha (`workout_page.dart`, `workout_day_column.dart`).
+
+### BUG-811 [M24] Light theme: the journal entry dialog in Search draws Mood, its slider and the weather icon in the raw journal colour (1.3:1 with a pale journal)
+- Severity: Cosmetic
+- Found: 2026-12-19, OnePlus 12R portrait (361×794 dp), qa-130, debug build of `5fcbe320`, `lib/` clean.
+- Steps: Light, Search → open an entry of "Alpha" (#f2d5cf).
+- Actual: "Mood" is 1.34:1 on the cream dialog; the slider and weather icon are as pale (`m24-lt-editor-journal.png`).
+- Expected: readable, as BUG-424's fix made the Journal page.
+- Notes: `_accentColor` is used as is (`search_page.dart:1887`). The dream dialog in Light is fine.
+
+### BUG-812 [M24] The Scatter background keeps animating with "Remove animations" on
+- Severity: Minor
+- Found: 2026-12-19, OnePlus 12R portrait (361×794 dp), qa-130, debug build of `5fcbe320`, `lib/` clean.
+- Steps: `animator_duration_scale 0`, open Calendar and watch the background.
+- Actual: the app sees the setting (`disableAnimations` is true), but the triangles go on lighting: 7% of the pixels changed between shots a few seconds apart.
+- Expected: a still background.
+- Notes: the wave runs on its own `Timer` in `geometric_texture.dart`, which never reads the setting. By code only, not tried: confetti, `date_selector_popover.dart`, `calendar_page.dart` and `todo_edit_panel.dart` also animate without reading it. The five pages opened worked and logged no error.
+
+### BUG-813 [M24] The app can crash in the graphics driver while closing (seen twice, not reproduced)
+- Severity: Minor
+- Found: 2026-12-19, OnePlus 12R portrait (361×794 dp), qa-130, debug build of `5fcbe320`, `lib/` clean.
+- Steps: not known. Both came in a scripted run that changed the font size and pressed Back, which closed the app.
+- Actual: SIGSEGV at 0x90 in `vulkan.adreno.so` `vkDestroyFramebuffer`, called from `libflutter.so`, at 18:22:06 and 18:24:45 with the same stack. The first came 0.15 s after the app had begun shutting down.
+- Expected: a clean exit.
+- Notes: not reproduced in 22 later tries: 2 from a fresh start, 6 plain exits and reopens, 6 with a font change first, 8 with the font change right before Back. No earlier phone log has it. It hits at exit, so the user may only notice if something was still being sent. Logs: `qa/logs/logcat-20261219-175856.txt`.

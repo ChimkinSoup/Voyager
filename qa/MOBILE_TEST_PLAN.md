@@ -240,7 +240,7 @@ Add these to PROGRESS.md §6 in M0. Every desktop MANUAL-ONLY row still applies.
 | M21 | Settings, theming & data management (full Light pass) | P25 | Not Started |
 | M22 | Sync, offline, lifecycle & Dev page (one device) | P26 | Done, with gaps (2026-12-12) |
 | M23 | Performance, memory, stability & release build | — | Done, with gaps (2026-12-13) |
-| M24 | Accessibility: TalkBack, font scale, contrast, targets | — | Not Started |
+| M24 | Accessibility: TalkBack, font scale, contrast, targets | — | Done, with gaps (2026-12-19) |
 | FV-M | Fix verification: app changes made during this audit | FV | Not Started |
 | M25 | Final review | P27 | Not Started |
 
@@ -928,16 +928,16 @@ Every page phase also checks these, so they're not repeated below:
 ---
 
 ## Phase M24 — Accessibility
-- **Status:** Not Started
+- **Status:** Done, with gaps (2026-12-19 17:58–19:20, OnePlus 12R, debug build of `5fcbe320`, `lib/` clean; qa-130). Bugs: BUG-802 (Major), 803, 804, 805, 806, 807, 809, 812, 813 (Minor), 808, 810, 811 (Cosmetic). Not run: hearing TalkBack speak and swiping through a page with it (under TalkBack, adb taps pressed the controls instead of moving the focus; labels were read from the accessibility tree); Photos behind its lock; a job's panel, and the repeat and weather popovers, at 2.0; the login page in Light.
 - **Scope:** TalkBack, font scale, contrast and touch targets across the app. Desktop never tested a screen reader (Flutter exposed no semantics tree to the harness there).
 - **Flows:**
-  - [ ] **TalkBack on** (`settings put secure enabled_accessibility_services com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService` + `accessibility_enabled 1`, if TalkBack is on the image): walk the login page, the bottom bar and More, and the main page of each section. Every control has a spoken label (icon-only buttons with tooltips should read their tooltip); no crash. Gaia's page is done in M19. **Turn TalkBack off afterwards** (it changes how every tap works).
-  - [ ] **Font scale 2.0** on every page (D3 did each page's main screen; here the dialogs, sheets and toasts): no clipped labels, no overflow errors.
-  - [ ] **Touch targets:** list any control under 48 dp found during M1–M22 (`kMinTouchTarget`).
-    - Owed from M9 (not measured there): Search's result rows, the `/dream` scope chip's ×, the result dialog's bookmark, weather and date controls, and the Gaia page's chat search box (BUG-619).
-  - [ ] **Contrast:** the light and dark themes' text on lit triangles and glass panels, at phone brightness (DARK_THEME_AUDIT.md, WHITE_THEME.md expectations).
-    - Owed from M9: Search's result editor (journal and dream) in Light. M9 checked only the results list in Light.
-  - [ ] **Reduce motion** (`settings put global animator_duration_scale 0`, `transition_animation_scale 0`, `window_animation_scale 0`): the app still works; any animation that the app drives itself and doesn't honour this is noted (undo to 1).
+  - [x] **TalkBack on** (`settings put secure enabled_accessibility_services com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService` + `accessibility_enabled 1`, if TalkBack is on the image): walk the login page, the bottom bar and More, and the main page of each section. Every control has a spoken label (icon-only buttons with tooltips should read their tooltip); no crash. Gaia's page is done in M19. **Turn TalkBack off afterwards** (it changes how every tap works). → TalkBack on over Journal, To-Do, Settings, Calendar, Jobs, Workout and the login page: no crash, same process. Labels read on all 16 pages, the More sheet, about 30 dialogs and the login page: **BUG-802, BUG-803, BUG-804**. The bottom bar, More and the login page are fully labelled. Juno's own accessibility service was kept on and the setting put back.
+  - [x] **Font scale 2.0** on every page (D3 did each page's main screen; here the dialogs, sheets and toasts): no clipped labels, no overflow errors. → About 30 dialogs, sheets and tabs plus the delete confirm, its toast and the login page: **BUG-805, 806, 807, 808**; the rest fit.
+  - [x] **Touch targets:** list any control under 48 dp found during M1–M22 (`kMinTouchTarget`).
+    - Owed from M9 (not measured there): Search's result rows, the `/dream` scope chip's ×, the result dialog's bookmark, weather and date controls, and the Gaia page's chat search box (BUG-619). → Measured: **BUG-809**.
+  - [x] **Contrast:** the light and dark themes' text on lit triangles and glass panels, at phone brightness (DARK_THEME_AUDIT.md, WHITE_THEME.md expectations). → Measured from screenshot pixels on all 16 pages in both themes, one shot each (the two documents weren't compared line by line): **BUG-810**. Just under 4.5:1 in Light: the date lines in Journal and Dreams (4.1–4.4). Calendar's days from other months are 1.7–2.5:1, dimmed on purpose.
+    - Owed from M9: Search's result editor (journal and dream) in Light. M9 checked only the results list in Light. → Dream dialog fine; journal dialog **BUG-811**.
+  - [x] **Reduce motion** (`settings put global animator_duration_scale 0`, `transition_animation_scale 0`, `window_animation_scale 0`): the app still works; any animation that the app drives itself and doesn't honour this is noted (undo to 1). → To-Do, Calendar, Life, Gaia and Workout work, no errors: **BUG-812**.
 - **Skipped/blocked:** —
 
 ---
