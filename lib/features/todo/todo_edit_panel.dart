@@ -1300,6 +1300,7 @@ class _TodoEditPanelState extends ConsumerState<TodoEditPanel> {
                 child: FittedBox(
                   child: VoyagerCheckbox(
                     value: widget.task.completed,
+                    semanticLabel: widget.task.title,
                     accentColor: listColor,
                     onChanged: widget.onToggleCompleted,
                     padding: EdgeInsets.zero,
@@ -1887,6 +1888,7 @@ class _SubtaskRowState extends State<_SubtaskRow>
           // right, so it keeps the confetti off.
           VoyagerCheckbox(
             value: _displayCompleted,
+            semanticLabel: widget.subtask.title,
             accentColor: widget.listColor,
             celebrateOnComplete: false,
             onChanged: _handleToggle,

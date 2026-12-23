@@ -253,13 +253,13 @@ class _GaiaRemoteChatPageState extends ConsumerState<GaiaRemoteChatPage> {
     final text = _composer.text.trim();
     if (text.isEmpty || _desktopOnly(text)) return;
     _composer.clear();
-    final repository = ref.read(gaiaRepositoryProvider);
-    final last = (await repository.listQueue())
-        .where((item) => item.chatId == widget.chatId)
-        .lastOrNull;
-    final now = DateTime.now().toUtc();
-    await repository.upsertQueueItem(
-      GaiaQueueItem(
+    try {
+      final repository = ref.read(gaiaRepositoryProvider);
+      final last = (await repository.listQueue())
+          .where((item) => item.chatId == widget.chatId)
+          .lastOrNull;
+      final now = DateTime.now().toUtc();
+      final item = GaiaQueueItem(
         id: const Uuid().v4(),
         chatId: widget.chatId,
         text: text,
@@ -267,8 +267,18 @@ class _GaiaRemoteChatPageState extends ConsumerState<GaiaRemoteChatPage> {
         createdAt: now,
         updatedAt: now,
         version: 1,
-      ),
-    );
+      );
+      await repository.upsertQueueItem(await gaiaSignQueued(ref, item));
+    } catch (_) {
+      // Not queued: the text goes back, before anything typed since.
+      if (mounted) {
+        _composer.text = [
+          text,
+          if (_composer.text.isNotEmpty) _composer.text,
+        ].join('\n');
+      }
+      rethrow;
+    }
   }
 
   Future<void> _answer(
@@ -996,6 +1006,10 @@ class GaiaTranscriptMessage extends ConsumerWidget {
               GaiaCompactPart() => Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: GaiaCompactChip(part: part),
+              ),
+              GaiaOverlapPart() => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: GaiaOverlapChip(part: part),
               ),
               GaiaCardPart() when part.id == openCard?.id => GaiaCardView(
                 card: part,

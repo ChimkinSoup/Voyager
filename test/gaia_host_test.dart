@@ -809,6 +809,26 @@ void main() {
       });
     });
 
+    test('pairing or revoking on the Gaia page has the companion read the '
+        'queue again', () {
+      run(show: true, beacon: beacon, (async, host) {
+        signIn(async);
+        connect(async);
+        int notices() =>
+            companions.last.events.where((e) => e.startsWith('queue')).length;
+        final before = notices();
+        unawaited(beacon.trustDevice(beacon.devices.value.single));
+        async.flushMicrotasks();
+        final paired = notices();
+        expect(paired, greaterThan(before));
+        unawaited(beacon.revokeDevice(beacon.devices.value.single));
+        async.flushMicrotasks();
+        expect(notices(), greaterThan(paired));
+        host.shutdown();
+        async.elapse(const Duration(seconds: 3));
+      });
+    });
+
     test('pair, only with the key whose code was checked; revoke; remove', () {
       run(show: true, beacon: beacon, (async, host) {
         signIn(async);

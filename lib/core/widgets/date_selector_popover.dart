@@ -13,7 +13,9 @@ import 'package:voyager/core/widgets/contextual_popover.dart';
 
 /// The size to open [DateSelectorPopover] at. Its day grid hangs off an
 /// Expanded, so it needs a fixed height, and this one fits all six week rows
-/// under the quick picks, month header and weekday labels.
+/// under the quick picks, month header and weekday labels. Its text doesn't
+/// grow with the system font size, which those rows have no room for
+/// (BUG-807).
 const kDateSelectorPopoverSize = Size(320, 400);
 
 /// Builds a quick pick (Today, Tomorrow, Next Week) in a host's own look;
@@ -728,6 +730,7 @@ class _DateSelectorPopoverState extends ConsumerState<DateSelectorPopover>
               children: [
                 IconButton(
                   icon: const Icon(PhosphorIconsRegular.caretLeft, size: 16),
+                  tooltip: 'Previous month',
                   padding: EdgeInsets.zero,
                   constraints: kMinTouchTarget,
                   onPressed: _previousMonth,
@@ -749,6 +752,7 @@ class _DateSelectorPopoverState extends ConsumerState<DateSelectorPopover>
                 ),
                 IconButton(
                   icon: const Icon(PhosphorIconsRegular.caretRight, size: 16),
+                  tooltip: 'Next month',
                   padding: EdgeInsets.zero,
                   constraints: kMinTouchTarget,
                   onPressed: _nextMonth,
@@ -846,6 +850,11 @@ class _DateSelectorPopoverState extends ConsumerState<DateSelectorPopover>
           ),
         ],
       ),
+    );
+
+    content = MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1,
+      child: content,
     );
 
     if (widget.inlineMode) return content;

@@ -360,6 +360,26 @@ abstract interface class GaiaAgentRunner {
   Future<void> killAll();
 }
 
+/// A turn the agent began itself, between Gaia's: on the notice of a
+/// background task it left running, such as each event of a `Monitor`.
+/// [onEvent] gets its events, and [end] its result, or null when it was cut
+/// short: its process went, or a turn of Gaia's took over its stream.
+/// [tools] answer its calls to Gaia's tools and its permission prompts; with
+/// none, each is refused.
+typedef GaiaOwnTurn = ({
+  void Function(GaiaAgentEvent event) onEvent,
+  void Function(GaiaTurnResult? result) end,
+  GaiaTurnTools? tools,
+});
+
+/// A runner whose agent can begin turns of its own (Claude Code's on a
+/// background task's notice).
+abstract interface class GaiaOwnTurns {
+  /// Called as [chatId]'s agent begins a turn of its own; one that returns
+  /// null leaves the turn unshown.
+  set onOwnTurn(GaiaOwnTurn? Function(String chatId)? handler);
+}
+
 /// A runner holding its own copy of each account's login (§6.1).
 abstract interface class GaiaAccountKeeper {
   /// Stops what's running for, and drops the login of, any account but

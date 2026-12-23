@@ -31,6 +31,7 @@ import 'package:voyager/core/vim/vim_enabled_scope.dart';
 import 'package:voyager/core/widgets/geometric_texture.dart';
 import 'package:voyager/core/widgets/paper_texture.dart';
 import 'package:voyager/core/widgets/petal_field.dart';
+import 'package:voyager/core/widgets/silent_tooltips.dart';
 import 'package:voyager/core/widgets/single_line_vertical_caret.dart';
 import 'package:voyager/domain/models/enums.dart';
 import 'package:voyager/domain/models/media_models.dart';
@@ -285,6 +286,8 @@ class _VoyagerAppState extends ConsumerState<VoyagerApp>
       },
       vaultUnlocked: () => ref.read(secureVaultSessionProvider) != null,
       beacon: beacon,
+      deviceKey: () => ref.read(gaiaDeviceKeyProvider.future),
+      replaced: () => ref.read(gaiaReplacedLogProvider.future),
       power: _gaiaPower,
       repository: ref.read(gaiaRepositoryProvider),
       deviceId: deviceId,
@@ -579,7 +582,12 @@ class _VoyagerAppState extends ConsumerState<VoyagerApp>
                               children: [
                                 const _AppBackground(),
                                 RepaintBoundary(
-                                  child: child ?? const SizedBox.shrink(),
+                                  // Pages keep their tooltips as labels for a
+                                  // screen reader; the layers outside the
+                                  // Navigator have no Overlay for one.
+                                  child: SilentTooltips(
+                                    child: child ?? const SizedBox.shrink(),
+                                  ),
                                 ),
                                 // Inside the floater host, so a floater that has
                                 // the window never shows the main app's stickies.

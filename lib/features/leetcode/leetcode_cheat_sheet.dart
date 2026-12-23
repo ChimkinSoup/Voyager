@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -66,6 +67,11 @@ const double _kCopyWidth = _kColumnGap + 14;
 /// [_kComplexityWidth] while standing a line-height taller than it would
 /// choose for itself.
 const double _kEditingComplexitySize = 12;
+
+/// The code column's least width, at the default font size. With less than
+/// that beside the side columns, on a phone with large text or a labelled
+/// page, an entry stacks: label, code, cost under its line (BUG-806).
+const double _kMinCodeWidth = 80;
 
 /// How far the side columns are pushed down to sit on the code's first line
 /// rather than on the top edge of its box.
@@ -993,7 +999,12 @@ class _Header extends StatelessWidget {
   Widget _tabStrip(BuildContext context) {
     final theme = Theme.of(context);
     return SizedBox(
-      height: 32,
+      // As tall as a pill's label needs at a large font size, which 32 cut
+      // in half (BUG-806).
+      height: math.max(
+        32,
+        MediaQuery.textScalerOf(context).scale(12) * 4 / 3 + 12,
+      ),
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
@@ -1396,6 +1407,19 @@ class _ViewingEntryState extends State<_ViewingEntry> {
     final lines = entry.commandLines;
     final costs = entry.complexityByLine;
     final description = entry.description.trim();
+    final labelText = label == null || label.isEmpty
+        ? null
+        : Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              height: 1.4,
+            ),
+          );
+    final minCodeWidth =
+        _kMinCodeWidth * MediaQuery.textScalerOf(context).scale(14) / 14;
+    const sideWidth = _kCopyWidth + _kComplexityWidth;
+    final labelWidth = widget.showLabel ? _kLabelWidth + _kColumnGap : 0.0;
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -1418,181 +1442,203 @@ class _ViewingEntryState extends State<_ViewingEntry> {
             // Vertical breathing room is what separates one row from the next
             // now that there is no hairline doing it.
             padding: const EdgeInsets.fromLTRB(6, 7, 6, 7),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (widget.showLabel) ...[
-                  SizedBox(
-                    width: _kLabelWidth,
-                    child: label == null || label.isEmpty
-                        ? null
-                        : Padding(
-                            padding: const EdgeInsets.only(
-                              top: _kColumnTopInset,
-                            ),
-                            child: Text(
-                              label,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                                height: 1.4,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final stacked =
+                    constraints.maxWidth - labelWidth - sideWidth <
+                    minCodeWidth;
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (widget.showLabel && !stacked) ...[
+                      SizedBox(
+                        width: _kLabelWidth,
+                        child: labelText == null
+                            ? null
+                            : Padding(
+                                padding: const EdgeInsets.only(
+                                  top: _kColumnTopInset,
+                                ),
+                                child: labelText,
                               ),
+                      ),
+                      const SizedBox(width: _kColumnGap),
+                    ],
+                    Expanded(
+                      child: Column(
+                        // Stretched, not hugged: a plate that shrank to its own
+                        // command would give every row a different right edge,
+                        // and the column the badges hang off is what makes the
+                        // page scan.
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (stacked && labelText != null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: labelText,
                             ),
-                          ),
-                  ),
-                  const SizedBox(width: _kColumnGap),
-                ],
-                Expanded(
-                  child: Column(
-                    // Stretched, not hugged: a plate that shrank to its own
-                    // command would give every row a different right edge,
-                    // and the column the badges hang off is what makes the
-                    // page scan.
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // One row per line, each carrying its own cost. The
-                      // plate is cut into cells that meet flush, so it still
-                      // reads as one box around the block while every badge
-                      // stays pinned to the line it belongs to — two columns
-                      // measured apart could not stay level once a long line
-                      // wrapped.
-                      for (var i = 0; i < lines.length; i++)
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
+                          // One row per line, each carrying its own cost. The
+                          // plate is cut into cells that meet flush, so it still
+                          // reads as one box around the block while every badge
+                          // stays pinned to the line it belongs to — two columns
+                          // measured apart could not stay level once a long line
+                          // wrapped.
+                          for (var i = 0; i < lines.length; i++)
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Container(
+                                    padding: EdgeInsets.fromLTRB(
+                                      8,
+                                      i == 0 ? 6 : 0,
+                                      8,
+                                      i == lines.length - 1 ? 6 : 0,
+                                    ),
+                                    // The code sits on its own plate, so the line
+                                    // between what to type and what it does is
+                                    // drawn before either is read. A neutral tint
+                                    // rather than the editor's paper: the syntax
+                                    // colours here are theme-aware, and the
+                                    // editor's background is dark in both themes.
+                                    decoration: BoxDecoration(
+                                      color: theme.colorScheme.onSurface
+                                          .withValues(
+                                            alpha: isDark ? 0.05 : 0.04,
+                                          ),
+                                      borderRadius: BorderRadius.vertical(
+                                        top: Radius.circular(
+                                          i == 0 ? VoyagerTheme.fieldRadius : 0,
+                                        ),
+                                        bottom: Radius.circular(
+                                          i == lines.length - 1
+                                              ? VoyagerTheme.fieldRadius
+                                              : 0,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        LeetCodeCheatCommandText(
+                                          lines[i],
+                                          languageKey: widget.languageKey,
+                                          keywords: widget.keywords,
+                                          style:
+                                              theme.textTheme.bodyMedium ??
+                                              const TextStyle(),
+                                        ),
+                                        if (stacked && costs[i].isNotEmpty)
+                                          Align(
+                                            alignment: Alignment.topRight,
+                                            child: _ComplexityBadge(costs[i]),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                if (!stacked) ...[
+                                  // A reserved slot rather than an `if (_hovered)`:
+                                  // appearing and disappearing would shove the
+                                  // complexity column sideways under the cursor,
+                                  // and lining those up is the point. The icon
+                                  // rides the first line, since a copy takes the
+                                  // whole block either way.
+                                  SizedBox(
+                                    width: _kCopyWidth,
+                                    child: i != 0
+                                        ? null
+                                        : Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: _kColumnTopInset + 1,
+                                            ),
+                                            child: Opacity(
+                                              opacity: _hovered ? 1 : 0,
+                                              child: Icon(
+                                                PhosphorIconsRegular.copy,
+                                                size: 14,
+                                                color: theme
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                              ),
+                                            ),
+                                          ),
+                                  ),
+                                  // Held open even when this line has no cost, so
+                                  // every badge on the page hangs off one edge.
+                                  SizedBox(
+                                    width: _kComplexityWidth,
+                                    child: costs[i].isEmpty
+                                        ? null
+                                        : Padding(
+                                            padding: EdgeInsets.only(
+                                              left: _kColumnGap,
+                                              // Only the first line sits below the
+                                              // plate's own top inset.
+                                              top: i == 0
+                                                  ? _kColumnTopInset
+                                                  : 0,
+                                            ),
+                                            child: Align(
+                                              alignment: Alignment.topRight,
+                                              child: _ComplexityBadge(costs[i]),
+                                            ),
+                                          ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          // Indented behind an accent rule: the prose is what the
+                          // code is not, and the offset says so before a word is
+                          // read.
+                          if (description.isNotEmpty)
+                            Padding(
+                              // Clear of the two columns to its right, so the
+                              // note stays under the code rather than running out
+                              // beneath the badges.
+                              padding: EdgeInsets.fromLTRB(
+                                10,
+                                6,
+                                stacked ? 0 : sideWidth,
+                                0,
+                              ),
                               child: Container(
-                                padding: EdgeInsets.fromLTRB(
-                                  8,
-                                  i == 0 ? 6 : 0,
-                                  8,
-                                  i == lines.length - 1 ? 6 : 0,
-                                ),
-                                // The code sits on its own plate, so the line
-                                // between what to type and what it does is
-                                // drawn before either is read. A neutral tint
-                                // rather than the editor's paper: the syntax
-                                // colours here are theme-aware, and the
-                                // editor's background is dark in both themes.
+                                padding: const EdgeInsets.only(left: 10),
                                 decoration: BoxDecoration(
-                                  color: theme.colorScheme.onSurface.withValues(
-                                    alpha: isDark ? 0.05 : 0.04,
-                                  ),
-                                  borderRadius: BorderRadius.vertical(
-                                    top: Radius.circular(
-                                      i == 0 ? VoyagerTheme.fieldRadius : 0,
-                                    ),
-                                    bottom: Radius.circular(
-                                      i == lines.length - 1
-                                          ? VoyagerTheme.fieldRadius
-                                          : 0,
+                                  border: Border(
+                                    left: BorderSide(
+                                      color: theme.colorScheme.primary
+                                          .withValues(alpha: 0.3),
+                                      width: 2,
                                     ),
                                   ),
                                 ),
-                                child: LeetCodeCheatCommandText(
-                                  lines[i],
+                                child: LeetCodeCheatDescription(
+                                  entry.description,
                                   languageKey: widget.languageKey,
                                   keywords: widget.keywords,
                                   style:
-                                      theme.textTheme.bodyMedium ??
+                                      theme.textTheme.bodySmall?.copyWith(
+                                        // A step under the code it explains, on
+                                        // top of the muted colour, and leaded
+                                        // loosely enough that a note running to
+                                        // three lines still scans.
+                                        fontSize: 11.5,
+                                        color:
+                                            theme.colorScheme.onSurfaceVariant,
+                                        height: 1.55,
+                                      ) ??
                                       const TextStyle(),
                                 ),
                               ),
                             ),
-                            // A reserved slot rather than an `if (_hovered)`:
-                            // appearing and disappearing would shove the
-                            // complexity column sideways under the cursor,
-                            // and lining those up is the point. The icon
-                            // rides the first line, since a copy takes the
-                            // whole block either way.
-                            SizedBox(
-                              width: _kCopyWidth,
-                              child: i != 0
-                                  ? null
-                                  : Padding(
-                                      padding: const EdgeInsets.only(
-                                        top: _kColumnTopInset + 1,
-                                      ),
-                                      child: Opacity(
-                                        opacity: _hovered ? 1 : 0,
-                                        child: Icon(
-                                          PhosphorIconsRegular.copy,
-                                          size: 14,
-                                          color: theme
-                                              .colorScheme
-                                              .onSurfaceVariant,
-                                        ),
-                                      ),
-                                    ),
-                            ),
-                            // Held open even when this line has no cost, so
-                            // every badge on the page hangs off one edge.
-                            SizedBox(
-                              width: _kComplexityWidth,
-                              child: costs[i].isEmpty
-                                  ? null
-                                  : Padding(
-                                      padding: EdgeInsets.only(
-                                        left: _kColumnGap,
-                                        // Only the first line sits below the
-                                        // plate's own top inset.
-                                        top: i == 0 ? _kColumnTopInset : 0,
-                                      ),
-                                      child: Align(
-                                        alignment: Alignment.topRight,
-                                        child: _ComplexityBadge(costs[i]),
-                                      ),
-                                    ),
-                            ),
-                          ],
-                        ),
-                      // Indented behind an accent rule: the prose is what the
-                      // code is not, and the offset says so before a word is
-                      // read.
-                      if (description.isNotEmpty)
-                        Padding(
-                          // Clear of the two columns to its right, so the
-                          // note stays under the code rather than running out
-                          // beneath the badges.
-                          padding: const EdgeInsets.fromLTRB(
-                            10,
-                            6,
-                            _kCopyWidth + _kComplexityWidth,
-                            0,
-                          ),
-                          child: Container(
-                            padding: const EdgeInsets.only(left: 10),
-                            decoration: BoxDecoration(
-                              border: Border(
-                                left: BorderSide(
-                                  color: theme.colorScheme.primary.withValues(
-                                    alpha: 0.3,
-                                  ),
-                                  width: 2,
-                                ),
-                              ),
-                            ),
-                            child: LeetCodeCheatDescription(
-                              entry.description,
-                              languageKey: widget.languageKey,
-                              keywords: widget.keywords,
-                              style:
-                                  theme.textTheme.bodySmall?.copyWith(
-                                    // A step under the code it explains, on
-                                    // top of the muted colour, and leaded
-                                    // loosely enough that a note running to
-                                    // three lines still scans.
-                                    fontSize: 11.5,
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                    height: 1.55,
-                                  ) ??
-                                  const TextStyle(),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ),

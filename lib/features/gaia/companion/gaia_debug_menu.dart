@@ -434,6 +434,37 @@ class _DebugMenuState extends State<_DebugMenu> {
             ),
         ],
       ),
+      heading('Turns Gaia starts itself'),
+      Text(
+        'When a background task Gaia left running, such as a Monitor, has '
+        'an event, Claude Code starts a turn on its own. Each button plays '
+        'one in the open chat, after "Wait before replying" above, as a '
+        'reply with no prompt above it. Switch to another chat or hide Gaia '
+        'during the wait to get its toast. Stop works on one that is still '
+        'streaming. "Needs approval" shows a refused tool call: no one is '
+        'there to approve it, so Claude asks in the reply instead. "Nothing '
+        'to show" adds no reply. These are never saved and leave the '
+        "chat's session as it is; they go when the chat is opened again.",
+        style: muted,
+      ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final kind in GaiaOwnTurnPreview.values)
+            GaiaButton(
+              label: kind.label,
+              onPressed:
+                  controller.currentChatId == null || controller.currentRunning
+                  ? null
+                  : () {
+                      Navigator.of(context).pop();
+                      unawaited(controller.previewOwnTurn(kind));
+                    },
+            ),
+        ],
+      ),
       heading('Compaction'),
       Text(
         "Stardust alone, with each way it can hand over to the result, "

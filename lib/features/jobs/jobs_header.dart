@@ -6,6 +6,7 @@ import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/core/layout/touch_target.dart';
 import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/widgets/contextual_popover.dart';
+import 'package:voyager/core/widgets/silent_tooltips.dart';
 import 'package:voyager/core/widgets/voyager_scroll_view.dart';
 import 'package:voyager/core/widgets/voyager_toast.dart';
 import 'package:voyager/domain/models/job_experience_snippet.dart';
@@ -163,8 +164,7 @@ class JobsHeader extends StatelessWidget {
     // The app turns tooltips off everywhere, but this header's icons and
     // chips are named only by theirs (§3.4, §3.5): an icon has no label, and
     // a long experience name is cut on its chip (BUG-184).
-    return TooltipVisibility(
-      visible: true,
+    return ShownTooltips(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
         child: LayoutBuilder(

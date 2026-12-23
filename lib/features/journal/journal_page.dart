@@ -1586,7 +1586,32 @@ class _JournalPageState extends ConsumerState<JournalPage> {
   /// copy of them back (BUG-240).
   static T _editedOr<T>(T mine, T loaded, T row) => mine != loaded ? mine : row;
 
-  void _adoptSavedEntry(JournalEntry updated) {
+  /// [bodyEdited] is whether the body was changed here since it was loaded.
+  void _adoptSavedEntry(JournalEntry updated, {required bool bodyEdited}) {
+    final previous = _selectedEntry;
+    final metadataChanged = _followRow(updated, bodyEdited: bodyEdited);
+    _metadataDirty = false;
+    if (previous == null ||
+        metadataChanged ||
+        previous.entryDate != updated.entryDate ||
+        previous.journalId != updated.journalId ||
+        previous.customQuote != updated.customQuote) {
+      setState(() {});
+    }
+  }
+
+  /// [_adoptSavedEntry] for a change of the entry's date, journal or quote,
+  /// which leaves an edit still waiting to be saved as it is.
+  void _adoptChangedEntry(JournalEntry updated) {
+    if (_selectedEntryId != updated.id) return;
+    _followRow(updated, bodyEdited: _entryBodyDrafts.containsKey(updated.id));
+    setState(() {});
+  }
+
+  /// Selects [updated], a newer row of the selected entry, and brings the
+  /// fields not edited here up to it. Returns whether the mood or weather
+  /// changed.
+  bool _followRow(JournalEntry updated, {required bool bodyEdited}) {
     final previous = _selectedEntry;
     // The fields not changed here follow the row just saved, which may carry
     // another device's values (see [_editedOr]); left on the old ones, the
@@ -1596,6 +1621,7 @@ class _JournalPageState extends ConsumerState<JournalPage> {
       if (_titleController.text == previous.title &&
           updated.title != previous.title) {
         _titleController.text = updated.title;
+        _listTitlePreview.value = updated.title;
       }
       if (_mood == previous.mood && updated.mood != previous.mood) {
         _mood = updated.mood;
@@ -1606,16 +1632,20 @@ class _JournalPageState extends ConsumerState<JournalPage> {
         _weatherIcon = updated.weatherIcon;
         metadataChanged = true;
       }
+      // Likewise a body saved elsewhere, by Search's dialog for one, unless
+      // it was typed in while the save ran.
+      final editor = _editorKey.currentState;
+      if (!bodyEdited &&
+          updated.body != previous.body &&
+          editor != null &&
+          editor.holdsBodyOf(updated.id) &&
+          editor.bodyTextFor(updated.id) == previous.body) {
+        editor.setBodyText(updated.body, recordAsEdit: true);
+        _listBodyPreview.value = updated.body;
+      }
     }
     _selectedEntry = updated;
-    _metadataDirty = false;
-    if (previous == null ||
-        metadataChanged ||
-        previous.entryDate != updated.entryDate ||
-        previous.journalId != updated.journalId ||
-        previous.customQuote != updated.customQuote) {
-      setState(() {});
-    }
+    return metadataChanged;
   }
 
   /// The inverse of [_selectEntryFields]: nothing is selected, and every field
@@ -1692,16 +1722,21 @@ class _JournalPageState extends ConsumerState<JournalPage> {
     required String? weatherIcon,
     bool bumpVersion = false,
   }) async {
-    final tags = extractTags(body);
+    // Only a body changed here is written: the page keeps the last entry
+    // selected behind other pages, and its copy can be older than the row
+    // (BUG-795). The draft counts too, as [entry] can carry its text already.
+    final bodyEdited =
+        body != entry.body || _entryBodyDrafts.containsKey(entry.id);
     final coordinator = _writeCoordinatorOrNull();
     final repo = _journalRepoOrNull();
     if (coordinator == null || repo == null) return;
 
     final stored = await repo.getEntry(entry.id);
     final baseline = stored ?? entry;
+    final tags = extractTags(bodyEdited ? body : baseline.body);
 
     if (_editedOr(title, entry.title, baseline.title) == baseline.title &&
-        baseline.body == body &&
+        (!bodyEdited || baseline.body == body) &&
         _editedOr(mood, entry.mood, baseline.mood) == baseline.mood &&
         _editedOr(weatherIcon, entry.weatherIcon, baseline.weatherIcon) ==
             baseline.weatherIcon &&
@@ -1731,8 +1766,8 @@ class _JournalPageState extends ConsumerState<JournalPage> {
         refreshCaches: false,
         applyDelta: (base) => base.copyWith(
           title: _editedOr(title, entry.title, base.title),
-          body: body,
-          tags: tags,
+          body: bodyEdited ? body : base.body,
+          tags: bodyEdited ? tags : extractTags(base.body),
           mood: _editedOr(mood, entry.mood, base.mood),
           weatherIcon: _editedOr(
             weatherIcon,
@@ -1757,7 +1792,7 @@ class _JournalPageState extends ConsumerState<JournalPage> {
           if (_selectedEntryId == entry.id && mounted) {
             _listTitlePreview.value = updated.title;
             _listBodyPreview.value = updated.body;
-            _adoptSavedEntry(updated);
+            _adoptSavedEntry(updated, bodyEdited: bodyEdited);
           }
         },
       );
@@ -1856,7 +1891,13 @@ class _JournalPageState extends ConsumerState<JournalPage> {
           // the notifiers are disposed before the teardown flush runs.
           if (_selectedEntryId == entryId && mounted) {
             _listTitlePreview.value = updated.title;
-            _adoptSavedEntry(updated);
+            _adoptSavedEntry(
+              updated,
+              bodyEdited:
+                  _entryBodyDrafts.containsKey(entryId) ||
+                  _editorKey.currentState?.bodyTextFor(entryId) !=
+                      _selectedEntry?.body,
+            );
           }
         },
       );
@@ -1994,10 +2035,8 @@ class _JournalPageState extends ConsumerState<JournalPage> {
     await repo.upsertEntry(updated);
     ref.read(remoteSyncServiceProvider).pushJournalEntryNow(updated);
     if (!mounted) return;
-    setState(() {
-      _selectedEntry = updated;
-      _shouldScrollToSelected = true;
-    });
+    _adoptChangedEntry(updated);
+    setState(() => _shouldScrollToSelected = true);
     _invalidateJournalEntryCaches();
   }
 
@@ -2381,9 +2420,7 @@ class _JournalPageState extends ConsumerState<JournalPage> {
     ref.read(remoteSyncServiceProvider).pushJournalEntryNow(updated);
     if (!mounted) return;
 
-    if (_selectedEntryId == entry.id) {
-      setState(() => _selectedEntry = updated);
-    }
+    _adoptChangedEntry(updated);
 
     if (_viewAllJournals) {
       _invalidateJournalEntryCaches();
@@ -2461,7 +2498,7 @@ class _JournalPageState extends ConsumerState<JournalPage> {
         bumpVersion: false,
       ),
       onSuccess: (updated) {
-        if (mounted) setState(() => _selectedEntry = updated);
+        if (mounted) _adoptChangedEntry(updated);
       },
     );
   }
@@ -2484,7 +2521,7 @@ class _JournalPageState extends ConsumerState<JournalPage> {
     if (!mounted) return;
 
     if (_viewAllJournals) {
-      setState(() => _selectedEntry = updated);
+      _adoptChangedEntry(updated);
       _invalidateJournalEntryCaches();
       return;
     }

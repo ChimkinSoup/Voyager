@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import 'package:voyager/core/soft_delete/erasure.dart';
 import 'package:voyager/core/sync/soft_delete_policy.dart';
@@ -7,6 +10,7 @@ import 'package:voyager/core/utils/ids.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/domain/repositories/repositories.dart';
 import 'package:voyager/features/gaia/host/gaia_actions.dart';
+import 'package:voyager/features/gaia/remote/gaia_device_keys.dart';
 
 const _uuid = Uuid();
 
@@ -274,7 +278,23 @@ Future<GaiaChat> _readSoFar(GaiaRepository repository, GaiaChat chat) async =>
 /// [setTier], [setTitle] and [setPinned]. The
 /// sync fields are stamped here, against what's stored.
 class GaiaChatStore {
-  GaiaChatStore(this._repository, {required this.deviceId});
+  GaiaChatStore(
+    this._repository, {
+    required this.deviceId,
+    this.deviceKey,
+    this.replaced,
+    this.trust,
+  });
+
+  /// This desktop's signing key and the keys of the devices paired with it,
+  /// for the queue (§13). Without its key nothing is signed, and drain mode
+  /// sends nothing.
+  final Future<GaiaDeviceKey> Function()? deviceKey;
+  final GaiaTrustStore? trust;
+
+  /// The signed prompts edited or deleted since, which drain mode doesn't
+  /// send if they come back.
+  final Future<GaiaReplacedLog> Function()? replaced;
 
   final GaiaRepository _repository;
 
@@ -670,6 +690,29 @@ class GaiaChatStore {
       if (item.chatId == chatId) item,
   ];
 
+  /// Whether drain mode may send [item]: this desktop, or a device paired
+  /// with it, signed it as it stands. Anyone who can write to the account can
+  /// queue a prompt (GA-001), or put back an older one still signed; the rest
+  /// wait for the user to send them.
+  Future<bool> trustsQueued(GaiaQueueItem item) async {
+    final signer = item.signer;
+    if (signer == null) return false;
+    final key = signer == deviceId
+        ? (await deviceKey?.call())?.publicKey
+        : trust?.keyOf(signer);
+    if (key == null || !await gaiaVerifyQueued(item, key)) return false;
+    try {
+      return !((await replaced?.call())?.has(item) ?? false);
+    } on FileSystemException catch (error) {
+      // Not known to be current: it waits for the user.
+      debugPrint('[gaia] replaced prompts not read: $error');
+      return false;
+    }
+  }
+
+  Future<GaiaQueueItem> _signed(GaiaQueueItem item) async =>
+      await (await deviceKey?.call())?.signQueued(item, deviceId) ?? item;
+
   /// [text] at the end of [chatId]'s queue (§13), or the [front] of it for
   /// a popped prompt that didn't go.
   Future<GaiaQueueItem> enqueue(
@@ -682,16 +725,18 @@ class GaiaChatStore {
         if (item.chatId == chatId) item,
     ];
     final now = utcNow();
-    final item = GaiaQueueItem(
-      id: _uuid.v4(),
-      chatId: chatId,
-      text: text,
-      order: front
-          ? (waiting.firstOrNull?.order ?? 1) - 1
-          : (waiting.lastOrNull?.order ?? 0) + 1,
-      createdAt: now,
-      updatedAt: now,
-      version: 1,
+    final item = await _signed(
+      GaiaQueueItem(
+        id: _uuid.v4(),
+        chatId: chatId,
+        text: text,
+        order: front
+            ? (waiting.firstOrNull?.order ?? 1) - 1
+            : (waiting.lastOrNull?.order ?? 0) + 1,
+        createdAt: now,
+        updatedAt: now,
+        version: 1,
+      ),
     );
     await _repository.upsertQueueItem(item);
     return item;
@@ -701,7 +746,8 @@ class GaiaChatStore {
   /// device sends it again; null when there's none. For [draining], null too
   /// once the chat's drain mode is off: the companion's copy of the chat can
   /// be a moment behind, as when a rewind has just paused it
-  /// (GAIA_REWIND_HLD.md §4 step 0).
+  /// (GAIA_REWIND_HLD.md §4 step 0). And null when the next isn't one it may
+  /// send ([trustsQueued]).
   Future<GaiaQueueItem?> queuePop(String? chatId, {bool draining = false}) =>
       _serial(() async {
         if (draining &&
@@ -712,7 +758,9 @@ class GaiaChatStore {
         final next = (await _repository.listQueue())
             .where((item) => item.chatId == chatId)
             .firstOrNull;
-        if (next == null) return null;
+        if (next == null || (draining && !await trustsQueued(next))) {
+          return null;
+        }
         await _repository.upsertQueueItem(next.copyWith(consumedAt: utcNow()));
         return next;
       });
@@ -731,12 +779,13 @@ class GaiaChatStore {
     if (item == null || item.deletedAt != null || item.consumedAt != null) {
       return;
     }
+    final changed = item.copyWith(
+      text: text ?? item.text,
+      order: order ?? item.order,
+      deletedAt: delete ? utcNow() : null,
+    );
     await _repository.upsertQueueItem(
-      item.copyWith(
-        text: text ?? item.text,
-        order: order ?? item.order,
-        deletedAt: delete ? utcNow() : null,
-      ),
+      text == null ? changed : await _signed(changed),
     );
   });
 

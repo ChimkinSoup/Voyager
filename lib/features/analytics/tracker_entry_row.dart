@@ -588,11 +588,15 @@ class TrackerEntryRowState extends ConsumerState<TrackerEntryRow> {
       case TrackerType.boolean:
         return Align(
           alignment: Alignment.centerLeft,
-          child: Switch(
-            value: existing?.boolValue ?? widget.tracker.defaultBool,
-            onChanged: (v) => _saveValue(existing, boolValue: v),
-            activeColor: accent,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          child: Semantics(
+            container: true,
+            label: widget.tracker.name,
+            child: Switch(
+              value: existing?.boolValue ?? widget.tracker.defaultBool,
+              onChanged: (v) => _saveValue(existing, boolValue: v),
+              activeColor: accent,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
           ),
         );
       case TrackerType.enumType:

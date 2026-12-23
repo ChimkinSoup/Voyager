@@ -251,6 +251,16 @@ class _GaiaProposalCardState extends State<GaiaProposalCard> {
         ),
       );
     }
+    var now = gaiaProposalValueLabel(_proposal, fields, key);
+    String? was;
+    if (before != null) {
+      (was, now) = gaiaAroundChange(
+        gaiaProposalValueLabel(_proposal, before, key),
+        now,
+      );
+    }
+    // Whole while it can be accepted: nothing is approved unseen (GA-036).
+    String shown(String text) => _answerable ? text : _clip(text);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Text.rich(
@@ -260,16 +270,14 @@ class _GaiaProposalCardState extends State<GaiaProposalCard> {
               text: '${gaiaProposalFieldLabel(key)}: ',
               style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
             ),
-            if (before != null) ...[
+            if (was != null) ...[
               TextSpan(
-                text: _clip(gaiaProposalValueLabel(_proposal, before, key)),
+                text: shown(was),
                 style: const TextStyle(decoration: TextDecoration.lineThrough),
               ),
               const TextSpan(text: ' → '),
             ],
-            TextSpan(
-              text: _clip(gaiaProposalValueLabel(_proposal, fields, key)),
-            ),
+            TextSpan(text: shown(now)),
           ],
         ),
         style: theme.textTheme.bodySmall,

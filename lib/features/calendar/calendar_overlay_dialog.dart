@@ -65,35 +65,40 @@ class _CalendarOverlayDialogState extends State<_CalendarOverlayDialog> {
                 shrinkWrap: true,
                 children: [
                   for (final calendar in _others)
-                    InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () =>
-                          _toggle(calendar.id, !_checked.contains(calendar.id)),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: Row(
-                          children: [
-                            VoyagerCheckbox(
-                              value: _checked.contains(calendar.id),
-                              onChanged: (value) => _toggle(calendar.id, value),
-                              celebrateOnComplete: false,
-                            ),
-                            const SizedBox(width: 10),
-                            CircleAvatar(
-                              radius: 6,
-                              backgroundColor: Color(
-                                calendar.colorValue ??
-                                    theme.colorScheme.primary.toARGB32(),
+                    MergeSemantics(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => _toggle(
+                          calendar.id,
+                          !_checked.contains(calendar.id),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            children: [
+                              VoyagerCheckbox(
+                                value: _checked.contains(calendar.id),
+                                onChanged: (value) =>
+                                    _toggle(calendar.id, value),
+                                celebrateOnComplete: false,
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                calendar.name,
-                                style: theme.textTheme.bodyMedium,
+                              const SizedBox(width: 10),
+                              CircleAvatar(
+                                radius: 6,
+                                backgroundColor: Color(
+                                  calendar.colorValue ??
+                                      theme.colorScheme.primary.toARGB32(),
+                                ),
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  calendar.name,
+                                  style: theme.textTheme.bodyMedium,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),

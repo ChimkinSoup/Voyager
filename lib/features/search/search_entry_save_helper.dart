@@ -21,18 +21,19 @@ class SearchEntrySaveHelper {
   final RemoteSyncService remoteSync;
   final JournalRepository journalRepository;
 
-  /// Writes the entry and, when [publish] is set, publishes it (see
-  /// [publishEntry]). A null [mood] or [weatherIcon] clears the field.
+  /// Writes the entry to SQLite only; [publishEntry] uploads it. A null [mood]
+  /// or [weatherIcon] clears the field.
   ///
-  /// With [publish] false — the dialog's autosave — only SQLite is written:
-  /// each publish wipes and re-seeds the entry's remote operation log, too
-  /// costly to do on every pause in typing. The rewrite is recorded in the
-  /// outbox instead, so if the app dies before the dialog closes and
+  /// With [publishFollows] false — the dialog's autosave — no publish comes
+  /// right after: each one wipes and re-seeds the entry's remote operation
+  /// log, too costly to do on every pause in typing. The rewrite is recorded
+  /// in the outbox instead, so if the app dies before the dialog closes and
   /// publishes, the next drain publishes it from the row.
   ///
-  /// Returns null when nothing was written; [onDeleted] says when that is
+  /// Returns the row with the save count it was written at, for
+  /// [publishEntry], or null when nothing was written; [onDeleted] says when that is
   /// because the entry has been deleted.
-  Future<JournalEntry?> saveEntry({
+  Future<({JournalEntry entry, int saves})?> saveEntry({
     required JournalEntry baseline,
     required String title,
     required String body,
@@ -40,17 +41,18 @@ class SearchEntrySaveHelper {
     required String? weatherIcon,
     required String journalId,
     DateTime? entryDate,
-    bool publish = true,
+    required bool publishFollows,
     VoidCallback? onDeleted,
   }) async {
     JournalEntry? result;
+    final int saves;
     try {
-      await coordinator.saveEntry(
+      final saving = coordinator.saveEntry(
         entryId: baseline.id,
         bumpVersion: true,
         // An autosave refreshes nothing, as on the Journal page: the publish
         // on close does it once (see [JournalWriteCoordinator.saveEntry]).
-        refreshCaches: publish,
+        refreshCaches: publishFollows,
         applyDelta: (base) {
           return base.copyWith(
             title: title,
@@ -70,6 +72,12 @@ class SearchEntrySaveHelper {
         },
         onDeleted: onDeleted,
       );
+      // Before the await: queued now, and a later save isn't in this row.
+      saves = remoteSync.localSaveCount(
+        FirestoreCollections.journalEntries,
+        baseline.id,
+      );
+      await saving;
     } catch (error, stackTrace) {
       // The local write itself failed — a locked database, a missing row
       // (`JournalWriteCoordinator` throws a StateError for that). There is
@@ -84,12 +92,11 @@ class SearchEntrySaveHelper {
       );
       return null;
     }
-    if (result == null) return null;
-    if (!publish) {
-      remoteSync.cancelDocument(
-        FirestoreCollections.journalEntries,
-        baseline.id,
-      );
+    final saved = result;
+    if (saved == null) return null;
+    // The plain upload the save scheduled: see [publishEntry].
+    remoteSync.cancelDocument(FirestoreCollections.journalEntries, baseline.id);
+    if (!publishFollows) {
       try {
         await OutboxSyncWorker.recordCrdtOverwrite(
           collection: FirestoreCollections.journalEntries,
@@ -105,16 +112,17 @@ class SearchEntrySaveHelper {
           ),
         );
       }
-      return result;
     }
-    return publishEntry(result!, onDeleted: onDeleted);
+    return (entry: saved, saves: saves);
   }
 
-  /// Publishes [entry], a row already on disk, and returns what was published
+  /// Publishes [entry], a row [saveEntry] wrote at save count [savesSeen] —
+  /// or the newer row, if it was saved again since — and returns what went out
   /// (or [entry] itself if publishing failed), or null — after [onDeleted] —
   /// when the entry has been deleted since.
   Future<JournalEntry?> publishEntry(
     JournalEntry entry, {
+    required int savesSeen,
     VoidCallback? onDeleted,
   }) async {
     // Deleted after an autosave landed, most often on another device:
@@ -140,7 +148,10 @@ class SearchEntrySaveHelper {
     // behind was then used to build delete tombstones.
     try {
       remoteSync.cancelDocument(FirestoreCollections.journalEntries, entry.id);
-      return await remoteSync.forceOverwriteJournalEntryText(entry);
+      return await remoteSync.forceOverwriteJournalEntryText(
+        entry,
+        savesSeen: savesSeen,
+      );
     } catch (error, stackTrace) {
       FlutterError.reportError(
         FlutterErrorDetails(

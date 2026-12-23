@@ -180,6 +180,9 @@ class GaiaController extends ChangeNotifier {
        history = history ?? GaiaCommandHistory(),
        _greetings = greetings ?? GaiaGreetings() {
     _utility?.aborted = () => aborted;
+    for (final runner in _runners.values) {
+      if (runner is GaiaOwnTurns) (runner as GaiaOwnTurns).onOwnTurn = _ownTurn;
+    }
   }
 
   final GaiaPipe _pipe;
@@ -2201,9 +2204,10 @@ class GaiaController extends ChangeNotifier {
 
   /// Accepts proposal [card] with what its editor holds, issuing the
   /// approval token its commit needs (§10). False when the fields can't be
-  /// committed as they are, or nothing waits on it.
-  bool acceptProposal(GaiaCardPart card) {
-    final fields = proposalFields(card);
+  /// committed as they are, or nothing waits on it. [asProposed] leaves out
+  /// the edits made here, which the phone never showed (GA-005).
+  bool acceptProposal(GaiaCardPart card, {bool asProposed = false}) {
+    final fields = asProposed ? card.proposal!.fields : proposalFields(card);
     if (gaiaProposalProblem(card.proposal!, fields) != null) return false;
     if (!cards.decide(card.id, GaiaCardState.accepted, {
       'fields': fields,
@@ -9017,10 +9021,18 @@ class GaiaController extends ChangeNotifier {
       if (item.chatId == chatId) item,
   ];
 
+  /// Waiting prompts drain mode won't send, by id: neither this desktop nor a
+  /// device paired with it signed them (GA-001). They're the user's to send.
+  var undrained = const <String>{};
+
   Future<void> _loadQueue() async {
     try {
       final listed = await _pipe.request('queue', {'all': true});
       if (listed is! List) return;
+      undrained = {
+        for (final json in listed)
+          if ((json as Map)['trusted'] == false) json['id'] as String,
+      };
       queue = [
         for (final json in listed)
           GaiaQueueItem.fromJson((json as Map).cast<String, Object?>()),
@@ -9297,7 +9309,9 @@ class GaiaController extends ChangeNotifier {
   void _drainNext(String chatId, [GaiaMessage? reply]) {
     final chat = _chat(chatId);
     if (chat == null || !chat.drain || aborted || draining != null) return;
-    if (_running.contains(chatId) || queueFor(chatId).isEmpty) return;
+    if (_running.contains(chatId)) return;
+    final next = queueFor(chatId).firstOrNull;
+    if (next == null || undrained.contains(next.id)) return;
     if (reply != null && !_endedCleanly(reply)) return;
     if (!_drainPopping.add(chatId)) return;
     unawaited(() async {
@@ -10646,285 +10660,7 @@ class GaiaController extends ChangeNotifier {
 
     // Gaia's tools for this turn (§5.3): cards in this reply, reads from
     // the main instance.
-    final tools = GaiaChatTools(
-      chatId: chatId,
-      cards: cards,
-      onCard: (card) => onEvent(GaiaCardUpdate(card)),
-      onWait: (waiting) => unawaited(
-        _pipe
-            .request('osHold', {'chatId': chatId, 'on': waiting})
-            .then<void>(
-              (_) {},
-              onError: (Object error) =>
-                  debugPrint('[gaia] card wait not held: $error'),
-            ),
-      ),
-      onResult: (callId, result) async {
-        try {
-          await _toolResults?.save(chatId, callId, result);
-          notifyListeners();
-        } on FileSystemException catch (error) {
-          debugPrint('[gaia] tool result not kept: $error');
-        }
-      },
-      read: (tool, arguments) async {
-        try {
-          // Saved in the inbox, with a card in the reply that takes the
-          // user's edit and answer without holding up the turn (§11).
-          if (tool == 'memory_propose') {
-            // Said already, or an update to a kept one (§27.3); filed by the
-            // same call when the agent named no topics.
-            final check = await _saveCheck(
-              arguments['text'] as String? ?? '',
-              place: switch (arguments['topics']) {
-                final List topics => !topics.any(
-                  (topic) => topic is String && topic.trim().isNotEmpty,
-                ),
-                _ => true,
-              },
-            );
-            final proposed =
-                ((await _pipe.request('proposeMemory', {
-                          'arguments': arguments,
-                          'chatId': chatId,
-                          'same': ?check?.sameId,
-                          'replaces': ?check?.replacesId,
-                        }))!
-                        as Map)
-                    .cast<String, Object?>();
-            if (proposed['memoryId'] case final String memoryId) {
-              onEvent(
-                GaiaMemoryOffered(
-                  GaiaMemoryPart(
-                    memoryId: memoryId,
-                    text: proposed['memoryText']! as String,
-                    project: proposed['project'] == true,
-                    was: proposed['was'] as String?,
-                  ),
-                ),
-              );
-              // From an Ask Gaia chat during an inbox review: it joins the
-              // end of the deck (GAIA_SETTINGS_HLD.md §6.1).
-              if (_askChats.containsValue(chatId)) {
-                review?.addProposal(memoryId);
-                if (memoryList != null) unawaited(_loadMemories());
-              }
-              // The agent named no topics: the utility model files it, and
-              // its card shows where (GAIA_MEMORY_TOPICS_HLD.md §5).
-              final placement = check?.placement;
-              if (proposed['place'] == true) {
-                unawaited(
-                  placement != null
-                      ? _placed(memoryId, placement, proposal: true)
-                      : _place(
-                          memoryId,
-                          proposed['memoryText']! as String,
-                          proposal: true,
-                        ),
-                );
-              }
-            }
-            return proposed['text']! as String;
-          }
-          // A card in the reply, applied or not by the user
-          // (GAIA_SETTINGS_HLD.md §7.4).
-          if (tool == 'memory_revise') {
-            final offer =
-                ((await _pipe.request('offerRevision', {
-                          'chatId': chatId,
-                          'arguments': arguments,
-                        }))!
-                        as Map)
-                    .cast<String, Object?>();
-            final topics = [
-              for (final change in offer['topics'] as List? ?? const [])
-                GaiaTopicChange.fromJson((change! as Map).cast()),
-            ];
-            onEvent(
-              GaiaMemoryOffered(
-                GaiaRevisionPart(
-                  id: _uuid.v4(),
-                  memoryId: offer['memoryId']! as String,
-                  was: offer['was']! as String,
-                  text: offer['text']! as String,
-                  why: offer['why'] as String?,
-                  topics: topics,
-                  had: offer['had'] as int?,
-                ),
-              ),
-            );
-            return topics.isEmpty
-                ? 'Offered. A card in the chat shows the user the old text '
-                      "and yours; the memory changes only if they apply it."
-                : 'Offered. A card in the chat shows the user the change; '
-                      'the memory changes only if they apply it.';
-          }
-          if (tool == 'memory_move_topic') {
-            final offer =
-                ((await _pipe.request('offerTopicMove', {
-                          'chatId': chatId,
-                          'arguments': arguments,
-                        }))!
-                        as Map)
-                    .cast<String, Object?>();
-            final why = (arguments['why'] as String? ?? '').trim();
-            onEvent(
-              GaiaMemoryOffered(
-                GaiaTopicMovePart(
-                  id: _uuid.v4(),
-                  topicId: offer['topicId']! as String,
-                  from: offer['from']! as String,
-                  to: offer['to']! as String,
-                  parentId: offer['parentId'] as String?,
-                  why: why.isEmpty ? null : why,
-                ),
-              ),
-            );
-            return 'Offered. A card in the chat shows the user the move; the '
-                'topic moves only if they apply it.';
-          }
-          return await _pipe.request(
-                isGaiaMemoryTool(tool)
-                    ? 'memoryTool'
-                    : isGaiaProjectTool(tool)
-                    ? 'projectTool'
-                    : isGaiaVoyagerWrite(tool)
-                    ? 'voyagerWrite'
-                    : 'voyagerRead',
-                {'tool': tool, 'arguments': arguments, 'chatId': chatId},
-              )
-              as String;
-        } on GaiaPipeException catch (error) {
-          throw GaiaToolException(error.message);
-        }
-      },
-      screen: (tool, arguments) async {
-        try {
-          final answer =
-              ((await _pipe.request('osRead', {
-                        'chatId': chatId,
-                        'tool': tool,
-                        'arguments': arguments,
-                      }))!
-                      as Map)
-                  .cast<String, Object?>();
-          return GaiaToolResult(
-            text: answer['text']! as String,
-            isError: false,
-            image: answer['image'] as String?,
-            mimeType: answer['mimeType'] as String?,
-          );
-        } on GaiaPipeException catch (error) {
-          throw GaiaToolException(error.message);
-        }
-      },
-      proposals: (
-        prepare: (cardId, tool, arguments) async {
-          try {
-            return GaiaProposal.fromJson(
-              ((await _pipe.request('prepareProposal', {
-                        'cardId': cardId,
-                        'tool': tool,
-                        'arguments': arguments,
-                      }))!
-                      as Map)
-                  .cast<String, Object?>(),
-            );
-          } on GaiaPipeException catch (error) {
-            throw GaiaToolException(error.message);
-          }
-        },
-        commit: (cardId, token, fields) async {
-          try {
-            final committed =
-                (await _pipe.request('commitProposal', {
-                          'cardId': cardId,
-                          'token': token,
-                          'fields': fields,
-                        })
-                        as Map)
-                    .cast<String, Object?>();
-            return (
-              record: (committed['record']! as Map).cast<String, Object?>(),
-              text: committed['text']! as String,
-            );
-          } on GaiaPipeException catch (error) {
-            throw GaiaToolException(error.message);
-          }
-        },
-        drop: (cardId) {
-          _proposalEdits.remove(cardId);
-          if (_pipe.connected) {
-            unawaited(
-              _pipe
-                  .request('dropProposal', {'cardId': cardId})
-                  .catchError((_) => null),
-            );
-          }
-        },
-      ),
-      control: (
-        plan: (cardId, tool, arguments) async {
-          try {
-            return ((await _pipe.request('osPlan', {
-                      'chatId': chatId,
-                      'cardId': cardId,
-                      'tool': tool,
-                      'arguments': arguments,
-                    }))!
-                    as Map)
-                .cast<String, Object?>();
-          } on GaiaPipeException catch (error) {
-            throw GaiaToolException(error.message);
-          }
-        },
-        run: (cardId, {required once}) async {
-          try {
-            return ((await _pipe.request('osRun', {
-                      'chatId': chatId,
-                      'cardId': cardId,
-                      'once': once,
-                    }))!
-                    as Map)
-                .cast<String, Object?>();
-          } on GaiaPipeException catch (error) {
-            throw GaiaToolException(error.message);
-          }
-        },
-        drop: (cardId) {
-          if (_pipe.connected) {
-            unawaited(
-              _pipe
-                  .request('osDrop', {'cardId': cardId})
-                  .catchError((_) => null),
-            );
-          }
-        },
-      ),
-      aborted: () => aborted,
-      // Asked at each CLI prompt (GAIA_AUTONOMY_HLD.md §5.7), where it counts.
-      isAuto: () async {
-        try {
-          return await _pipe.request('isAuto', {'chatId': chatId}) == true;
-        } on GaiaPipeException {
-          return false;
-        }
-      },
-      // An Auto turn's activity row changes with each step, and is saved as
-      // the reply streams (§7).
-      onActivity: (card) => onEvent(GaiaCardUpdate(card, saveNow: false)),
-      resume: () {
-        if (_pipe.connected) {
-          unawaited(
-            _pipe
-                .request('osResume', {'chatId': chatId})
-                .catchError((_) => null),
-          );
-        }
-      },
-      hold: _cardHold,
-      routine: routine?.gate,
-    );
+    final tools = _chatTools(chatId, onEvent, gate: routine?.gate);
     _turnTools[chatId] = tools;
 
     try {
@@ -11859,9 +11595,9 @@ class GaiaController extends ChangeNotifier {
         }
         allowCard(card);
       case GaiaCardKind.proposal:
-        if (!acceptProposal(card)) {
+        if (!acceptProposal(card, asProposed: true)) {
           throw GaiaPipeException(
-            gaiaProposalProblem(card.proposal!, proposalFields(card)) ??
+            gaiaProposalProblem(card.proposal!, card.proposal!.fields) ??
                 'That proposal is no longer waiting.',
           );
         }
@@ -11881,6 +11617,8 @@ class GaiaController extends ChangeNotifier {
     _stopping.add(chatId);
     if (why != null) _turnTools[chatId]?.logStopped(why);
     cards.voidAll(chatId: chatId);
+    // A debug preview's: no real run to stop.
+    if (_ownTurnStops.remove(chatId) case final stop?) return stop();
     if (_pipe.connected) {
       unawaited(
         _pipe.request('osStop', {'chatId': chatId}).catchError((_) => null),
@@ -11934,6 +11672,675 @@ class GaiaController extends ChangeNotifier {
       error: reply.status == GaiaMessageStatus.error,
       question: reply.needsInput,
     );
+  }
+
+  /// Gaia's tools for a turn in [chatId] (§5.3): cards in its reply,
+  /// which [onEvent] takes, and reads from the main instance. [gate]: an
+  /// item turn's (GAIA_ROUTINES_HLD.md §8.3).
+  GaiaChatTools _chatTools(
+    String chatId,
+    void Function(GaiaAgentEvent event) onEvent, {
+    GaiaRoutineGate? gate,
+  }) {
+    return GaiaChatTools(
+      chatId: chatId,
+      cards: cards,
+      onCard: (card) => onEvent(GaiaCardUpdate(card)),
+      onWait: (waiting) => unawaited(
+        _pipe
+            .request('osHold', {'chatId': chatId, 'on': waiting})
+            .then<void>(
+              (_) {},
+              onError: (Object error) =>
+                  debugPrint('[gaia] card wait not held: $error'),
+            ),
+      ),
+      onResult: (callId, result) async {
+        try {
+          await _toolResults?.save(chatId, callId, result);
+          notifyListeners();
+        } on FileSystemException catch (error) {
+          debugPrint('[gaia] tool result not kept: $error');
+        }
+      },
+      read: (tool, arguments) async {
+        try {
+          // Saved in the inbox, with a card in the reply that takes the
+          // user's edit and answer without holding up the turn (§11).
+          if (tool == 'memory_propose') {
+            // Said already, or an update to a kept one (§27.3); filed by the
+            // same call when the agent named no topics.
+            final check = await _saveCheck(
+              arguments['text'] as String? ?? '',
+              place: switch (arguments['topics']) {
+                final List topics => !topics.any(
+                  (topic) => topic is String && topic.trim().isNotEmpty,
+                ),
+                _ => true,
+              },
+            );
+            final proposed =
+                ((await _pipe.request('proposeMemory', {
+                          'arguments': arguments,
+                          'chatId': chatId,
+                          'same': ?check?.sameId,
+                          'replaces': ?check?.replacesId,
+                        }))!
+                        as Map)
+                    .cast<String, Object?>();
+            if (proposed['memoryId'] case final String memoryId) {
+              onEvent(
+                GaiaMemoryOffered(
+                  GaiaMemoryPart(
+                    memoryId: memoryId,
+                    text: proposed['memoryText']! as String,
+                    project: proposed['project'] == true,
+                    was: proposed['was'] as String?,
+                  ),
+                ),
+              );
+              // From an Ask Gaia chat during an inbox review: it joins the
+              // end of the deck (GAIA_SETTINGS_HLD.md §6.1).
+              if (_askChats.containsValue(chatId)) {
+                review?.addProposal(memoryId);
+                if (memoryList != null) unawaited(_loadMemories());
+              }
+              // The agent named no topics: the utility model files it, and
+              // its card shows where (GAIA_MEMORY_TOPICS_HLD.md §5).
+              final placement = check?.placement;
+              if (proposed['place'] == true) {
+                unawaited(
+                  placement != null
+                      ? _placed(memoryId, placement, proposal: true)
+                      : _place(
+                          memoryId,
+                          proposed['memoryText']! as String,
+                          proposal: true,
+                        ),
+                );
+              }
+            }
+            return proposed['text']! as String;
+          }
+          // A card in the reply, applied or not by the user
+          // (GAIA_SETTINGS_HLD.md §7.4).
+          if (tool == 'memory_revise') {
+            final offer =
+                ((await _pipe.request('offerRevision', {
+                          'chatId': chatId,
+                          'arguments': arguments,
+                        }))!
+                        as Map)
+                    .cast<String, Object?>();
+            final topics = [
+              for (final change in offer['topics'] as List? ?? const [])
+                GaiaTopicChange.fromJson((change! as Map).cast()),
+            ];
+            onEvent(
+              GaiaMemoryOffered(
+                GaiaRevisionPart(
+                  id: _uuid.v4(),
+                  memoryId: offer['memoryId']! as String,
+                  was: offer['was']! as String,
+                  text: offer['text']! as String,
+                  why: offer['why'] as String?,
+                  topics: topics,
+                  had: offer['had'] as int?,
+                ),
+              ),
+            );
+            return topics.isEmpty
+                ? 'Offered. A card in the chat shows the user the old text '
+                      "and yours; the memory changes only if they apply it."
+                : 'Offered. A card in the chat shows the user the change; '
+                      'the memory changes only if they apply it.';
+          }
+          if (tool == 'memory_move_topic') {
+            final offer =
+                ((await _pipe.request('offerTopicMove', {
+                          'chatId': chatId,
+                          'arguments': arguments,
+                        }))!
+                        as Map)
+                    .cast<String, Object?>();
+            final why = (arguments['why'] as String? ?? '').trim();
+            onEvent(
+              GaiaMemoryOffered(
+                GaiaTopicMovePart(
+                  id: _uuid.v4(),
+                  topicId: offer['topicId']! as String,
+                  from: offer['from']! as String,
+                  to: offer['to']! as String,
+                  parentId: offer['parentId'] as String?,
+                  why: why.isEmpty ? null : why,
+                ),
+              ),
+            );
+            return 'Offered. A card in the chat shows the user the move; the '
+                'topic moves only if they apply it.';
+          }
+          return await _pipe.request(
+                isGaiaMemoryTool(tool)
+                    ? 'memoryTool'
+                    : isGaiaProjectTool(tool)
+                    ? 'projectTool'
+                    : isGaiaVoyagerWrite(tool)
+                    ? 'voyagerWrite'
+                    : 'voyagerRead',
+                {'tool': tool, 'arguments': arguments, 'chatId': chatId},
+              )
+              as String;
+        } on GaiaPipeException catch (error) {
+          throw GaiaToolException(error.message);
+        }
+      },
+      screen: (tool, arguments) async {
+        try {
+          final answer =
+              ((await _pipe.request('osRead', {
+                        'chatId': chatId,
+                        'tool': tool,
+                        'arguments': arguments,
+                      }))!
+                      as Map)
+                  .cast<String, Object?>();
+          return GaiaToolResult(
+            text: answer['text']! as String,
+            isError: false,
+            image: answer['image'] as String?,
+            mimeType: answer['mimeType'] as String?,
+          );
+        } on GaiaPipeException catch (error) {
+          throw GaiaToolException(error.message);
+        }
+      },
+      proposals: (
+        prepare: (cardId, tool, arguments) async {
+          try {
+            return GaiaProposal.fromJson(
+              ((await _pipe.request('prepareProposal', {
+                        'cardId': cardId,
+                        'tool': tool,
+                        'arguments': arguments,
+                      }))!
+                      as Map)
+                  .cast<String, Object?>(),
+            );
+          } on GaiaPipeException catch (error) {
+            throw GaiaToolException(error.message);
+          }
+        },
+        commit: (cardId, token, fields) async {
+          try {
+            final committed =
+                (await _pipe.request('commitProposal', {
+                          'cardId': cardId,
+                          'token': token,
+                          'fields': fields,
+                        })
+                        as Map)
+                    .cast<String, Object?>();
+            return (
+              record: (committed['record']! as Map).cast<String, Object?>(),
+              text: committed['text']! as String,
+            );
+          } on GaiaPipeException catch (error) {
+            throw GaiaToolException(error.message);
+          }
+        },
+        drop: (cardId) {
+          _proposalEdits.remove(cardId);
+          if (_pipe.connected) {
+            unawaited(
+              _pipe
+                  .request('dropProposal', {'cardId': cardId})
+                  .catchError((_) => null),
+            );
+          }
+        },
+      ),
+      control: (
+        plan: (cardId, tool, arguments) async {
+          try {
+            return ((await _pipe.request('osPlan', {
+                      'chatId': chatId,
+                      'cardId': cardId,
+                      'tool': tool,
+                      'arguments': arguments,
+                    }))!
+                    as Map)
+                .cast<String, Object?>();
+          } on GaiaPipeException catch (error) {
+            throw GaiaToolException(error.message);
+          }
+        },
+        run: (cardId, {required once}) async {
+          try {
+            return ((await _pipe.request('osRun', {
+                      'chatId': chatId,
+                      'cardId': cardId,
+                      'once': once,
+                    }))!
+                    as Map)
+                .cast<String, Object?>();
+          } on GaiaPipeException catch (error) {
+            throw GaiaToolException(error.message);
+          }
+        },
+        drop: (cardId) {
+          if (_pipe.connected) {
+            unawaited(
+              _pipe
+                  .request('osDrop', {'cardId': cardId})
+                  .catchError((_) => null),
+            );
+          }
+        },
+      ),
+      aborted: () => aborted,
+      // Asked at each CLI prompt (GAIA_AUTONOMY_HLD.md §5.7), where it counts.
+      isAuto: () async {
+        try {
+          return await _pipe.request('isAuto', {'chatId': chatId}) == true;
+        } on GaiaPipeException {
+          return false;
+        }
+      },
+      // An Auto turn's activity row changes with each step, and is saved as
+      // the reply streams (§7).
+      onActivity: (card) => onEvent(GaiaCardUpdate(card, saveNow: false)),
+      resume: () {
+        if (_pipe.connected) {
+          unawaited(
+            _pipe
+                .request('osResume', {'chatId': chatId})
+                .catchError((_) => null),
+          );
+        }
+      },
+      hold: _cardHold,
+      routine: gate,
+    );
+  }
+
+  /// A turn [chatId]'s agent began itself, on the notice of a background
+  /// task it left running (a `Monitor`'s event): a reply of its own with no
+  /// prompt, shown once it has something to show, and reported as a finished
+  /// reply is (§14). It has Gaia's tools, and raises cards as any turn does,
+  /// but for a routine's item chat, whose calls go through the run's gate:
+  /// there every call and permission prompt is refused. Null, and it's left
+  /// unshown, for a run that isn't a chat's here (a side question's).
+  /// [preview]: the debug menu's, which is never saved and leaves the
+  /// chat's session as it is.
+  GaiaOwnTurn? _ownTurn(String chatId, {bool preview = false}) {
+    if (_chat(chatId) == null) return null;
+    final builder = GaiaTurnBuilder();
+    GaiaMessage? reply;
+    var ended = false;
+    Timer? persistSoon;
+    GaiaChatTools? tools;
+    Future<void>? loading;
+    GaiaMessage? finished;
+    // The other device running the chat, once the lease says so.
+    GaiaOverlapPart? overlap;
+    // Added with the first part, while nothing else runs in the chat: an
+    // empty turn shows nothing.
+    GaiaMessage? shown() {
+      if (reply case final reply?) return reply;
+      final list = _messages[chatId];
+      final chat = _chat(chatId);
+      if (list == null || chat == null || aborted) return null;
+      if (_running.contains(chatId)) return null;
+      final earlier = list.lastWhereOrNull(
+        (m) => m.role == GaiaMessageRole.assistant && m.adapter != null,
+      );
+      final now = utcNow();
+      final added = reply = GaiaMessage(
+        id: _uuid.v4(),
+        chatId: chatId,
+        seq: chat.nextSeq(list.lastOrNull),
+        role: GaiaMessageRole.assistant,
+        parts: const [],
+        status: GaiaMessageStatus.streaming,
+        createdAt: now,
+        updatedAt: now,
+        model: earlier?.model,
+        adapter: earlier?.adapter,
+        account: earlier?.account,
+      );
+      list.add(added);
+      _running.add(chatId);
+      if (tools != null) _turnTools[chatId] = tools;
+      _lastTurnAt = DateTime.now();
+      _moveToTop(chatId, now);
+      _reportRuns();
+      if (!preview) {
+        unawaited(
+          _leaseOwnTurn(chatId).then((heldBy) {
+            if (heldBy == null) return;
+            final part = overlap = GaiaOverlapPart(heldBy);
+            // Over before the lease answered: marked now.
+            if (finished case final done?) {
+              final now = _shown(done) ?? done;
+              final marked = now.copyWith(parts: [...now.parts, part]);
+              unawaited(_persist(_replace(now, marked)));
+            }
+          }),
+        );
+      }
+      notifyListeners();
+      return added;
+    }
+
+    // The reply so far, once its chat is loaded.
+    late final void Function() showLoaded;
+
+    // A chat neither running nor in view isn't kept ([_refresh]): read again
+    // for the reply to go in, while [builder] keeps what comes meanwhile.
+    void loadChat() {
+      if (loading != null || aborted || _messages.containsKey(chatId)) return;
+      loading = () async {
+        try {
+          await _load(chatId);
+        } on GaiaPipeException catch (error) {
+          debugPrint('[gaia] chat of an own turn not loaded: $error');
+        }
+        loading = null;
+        if (!ended) showLoaded();
+      }();
+    }
+
+    showLoaded = () {
+      final current = shown();
+      if (current == null) return;
+      final updated = reply = _replace(
+        current,
+        current.copyWith(parts: _keepChecks(current, builder.parts)),
+      );
+      for (final card in updated.parts.whereType<GaiaCardPart>()) {
+        if (card.isOpen) _reportCard(chatId, card);
+      }
+      if (!preview) unawaited(_persist(updated));
+    };
+
+    void onEvent(GaiaAgentEvent event) {
+      if (ended) return;
+      if (event is GaiaContextUpdate && reply != null) {
+        _liveContext[chatId] = event;
+        notifyListeners();
+      }
+      if (!builder.apply(event)) return;
+      final current = shown();
+      if (current == null) return loadChat();
+      final updated = reply = _replace(
+        current,
+        current.copyWith(parts: _keepChecks(current, builder.parts)),
+        textOnly: event is GaiaTextDelta,
+      );
+      _noteWriting(
+        updated.id,
+        writing: updated.parts.lastOrNull is GaiaTextPart,
+        changed: notifyListeners,
+      );
+      if (event case GaiaCardUpdate(:final card) when card.isOpen) {
+        _reportCard(chatId, card);
+      }
+      if (preview) return;
+      final last = _lastPersist[updated.id];
+      // A card at once, as a turn of Gaia's saves it.
+      if ((event is GaiaCardUpdate && event.saveNow) ||
+          event is GaiaMemoryOffered ||
+          last == null ||
+          DateTime.now().difference(last) > _persistEvery) {
+        persistSoon?.cancel();
+        persistSoon = null;
+        unawaited(_persist(updated));
+      } else {
+        persistSoon ??= Timer(
+          _persistEvery - DateTime.now().difference(last),
+          () {
+            persistSoon = null;
+            if (!ended && reply != null) unawaited(_persist(reply!));
+          },
+        );
+      }
+    }
+
+    void finish(GaiaTurnResult? result) {
+      final current = reply;
+      if (current == null) return;
+      final stopped = _stopping.remove(chatId);
+      final complete = result != null && !result.isError;
+      final parts = [
+        for (final part in builder.finished)
+          part is GaiaCardPart &&
+                  part.isOpen &&
+                  (!complete ||
+                      preview ||
+                      part.kind != GaiaCardKind.question)
+              ? part.decided(GaiaCardState.voided)
+              : part,
+        // Last, so no part's place changes: ticks go by it.
+        ?overlap,
+      ];
+      final done = finished = _replace(
+        current,
+        result == null
+            ? current.copyWith(
+                parts: parts,
+                status: aborted
+                    ? GaiaMessageStatus.aborted
+                    : stopped
+                    ? GaiaMessageStatus.cancelled
+                    : GaiaMessageStatus.interrupted,
+              )
+            : result.isError
+            ? current.copyWith(
+                parts: parts,
+                status: GaiaMessageStatus.error,
+                error: gaiaRunErrorText(result.text, null),
+              )
+            : current.copyWith(
+                parts: parts,
+                status: GaiaMessageStatus.complete,
+                contextTokens: result.contextTokens,
+                contextWindow: result.contextWindow,
+                needsInput: gaiaEndsWithQuestion(
+                  parts.whereType<GaiaTextPart>().lastOrNull?.text ?? '',
+                ),
+              ),
+      );
+      _running.remove(chatId);
+      _lastTurnAt = DateTime.now();
+      _lastPersist.remove(done.id);
+      _endWait(done.id);
+      _liveContext.remove(chatId);
+      _reportRuns();
+      notifyListeners();
+      if (!preview) unawaited(_persist(done));
+      // The session has the reply: the next turn isn't told it again.
+      if (!preview && complete) _ownTurnHeard(chatId, result, done);
+      _reportDone(chatId, done);
+      _settleDrain();
+      _drainNext(chatId, done);
+    }
+
+    if (chatId != routineRunner.itemChat) tools = _chatTools(chatId, onEvent);
+    return (
+      onEvent: onEvent,
+      tools: tools,
+      end: (result) {
+        if (ended) return;
+        ended = true;
+        persistSoon?.cancel();
+        // Nothing is left to take a card's answer; a question stays open
+        // once the turn has finished, and goes as the next message.
+        cards.voidAll(chatId: chatId);
+        if (_turnTools[chatId] == tools) _turnTools.remove(chatId);
+        if (reply == null && builder.parts.isNotEmpty) loadChat();
+        if (loading case final loading?) {
+          unawaited(
+            loading.then((_) {
+              shown();
+              finish(result);
+            }),
+          );
+        } else {
+          finish(result);
+        }
+      },
+    );
+  }
+
+  /// The run lease (§8) for a turn [chatId]'s agent began itself, so another
+  /// desktop asked to run the chat finds it taken. The turn is under way
+  /// already, so it goes on even when another device holds it: gives back that
+  /// device's name, for the reply to say so.
+  Future<String?> _leaseOwnTurn(String chatId) async {
+    if (await _takeLease(chatId) case final heldBy?) return heldBy;
+    // Over before the lease came: nothing else lets it go.
+    if (!_running.contains(chatId) && !_drainPopping.contains(chatId)) {
+      unawaited(_request('releaseLease', {'chatId': chatId}));
+    }
+    return null;
+  }
+
+  /// Debug menu: what ends each preview turn [previewOwnTurn] is playing
+  /// when Stop is pressed, by chat, so no real run is stopped for it.
+  final _ownTurnStops = <String, void Function()>{};
+
+  /// Debug menu: plays [kind] in the open chat after the reply delay, as
+  /// turns its agent began itself would come, through the same path. Never
+  /// saved, and the chat's session is left as it is; it goes when the chat
+  /// is read again.
+  Future<void> previewOwnTurn(GaiaOwnTurnPreview kind) async {
+    final chatId = currentChatId;
+    if (chatId == null || _running.contains(chatId)) return;
+    await Future<void>.delayed(debug.replyDelay);
+    for (final (i, turn) in kind.turns.indexed) {
+      if (i > 0) await Future<void>.delayed(const Duration(seconds: 3));
+      if (_running.contains(chatId)) return;
+      final own = _ownTurn(chatId, preview: true);
+      if (own == null) return;
+      var stopped = false;
+      _ownTurnStops[chatId] = () {
+        stopped = true;
+        own.end(null);
+      };
+      own.onEvent(const GaiaMessageStart());
+      for (final (n, tool) in turn.tools.indexed) {
+        final id = 'preview-$i-$n';
+        own.onEvent(GaiaToolUse(tool.name, id: id, detail: tool.detail));
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        if (tool.failure case final failure?) {
+          own.onEvent(GaiaToolFailures({id: failure}, finished: {id}));
+        }
+      }
+      var text = turn.text;
+      // A real card, through the turn's tools: nothing runs either way.
+      if ((turn.permit, own.tools) case (final command?, final tools?)
+          when !stopped) {
+        final id = 'preview-$i-permit';
+        own.onEvent(GaiaToolUse('Bash', id: id, detail: command));
+        final decision = await tools.permit(
+          tool: 'Bash',
+          input: {'command': command},
+          description: 'Upgrade ctranslate2 to match the CUDA version',
+        );
+        if (!decision.allow) {
+          own.onEvent(
+            GaiaToolFailures({
+              id: decision.message.isEmpty
+                  ? 'The user declined.'
+                  : decision.message,
+            }, finished: {id}),
+          );
+          text = turn.declined;
+        }
+      }
+      if ((turn.ask, own.tools) case (final ask?, final tools?)
+          when !stopped) {
+        final answer = await tools.call('ask_user', {
+          'question': ask.question,
+          'options': [
+            for (final option in ask.options) {'label': option},
+          ],
+        });
+        if (answer.isError) text = turn.declined;
+      }
+      if (text.isNotEmpty && !stopped) {
+        own.onEvent(const GaiaTextStart());
+        const chunk = 6;
+        final pause = Duration(
+          microseconds: (chunk * 1000000 / max(debug.streamSpeed, 1)).round(),
+        );
+        for (var at = 0; at < text.length && !stopped; at += chunk) {
+          own.onEvent(
+            GaiaTextDelta(text.substring(at, min(at + chunk, text.length))),
+          );
+          await Future<void>.delayed(pause);
+        }
+      }
+      if (_ownTurnStops[chatId] != null && !stopped) {
+        own.end(switch (turn.end) {
+          GaiaOwnTurnEnd.done => GaiaTurnResult(
+            sessionId: 'preview',
+            isError: false,
+            text: text,
+          ),
+          GaiaOwnTurnEnd.error => const GaiaTurnResult(
+            sessionId: 'preview',
+            isError: true,
+            text: 'Claude Code exited (code 1)',
+          ),
+          GaiaOwnTurnEnd.cutShort => null,
+        });
+      }
+      _ownTurnStops.remove(chatId);
+      if (stopped) return;
+    }
+  }
+
+  /// Moves on the last message the chat's session [result] ran on has to
+  /// [reply], a turn it began itself, as a finished turn's reply does.
+  void _ownTurnHeard(String chatId, GaiaTurnResult result, GaiaMessage reply) {
+    final chat = _chat(chatId);
+    if (chat == null) return;
+    for (final MapEntry(:key, value: session) in chat.agentSessions.entries) {
+      if (session.sessionId != result.sessionId ||
+          !key.startsWith('$_deviceId/') ||
+          session.lastSeq >= reply.seq) {
+        continue;
+      }
+      final moved = GaiaAgentSession(
+        sessionId: session.sessionId,
+        lastSeq: reply.seq,
+        project: session.project,
+        folder: session.folder,
+        recalled: session.recalled,
+        pinned: session.pinned,
+      );
+      chats = [
+        for (final c in chats)
+          c.id == chatId
+              ? c.copyWith(agentSessions: {...c.agentSessions, key: moved})
+              : c,
+      ];
+      final parts = key.split('/');
+      unawaited(
+        _request('setSession', {
+          'chatId': chatId,
+          'adapter': parts[1],
+          'account': parts.length > 2 ? parts[2] : kGaiaDefaultAccountId,
+          'sessionId': session.sessionId,
+          'lastSeq': reply.seq,
+          'project': session.project,
+          'folder': session.folder,
+          'recalled': session.recalled,
+          'pinned': session.pinned,
+        }),
+      );
+    }
   }
 
   /// A card raised while its chat isn't in view raises a toast as a
@@ -12555,4 +12962,127 @@ class _NoTools implements GaiaTurnTools {
     required Map<String, Object?> input,
     required String description,
   }) => throw UnimplementedError();
+}
+
+/// How a debug preview turn of [GaiaOwnTurnPreview] ends.
+enum GaiaOwnTurnEnd { done, error, cutShort }
+
+/// One made-up turn an agent began itself: its tool calls, by name, what
+/// they were called with, and why one failed; a command it asks to run, or
+/// a question it asks, with a card; then its text, or [declined] when the
+/// card was turned down, and how it ends.
+class GaiaOwnTurnScript {
+  const GaiaOwnTurnScript({
+    this.tools = const [],
+    this.permit,
+    this.ask,
+    this.text = '',
+    this.declined = '',
+    this.end = GaiaOwnTurnEnd.done,
+  });
+
+  final List<({String name, String detail, String? failure})> tools;
+  final String? permit;
+  final ({String question, List<String> options})? ask;
+  final String text;
+  final String declined;
+  final GaiaOwnTurnEnd end;
+}
+
+/// The debug menu's turns an agent began itself, each as a background task's
+/// notice would start them ([GaiaController.previewOwnTurn]).
+enum GaiaOwnTurnPreview {
+  reports('Reports back', [
+    GaiaOwnTurnScript(
+      text:
+          'The transcription finished: 1 h 52 min of audio, saved to Final '
+          'Review Transcript.txt. Want me to pull out the unit questions next?',
+    ),
+  ]),
+  progress('Progress, then done', [
+    GaiaOwnTurnScript(
+      text:
+          'The model has downloaded and transcription has started on the '
+          'GPU.',
+    ),
+    GaiaOwnTurnScript(
+      text: 'Halfway through: 56 of 112 minutes transcribed.',
+    ),
+    GaiaOwnTurnScript(
+      text: 'Done. The transcript is saved beside the recording.',
+    ),
+  ]),
+  checks('Checks the output', [
+    GaiaOwnTurnScript(
+      tools: [
+        (
+          name: 'Read',
+          detail: r'C:\Users\you\Notes\Final Review Transcript.txt',
+          failure: null,
+        ),
+      ],
+      text:
+          'I read the transcript back: it runs the whole 1 h 52 min, with no '
+          'gaps where the audio dropped.',
+    ),
+  ]),
+  permission('Needs approval', [
+    GaiaOwnTurnScript(
+      permit: 'pip install --upgrade ctranslate2',
+      text:
+          'Upgraded ctranslate2 and started the transcription again. I will '
+          'report back when it finishes.',
+      declined:
+          "Okay, I won't upgrade it. The transcription can't run on the GPU "
+          'until ctranslate2 matches the CUDA version.',
+    ),
+  ]),
+  asks('Asks with a card', [
+    GaiaOwnTurnScript(
+      ask: (
+        question: 'The transcript is ready. What should I do with it?',
+        options: ['Pull out unit questions', 'Summarize it', 'Nothing'],
+      ),
+      text: 'Got it, on it now.',
+      declined: 'Okay, I will leave the transcript as it is.',
+    ),
+  ]),
+  question('Asks a question', [
+    GaiaOwnTurnScript(
+      text: 'The watch timed out after 30 minutes. Should I start it again?',
+    ),
+  ]),
+  fails('Fails', [
+    GaiaOwnTurnScript(
+      text: 'The transcription finished, and I',
+      end: GaiaOwnTurnEnd.error,
+    ),
+  ]),
+  cutShort('Cut short', [
+    GaiaOwnTurnScript(
+      text: 'The download is at 40% and',
+      end: GaiaOwnTurnEnd.cutShort,
+    ),
+  ]),
+  long('Long, to stop', [
+    GaiaOwnTurnScript(
+      text:
+          'Here is what the recording covered, unit by unit, so you can '
+          'check it against the exam topics. Unit 1 went over the toolchain '
+          'and separate compilation, with a long aside on include guards. '
+          'Unit 2 was classes, constructors and the big five, worked through '
+          'on a linked list. Unit 3 covered inheritance and virtual '
+          'dispatch, and why a destructor in a base class should be virtual. '
+          'Unit 4 was the design patterns: observer, decorator, factory '
+          'method, template method and visitor, each with a short example. '
+          'Unit 5 was exceptions and exception safety, and the last unit '
+          'was templates and the standard library.',
+    ),
+  ]),
+  empty('Nothing to show', [GaiaOwnTurnScript()]);
+
+  const GaiaOwnTurnPreview(this.label, this.turns);
+
+  final String label;
+  final List<GaiaOwnTurnScript> turns;
 }

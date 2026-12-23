@@ -9729,8 +9729,15 @@ PhotoCheckInImage _mapPhotoImage(PhotoCheckInImagesTableData row) =>
     );
 
 class DriftGaiaRepository implements GaiaRepository {
-  DriftGaiaRepository(this._db, {SyncedWriteNotifier? syncedWrites})
-    : _syncedWrites = syncedWrites;
+  DriftGaiaRepository(
+    this._db, {
+    SyncedWriteNotifier? syncedWrites,
+    this.onQueueReplaced,
+  }) : _syncedWrites = syncedWrites;
+
+  /// Told of a signed queued prompt, as it was, before an edit or a delete
+  /// is written over it, whether made here or synced.
+  final Future<void> Function(GaiaQueueItem was)? onQueueReplaced;
 
   final AppDatabase _db;
   final SyncedWriteNotifier? _syncedWrites;
@@ -10767,6 +10774,16 @@ class DriftGaiaRepository implements GaiaRepository {
     GaiaQueueItem item, {
     bool recordLocalActivity = true,
   }) async {
+    if (onQueueReplaced case final replaced?) {
+      final was = await getQueueItem(item.id);
+      if (was != null &&
+          was.signature != null &&
+          (item.isDeleted ||
+              item.text != was.text ||
+              item.chatId != was.chatId)) {
+        await replaced(was);
+      }
+    }
     await _db
         .into(_db.gaiaQueueTable)
         .insertOnConflictUpdate(
@@ -10776,6 +10793,8 @@ class DriftGaiaRepository implements GaiaRepository {
             body: Value(item.text),
             sortOrder: Value(item.order),
             consumedAt: Value(item.consumedAt),
+            signer: Value(item.signer),
+            signature: Value(item.signature),
             createdAt: Value(item.createdAt),
             updatedAt: Value(item.updatedAt),
             version: Value(item.version),
@@ -10937,6 +10956,8 @@ GaiaQueueItem _mapGaiaQueueItem(GaiaQueueTableData row) => GaiaQueueItem(
   text: row.body,
   order: row.sortOrder,
   consumedAt: row.consumedAt,
+  signer: row.signer,
+  signature: row.signature,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
   version: row.version,

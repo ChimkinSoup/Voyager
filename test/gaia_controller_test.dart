@@ -29,6 +29,7 @@ import 'package:voyager/features/gaia/host/gaia_chat_store.dart';
 import 'package:voyager/features/gaia/host/gaia_executor.dart';
 import 'package:voyager/features/gaia/host/gaia_memories.dart';
 import 'package:voyager/features/gaia/host/gaia_voyager_reads.dart';
+import 'package:voyager/features/gaia/remote/gaia_device_keys.dart';
 import 'package:voyager/features/gaia/tools/gaia_mcp.dart';
 import 'package:voyager/features/gaia/tools/gaia_proposals.dart';
 import 'package:voyager/features/gaia/utility/gaia_utility.dart';
@@ -62,7 +63,12 @@ class _Main {
   final pipe = FakeGaiaPipe.main();
   final db = AppDatabase.inMemory();
   late final repository = DriftGaiaRepository(db);
-  late final store = GaiaChatStore(repository, deviceId: 'laptop');
+  late final _key = GaiaDeviceKey.generate();
+  late final store = GaiaChatStore(
+    repository,
+    deviceId: 'laptop',
+    deviceKey: () => _key,
+  );
   late final todos = DriftTodoRepository(db);
   late final executor = GaiaExecutor(
     todos: todos,
@@ -307,7 +313,10 @@ class _Main {
         released.add(params['chatId']! as String);
         return null;
       case 'queue':
-        return [for (final item in await store.allQueued()) item.toJson()];
+        return [
+          for (final item in await store.allQueued())
+            {...item.toJson(), 'trusted': await store.trustsQueued(item)},
+        ];
       case 'enqueue':
         return (await store.enqueue(
           params['chatId'] as String?,
@@ -909,6 +918,384 @@ void main() {
       await controller.stop(chatId, why: 'The user pressed Esc.');
       await settle();
     }, timeout: const Timeout(Duration(seconds: 30)));
+  });
+
+  group('a turn the agent begins itself', () {
+    // The one single_turn.jsonl's session has.
+    const sessionId = '80a82cab-3135-41d0-806c-e0b1fd2eb5df';
+
+    Future<String> sendFirst() async {
+      await startCompanion();
+      runner.turns.addAll(claudeFixtureTurns('single_turn.jsonl'));
+      await controller.send('Transcribe it, and tell me once it is done');
+      await settle();
+      return controller.currentChatId!;
+    }
+
+    test('is a reply of its own, with no prompt, that ends as a finished one '
+        'does, is told of, and moves the session on', () async {
+      final chatId = await sendFirst();
+      final before = await main.messages();
+      // Another chat in view, so its end is told of.
+      controller.newChat();
+
+      final own = runner.ownTurn!(chatId)!;
+      own.onEvent(const GaiaMessageStart());
+      own.onEvent(const GaiaTextStart());
+      own.onEvent(const GaiaTextDelta('The transcript is ready.'));
+      await settle();
+      expect(controller.isRunning(chatId), isTrue);
+      expect(
+        (await main.messages()).last.status,
+        GaiaMessageStatus.streaming,
+      );
+
+      own.end(
+        const GaiaTurnResult(
+          sessionId: sessionId,
+          isError: false,
+          text: 'The transcript is ready.',
+        ),
+      );
+      await settle();
+      final after = await main.messages();
+      expect(after, hasLength(before.length + 1));
+      final reply = after.last;
+      expect(reply.role, GaiaMessageRole.assistant);
+      expect(reply.seq, before.last.seq + 1);
+      expect(reply.status, GaiaMessageStatus.complete);
+      expect(_text(reply), 'The transcript is ready.');
+      expect(reply.adapter, before.last.adapter);
+      expect(controller.isRunning(chatId), isFalse);
+      expect(main.events.where((e) => e.$1 == 'runDone'), hasLength(2));
+      final session = (await main.chat()).agentSessions.values.single;
+      expect(session.sessionId, sessionId);
+      expect(session.lastSeq, reply.seq);
+    });
+
+    test("shows in a chat whose messages were let go, however soon it ends, "
+        'holding its lease meanwhile', () async {
+      final chatId = await sendFirst();
+      controller.newChat();
+      Future<void> letGo() async {
+        main.pipe.notify('changed');
+        await settle();
+      }
+
+      await letGo();
+      final before = await main.messages();
+      main.leases.clear();
+      final slow = runner.ownTurn!(chatId)!;
+      slow.onEvent(const GaiaTextStart());
+      slow.onEvent(const GaiaTextDelta('Still '));
+      slow.onEvent(const GaiaTextDelta('going'));
+      await settle();
+      expect(controller.isRunning(chatId), isTrue);
+      expect(_text((await main.messages()).last), 'Still going');
+      expect(main.leases, [chatId]);
+      slow.end(
+        const GaiaTurnResult(sessionId: sessionId, isError: false, text: ''),
+      );
+      await settle();
+      expect((await main.messages()).last.status, GaiaMessageStatus.complete);
+
+      await letGo();
+      final quick = runner.ownTurn!(chatId)!;
+      quick.onEvent(const GaiaTextStart());
+      quick.onEvent(const GaiaTextDelta('Done.'));
+      quick.end(
+        const GaiaTurnResult(
+          sessionId: sessionId,
+          isError: false,
+          text: 'Done.',
+        ),
+      );
+      await settle();
+      final after = await main.messages();
+      expect(after, hasLength(before.length + 2));
+      expect(_text(after.last), 'Done.');
+      expect(after.last.status, GaiaMessageStatus.complete);
+      expect(controller.isRunning(chatId), isFalse);
+      expect(main.released, contains(chatId));
+      expect(main.events.where((e) => e.$1 == 'runDone'), hasLength(3));
+    });
+
+    test('while another device runs the chat, it goes on and says so, even '
+        'if it ends before the lease answers', () async {
+      final chatId = await sendFirst();
+      main.heldBy = 'LAPTOP';
+      for (final late in [false, true]) {
+        if (late) main.holdLease = Completer();
+        final own = runner.ownTurn!(chatId)!;
+        own.onEvent(const GaiaTextStart());
+        own.onEvent(const GaiaTextDelta('Done.'));
+        await settle();
+        own.end(
+          const GaiaTurnResult(
+            sessionId: sessionId,
+            isError: false,
+            text: 'Done.',
+          ),
+        );
+        await settle();
+        main.holdLease?.complete();
+        main.holdLease = null;
+        await settle();
+        final saved = (await main.messages()).last;
+        expect(saved.status, GaiaMessageStatus.complete);
+        expect(_text(saved), 'Done.');
+        for (final reply in [saved, controller.messages.last]) {
+          expect(
+            reply.parts.whereType<GaiaOverlapPart>().single.device,
+            'LAPTOP',
+          );
+        }
+      }
+    });
+
+    test('one with nothing to show adds nothing', () async {
+      final chatId = await sendFirst();
+      final before = await main.messages();
+
+      final own = runner.ownTurn!(chatId)!;
+      own.onEvent(const GaiaMessageStart());
+      own.end(
+        const GaiaTurnResult(sessionId: sessionId, isError: false, text: ''),
+      );
+      await settle();
+      expect(await main.messages(), hasLength(before.length));
+      expect(controller.isRunning(chatId), isFalse);
+    });
+
+    test('stopped, it ends cancelled, as a stopped reply does', () async {
+      final chatId = await sendFirst();
+      final own = runner.ownTurn!(chatId)!;
+      own.onEvent(const GaiaTextStart());
+      own.onEvent(const GaiaTextDelta('Still going'));
+      await settle();
+
+      await controller.stop(chatId);
+      expect(runner.stopped, [chatId]);
+      // The process went, as the runner then says.
+      own.end(null);
+      await settle();
+      expect((await main.messages()).last.status, GaiaMessageStatus.cancelled);
+      expect(controller.isRunning(chatId), isFalse);
+    });
+
+    test("has Gaia's tools: a permission prompt raises a card in its reply, "
+        'saved at once, and the answer goes back', () async {
+      final chatId = await sendFirst();
+      final own = runner.ownTurn!(chatId)!;
+      expect(own.tools, isNotNull);
+      own.onEvent(const GaiaMessageStart());
+      final permit = own.tools!.permit(
+        tool: 'Bash',
+        input: {'command': 'echo hi'},
+        description: 'Say hi',
+      );
+      await settle();
+      final card = controller.openCard!;
+      expect(card.kind, GaiaCardKind.permission);
+      expect(
+        (await main.messages()).last.parts.whereType<GaiaCardPart>(),
+        hasLength(1),
+      );
+      controller.allowCard(card);
+      expect((await permit).allow, isTrue);
+      own.end(
+        const GaiaTurnResult(sessionId: sessionId, isError: false, text: ''),
+      );
+      await settle();
+      final reply = (await main.messages()).last;
+      expect(reply.status, GaiaMessageStatus.complete);
+      expect(
+        reply.parts.whereType<GaiaCardPart>().single.state,
+        GaiaCardState.accepted,
+      );
+    });
+
+    test('ended with a card still open, the card is voided', () async {
+      final chatId = await sendFirst();
+      final own = runner.ownTurn!(chatId)!;
+      final permit = own.tools!.permit(
+        tool: 'Bash',
+        input: {'command': 'echo hi'},
+        description: 'Say hi',
+      );
+      await settle();
+      expect(controller.openCard, isNotNull);
+      own.end(null);
+      expect((await permit).allow, isFalse);
+      await settle();
+      final reply = (await main.messages()).last;
+      expect(reply.status, GaiaMessageStatus.interrupted);
+      expect(
+        reply.parts.whereType<GaiaCardPart>().single.state,
+        GaiaCardState.voided,
+      );
+    });
+
+    group('debug previews', () {
+      Future<String> open() async {
+        final debug = GaiaDebug();
+        await startCompanion(debug: debug);
+        await debug.setReplyDelay(Duration.zero, save: false);
+        await debug.setStreamSpeed(kGaiaDebugStreamSpeeds.last, save: false);
+        runner.turns.addAll(claudeFixtureTurns('single_turn.jsonl'));
+        await controller.send('Hi');
+        await settle();
+        return controller.currentChatId!;
+      }
+
+      test('each plays in the open chat, ends as its script says, and is '
+          "never saved nor moves the chat's session on", () async {
+        final chatId = await open();
+        final saved = await main.messages();
+        final session = (await main.chat()).agentSessions.values.single;
+        final ends = <GaiaOwnTurnPreview, List<GaiaMessageStatus>>{};
+        // Those with a card wait on it: tested below.
+        for (final kind in GaiaOwnTurnPreview.values.where(
+          (k) =>
+              k != GaiaOwnTurnPreview.permission &&
+              k != GaiaOwnTurnPreview.asks,
+        )) {
+          final before = controller.messages.length;
+          await controller.previewOwnTurn(kind);
+          await settle();
+          ends[kind] = [
+            for (final m in controller.messages.skip(before)) m.status,
+          ];
+        }
+        expect(ends[GaiaOwnTurnPreview.reports], [GaiaMessageStatus.complete]);
+        expect(ends[GaiaOwnTurnPreview.progress], [
+          GaiaMessageStatus.complete,
+          GaiaMessageStatus.complete,
+          GaiaMessageStatus.complete,
+        ]);
+        expect(ends[GaiaOwnTurnPreview.fails], [GaiaMessageStatus.error]);
+        expect(ends[GaiaOwnTurnPreview.cutShort], [
+          GaiaMessageStatus.interrupted,
+        ]);
+        expect(ends[GaiaOwnTurnPreview.empty], isEmpty);
+        final asked = controller.messages.where((m) => m.needsInput);
+        expect(
+          asked,
+          hasLength(2),
+          reason: 'reports back with an offer, asks',
+        );
+        final tools = controller.messages
+            .expand((m) => m.parts)
+            .whereType<GaiaActivityPart>();
+        expect(tools, isNotEmpty);
+        expect(controller.isRunning(chatId), isFalse);
+        expect(await main.messages(), hasLength(saved.length));
+        expect(
+          (await main.chat()).agentSessions.values.single.lastSeq,
+          session.lastSeq,
+        );
+      });
+
+      test('Needs approval raises a real permission card: allowed, it goes on '
+          'as allowed; declined, as declined', () async {
+        final chatId = await open();
+        for (final allow in [true, false]) {
+          final playing = controller.previewOwnTurn(
+            GaiaOwnTurnPreview.permission,
+          );
+          while (controller.openCard == null) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+          final card = controller.openCard!;
+          expect(card.kind, GaiaCardKind.permission);
+          expect(card.tool, 'Bash');
+          expect(controller.isRunning(chatId), isTrue);
+          if (allow) {
+            controller.allowCard(card);
+          } else {
+            controller.rejectCard(card);
+          }
+          await playing;
+          await settle();
+          final reply = controller.messages.last;
+          expect(reply.status, GaiaMessageStatus.complete);
+          final script = GaiaOwnTurnPreview.permission.turns.single;
+          expect(_text(reply), allow ? script.text : script.declined);
+          expect(
+            reply.parts.whereType<GaiaCardPart>().single.state,
+            allow ? GaiaCardState.accepted : GaiaCardState.rejected,
+          );
+        }
+        expect(controller.isRunning(chatId), isFalse);
+      });
+
+      test('Asks with a card raises a question card, and goes on once it is '
+          'answered', () async {
+        await open();
+        final playing = controller.previewOwnTurn(GaiaOwnTurnPreview.asks);
+        while (controller.openCard == null) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        final card = controller.openCard!;
+        expect(card.kind, GaiaCardKind.question);
+        expect(card.options, hasLength(3));
+        controller.pickCardOption(card, 1);
+        expect(await controller.answerCard(card), isTrue);
+        await playing;
+        await settle();
+        final reply = controller.messages.last;
+        expect(reply.status, GaiaMessageStatus.complete);
+        expect(
+          _text(reply),
+          GaiaOwnTurnPreview.asks.turns.single.text,
+        );
+      });
+
+      test('Stop with a card open voids it and ends the turn '
+          'cancelled', () async {
+        final chatId = await open();
+        final playing = controller.previewOwnTurn(
+          GaiaOwnTurnPreview.permission,
+        );
+        while (controller.openCard == null) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        await controller.stop(chatId);
+        await playing;
+        await settle();
+        final reply = controller.messages.last;
+        expect(reply.status, GaiaMessageStatus.cancelled);
+        expect(
+          reply.parts.whereType<GaiaCardPart>().single.state,
+          GaiaCardState.voided,
+        );
+        expect(runner.stopped, isEmpty);
+      });
+
+      test('Stop ends one still streaming as cancelled, and stops no real '
+          'run', () async {
+        final chatId = await open();
+        await controller.debug.setStreamSpeed(
+          kGaiaDebugStreamSpeeds.first,
+          save: false,
+        );
+        final playing = controller.previewOwnTurn(GaiaOwnTurnPreview.long);
+        while (!controller.isRunning(chatId)) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        await controller.stop(chatId);
+        await playing;
+        await settle();
+        expect(controller.messages.last.status, GaiaMessageStatus.cancelled);
+        expect(runner.stopped, isEmpty);
+        expect(controller.isRunning(chatId), isFalse);
+      });
+    });
+
+    test("isn't shown for a run that isn't a chat's here", () async {
+      await startCompanion();
+      expect(runner.ownTurn!('btw:x'), isNull);
+    });
   });
 
   group('chat menu', () {
@@ -6114,6 +6501,29 @@ void main() {
       expect(isGaiaApprovalToken(saved.answer!['token']), isTrue);
     });
 
+    test('accepted from the phone, a proposal is saved as proposed, without '
+        "the desktop's unsaved edits (GA-005)", () async {
+      final at = DateTime.utc(2026, 10, 1);
+      await main.todos.upsertList(
+        TodoListModel(id: 'l1', createdAt: at, updatedAt: at, name: 'Inbox'),
+      );
+      final tools = await hanging();
+      final result = tools.call('propose_todo', {'title': 'Dentist'});
+      await settle();
+      final open = controller.openCard!;
+      // One that couldn't be saved, either: the phone can't see it.
+      controller.editProposal(open, 'title', '  ');
+      await main.pipe.request('remote', {
+        'type': 'answer',
+        'chatId': controller.currentChatId,
+        'payload': {'cardId': open.id, 'decision': 'accept'},
+      });
+      expect((await result).isError, isFalse);
+      expect((await main.todos.listTasks('l1')).single.title, 'Dentist');
+      runner.finish(controller.currentChatId!);
+      await settle();
+    });
+
     test(
       'several proposals in a turn stack, and accept all saves each one',
       () async {
@@ -6807,6 +7217,42 @@ void main() {
       }
       expect(runner.sent.single.prompt, 'queued on the phone');
       expect(controller.currentChatId, 'c1');
+    });
+
+    test("drain doesn't send a prompt no paired device signed, nor what waits "
+        'behind it; the user can (GA-001)', () async {
+      await withChat();
+      await main.repository.upsertQueueItem(
+        GaiaQueueItem(
+          id: 'planted',
+          chatId: 'c1',
+          text: 'planted',
+          order: 0,
+          createdAt: at,
+          updatedAt: at,
+        ),
+      );
+      await main.store.enqueue('c1', 'mine');
+      await main.store.setDrain('c1', true);
+      main.pipe
+        ..notify('queue')
+        ..notify('changed');
+      for (var i = 0; i < 10; i++) {
+        await settle();
+      }
+      expect(runner.sent, isEmpty);
+      expect(controller.undrained, {'planted'});
+      // Not taken only to be let go again, on every change.
+      expect(main.leases, isEmpty);
+
+      runner.turns
+        ..addAll(claudeFixtureTurns('single_turn.jsonl'))
+        ..addAll(claudeFixtureTurns('single_turn.jsonl'));
+      await controller.popQueue(send: true);
+      for (var i = 0; i < 10 && runner.sent.length < 2; i++) {
+        await settle();
+      }
+      expect(runner.sent.map((s) => s.prompt), ['planted', 'mine']);
     });
 
     test('drain leaves the queue alone while another device runs the chat, '

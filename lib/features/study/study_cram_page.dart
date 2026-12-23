@@ -596,6 +596,7 @@ class _StudyCramPageState extends ConsumerState<StudyCramPage>
                                 IconButton(
                                   onPressed: () => Navigator.of(context).pop(),
                                   icon: const Icon(PhosphorIconsRegular.x),
+                                  tooltip: 'Close',
                                 ),
                                 // Balances the two history buttons on the right, so
                                 // the title stays centred.

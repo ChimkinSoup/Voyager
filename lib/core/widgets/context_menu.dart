@@ -224,6 +224,9 @@ class ContextMenuRegionState extends State<ContextMenuRegion> {
     final region = GestureDetector(
       onSecondaryTapUp: (details) => openMenuAt(details.globalPosition),
       behavior: HitTestBehavior.translucent,
+      // Its semantics are a plain tap that does nothing, which set an
+      // unlabelled button around every row (BUG-803).
+      excludeFromSemantics: true,
       child: widget.child,
     );
     // This recognizer sits deeper than the listener's and so would win the

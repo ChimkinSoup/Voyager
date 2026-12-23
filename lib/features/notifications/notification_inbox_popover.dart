@@ -420,29 +420,21 @@ class _Header extends ConsumerWidget {
           // Each action only appears where it has something to act on: no
           // opening an empty hidden list, no clearing an empty feed.
           if (hidden.isNotEmpty)
-            Semantics(
-              button: true,
-              label: 'Show hidden',
-              child: GlassButton(
-                onPressed: onShowHidden,
-                // An eye, not the restore arrow: this only opens the list.
-                // Putting items back is done from inside it.
-                icon: const Icon(PhosphorIconsRegular.eye, size: 14),
-                tooltip: 'Show hidden',
-                dense: true,
-              ),
+            GlassButton(
+              onPressed: onShowHidden,
+              // An eye, not the restore arrow: this only opens the list.
+              // Putting items back is done from inside it.
+              icon: const Icon(PhosphorIconsRegular.eye, size: 14),
+              tooltip: 'Show hidden',
+              dense: true,
             ),
           if (hidden.isNotEmpty && visible.isNotEmpty) const SizedBox(width: 6),
           if (visible.isNotEmpty)
-            Semantics(
-              button: true,
-              label: 'Clear all',
-              child: GlassButton(
-                onPressed: onClearAll,
-                icon: const Icon(PhosphorIconsRegular.broom, size: 14),
-                tooltip: 'Clear all',
-                dense: true,
-              ),
+            GlassButton(
+              onPressed: onClearAll,
+              icon: const Icon(PhosphorIconsRegular.broom, size: 14),
+              tooltip: 'Clear all',
+              dense: true,
             ),
         ],
       ),
@@ -2359,6 +2351,7 @@ class _FeedRowState extends ConsumerState<_FeedRow>
     final Widget child = switch (widget.item.type) {
       NotificationItemType.task => VoyagerCheckbox(
         value: _completingNow || widget.item.task!.completed,
+        semanticLabel: widget.item.task!.title,
         onChanged: (_) => unawaited(_complete()),
       ),
       NotificationItemType.event => Icon(
@@ -3559,13 +3552,13 @@ class _InboxDismissButton extends StatelessWidget {
   const _InboxDismissButton({
     required this.onPressed,
     this.icon = PhosphorIconsRegular.x,
-    this.tooltip,
+    this.tooltip = 'Dismiss',
     this.fillSlot = false,
   });
 
   final VoidCallback onPressed;
   final IconData icon;
-  final String? tooltip;
+  final String tooltip;
 
   /// Takes the whole box its parent gives it, as a rounded rectangle, rather
   /// than a fixed circle — so its hover fill stands as tall as the row beside

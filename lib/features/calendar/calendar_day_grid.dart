@@ -3224,6 +3224,200 @@ class MonthDayGrid extends StatelessWidget {
   }
 }
 
+/// The day numbers of the year view's tiles, laid out once and shared by all
+/// twelve: the text layouts were the largest part of building the view.
+class CalendarYearDayLabels {
+  CalendarYearDayLabels(this._defaultStyle, this._textScaler, this._direction);
+
+  final TextStyle _defaultStyle;
+  final TextScaler _textScaler;
+  final TextDirection _direction;
+  final _painters = <(int, Color, FontWeight), TextPainter>{};
+
+  bool matches(TextStyle style, TextScaler scaler, TextDirection direction) =>
+      style == _defaultStyle &&
+      scaler == _textScaler &&
+      direction == _direction;
+
+  TextPainter _label(int day, Color color, FontWeight weight) =>
+      _painters[(day, color, weight)] ??= TextPainter(
+        text: TextSpan(
+          text: '$day',
+          style: _defaultStyle.merge(
+            AppFonts.style(
+              fontSize: MonthDayCellStyle.compact.fontSize,
+              fontWeight: weight,
+              height: 1,
+              color: color,
+            ),
+          ),
+        ),
+        textAlign: TextAlign.center,
+        textDirection: _direction,
+        textScaler: _textScaler,
+        textHeightBehavior: const TextHeightBehavior(
+          applyHeightToFirstAscent: false,
+          applyHeightToLastDescent: false,
+        ),
+      )..layout(maxWidth: CalendarYearTileDays._diameter);
+
+  void dispose() {
+    for (final painter in _painters.values) {
+      painter.dispose();
+    }
+    _painters.clear();
+  }
+}
+
+/// One year tile's days, painted in one go. It draws what a compact
+/// [MonthDayGrid] does, which took 42 widget cells a tile and dropped frames
+/// at each switch to or from the year view (BUG-797).
+class CalendarYearTileDays extends StatelessWidget {
+  const CalendarYearTileDays({
+    super.key,
+    required this.month,
+    required this.events,
+    required this.weekStartsMonday,
+    required this.labels,
+    this.accentColor,
+  });
+
+  static const _diameter = 12.0;
+
+  final DateTime month;
+  final List<NormalizedCalendarEvent> events;
+  final bool weekStartsMonday;
+  final CalendarYearDayLabels labels;
+  final Color? accentColor;
+
+  @override
+  Widget build(BuildContext context) {
+    const style = MonthDayCellStyle.compact;
+    final scheme = Theme.of(context).colorScheme;
+    final todayColor = accentColor ?? scheme.primary;
+    final adjacentColor = calendarAdjacentMonthColor(context);
+    final dotsOpacity = CalendarMorphYearDotsOpacity.morphOpacityOf(context);
+    final days = <_YearDay>[];
+    for (final date in monthGridDates(
+      month,
+      weekStartsMonday: weekStartsMonday,
+    )) {
+      final inMonth = date.month == month.month;
+      final isToday = calendarIsToday(date);
+      final localDay = DateUtils.dateOnly(date.toLocal());
+      final opacity =
+          (dotsOpacity * (inMonth ? 1 : calendarAdjacentMonthEventOpacity))
+              .clamp(0.0, 1.0);
+      final dots = <Color>[];
+      for (final event in events) {
+        if (dots.length == style.maxEventLines) break;
+        if (!calendarEventOccursOnDayNormalized(event, localDay)) continue;
+        final color = paletteColor(event.event.colorValue, context);
+        dots.add(color.withValues(alpha: color.a * opacity));
+      }
+      days.add((
+        label: labels._label(
+          date.day,
+          isToday
+              ? (accentColor != null
+                    ? onColorLabel(todayColor)
+                    : scheme.onPrimary)
+              : inMonth
+              ? scheme.onSurface
+              : adjacentColor,
+          isToday ? FontWeight.w600 : FontWeight.w500,
+        ),
+        circle: isToday ? todayColor : null,
+        dots: dots,
+      ));
+    }
+    return CustomPaint(
+      size: Size.infinite,
+      painter: _YearTileDaysPainter(days, dotsVisible: dotsOpacity > 0),
+    );
+  }
+}
+
+typedef _YearDay = ({TextPainter label, Color? circle, List<Color> dots});
+
+class _YearTileDaysPainter extends CustomPainter {
+  _YearTileDaysPainter(this.days, {required this.dotsVisible});
+
+  final List<_YearDay> days;
+  final bool dotsVisible;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const diameter = CalendarYearTileDays._diameter;
+    final dotSize = MonthDayCellStyle.compact.eventDotSize;
+    final cellWidth = size.width / 7;
+    final cellHeight = size.height / 6;
+    final innerWidth = cellWidth - _cellBorderWidth * 2;
+    final innerHeight = cellHeight - _cellBorderWidth * 2;
+    if (innerWidth <= 0 || innerHeight <= 0) return;
+    for (var i = 0; i < days.length; i++) {
+      final day = days[i];
+      final hasDots = day.dots.isNotEmpty;
+      final dotsWidth = day.dots.length * (dotSize + 1);
+      final width = math.max(diameter, dotsWidth);
+      final height =
+          diameter + (hasDots ? 1 + (dotsVisible ? dotSize : 0.0) : 0.0);
+      // As the cell's FittedBox: a cell too short for the dots below the
+      // number shrinks both (BUG-607).
+      final scale = math.min(
+        1.0,
+        math.min(innerWidth / width, innerHeight / height),
+      );
+      canvas.save();
+      canvas.translate(
+        (i % 7 + 0.5) * cellWidth - width * scale / 2,
+        (i ~/ 7 + 0.5) * cellHeight - height * scale / 2,
+      );
+      canvas.scale(scale);
+      final left = (width - diameter) / 2;
+      final top = day.circle == null ? 0.0 : -0.5;
+      if (day.circle case final circle?) {
+        canvas.drawCircle(
+          Offset(left + diameter / 2, top + diameter / 2),
+          diameter / 2,
+          Paint()..color = circle,
+        );
+      }
+      // Two digits can wrap at a very large text size; cut off, as in a cell.
+      final clipped = day.label.height > diameter;
+      if (clipped) {
+        canvas.save();
+        canvas.clipRect(Rect.fromLTWH(left, top, diameter, diameter));
+      }
+      day.label.paint(
+        canvas,
+        Offset(
+          left + (diameter - day.label.width) / 2,
+          top + (diameter - math.min(diameter, day.label.height)) / 2,
+        ),
+      );
+      if (clipped) canvas.restore();
+      if (dotsVisible) {
+        final dotsLeft = (width - dotsWidth) / 2;
+        for (var d = 0; d < day.dots.length; d++) {
+          canvas.drawCircle(
+            Offset(
+              dotsLeft + d * (dotSize + 1) + 0.5 + dotSize / 2,
+              diameter + 1 + dotSize / 2,
+            ),
+            dotSize / 2,
+            Paint()..color = day.dots[d],
+          );
+        }
+      }
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_YearTileDaysPainter oldDelegate) => true;
+}
+
 bool calendarIsToday(DateTime date) {
   final now = DateTime.now();
   return calendarSameDay(date, now);

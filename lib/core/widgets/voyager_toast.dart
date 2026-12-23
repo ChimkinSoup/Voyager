@@ -754,7 +754,9 @@ class _VoyagerToastState extends State<_VoyagerToast>
         onPointerDown: (_) => _handlePress(1),
         onPointerUp: (_) => _handlePress(-1),
         onPointerCancel: (_) => _handlePress(-1),
-        child: card,
+        // The card's own bounds for a screen reader, not the overlay's, which
+        // is the whole screen (BUG-804).
+        child: Semantics(container: true, child: card),
       ),
     );
 

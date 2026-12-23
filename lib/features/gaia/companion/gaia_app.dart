@@ -6181,6 +6181,10 @@ class _MessageView extends StatelessWidget {
                   ),
                   child: GaiaCompactChip(part: part),
                 ),
+                GaiaOverlapPart() => Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: GaiaOverlapChip(part: part),
+                ),
                 // Rebuilt with the controller, not the message: whether it's
                 // waiting and what's picked aren't on the message.
                 GaiaCardPart() => ListenableBuilder(

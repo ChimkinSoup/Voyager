@@ -7882,6 +7882,8 @@ Entry format:
 - Actual: `FirestoreWorker` sits at 100% of a core and nothing else syncs meanwhile. Release: the first open of an entry costs 22–30 s of worker CPU (34–37 s busy; a reopen 0.1 s), and one relaunch with nothing to send about 2 min 25 s. Debug: a relaunch with 326 rows waiting kept the outbox still for about 8 minutes and finished its startup sync in 635 s. The screen stays smooth.
 - Expected: opening an entry looks up only that entry's history, at about the same cost however much other text is cached.
 - Notes: cause: `sync_operations where documentId == / in …` (`firestore_sync_repository.dart` `listOperations`, `listOperationsForDocuments`, and the wipe in `deleteOperationsForDocument`) has no index in the local cache, so the Android SDK runs `executeFullCollectionScan` over every cached operation (seen in a CPU profile). The history is also big: about 134 bytes per character, so 556 documents took 99.7 MB of a 102 MB cache. Control: after a wipe and a fresh sign-in the cache was 33 MB, and the same opens cost 0.2 s. So it hits the device that wrote the text, and a fresh install hides it. Not every restart pays: one with no changed text cost 0.8 s. Caveat: the seed wrote in one go what a person writes over months; how full the cache of a real account gets wasn't measured.
+- Notes (fixed 2026-12-19, uncommitted): at startup Android asks Firestore's local cache for one index, `sync_operations.documentId` (`indexOperationLogCache` in `firestore_sync_repository.dart`, called from `main.dart`). Firestore fills it in the background, so a cache that is already full stays slow for the first minutes after the update. Not done on Windows, where the plugin has no such call; desktop does the same scan, at a small cost (next note). On the phone (qa-131, 300 more seeded entries, 160 MB cache, debug builds): looking up one entry's history took 27.0–30.5 s before; 6.1–6.4 s about 5.5 minutes after the first start of the fixed build, while the index was probably still filling; 0.60–0.67 s a minute later. A relaunch on the old profile build still had `FirestoreWorker` busy after 5 minutes; on the fixed profile build it used 2 s of CPU in the first 6 minutes. No automated test (the index lives in the native SDK). **Fixed and verified.**
+- Notes (desktop checked 2026-12-20, debug build, fresh profile `f794`, qa-010 with 600 seeded entries: 1.95 million characters, 733 cached operations, 243 million payload characters): desktop scans too, but it isn't a stall. The first lookup of an entry took 0.34–0.86 s and 2–2.5 s of CPU, the same for an entry with no history; a repeat took 0.1–0.3 s. With the cache emptied, first lookups took 0.07–0.28 s and 0.4 s of CPU. The first restart after the seed kept the app busy for about 45 s (about 150 s of CPU; cause not traced). Later restarts cost the same with the full cache as with the emptied one (12–22 s against 12–13 s of CPU). An optimised build wasn't measured. No desktop change made.
 
 ### BUG-795 [M23] Switching apps while editing an entry from Search can undo the saved edit: the Journal page behind writes its old text over it
 - Severity: Major
@@ -7890,6 +7892,8 @@ Entry format:
 - Actual: the word reaches SQLite (v20) and is there just after Home (v21), then the row goes back to the old text (v22). The dialog still shows the word, and Save writes nothing because the dialog thinks it is saved. The word is gone for good, with no message. Traced step by step once on entry 001; the same loss had shown up on entry 000, which had also just been open in Journal.
 - Expected: the edit survives. The Journal page leaves an entry alone when nothing was typed there.
 - Notes: cause: going to the background runs every page's flush, and the Journal page keeps the last opened entry selected after Back. Its flush (`_flushActiveEntryEditsImpl` → `_persistEntryEdits`, `journal_page.dart`) keeps the stored title, mood and weather unless they were edited on that page (`_editedOr`), but writes its own `body` without that check. Search's autosave deliberately doesn't refresh the Journal page, so that body is old. Controls: with a different entry last opened in Journal the edit survived; tapping Save before Home is safe too. Upload of the old text wasn't checked separately. The code is shared, so desktop probably has it as well (not tested). Shots: `m23-71hypC.png` (the dialog still showing the lost word).
+- Notes (fixed 2026-12-19, uncommitted): the Journal page writes an entry's body and tags only if its body was typed in there, and an untouched editor takes over a newer stored body when the page saves (`_persistEntryEdits`, `_adoptSavedEntry` in `journal_page.dart`). The Dream journal page wrote its title and body the same way and got the same rule (`dream_journal_page.dart`); that part has no automated test (checked live, next note). Tests: three in `test/mobile_bug794_797_test.dart`; `test/restore_open_editor_test.dart` now leaves its last words unsaved, because it relied on the old rewrite. On the phone (qa-131, M23 entry 001, the steps above, debug build): the word was in SQLite before Home (v23), after Home and back (v24) and after Save (v24). **Fixed and verified.**
+- Notes (Dream page checked 2026-12-20 on the phone, qa-131, dream `f795-dream`, same steps with Search's `/dream`): on the old code (profile build) the word was saved (v4), Home put the old text back (v6), and Save left it lost while the dialog still showed it. On the fixed debug build it survived Home, the return and Save (v3). **Verified.**
 
 ### BUG-796 [M23] Search's entry dialog: text typed after coming back to the app isn't saved on the phone until the earlier upload finishes, so a kill loses it
 - Severity: Minor
@@ -7898,6 +7902,7 @@ Entry format:
 - Actual: 14 s after typing, the second word was on screen but not in SQLite; after the kill it was gone. Without the kill it was written once the upload ended.
 - Expected: typed text is saved locally within a second or two, whatever the network is doing.
 - Notes: cause: `_enqueueSave` (`search_page.dart`) runs local autosaves and uploads in one queue, and Home puts an upload in it. The wait is as long as that upload, so it matters when uploads are slow (BUG-794). With a small cache the word was saved within 3 s. Offline (airplane mode) was fine, and the Journal page's own editor saved both words in the same test. Shot: `m23-49.png`.
+- Notes (fixed 2026-12-19, uncommitted): Search's entry and dream dialogs save to the phone in one queue and upload in another (`search_page.dart`, the two save helpers), so a slow upload no longer holds up a save. An upload that finishes after newer typing builds on the newer text instead of replacing it (`localSaveCount`, `savesSeen` in `remote_sync_service.dart`). Test: one in `test/mobile_bug794_797_test.dart`. On the phone (qa-131, Firestore's network switched off by eval so the upload couldn't finish): a word, Home, back, a second word; each was in SQLite within 10 s (the harness's own typing and reading included), with the upload still waiting, and both were there after a force-stop. **Fixed and verified.**
 
 ### BUG-797 [M23] Calendar: switching between Week, Month and Year stutters, with single frames of about 0.2 s
 - Severity: Minor
@@ -7906,6 +7911,7 @@ Entry format:
 - Actual: each round of switches has 4–6 frames over 100 ms, the worst 190–224 ms, and 8.5–13.7% of frames over 25 ms. The same with Scatter off. Swiping between months is fine (worst 33 ms).
 - Expected: the zoom animation runs without visible stops.
 - Notes: the time goes into building widgets, 130–192 ms in one go at the start of a switch. This is the release build, so it isn't debug overhead.
+- Notes (fixed 2026-12-19, uncommitted): a large part of the slow frames was the year grid, 42 widget cells in each of 12 tiles. A tile's days are now painted in one go, with the day numbers laid out once and shared (`CalendarYearTileDays` in `calendar_day_grid.dart`). Test: `test/calendar_year_tile_paint_test.dart` compares the painted tile with the old cells pixel by pixel, at a phone and a desktop size. On the phone (qa-131, profile builds, Firestore idle, two runs of 9 switches each): the old build had 9 frames over 100 ms per run, worst 230 ms (one of the first run's nine was 4.75 s, cause not looked into); the new one had none, worst 80 ms. Still there: 6 frames of 50–80 ms per run, from building the zoom's own cells and the week view. A screen reader no longer gets the day numbers of a year tile. **Fixed and verified**, with that rest.
 
 ### BUG-798 [Gaia] A reply whose text stops coming partway looks as if Gaia is still talking: nothing says it's waiting
 - Severity: Minor
@@ -7914,7 +7920,7 @@ Entry format:
 - Actual: the text stopped partway and nothing else changed. The orb kept its "speaking" look and no line appeared until the text went on.
 - Expected: after a few seconds with nothing new, the reply says it's waiting and for how long.
 - Notes: the pause itself came from before Voyager. In the CLI's session file that reply's text block took 53.7 s for 711 output tokens, where the chat's other replies of that size took about 4 s; it was one response with no retry logged, and it finished whole. Whether the API, the network or the CLI held it isn't known. Gaia's part: the retry line needs the CLI's `api_retry` or an abandoned block, and the orb showed "speaking" whenever the reply's last part was text (`gaia_app.dart`). Side questions had a line for this, but only after 20 s.
-- Notes (fixed 2026-12-13, uncommitted): when a reply's last part is text and nothing new has come for 4 s, the orb goes back to "thinking" and "Waiting for more… 12s" counts up under the text, until more comes or the turn ends (`GaiaController.waitingSince`, `GaiaWaitingLine`). A retry, cut-off or compacting line shows instead of it. Side questions show the line too once they have some text, and after 20 s their "No response for a while…" as before. Only on the device running the reply. Debug menu: "Goes quiet" under Connection drops, and one more row in Show side questions. Tests: "a reply whose text goes quiet says so…" and "one held up says so, until it answers" in `test/gaia_btw_panel_test.dart`. **Fixed, not yet checked in the running app.**
+- Notes (fixed 2026-12-13, uncommitted): when a reply's last part is text and nothing new has come for 4 s, the orb goes back to "thinking" and "Waiting for more… 12s" counts up under the text, until more comes or the turn ends (`GaiaController.waitingSince`, `GaiaWaitingLine`). A retry, cut-off or compacting line shows instead of it. Side questions show the line too once they have some text, and after 20 s their "No response for a while…" as before. Only on the device running the reply. Debug menu: "Goes quiet" under Connection drops, and one more row in Show side questions. Tests: "a reply whose text goes quiet says so…" and "one held up says so, until it answers" in `test/gaia_btw_panel_test.dart`. Live on `gaiaqa` (2026-12-19, `/stall`, read from the companion's widget tree, no screenshot): the orb went from speaking to thinking, "Waiting for more…" counted from 5 s to 12 s, and both cleared once the reply ended. **Fixed and verified.**
 
 ### BUG-799 [Gaia] After a stopped `/compact`, the next `/compact` is refused: "… hasn't caught up on this chat yet"
 - Severity: Minor
@@ -7941,7 +7947,7 @@ Entry format:
 - Actual: every card said "The user accepted. Saved the changes", and the rows were in SQLite (`completed = 1`, `updated_at` 08:25 UTC), but the open panel still showed the old titles and the eleven subtasks not done. The row's subtask count stayed stale too.
 - Expected: the panel and the count show Gaia's change as soon as it's saved, as they do for the user's own edits and for another device's.
 - Notes: cause: the edit panel reads its subtasks once and again only when `remoteTodoTasksEpochProvider` moves (BUG-251), and the To-Do page clears its subtask-count cache on the same signal. `GaiaAppWrites._todosChanged` invalidated the task providers but never moved the epoch.
-- Notes (fixed 2026-12-16, uncommitted): `_todosChanged` (`gaia_app_writes.dart`) moves `remoteTodoTasksEpochProvider` on too, for both saves and deletes. Test: "an open panel shows a subtask Gaia edited" in `test/gaia_app_writes_test.dart` (fails without the fix: the panel still shows the old title). **Fixed, not yet checked in the running app.**
+- Notes (fixed 2026-12-16, uncommitted): `_todosChanged` (`gaia_app_writes.dart`) moves `remoteTodoTasksEpochProvider` on too, for both saves and deletes. Test: "an open panel shows a subtask Gaia edited" in `test/gaia_app_writes_test.dart` (fails without the fix: the panel still shows the old title). Checked live 2026-12-20 on the OnePlus 12R (qa-130): with "M2 task 17 ed" open, a subtask renamed and ticked through `GaiaAppWrites.saveTasks` changed in the panel at once and the row's count went from 0 | 2 to 1 | 2. The write was made by an eval, not through a Gaia chat.
 
 ### BUG-802 [M24] Screen readers get no name for most icon buttons: the app turns tooltips off everywhere, and that also removes their accessibility label
 - Severity: Major
@@ -7950,6 +7956,7 @@ Entry format:
 - Actual: icon-only buttons reach Android as a button with no text and no description. Seen on: Journal (Manage journals), To-Do (Search this list, Manage lists), Calendar (‹, ›, Manage calendars, Import events), Analytics (pencil, − and +), Finance (Search the ledger, the three + buttons), LeetCode (Cheat sheet), Rankings (Manage, every Pin to top), Jobs (Columns, Manage), Study (New), Workout (Start this workout, Add exercise), Gaia (Chat actions), Settings → Devices (Rename, Remove), the ⋯ and ✕ in the dialogs, Search's bookmark, weather and `/dream` ×.
 - Expected: each reads its tooltip, as the plan expects.
 - Notes: cause: `TooltipVisibility(visible: false)` around the whole app (`voyager_app.dart:556`). With it, Flutter's `Tooltip` returns its child without the semantics label. Nearly all these buttons already have the right `tooltip:`; Calendar's ‹ › and Analytics' buttons showed none. Control: the Jobs header turns tooltips back on (BUG-184) and its two copy buttons do carry their names. Checked with `uiautomator` on Journal, To-Do, Settings, Calendar and Analytics and with Flutter's semantics tree elsewhere; the speech itself wasn't heard.
+- Notes (fixed 2026-12-20, uncommitted): the pages sit under `SilentTooltips` (`silent_tooltips.dart`): tooltips stay invisible but keep their label. `ShownTooltips` brings them back in the Jobs header and a photo series. Buttons that had no tooltip got one (Calendar ‹ ›, Analytics pencil, star and year arrows, date picker ‹ ›, the inbox's and dialogs' ✕), and Calendar's + carries its name itself. Layers outside the Navigator keep the old setting, because a tooltip needs an `Overlay` above it. Test: `test/silent_tooltips_test.dart`. Verified on the OnePlus 12R with `uiautomator`: no unnamed button on Journal, Search, Dreams, To-Do, Calendar, Finance, Jobs, Photos, Gaia, Settings, the inbox or the bucket list; Analytics and Workout read their names too. The speech itself wasn't heard.
 
 ### BUG-803 [M24] Checkboxes, stars, colour swatches and switches have no name, role or state for a screen reader
 - Severity: Minor
@@ -7958,6 +7965,7 @@ Entry format:
 - Actual: To-Do's checkbox and star are plain tappable boxes: no label, not a checkbox, no checked state, so a done task can't be told from an open one. The same for the inbox's and Filter's checkboxes and the bucket list's circles. The new-event colour swatches and the settings switches have no name (a switch is separate from its row's text).
 - Expected: "M2 task 16, checkbox, not checked", "Star", a colour name, a switch that reads its row.
 - Notes: `VoyagerCheckbox` and To-Do's `_buildStar` are a bare `GestureDetector` with no `Semantics`. Related: the rows of Journal, Dreams, To-Do, Search, Finance, LeetCode, Jobs and Study have an unlabelled tappable box around the labelled one, and `GlassButton` isn't announced as a button (login page).
+- Notes (fixed 2026-12-20, uncommitted): `VoyagerCheckbox`, To-Do's checkbox and star, the bucket list's circles, the colour swatches ("Green, selected") and `GlassButton` now give a name, role and state; a checkbox beside its text is merged with it (Filter, Manage rankings, calendar overlay, snippets). The bare switches (tracker, Drain, Remind me, folder backups) have names; the settings rows built on `SwitchListTile` already read as one named switch in `uiautomator`. The unlabelled box around rows was the right-click detector in `ContextMenuRegion`, which Flutter reported as a tap that does nothing; it is now left out of the tree. Tests: `test/mobile_bug802_807_test.dart` (fail on the old code). Verified on the phone on To-Do, the inbox, the bucket list, Calendar, the event panel's swatches and LeetCode. Not checked live: Rankings → Filter and the bare switches. Left: Study's deck tiles keep an unlabelled long-press box.
 
 ### BUG-804 [M24] The delete toast's Undo covers the whole screen for a screen reader
 - Severity: Minor
@@ -7966,6 +7974,7 @@ Entry format:
 - Actual: the "Undo" button is 361×794 dp, the whole screen, over everything else on the page. The drawn button is small, at the top right.
 - Expected: "Undo" has the bounds of its button.
 - Notes: M6 saw the same full-screen node in UI Automator. A touch at its centre hits the page under it.
+- Notes (fixed 2026-12-20, uncommitted): the toast's card is a semantics node of its own. Test: `test/mobile_bug802_807_test.dart` (fails on the old code). Verified on the phone with a deleted task: Undo is 49×29 dp, at the drawn button.
 
 ### BUG-805 [M24] Workout history at font size 2.0: the title prints one letter per line and fills the dialog
 - Severity: Minor
@@ -7974,6 +7983,7 @@ Entry format:
 - Actual: "Workout history" runs down the left edge a letter at a time, the sessions are pushed out of view, and the row overflows by 8.5 px (`m24-f2-workouthistory.png`).
 - Expected: the title wraps between words or sits above its buttons.
 - Notes: `_Header` (`workout_history.dart:156`) gives the title what is left beside "Log past workout" and ✕.
+- Notes (fixed 2026-12-20, uncommitted): the header puts its buttons under the title when the two don't fit in a row, and on a phone with text over 1.3× a session's totals go under its exercises. Test in `test/workout_history_test.dart` (fails on the old code). Verified on the phone at 2.0 (`fix805-history.png`).
 
 ### BUG-806 [M24] LeetCode cheat sheet at font size 2.0: entries print one letter per line
 - Severity: Minor
@@ -7981,6 +7991,7 @@ Entry format:
 - Steps: font size 2.0, LeetCode → Cheat sheet, open a section.
 - Actual: "list.add(e)" runs down the page a letter at a time beside its complexity tag, overflowing by 6.9 px; the tab's label is cut in half (`m24-f2-cheatsheet.png`).
 - Expected: the code gets its own line.
+- Notes (fixed 2026-12-20, uncommitted): when less than 80 dp (scaled with the text) is left for the code, an entry stacks: label, code at full width, cost under its line. The tab strip grows with the text. Test in `test/leetcode_cheat_sheet_widget_test.dart` (fails on the old code). Verified on the phone at 2.0 (`fix806-sheet.png`). Edit mode has its own problem: BUG-814.
 
 ### BUG-807 [M24] Date picker at font size 2.0: day numbers are cut and every day cell overflows
 - Severity: Minor
@@ -7989,6 +8000,7 @@ Entry format:
 - Actual: the days are cut through the middle with an overflow band in each (11 and 48 px), so two-digit dates can't be read; the time column is squeezed to a sliver (`m24-f2-taskdate.png`).
 - Expected: readable days, or a grid that doesn't scale, as Calendar's (BUG-609).
 - Notes: the picker is shared, so other date fields probably show it too (not checked).
+- Notes (fixed 2026-12-20, uncommitted): both pickers keep their text at the default size, as Calendar's grid does. They are shared, so every date field gets this. Tests: `test/mobile_bug802_807_test.dart` (fail on the old code). Verified on the phone at 2.0 with a task's due date (`fix807-picker.png`).
 
 ### BUG-808 [M24] Small overflows at font size 2.0: Rankings header, New subscription, Study deck tiles, LeetCode Track
 - Severity: Cosmetic
@@ -8037,3 +8049,28 @@ Entry format:
 - Actual: SIGSEGV at 0x90 in `vulkan.adreno.so` `vkDestroyFramebuffer`, called from `libflutter.so`, at 18:22:06 and 18:24:45 with the same stack. The first came 0.15 s after the app had begun shutting down.
 - Expected: a clean exit.
 - Notes: not reproduced in 22 later tries: 2 from a fresh start, 6 plain exits and reopens, 6 with a font change first, 8 with the font change right before Back. No earlier phone log has it. It hits at exit, so the user may only notice if something was still being sent. Logs: `qa/logs/logcat-20261219-175856.txt`.
+
+### BUG-814 [LeetCode] Cheat sheet on a phone: edit mode has no room for the command, so entries can't be edited
+- Severity: Major
+- Found: 2026-12-20, OnePlus 12R portrait (361×794 dp), qa-130, debug build of `39dad8f6` + the BUG-802 … 807 fixes (uncommitted).
+- Steps: LeetCode → Cheat sheet → Edit, at font size 1.0 or 2.0.
+- Actual: each entry's row overflows by 49 px; the label and complexity fields take the width, the command and description fields shrink to nothing, and the drag handle is under the overflow band (`fix806-edit-f1.png`).
+- Expected: the fields stack, as entries now do when viewed (BUG-806).
+- Notes: `_EditingEntry` (`leetcode_cheat_sheet.dart`) has fixed side columns. The BUG-806 fix didn't touch it.
+
+### BUG-815 [To-Do] A finished subtask's strikethrough can break as if its title wrapped
+- Severity: Cosmetic
+- Found: 2026-12-20, OnePlus 12R portrait (361×794 dp), qa-130, debug build of `39dad8f6` + the BUG-802 … 807 fixes (uncommitted).
+- Steps: with a task's panel open, rename a subtask to "FIX801 merged" and tick it (done here with one `GaiaAppWrites` save).
+- Actual: the title is on one line, but only "FIX801" is struck; the rest of the line is drawn below the text, and stays there (`fix801-settled.png`).
+- Expected: one line through the whole title.
+- Notes: `_MultilineStrikePainter` (`todo_edit_panel.dart`) lays the title out again itself, in the text's exact width. Cause not traced; ticking a subtask by hand wasn't tried.
+
+### BUG-816 [Juno] The phone app runs out of memory and closes partway through a big sync
+- Severity: Major
+- Found: 2026-12-21 19:16 by Juno, OnePlus 12R, own release build (installed 2026-12-10), own account.
+- Steps: open Voyager on the phone when its last full pull is a week or more old, on an account with thousands of Gaia messages.
+- Actual: about 2 minutes in, most of the way through the progress bar, the app closes. `java.lang.OutOfMemoryError: Failed to allocate a 63471632 byte allocation … growth limit 268435456`, while a query's answer was being encoded for Dart (`dumpsys dropbox --print data_app_crash`).
+- Expected: the sync finishes, however much there is to pull.
+- Notes: cause: a pull listed each collection in one query (`listChangedDocuments`, `firestore_sync_repository.dart`), all of it when the last full pull is 7 days old. The Android plugin builds the answer in the 256 MB Java heap with every document in it twice. The collection is most likely `gaia_messages`: the trace shows documents holding a list of maps, and the desktop copy has 7,341 of them (13 MB; no other synced table is over 1 MB). The release log doesn't name it. It is borderline: a sync on 2026-12-22 took the heap to its 256 MB limit (184 MB in use) and survived. `listOperationDocumentIdsSince` had the same flaw.
+- Notes (fixed 2026-12-22, uncommitted): both now read in pages of about 8 MB and at most 1,000 documents, and `listAllOperations`' pages went from 16 MB to 8. A full listing takes its newest write before the first page, so a document written mid-read is pulled next time. Costs a few more queries per pull. Tests: `test/firestore_paged_listing_test.dart`. **Fixed; the crashing case is not yet checked on the phone.** Release build of `39dad8f6` + uncommitted edits installed over Juno's own on 2026-12-22 03:34: 7 minutes after opening, no crash, Java heap 12 MB in use at most, but that sync was most likely an incremental one, as the old build had probably finished its full pull at 02:43. The next full pull, a week after that, is the real check (`dumpsys activity exit-info com.example.voyager`). Not changed: `listOperationsForDocuments` still asks for 30 documents' logs with no size limit.

@@ -1062,8 +1062,10 @@ class RemoteSyncService {
   Future<JournalEntry> forceOverwriteJournalEntryText(
     JournalEntry entry, {
     bool queueOnFailure = true,
+    int? savesSeen,
   }) async {
     const collection = FirestoreCollections.journalEntries;
+    savesSeen ??= localSaveCount(collection, entry.id);
     // Not chained like the ordinary saves, so held here — see [catchUpIfAway].
     if (_heldForCatchUp case final held?) await held;
 
@@ -1086,12 +1088,18 @@ class RemoteSyncService {
         documentId: entry.id,
         target: entry.body,
       );
-      final published = await _persistPublishedRevision(entry);
-      await _uploadJournalEntryNow(published);
-      await OutboxSyncWorker.recordSuccess(
+      final (published, saves) = await _persistPublishedRevision(
+        entry,
+        savesSeen,
+      );
+      // A newer row may be going out instead: the log must spell that one.
+      reanchorEditorText(
         collection: collection,
         documentId: published.id,
+        text: published.body,
       );
+      await _uploadJournalEntryNow(published);
+      await _recordPublished(collection, published.id, saves);
       return published;
     }
 
@@ -1131,7 +1139,10 @@ class RemoteSyncService {
       return entry;
     }
 
-    final published = await _persistPublishedRevision(entry);
+    final (published, saves) = await _persistPublishedRevision(
+      entry,
+      savesSeen,
+    );
     _charOpRegistry.resetSession(
       collection: collection,
       documentId: published.id,
@@ -1163,19 +1174,36 @@ class RemoteSyncService {
     }
 
     _charOpRegistry.removeSession(collection, published.id);
-    await OutboxSyncWorker.recordSuccess(
-      collection: collection,
-      documentId: published.id,
-    );
+    await _recordPublished(collection, published.id, saves);
     return published;
   }
 
   /// The revision [forceOverwriteJournalEntryText] publishes, written to SQLite
-  /// before it is uploaded so the two can never disagree on version.
-  Future<JournalEntry> _persistPublishedRevision(JournalEntry entry) async {
-    final published = entry.copyWith(bumpVersion: true);
-    await _journalRepository.upsertEntry(published, recordLocalActivity: false);
-    return published;
+  /// before it is uploaded so the two can never disagree on version, with the
+  /// save count it was taken at.
+  ///
+  /// Built on the stored row instead of [entry] when this device has saved
+  /// since [savesSeen]: the wipe before it can take long, and writing [entry]
+  /// then would undo what was typed meanwhile (BUG-796).
+  Future<(JournalEntry, int)> _persistPublishedRevision(
+    JournalEntry entry,
+    int savesSeen,
+  ) {
+    const collection = FirestoreCollections.journalEntries;
+    // Counted as this joins the queue: a save queued behind it isn't in what
+    // it publishes.
+    final saves = localSaveCount(collection, entry.id);
+    return _behindLocalSaves(collection, entry.id, () async {
+      final newer = saves == savesSeen
+          ? null
+          : await _journalRepository.getEntry(entry.id);
+      final published = (newer ?? entry).copyWith(bumpVersion: true);
+      await _journalRepository.upsertEntry(
+        published,
+        recordLocalActivity: false,
+      );
+      return (published, saves);
+    });
   }
 
   /// [forceOverwriteJournalEntryText] for a dream: the Search page's dream
@@ -1190,8 +1218,10 @@ class RemoteSyncService {
   Future<DreamEntry> forceOverwriteDreamEntryText(
     DreamEntry entry, {
     bool queueOnFailure = true,
+    int? savesSeen,
   }) async {
     const collection = FirestoreCollections.dreamEntries;
+    savesSeen ??= localSaveCount(collection, entry.id);
     // See [forceOverwriteJournalEntryText].
     if (_heldForCatchUp case final held?) await held;
 
@@ -1201,12 +1231,18 @@ class RemoteSyncService {
         documentId: entry.id,
         target: entry.body,
       );
-      final published = await _persistPublishedDreamRevision(entry);
-      await _uploadDreamEntryNow(published);
-      await OutboxSyncWorker.recordSuccess(
+      final (published, saves) = await _persistPublishedDreamRevision(
+        entry,
+        savesSeen,
+      );
+      // See [forceOverwriteJournalEntryText].
+      reanchorEditorText(
         collection: collection,
         documentId: published.id,
+        text: published.body,
       );
+      await _uploadDreamEntryNow(published);
+      await _recordPublished(collection, published.id, saves);
       return published;
     }
 
@@ -1232,7 +1268,10 @@ class RemoteSyncService {
       return entry;
     }
 
-    final published = await _persistPublishedDreamRevision(entry);
+    final (published, saves) = await _persistPublishedDreamRevision(
+      entry,
+      savesSeen,
+    );
     _charOpRegistry.resetSession(
       collection: collection,
       documentId: published.id,
@@ -1259,18 +1298,26 @@ class RemoteSyncService {
     }
 
     _charOpRegistry.removeSession(collection, published.id);
-    await OutboxSyncWorker.recordSuccess(
-      collection: collection,
-      documentId: published.id,
-    );
+    await _recordPublished(collection, published.id, saves);
     return published;
   }
 
   /// [_persistPublishedRevision] for a dream.
-  Future<DreamEntry> _persistPublishedDreamRevision(DreamEntry entry) async {
-    final published = entry.copyWith(bumpVersion: true);
-    await _dreamRepository.upsertEntry(published, recordLocalActivity: false);
-    return published;
+  Future<(DreamEntry, int)> _persistPublishedDreamRevision(
+    DreamEntry entry,
+    int savesSeen,
+  ) {
+    const collection = FirestoreCollections.dreamEntries;
+    // See [_persistPublishedRevision].
+    final saves = localSaveCount(collection, entry.id);
+    return _behindLocalSaves(collection, entry.id, () async {
+      final newer = saves == savesSeen
+          ? null
+          : await _dreamRepository.getEntry(entry.id);
+      final published = (newer ?? entry).copyWith(bumpVersion: true);
+      await _dreamRepository.upsertEntry(published, recordLocalActivity: false);
+      return (published, saves);
+    });
   }
 
   /// Hard-deletes a journal entry from Firestore (if present) and this device.
@@ -1362,6 +1409,40 @@ class RemoteSyncService {
       }
     });
     return next;
+  }
+
+  /// How many local saves [documentId] has had queued. Taken before reading a
+  /// row to publish, it tells [forceOverwriteJournalEntryText] whether a newer
+  /// save has come in since.
+  int localSaveCount(String collection, String documentId) =>
+      _localSaveGenerations[documentKey(collection, documentId)] ?? 0;
+
+  /// Runs [write] behind the document's queued local saves and ahead of later
+  /// ones, so it can't overwrite a save it never saw.
+  Future<T> _behindLocalSaves<T>(
+    String collection,
+    String documentId,
+    Future<T> Function() write,
+  ) {
+    final key = documentKey(collection, documentId);
+    final previous = _localSaveChains[key] ?? Future<void>.value();
+    final next = previous.catchError((_) {}).then((_) => write());
+    _localSaveChains[key] = next.then((_) {}, onError: (_) {});
+    return next;
+  }
+
+  /// Clears the document's outbox row after a publish, unless something was
+  /// saved since [savesPublished]: the row then stands for that newer save.
+  Future<void> _recordPublished(
+    String collection,
+    String documentId,
+    int savesPublished,
+  ) async {
+    if (localSaveCount(collection, documentId) != savesPublished) return;
+    await OutboxSyncWorker.recordSuccess(
+      collection: collection,
+      documentId: documentId,
+    );
   }
 
   Future<void> saveJournalEntryThenScheduleUpload({
@@ -1994,7 +2075,7 @@ class RemoteSyncService {
 
   /// How many of those queries a pull has in flight at once. Each can carry
   /// 30 long-lived logs of operations up to ~1 MB apiece, and Windows runs
-  /// them on one worker anyway, so a few keep the memory near the 16 MB pages
+  /// them on one worker anyway, so a few keep the memory near the 8 MB pages
   /// of [SyncRepository.listAllOperations] at little cost in time (not yet
   /// measured).
   static const _operationLogBatchConcurrency = 4;
@@ -3311,7 +3392,7 @@ class RemoteSyncService {
       apply: (id, data, {required fromCrdt}) async {
         final local = await _gaiaRepository.getChat(id);
         await _gaiaRepository.upsertChat(
-          mergeGaiaChatFromRemote(data, id, local: local),
+          mergeGaiaChatFromRemote(data, id, local: local, deviceId: deviceId),
           recordLocalActivity: false,
         );
       },
@@ -5909,6 +5990,7 @@ class RemoteSyncService {
     bool forceCrdtOverwrite = false,
   }) async {
     cancelDocument(collection, documentId);
+    final savesSeen = localSaveCount(collection, documentId);
     switch (collection) {
       case FirestoreCollections.journalEntries:
         final entry = await _journalRepository.getEntry(documentId);
@@ -5925,7 +6007,11 @@ class RemoteSyncService {
           // A rewrite the Search popup could not publish when it was made —
           // see [forceOverwriteJournalEntryText]. Failures propagate so the
           // drain retries or parks the row it is already holding.
-          await forceOverwriteJournalEntryText(entry, queueOnFailure: false);
+          await forceOverwriteJournalEntryText(
+            entry,
+            queueOnFailure: false,
+            savesSeen: savesSeen,
+          );
           return;
         }
         if (entry.deletedAt == null &&
@@ -5953,7 +6039,11 @@ class RemoteSyncService {
         if (forceCrdtOverwrite) {
           // A rewrite the Search popup's dream dialog could not publish when
           // it was made — see [forceOverwriteDreamEntryText].
-          await forceOverwriteDreamEntryText(entry, queueOnFailure: false);
+          await forceOverwriteDreamEntryText(
+            entry,
+            queueOnFailure: false,
+            savesSeen: savesSeen,
+          );
           return;
         }
         if (entry.deletedAt == null &&

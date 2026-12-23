@@ -140,7 +140,7 @@ class _GaiaStatusTabState extends State<GaiaStatusTab> {
                       device: device,
                       trusted: trusted,
                       refused: refused,
-                      onPair: () => setState(() => _pairing = device.deviceId),
+                      onPair: () => setState(() => _pairing = device),
                       onRevoke: () => _run(
                         () => controller.revokeDevice(device),
                         "Couldn't revoke",
@@ -152,21 +152,28 @@ class _GaiaStatusTabState extends State<GaiaStatusTab> {
                     ),
                     // Only while it can still be paired: trusted, revoked or
                     // turned down elsewhere meanwhile, the check is gone.
-                    if (_pairing == device.deviceId &&
-                        !device.revoked &&
-                        !trusted &&
-                        !refused)
-                      _PairConfirm(
-                        device: device,
-                        onCancel: () => setState(() => _pairing = null),
-                        onPair: () async {
-                          setState(() => _pairing = null);
-                          await _run(
-                            () => controller.pairDevice(device),
-                            "Couldn't pair",
-                          );
-                        },
-                      ),
+                    if (_pairing case final checked?
+                        when checked.deviceId == device.deviceId &&
+                            !device.revoked &&
+                            !trusted &&
+                            !refused)
+                      if (checked.publicKey == device.publicKey)
+                        _PairConfirm(
+                          device: checked,
+                          onCancel: () => setState(() => _pairing = null),
+                          onPair: () async {
+                            setState(() => _pairing = null);
+                            await _run(
+                              () => controller.pairDevice(checked),
+                              "Couldn't pair",
+                            );
+                          },
+                        )
+                      else
+                        const GaiaPanelNote(
+                          'That device asked again with a new code. Click Pair '
+                          'to check it.',
+                        ),
                   ],
                 ],
               ),
@@ -176,9 +183,10 @@ class _GaiaStatusTabState extends State<GaiaStatusTab> {
     );
   }
 
-  /// The device whose Pair was clicked, by id, while its code is shown to
-  /// check: pairing trusts the key behind it, as on the page.
-  String? _pairing;
+  /// The device whose Pair was clicked, as it was then, while its code is
+  /// shown to check: pairing trusts the key behind that code, never one its
+  /// live record took on since (GA-134).
+  GaiaDevice? _pairing;
 }
 
 /// Pair's check, opened in place under the device's row: the code, to match

@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:path/path.dart' as p;
 import 'package:voyager/core/platform/app_data_directory.dart';
+import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/remote/gaia_remote.dart';
 
 final _ed25519 = Ed25519();
@@ -30,20 +32,37 @@ class GaiaDeviceKey {
     if (await file.exists()) await file.delete();
   }
 
-  /// The key in [file], made and saved there first when there's none.
+  /// The key in [file], made and saved there first when there's none, or only
+  /// a damaged one: its key is lost, and this device pairs again.
   static Future<GaiaDeviceKey> load({File? file}) async {
     file ??= await _defaultFile();
     if (await file.exists()) {
-      final json = (jsonDecode(await file.readAsString()) as Map)
-          .cast<String, Object?>();
-      final seed = base64Decode(json['seed']! as String);
-      final pair = await _ed25519.newKeyPairFromSeed(seed);
-      return GaiaDeviceKey._(pair, await _publicOf(pair));
+      try {
+        final json = (jsonDecode(await file.readAsString()) as Map)
+            .cast<String, Object?>();
+        final seed = base64Decode(json['seed']! as String);
+        final pair = await _ed25519.newKeyPairFromSeed(seed);
+        return GaiaDeviceKey._(pair, await _publicOf(pair));
+      } on FormatException {
+        // Cut short: a new one below.
+      }
     }
-    final pair = await _ed25519.newKeyPair();
-    final seed = await pair.extractPrivateKeyBytes();
+    final key = await generate();
+    final seed = await key._pair.extractPrivateKeyBytes();
     await file.parent.create(recursive: true);
-    await file.writeAsString(jsonEncode({'seed': base64Encode(seed)}));
+    // Through a temporary file: a crash here leaves no half a key.
+    final temporary = File('${file.path}.tmp');
+    await temporary.writeAsString(
+      jsonEncode({'seed': base64Encode(seed)}),
+      flush: true,
+    );
+    await temporary.rename(file.path);
+    return key;
+  }
+
+  /// A new key, kept nowhere.
+  static Future<GaiaDeviceKey> generate() async {
+    final pair = await _ed25519.newKeyPair();
     return GaiaDeviceKey._(pair, await _publicOf(pair));
   }
 
@@ -54,18 +73,35 @@ class GaiaDeviceKey {
     final signature = await _ed25519.sign(command.signedBytes, keyPair: _pair);
     return command.signed(base64Encode(signature.bytes));
   }
+
+  /// [item] signed as [deviceId], this device, for drain mode (§13).
+  Future<GaiaQueueItem> signQueued(GaiaQueueItem item, String deviceId) async {
+    final signature = await _ed25519.sign(
+      gaiaQueuedBytes(item),
+      keyPair: _pair,
+    );
+    return item.signed(deviceId, base64Encode(signature.bytes));
+  }
 }
 
 /// Whether [command]'s signature is [publicKey]'s.
-Future<bool> gaiaVerifyCommand(
-  GaiaRemoteCommand command,
+Future<bool> gaiaVerifyCommand(GaiaRemoteCommand command, String publicKey) =>
+    _verify(command.signedBytes, command.signature, publicKey);
+
+/// Whether queued prompt [item]'s signature is [publicKey]'s.
+Future<bool> gaiaVerifyQueued(GaiaQueueItem item, String publicKey) =>
+    _verify(gaiaQueuedBytes(item), item.signature ?? '', publicKey);
+
+Future<bool> _verify(
+  Uint8List bytes,
+  String signature,
   String publicKey,
 ) async {
   try {
     return await _ed25519.verify(
-      command.signedBytes,
+      bytes,
       signature: Signature(
-        base64Decode(command.signature),
+        base64Decode(signature),
         publicKey: SimplePublicKey(
           base64Decode(publicKey),
           type: KeyPairType.ed25519,
@@ -209,5 +245,36 @@ class GaiaCommandLog {
       flush: true,
     );
     _ran.add(command.id);
+  }
+}
+
+/// Signed prompts this desktop has seen edited or deleted (§13), as they were
+/// before, never synced: their signatures are still good, so one written back
+/// to the account would otherwise go in drain mode. By [gaiaQueuedHash], one
+/// to a line, appended.
+class GaiaReplacedLog {
+  GaiaReplacedLog._(this._file, this._hashes);
+
+  static Future<GaiaReplacedLog> load({File? file}) async {
+    file ??= File(
+      p.join((await appDataDirectory()).path, 'gaia_replaced_prompts.log'),
+    );
+    return GaiaReplacedLog._(file, {
+      // Latin-1 reads any bytes, so a damaged line is only skipped.
+      if (await file.exists()) ...await file.readAsLines(encoding: latin1),
+    });
+  }
+
+  final File _file;
+  final Set<String> _hashes;
+
+  bool has(GaiaQueueItem item) => _hashes.contains(gaiaQueuedHash(item));
+
+  Future<void> add(GaiaQueueItem item) async {
+    final hash = gaiaQueuedHash(item);
+    if (!_hashes.add(hash)) return;
+    await _file.parent.create(recursive: true);
+    // On a line of its own, even after one a crash cut short.
+    await _file.writeAsString('\n$hash\n', mode: FileMode.append, flush: true);
   }
 }

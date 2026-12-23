@@ -907,6 +907,7 @@ class GaiaOsControl {
       step = _Step.window(
         _Action.open,
         p.windows.basename(target),
+        shown: where == target ? target : '$target → $where',
         file: target,
         url: _isUrl(where) ? where : null,
         exe: extension == '.exe' || extension == '.lnk'
@@ -4588,6 +4589,7 @@ class _Step {
     this.picks = false,
   }) : resolved = name == null,
        target = null,
+       shown = null,
        file = null,
        exe = null,
        url = null,
@@ -4602,6 +4604,7 @@ class _Step {
   _Step.window(
     this.action,
     String this.target, {
+    this.shown,
     this.file,
     this.exe,
     this.url,
@@ -4627,6 +4630,11 @@ class _Step {
 
   final _Action action;
   final String? target;
+
+  /// What the label of an `os_open` by path says it opens: the full path,
+  /// and a shortcut's target, since a file's name alone doesn't tell one in
+  /// Downloads from an installed one (GA-003).
+  final String? shown;
 
   /// What `os_window` does, and for a move, where to.
   final String? how;
@@ -4830,7 +4838,7 @@ class _Step {
     _Action.key => 'Press ${keys!.label}',
     _Action.pick => 'Pick ${jsonEncode(text)} in $_target',
     _Action.upload => 'Upload ${jsonEncode(text)} in the file dialog',
-    _Action.open => 'Open $target',
+    _Action.open => 'Open ${shown ?? target}',
     _Action.focus => 'Bring $target to the front',
     _Action.drag => 'Drag from $_end to ${to!._end}',
     _Action.window => switch (how) {

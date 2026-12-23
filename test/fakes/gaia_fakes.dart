@@ -248,7 +248,16 @@ class FakeClaudeRunner
         GaiaAgentRunner,
         GaiaSessionCopier,
         GaiaAccountKeeper,
-        GaiaSessionForker {
+        GaiaSessionForker,
+        GaiaOwnTurns {
+  /// What the companion set to show a turn the agent begins itself: a test
+  /// calls it as the CLI would begin one.
+  GaiaOwnTurn? Function(String chatId)? ownTurn;
+
+  @override
+  set onOwnTurn(GaiaOwnTurn? Function(String chatId)? handler) =>
+      ownTurn = handler;
+
   /// Every GAIA.md the companion set, in order.
   final instructions = <String>[];
 

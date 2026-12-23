@@ -110,6 +110,8 @@ class GaiaCardView extends StatelessWidget {
         theme.platform == TargetPlatform.android ||
         theme.platform == TargetPlatform.iOS;
     final detail = question ? null : gaiaPermissionDetail(card);
+    final change = question ? null : gaiaPermissionChange(card);
+    final cwd = card.input['cwd'];
     return Container(
       constraints: const BoxConstraints(maxWidth: 520),
       margin: const EdgeInsets.symmetric(vertical: 6),
@@ -151,23 +153,23 @@ class GaiaCardView extends StatelessWidget {
             ],
             if (detail != null) ...[
               const SizedBox(height: 6),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.25),
-                  borderRadius: BorderRadius.circular(GaiaRadius.chip),
-                ),
-                child: SelectableText(
-                  detail,
-                  contextMenuBuilder: gaiaTextMenu,
-                  // The desktop default runs a line's highlight on to the box's edge.
-                  selectionWidthStyle: ui.BoxWidthStyle.tight,
-                  minLines: 1,
-                  maxLines: 8,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontFamily: AppFonts.monoFamily,
-                  ),
+              _CallText(detail, maxLines: 8),
+            ],
+            if (cwd is String && cwd.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text('In $cwd', style: muted),
+            ],
+            if (change != null) ...[
+              const SizedBox(height: 6),
+              _CallText(change, maxLines: 12),
+            ],
+            if (gaiaPermissionCut(card)) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Too long to show in full: part of this call is not on the '
+                'card.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
                 ),
               ),
             ],
@@ -679,12 +681,79 @@ class _PulseOnOpenState extends State<_PulseOnOpen> {
 String? gaiaPermissionDetail(GaiaCardPart card) {
   final input = card.input;
   if (input.isEmpty) return null;
-  for (final key in ['command', 'file_path', 'notebook_path', 'url', 'path']) {
-    if (input[key] case final String value when value.isNotEmpty) {
-      return value;
-    }
-  }
+  if (_detailKey(input) case final key?) return input[key]! as String;
   return const JsonEncoder.withIndent('  ').convert(input);
+}
+
+String? _detailKey(Map<String, Object?> input) => [
+  'command',
+  'file_path',
+  'notebook_path',
+  'url',
+  'path',
+].where((key) => input[key] is String && input[key] != '').firstOrNull;
+
+/// The rest of a permission's call, under [gaiaPermissionDetail]: an edit's
+/// old and new text, a new file's content, a diff, any other option (GA-002).
+/// Null when the detail is all there is. Its `cwd` has a line of its own, as
+/// has a description that is the card's; an edit's `replace_all` off is what
+/// any edit does.
+String? gaiaPermissionChange(GaiaCardPart card) {
+  final detail = _detailKey(card.input);
+  if (detail == null) return null;
+  final rest = [
+    for (final MapEntry(:key, :value) in card.input.entries)
+      if (key != detail &&
+          key != 'cwd' &&
+          !(key == 'description' && value == card.description) &&
+          !(key == 'replace_all' && value == false) &&
+          value != null)
+        switch (key) {
+          'old_string' => 'Replace:\n$value',
+          'new_string' => 'With:\n${value == '' ? '(nothing)' : value}',
+          'content' || 'new_source' => 'Content:\n$value',
+          'diff' => 'Change:\n$value',
+          _ => '$key: $value',
+        },
+  ];
+  return rest.isEmpty ? null : rest.join('\n');
+}
+
+/// Whether part of permission [card]'s call was too long for it, as
+/// `gaiaTrimmedInput` marks it.
+bool gaiaPermissionCut(GaiaCardPart card) => card.input.values.any(
+  (value) => value is String && _cutNote.hasMatch(value),
+);
+
+final _cutNote = RegExp(r'… \[\d+ more characters not shown\]$');
+
+/// A box of a permission's call, scrolled past [maxLines].
+class _CallText extends StatelessWidget {
+  const _CallText(this.text, {required this.maxLines});
+
+  final String text;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+    decoration: BoxDecoration(
+      color: Colors.black.withValues(alpha: 0.25),
+      borderRadius: BorderRadius.circular(GaiaRadius.chip),
+    ),
+    child: SelectableText(
+      text,
+      contextMenuBuilder: gaiaTextMenu,
+      // The desktop default runs a line's highlight on to the box's edge.
+      selectionWidthStyle: ui.BoxWidthStyle.tight,
+      minLines: 1,
+      maxLines: maxLines,
+      style: Theme.of(
+        context,
+      ).textTheme.bodySmall?.copyWith(fontFamily: AppFonts.monoFamily),
+    ),
+  );
 }
 
 class _Option extends StatelessWidget {

@@ -255,6 +255,52 @@ void main() {
     expect(controller.status, isNull);
   });
 
+  testWidgets('a device that takes a new key while its code is checked is not '
+      'paired by They match (GA-134)', (tester) async {
+    await openStatus(tester);
+    await tester.tap(find.text('Pair'));
+    await tester.pumpAndSettle();
+    expect(find.text(code), findsOneWidget);
+
+    final newKey = base64Encode(List.filled(32, 9));
+    main.notify(
+      'status',
+      status(
+        devices: [
+          (
+            device: GaiaDevice(
+              deviceId: 'p1',
+              name: 'Pixel',
+              publicKey: newKey,
+              platform: 'android',
+            ),
+            trusted: false,
+            refused: false,
+          ),
+        ],
+      ).toJson(),
+    );
+    await settle(tester);
+    expect(find.text('They match'), findsNothing);
+    expect(find.textContaining('asked again with a new code'), findsOneWidget);
+
+    // Pair again checks the new code, and pairs the key behind it.
+    await tester.tap(find.text('Pair'));
+    await tester.pumpAndSettle();
+    expect(find.text(gaiaPairingCode(newKey)), findsOneWidget);
+    await tester.ensureVisible(find.text('They match'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('They match'));
+    await settle(tester);
+    expect(
+      [
+        for (final (method, params) in requests)
+          if (method == 'pairDevice') params['publicKey'],
+      ],
+      [newKey],
+    );
+  });
+
   testWidgets('Pair asks to check the code first; the rest go straight', (
     tester,
   ) async {

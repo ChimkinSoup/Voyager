@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:voyager/core/utils/journal_tags.dart' show resolveTagColor;
+import 'package:voyager/core/utils/journal_tags.dart'
+    show kTagPaletteDark, resolveTagColor;
 
 /// A stored entity color — a category, a bill, a calendar, a tracker — as it
 /// should be painted under [brightness].
@@ -24,3 +25,44 @@ int resolvePaletteColor(int stored, Brightness brightness) =>
 /// [stored] as it should be painted in [context]'s theme.
 Color paletteColor(int stored, BuildContext context) =>
     Color(resolvePaletteColor(stored, Theme.of(context).brightness));
+
+/// [kTagPaletteDark]'s names, index for index, then the neutrals it lacks.
+const _colorNames = [
+  'Rosewater',
+  'Flamingo',
+  'Pink',
+  'Mauve',
+  'Red',
+  'Maroon',
+  'Peach',
+  'Yellow',
+  'Green',
+  'Teal',
+  'Sky',
+  'Sapphire',
+  'Blue',
+  'Lavender',
+  'White',
+  'Grey',
+  'Black',
+];
+
+/// What a screen reader calls [stored]: its name on the curated ramp, or the
+/// nearest one's for a color the user added.
+String paletteColorName(int stored) {
+  const named = [...kTagPaletteDark, 0xFFFFFFFF, 0xFF808080, 0xFF000000];
+  int distance(int other) {
+    var sum = 0;
+    for (final shift in const [16, 8, 0]) {
+      final d = ((stored >> shift) & 0xFF) - ((other >> shift) & 0xFF);
+      sum += d * d;
+    }
+    return sum;
+  }
+
+  var nearest = 0;
+  for (var i = 1; i < named.length; i++) {
+    if (distance(named[i]) < distance(named[nearest])) nearest = i;
+  }
+  return _colorNames[nearest];
+}

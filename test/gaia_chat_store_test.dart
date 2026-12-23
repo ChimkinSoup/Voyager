@@ -7,6 +7,7 @@ import 'package:voyager/data/database/app_database.dart';
 import 'package:voyager/data/repositories/drift_repositories.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/host/gaia_chat_store.dart';
+import 'package:voyager/features/gaia/remote/gaia_device_keys.dart';
 
 /// Gaia's store (GAIA_HLD.md §8): the companion's reads and writes on top of
 /// the drift repository, what reaches sync, and message search.
@@ -57,7 +58,8 @@ void main() {
         }
       };
     repository = DriftGaiaRepository(db, syncedWrites: syncedWrites);
-    store = GaiaChatStore(repository, deviceId: 'laptop');
+    final key = GaiaDeviceKey.generate();
+    store = GaiaChatStore(repository, deviceId: 'laptop', deviceKey: () => key);
   });
 
   tearDown(() => db.close());

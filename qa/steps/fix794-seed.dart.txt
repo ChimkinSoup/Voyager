@@ -1,0 +1,6 @@
+final now = DateTime.now().toUtc();
+final today = DateTime.now();
+final r = c.read(remoteSyncServiceProvider);
+final jr = c.read(journalRepositoryProvider);
+for (var i = 0; i < 300; i++) { final d = DateTime(today.year, today.month, today.day - 400 - i, 9); final en = JournalEntry(id: 'f794-je-' + i.toString().padLeft(3, '0'), createdAt: now, updatedAt: now, version: 1, journalId: 'm23-journal', title: 'F794 entry ' + i.toString().padLeft(3, '0'), body: List.generate(30 + i % 60, (k) => 'F794 sentence ' + k.toString() + ' of entry ' + i.toString() + ' with some words to wrap.').join(' '), entryDate: d, mood: i % 11); await jr.upsertEntry(en); r.pushJournalEntryNow(en); }
+invalidateAllDataProvidersIn(c);

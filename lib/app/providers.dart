@@ -111,6 +111,7 @@ import 'package:voyager/domain/services/search_service.dart';
 import 'package:voyager/domain/services/study_deck_graph.dart';
 import 'package:voyager/domain/services/weather_service.dart';
 import 'package:voyager/features/calendar/calendar_todo_markers.dart';
+import 'package:voyager/features/gaia/remote/gaia_device_keys.dart';
 
 const _fallbackDeviceId = 'local-device';
 
@@ -381,10 +382,33 @@ final photoSeriesRepositoryProvider = Provider<PhotoSeriesRepository>((ref) {
   );
 });
 
+/// The queued prompts drain mode no longer sends (GAIA_HLD.md §13).
+final gaiaReplacedLogProvider = FutureProvider<GaiaReplacedLog>(
+  (ref) => GaiaReplacedLog.load(),
+);
+
 final gaiaRepositoryProvider = Provider<GaiaRepository>((ref) {
   return DriftGaiaRepository(
     ref.watch(databaseProvider),
     syncedWrites: ref.watch(syncedWriteNotifierProvider),
+    // Only a desktop drains.
+    onQueueReplaced: !isWindows
+        ? null
+        : (was) async {
+            try {
+              await (await ref.read(gaiaReplacedLogProvider.future)).add(was);
+            } catch (error, stackTrace) {
+              // The user's edit or delete is still written.
+              FlutterError.reportError(
+                FlutterErrorDetails(
+                  exception: error,
+                  stack: stackTrace,
+                  library: 'gaiaRepositoryProvider',
+                  context: ErrorDescription('while noting a replaced prompt'),
+                ),
+              );
+            }
+          },
   );
 });
 

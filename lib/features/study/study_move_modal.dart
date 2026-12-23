@@ -128,6 +128,7 @@ class _StudyMoveModalState extends ConsumerState<_StudyMoveModal> {
                     IconButton(
                       onPressed: Navigator.of(context).pop,
                       icon: const Icon(PhosphorIconsRegular.x, size: 18),
+                      tooltip: 'Close',
                     ),
                   ],
                 ),

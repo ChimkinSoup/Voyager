@@ -64,6 +64,33 @@ Map<String, String> claudeEnvironment(String configDir) {
   };
 }
 
+/// The `claude.exe` a shell would run with [environment]'s PATH; null for an
+/// npm install's `claude.cmd`, which only cmd can run, or for none.
+String? claudeExecutable(Map<String, String> environment) {
+  final path = environment.entries
+      .where((entry) => entry.key.toUpperCase() == 'PATH')
+      .firstOrNull
+      ?.value;
+  for (final entry in (path ?? '').split(';')) {
+    final dir = entry.replaceAll('"', '').trim();
+    if (dir.isEmpty) continue;
+    final exe = p.join(dir, 'claude.exe');
+    if (File(exe).existsSync()) return exe;
+    if (File(p.join(dir, 'claude.bat')).existsSync() ||
+        File(p.join(dir, 'claude.cmd')).existsSync()) {
+      return null;
+    }
+  }
+  return null;
+}
+
+/// Whether cmd would change [path] or act on part of it as an argument
+/// (GA-004): `&` and `^` when it goes unquoted, as Dart passes one with no
+/// whitespace, and `%NAME%` even quoted.
+bool claudeCmdMangles(String path) =>
+    RegExp('%[^%]+%').hasMatch(path) ||
+    (!path.contains(RegExp(r'\s')) && path.contains(RegExp('[&^]')));
+
 /// The folder [configDir] means: itself, or with none set, the one the CLI
 /// falls back on.
 String claudeConfigRoot(String configDir) {
@@ -116,6 +143,11 @@ Future<Object> claudeUserContent(
 }
 
 const _idleTimeout = Duration(minutes: 10);
+
+/// How long a process with background tasks running, or a turn of its own
+/// going, is kept with nothing else happening: a watch that never ends
+/// (a persistent `Monitor`) isn't kept for good.
+const _busyHold = Duration(hours: 2);
 
 /// How long a fork waits for a prompt just sent to reach the session file.
 const _forkWait = Duration(seconds: 5);
@@ -203,6 +235,13 @@ extension on _Rewind {
   ];
 }
 
+/// A turn a process's CLI began itself, as [ClaudeCodeRunner] hands it on.
+typedef _OwnTurn = ({
+  void Function(ClaudeEvent event) onEvent,
+  void Function(ClaudeResult? result) end,
+  GaiaTurnTools? tools,
+});
+
 /// A turn [ClaudeCodeRunner.stop] ended: its prompt's uuid, when it went,
 /// and the process it went to.
 typedef _StoppedTurn = ({
@@ -234,7 +273,8 @@ class ClaudeCodeRunner
         GaiaAgentRunner,
         GaiaSessionCopier,
         GaiaSessionForker,
-        GaiaNativeCommander {
+        GaiaNativeCommander,
+        GaiaOwnTurns {
   ClaudeCodeRunner({
     required this.workingDirectory,
     required this.instructionsFile,
@@ -254,6 +294,12 @@ class ClaudeCodeRunner
 
   /// Live processes by chat id, least recently used first.
   final _live = <String, _ClaudeProcess>{};
+
+  GaiaOwnTurn? Function(String chatId)? _onOwnTurn;
+
+  @override
+  set onOwnTurn(GaiaOwnTurn? Function(String chatId)? handler) =>
+      _onOwnTurn = handler;
 
   /// The turn [stop] last caught mid-run, by chat, for [takeBack].
   final _stopped = <String, _StoppedTurn>{};
@@ -366,7 +412,7 @@ class ClaudeCodeRunner
       sessionId: result.sessionId,
       isError: result.isError,
       text: result.text,
-      contextTokens: result.contextTokens,
+      contextTokens: claudeTurnContext(result, compacted),
       contextWindow: result.contextWindowOf(sessionModel),
       sessionFound: started,
       notice: notice,
@@ -482,7 +528,14 @@ class ClaudeCodeRunner
     if (process == null || process.exited) {
       // Never one mid-turn: past four running at once, there are just more.
       while (_live.length >= _maxLive) {
-        final idle = _live.keys.where((id) => !_live[id]!.inTurn).firstOrNull;
+        // One with background tasks running only when every other is.
+        final idle =
+            _live.keys
+                .where((id) => !_live[id]!.inTurn && !_live[id]!.busy)
+                .firstOrNull ??
+            _live.keys
+                .where((id) => !_live[id]!.inTurn && !_live[id]!.owning)
+                .firstOrNull;
         if (idle == null) break;
         unawaited(_live.remove(idle)!.kill());
       }
@@ -533,6 +586,7 @@ class ClaudeCodeRunner
     _starting.remove(chatId);
     _live[chatId] = process;
     process.tokensFor = tokensFor;
+    process.ownTurn = () => _ownTurn(chatId, process!);
     // The session after a turn on a cut process: read once for both checks.
     List<Map<String, Object?>>? entries;
     try {
@@ -765,10 +819,42 @@ class ClaudeCodeRunner
     return false;
   }
 
+  /// Not one with background tasks running: killing it would end them. It
+  /// takes the new instructions once it's idle.
   void _releaseIdle() {
     for (final chatId in [..._live.keys]) {
-      if (!_live[chatId]!.inTurn) unawaited(_live.remove(chatId)!.kill());
+      if (!_live[chatId]!.inTurn && !_live[chatId]!.busy) {
+        unawaited(_live.remove(chatId)!.kill());
+      }
     }
+  }
+
+  /// A turn [process]'s CLI began itself, for [chatId]'s [onOwnTurn], its
+  /// events as [send]'s; null when no one shows it.
+  _OwnTurn? _ownTurn(String chatId, _ClaudeProcess process) {
+    if (_live[chatId] != process) return null;
+    final turn = _onOwnTurn?.call(chatId);
+    if (turn == null) return null;
+    return (
+      onEvent: (event) {
+        if (gaiaEventOf(event) case final event?) turn.onEvent(event);
+        if (event case ClaudeMessageStart(:final contextTokens?)) {
+          turn.onEvent(GaiaContextUpdate(contextTokens));
+        }
+      },
+      end: (result) => turn.end(
+        result == null
+            ? null
+            : GaiaTurnResult(
+                sessionId: result.sessionId,
+                isError: result.isError,
+                text: result.text,
+                contextTokens: result.contextTokens,
+                contextWindow: result.contextWindowOf(process.sessionModel),
+              ),
+      ),
+      tools: turn.tools,
+    );
   }
 
   /// Kills [chatId]'s process tree; its turn fails.
@@ -1165,14 +1251,24 @@ class _ClaudeProcess {
     // argument.
     final mcpConfig = p.join(workingDirectory, 'gaia-mcp.json');
     await File(mcpConfig).writeAsString(_mcpConfig);
-    // Through cmd: an npm install's `claude` is a .cmd shim, which only a
-    // shell can run.
+    final environment = claudeEnvironment(configDir);
+    // Through cmd only when it must be: an npm install's `claude` is a .cmd
+    // shim, which only a shell can run.
+    final exe = claudeExecutable(environment);
+    if (exe == null) {
+      if (directories.where(claudeCmdMangles).firstOrNull case final bad?) {
+        throw GaiaRunException(
+          "Claude Code can't be given the folder $bad: its npm install is "
+          'started through cmd, which misreads the &, ^ or % in the name. '
+          'Rename the folder, or use the native Claude Code install.',
+        );
+      }
+    }
     final process = _ClaudeProcess._(
       await Process.start(
-        'cmd',
+        exe ?? 'cmd',
         [
-          '/c',
-          'claude',
+          if (exe == null) ...['/c', 'claude'],
           '-p',
           '--input-format',
           'stream-json',
@@ -1211,7 +1307,7 @@ class _ClaudeProcess {
         ],
         workingDirectory: workingDirectory,
         environment: {
-          ...claudeEnvironment(configDir),
+          ...environment,
           'MCP_TOOL_TIMEOUT': '${kGaiaMcpToolTimeout.inMilliseconds}',
           // Gaia's tools load upfront, not behind ToolSearch, which cost
           // nearly every session a round-trip before its first one (checked
@@ -1317,6 +1413,24 @@ class _ClaudeProcess {
 
   bool get inTurn => _turn != null;
 
+  /// How many background tasks the CLI says are running.
+  var tasks = 0;
+
+  /// The CLI is in a turn it began itself, on a background task's notice;
+  /// [_own] shows it, when anyone does.
+  var owning = false;
+  _OwnTurn? _own;
+
+  /// What shows a turn the CLI begins itself; null for nothing.
+  _OwnTurn? Function()? ownTurn;
+
+  /// Not idle while background tasks run or the CLI's own turn goes: each
+  /// task event begins a turn here (up to [_busyHold]).
+  bool get busy => tasks > 0 || owning;
+
+  /// The idle wait [idleAfter] set, for [_armIdle] to start again.
+  (Duration, void Function())? _idleFor;
+
   /// [content] is text, or content blocks ([claudeUserContent]). [promptId]
   /// is the uuid it goes with; null for a random one.
   Future<ClaudeResult> turn(
@@ -1326,6 +1440,10 @@ class _ClaudeProcess {
     String? promptId,
   ]) {
     _idle?.cancel();
+    _idleFor = null;
+    // Gaia's turn takes the stream over: the CLI's own ends here, and what
+    // it still says goes in this one.
+    _endOwn(null);
     final turn = _turn = Completer<ClaudeResult>();
     _onEvent = onEvent;
     _tools = tools;
@@ -1346,10 +1464,10 @@ class _ClaudeProcess {
   }
 
   /// A `control_request`: an MCP message for Gaia's tools, or a permission
-  /// prompt, answered by the turn's tools. Between turns only the MCP
-  /// handshake comes, which needs none.
+  /// prompt, answered by the turn's tools, Gaia's or the CLI's own. Between
+  /// turns only the MCP handshake comes, which needs none.
   Future<void> _answer(ClaudeControlRequest request) async {
-    final tools = _tools;
+    final tools = _tools ?? (owning ? _own?.tools : null);
     final Map<String, Object?> response;
     switch (request.subtype) {
       case 'mcp_message':
@@ -1369,7 +1487,14 @@ class _ClaudeProcess {
             (request.request['input'] as Map?)?.cast<String, Object?>() ??
             const <String, Object?>{};
         final decision = tools == null
-            ? (allow: false, message: 'No Gaia run is active.')
+            ? (
+                allow: false,
+                message: owning
+                    ? 'This turn began on its own, with no one to approve '
+                          'this: say what you need, and the user can approve '
+                          'it in their next message.'
+                    : 'No Gaia run is active.',
+              )
             : await tools.permit(
                 tool: request.request['tool_name'] as String? ?? '',
                 input: input,
@@ -1415,12 +1540,30 @@ class _ClaudeProcess {
     },
   });
 
+  /// Killed once idle for [timeout]; with background tasks running or a turn
+  /// of the CLI's own going, only after [_busyHold] with nothing changing.
   void idleAfter(Duration timeout, void Function() onKilled) {
+    _idleFor = (timeout, onKilled);
+    _armIdle();
+  }
+
+  void _armIdle() {
     _idle?.cancel();
-    _idle = Timer(timeout, () {
-      onKilled();
+    final idle = _idleFor;
+    if (idle == null || inTurn || exited) return;
+    _idle = Timer(busy ? _busyHold : idle.$1, () {
+      idle.$2();
       unawaited(kill());
     });
+  }
+
+  void _endOwn(ClaudeResult? result) {
+    if (!owning) return;
+    final own = _own;
+    owning = false;
+    _own = null;
+    own?.end(result);
+    _armIdle();
   }
 
   void _onLine(String line) {
@@ -1470,6 +1613,23 @@ class _ClaudeProcess {
       if (error == null && !_ready.isCompleted) _ready.complete(null);
       if (error != null) _settle(error);
     }
+    if (event case ClaudeBackgroundTasks(:final running)) {
+      tasks = running;
+      _armIdle();
+    }
+    // A turn the CLI began itself between Gaia's, on a background task's
+    // notice: its `init` opens it, and its result ends it (checked on
+    // 2.1.353).
+    if (_turn == null && !owning && event is ClaudeInit) {
+      owning = true;
+      _own = ownTurn?.call();
+      _armIdle();
+    }
+    if (_turn == null && owning) {
+      _own?.onEvent(event);
+      if (event is ClaudeResult) _endOwn(event);
+      return;
+    }
     // A result before any turn: the resume was refused.
     if (event case ClaudeResult(
       :final text,
@@ -1499,6 +1659,7 @@ class _ClaudeProcess {
 
   void _fail(String reason) {
     _settle(reason);
+    _endOwn(null);
     final turn = _turn;
     _turn = null;
     _onEvent = null;

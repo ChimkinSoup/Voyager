@@ -499,7 +499,7 @@ class _ColorSwatchState extends State<_ColorSwatch> {
     final swatchColor = paletteColor(colorValue, context);
     final checkColor = onColorLabel(swatchColor);
 
-    return InkWell(
+    final swatch = InkWell(
       onTap: onTap,
       autofocus: autofocus,
       // The selection ring *is* the focus indicator, so keyboard traversal
@@ -531,6 +531,13 @@ class _ColorSwatchState extends State<_ColorSwatch> {
               )
             : null,
       ),
+    );
+    return Semantics(
+      container: true,
+      button: true,
+      selected: selected,
+      label: paletteColorName(colorValue),
+      child: swatch,
     );
   }
 }

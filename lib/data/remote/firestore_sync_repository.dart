@@ -25,6 +25,30 @@ import 'package:voyager/domain/services/weather_forecast_merge.dart';
 /// slowly and not syncing at all on a bad one.
 const int firestoreWriteChunkSize = 40;
 
+/// Indexes the operation log's `documentId` in Firestore's on-device cache.
+///
+/// Without it each lookup of one document's history reads every cached
+/// operation, which on a phone that had written much text took half a minute
+/// and held up all other sync (BUG-794). Firestore fills the index in the
+/// background, a batch a minute, and reads the rest the old way until then.
+/// Not available on Windows.
+Future<void> indexOperationLogCache(FirebaseFirestore firestore) =>
+    // ignore: experimental_member_use
+    firestore.setIndexConfigurationFromJSON(
+      jsonEncode({
+        'indexes': [
+          {
+            'collectionGroup': 'sync_operations',
+            'queryScope': 'COLLECTION',
+            'fields': [
+              {'fieldPath': 'documentId', 'order': 'ASCENDING'},
+            ],
+          },
+        ],
+        'fieldOverrides': <Object>[],
+      }),
+    );
+
 class FirestoreSyncRepository implements SyncRepository {
   FirestoreSyncRepository(
     this._firestore,
@@ -210,23 +234,102 @@ class FirestoreSyncRepository implements SyncRepository {
     })
   >
   listChangedDocuments(String collection, {DateTime? since}) async {
-    final query = await _changedSince(collection, since).get();
     DateTime? newest;
-    for (final doc in query.docs) {
-      final written = doc.data()[_writeTimeField];
-      if (written is! Timestamp) continue;
-      final at = written.toDate().toUtc();
-      if (newest == null || at.isAfter(newest)) newest = at;
+    var fromServer = true;
+    void sawWrites(QuerySnapshot<Map<String, dynamic>> page) {
+      if (page.metadata.isFromCache) fromServer = false;
+      for (final doc in page.docs) {
+        final written = doc.data()[_writeTimeField];
+        if (written is! Timestamp) continue;
+        final at = written.toDate().toUtc();
+        if (newest == null || at.isAfter(newest!)) newest = at;
+      }
+    }
+
+    final Query<Map<String, dynamic>> ordered;
+    if (since == null) {
+      // By document name: a document from before the write time existed has
+      // none to order by. The newest write is taken before the first page, as
+      // in [listAllOperations]: one landing mid-read in a page already passed
+      // is missed, and must still be newer than what this returns. Asked for
+      // from the epoch on, which leaves out writes still waiting to be sent.
+      sawWrites(
+        await _changedSince(
+          collection,
+          DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+        ).orderBy(_writeTimeField, descending: true).limit(1).get(),
+      );
+      ordered = _collection(collection).orderBy(FieldPath.documentId);
+    } else {
+      // Oldest write first, so one landing mid-read moves its document to a
+      // page still to come.
+      ordered = _changedSince(collection, since).orderBy(_writeTimeField);
+    }
+    // By id, since a document written mid-read can come twice: the later copy
+    // is the newer one.
+    final documents = <String, Map<String, dynamic>>{};
+    await for (final page in _pages(ordered)) {
+      if (since != null) {
+        sawWrites(page);
+      } else if (page.metadata.isFromCache) {
+        fromServer = false;
+      }
+      for (final doc in page.docs) {
+        documents[doc.id] = _unstamped(doc.data());
+      }
     }
     return (
       documents: [
-        for (final doc in query.docs)
-          (id: doc.id, data: _unstamped(doc.data())),
+        for (final MapEntry(:key, :value) in documents.entries)
+          (id: key, data: value),
       ],
       newestWrite: newest,
-      fromServer: !query.metadata.isFromCache,
+      fromServer: fromServer,
     );
   }
+
+  /// [ordered]'s results a page at a time, each about [_pageBytes].
+  ///
+  /// Android builds a query's whole answer in the app's 256 MB Java heap, with
+  /// every document in it twice, and running out there ends the app: listing
+  /// 7,300 Gaia messages (13 MB) in one query did (BUG-816).
+  ///
+  /// Ends at an empty page, not a short one: a delete still waiting to be sent
+  /// takes its document out of a page the server had filled.
+  Stream<QuerySnapshot<Map<String, dynamic>>> _pages(
+    Query<Map<String, dynamic>> ordered, [
+    GetOptions options = const GetOptions(),
+  ]) async* {
+    QueryDocumentSnapshot<Map<String, dynamic>>? last;
+    var count = 0;
+    var bytes = 0;
+    while (true) {
+      final query = last == null ? ordered : ordered.startAfterDocument(last);
+      final page = await query
+          .limit(nextPageSize(count: count, bytes: bytes))
+          .get(options);
+      yield page;
+      if (page.docs.isEmpty) return;
+      for (final doc in page.docs) {
+        count++;
+        bytes += _roughBytes(doc.data());
+      }
+      last = page.docs.last;
+    }
+  }
+
+  /// About how much [value] takes in a query's answer: its text, and a little
+  /// for anything else.
+  static int _roughBytes(Object? value) => switch (value) {
+    String() => value.length,
+    Map() => value.entries.fold(
+      0,
+      (total, entry) =>
+          total + _roughBytes(entry.key) + _roughBytes(entry.value),
+    ),
+    List() => value.fold(0, (total, item) => total + _roughBytes(item)),
+    _ => 8,
+  };
 
   DocumentReference<Map<String, dynamic>> get _settingsDoc =>
       _firestore.doc('users/$_userId/settings/app');
@@ -652,22 +755,24 @@ class FirestoreSyncRepository implements SyncRepository {
         return a.timestamp.compareTo(b.timestamp);
       });
 
-  /// Payload per page of [listAllOperations]. Firestore can only limit a page
-  /// by count, and operations run from a few kilobytes to near a megabyte
-  /// (one chunk of a large rewrite), so a fixed 1,000 could fetch hundreds of
-  /// megabytes at once. Each page is sized from the ones before it instead.
-  static const _operationPageBytes = 16 * 1024 * 1024;
+  /// Payload per page of [listAllOperations] and [_pages]. Firestore can only
+  /// limit a page by count, and operations run from a few kilobytes to near a
+  /// megabyte (one chunk of a large rewrite), so a fixed 1,000 could fetch
+  /// hundreds of megabytes at once. Each page is sized from the ones before it
+  /// instead. 16 MB, doubled by Android's plugin (see [_pages]), needs about
+  /// the buffer that BUG-816 ran out of memory for.
+  static const _pageBytes = 8 * 1024 * 1024;
 
-  /// The first page's size, before any sizes are known: 16 MB of operations
-  /// averaging ~64 KB, when the measured account's averaged ~12 KB.
-  static const _firstOperationPageSize = 250;
+  /// The first page's size, before any sizes are known: 8 MB of operations
+  /// averaging ~32 KB, when the measured account's averaged ~12 KB.
+  static const _firstPageSize = 250;
 
-  /// How many operations the next page of [listAllOperations] asks for, given
-  /// the [count] read so far and their payload [bytes].
+  /// How many documents the next page asks for, given the [count] read so far
+  /// and their payload [bytes].
   @visibleForTesting
-  static int nextOperationPageSize({required int count, required int bytes}) {
-    if (count == 0 || bytes == 0) return _firstOperationPageSize;
-    return (_operationPageBytes * count ~/ bytes).clamp(50, 1000);
+  static int nextPageSize({required int count, required int bytes}) {
+    if (count == 0 || bytes == 0) return _firstPageSize;
+    return (_pageBytes * count ~/ bytes).clamp(50, 1000);
   }
 
   @override
@@ -700,7 +805,7 @@ class FirestoreSyncRepository implements SyncRepository {
     var count = 0;
     var bytes = 0;
     while (true) {
-      final size = nextOperationPageSize(count: count, bytes: bytes);
+      final size = nextPageSize(count: count, bytes: bytes);
       final query = last == null ? ordered : ordered.startAfterDocument(last);
       final page = await query
           .limit(size)
@@ -731,20 +836,29 @@ class FirestoreSyncRepository implements SyncRepository {
 
   @override
   Future<Set<String>> listOperationDocumentIdsSince(DateTime since) async {
-    final query = await _collection('sync_operations')
+    final recent = _collection('sync_operations')
         .where(
           _writeTimeField,
           isGreaterThanOrEqualTo: Timestamp.fromDate(since),
         )
-        .get(const GetOptions(source: Source.server));
-    if (query.metadata.isFromCache) {
-      throw FirebaseException(
-        plugin: 'cloud_firestore',
-        code: 'unavailable',
-        message: 'Recent operations were answered from the local cache.',
-      );
+        .orderBy(_writeTimeField);
+    final ids = <String>{};
+    await for (final page in _pages(
+      recent,
+      const GetOptions(source: Source.server),
+    )) {
+      if (page.metadata.isFromCache) {
+        throw FirebaseException(
+          plugin: 'cloud_firestore',
+          code: 'unavailable',
+          message: 'Recent operations were answered from the local cache.',
+        );
+      }
+      ids.addAll([
+        for (final doc in page.docs) doc.data()['documentId'] as String,
+      ]);
     }
-    return {for (final doc in query.docs) doc.data()['documentId'] as String};
+    return ids;
   }
 
   @override

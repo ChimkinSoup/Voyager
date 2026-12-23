@@ -86,6 +86,64 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
+  testWidgets('with no editor, as on the phone, a change deep in a long text '
+      'is shown (GA-036)', (tester) async {
+    final entry = 'All quiet today. ' * 40;
+    final before = {'text': '${entry}Slept badly.$entry'};
+    final fields = {'text': '${entry}Slept well.$entry'};
+    Future<String> shown(GaiaProposal proposal) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: VoyagerTheme.dark(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: GaiaProposalCard(
+                card: GaiaCardPart(
+                  id: 'p3',
+                  kind: GaiaCardKind.proposal,
+                  tool: 'propose_reminder',
+                  proposal: proposal,
+                ),
+                fields: proposal.fields,
+                waiting: true,
+                onAccept: () {},
+                onReject: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      return tester
+          .widget<RichText>(
+            find.descendant(
+              of: find.byType(AnimatedSize),
+              matching: find.byType(RichText),
+            ),
+          )
+          .text
+          .toPlainText();
+    }
+
+    final edit = await shown(
+      GaiaProposal(
+        entity: GaiaProposalEntity.reminder,
+        targetId: 'n1',
+        baseVersion: 0,
+        before: before,
+        fields: fields,
+      ),
+    );
+    expect(edit, contains('Slept badly.'));
+    expect(edit, contains('Slept well.'));
+    expect(edit.length, lessThan(400));
+
+    // A new one is shown to its end.
+    final added = await shown(
+      GaiaProposal(entity: GaiaProposalEntity.reminder, fields: fields),
+    );
+    expect(added, contains(fields['text']!.trim()));
+  });
+
   testWidgets('a reminder delete shows what goes, with Delete and Keep it', (
     tester,
   ) async {

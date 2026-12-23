@@ -28,6 +28,7 @@ import 'package:voyager/features/gaia/host/gaia_selection.dart';
 import 'package:voyager/features/gaia/host/gaia_voyager_reads.dart';
 import 'package:voyager/features/gaia/host/gaia_window_context.dart';
 import 'package:voyager/features/gaia/remote/gaia_beacon_service.dart';
+import 'package:voyager/features/gaia/remote/gaia_device_keys.dart';
 import 'package:voyager/features/gaia/remote/gaia_power.dart';
 import 'package:voyager/features/gaia/remote/gaia_remote.dart';
 import 'package:voyager/features/gaia/remote/gaia_stats_counter.dart';
@@ -403,6 +404,8 @@ class GaiaHost {
     GaiaMemories? memories,
     Future<void> Function(String word)? addWord,
     GaiaBeaconService? beacon,
+    Future<GaiaDeviceKey> Function()? deviceKey,
+    Future<GaiaReplacedLog> Function()? replaced,
     GaiaPower? power,
     bool Function()? vaultUnlocked,
     GaiaTokenCounter? tokens,
@@ -423,6 +426,11 @@ class GaiaHost {
     _addWord = addWord;
     _beacon = beacon
       ?..onCommand = _runCommand
+      // Which queued prompts drain may send goes by the paired devices (§13),
+      // whichever screen or desktop changed them.
+      ..devices.addListener(() {
+        if (_pipe.connected) _pipe.notify('queue');
+      })
       ..setAborted(_aborted)
       ..onBatteryNow = power == null ? null : () => power.onBattery;
     _power = power
@@ -435,7 +443,13 @@ class GaiaHost {
     _executor = executor;
     _memories = memories;
     _projectReads = GaiaProjectReads(repository);
-    final store = GaiaChatStore(repository, deviceId: deviceId);
+    final store = GaiaChatStore(
+      repository,
+      deviceId: deviceId,
+      deviceKey: deviceKey,
+      replaced: replaced,
+      trust: beacon?.trust,
+    );
     _attached.complete(store);
     // The notch says when a turn is acting, and when it waits
     // (GAIA_AUTONOMY_HLD.md §4).
@@ -2712,7 +2726,7 @@ class GaiaHost {
               in params['all'] == true
                   ? await store.allQueued()
                   : await store.queue(params['chatId'] as String?))
-            item.toJson(),
+            {...item.toJson(), 'trusted': await store.trustsQueued(item)},
         ];
       case 'enqueue':
         return (await store.enqueue(

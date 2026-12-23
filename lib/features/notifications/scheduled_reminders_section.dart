@@ -98,28 +98,24 @@ class _ScheduledRemindersSectionState
                   ),
                 ),
               ),
-              Semantics(
-                button: true,
-                label: 'Add scheduled reminder',
-                child: GlassButton(
-                  dense: true,
-                  tooltip: 'Add scheduled reminder',
-                  icon: const Icon(PhosphorIconsRegular.plus, size: 14),
-                  onPressed: () {
-                    final container = ProviderScope.containerOf(
+              GlassButton(
+                dense: true,
+                tooltip: 'Add scheduled reminder',
+                icon: const Icon(PhosphorIconsRegular.plus, size: 14),
+                onPressed: () {
+                  final container = ProviderScope.containerOf(
+                    context,
+                    listen: false,
+                  );
+                  unawaited(
+                    showScheduledReminderEditor(
                       context,
-                      listen: false,
-                    );
-                    unawaited(
-                      showScheduledReminderEditor(
-                        context,
-                        draft: ref.read(scheduledReminderDraftProvider),
-                        onDraft: (draft) =>
-                            storeScheduledReminderDraft(container, draft),
-                      ),
-                    );
-                  },
-                ),
+                      draft: ref.read(scheduledReminderDraftProvider),
+                      onDraft: (draft) =>
+                          storeScheduledReminderDraft(container, draft),
+                    ),
+                  );
+                },
               ),
             ],
           ),

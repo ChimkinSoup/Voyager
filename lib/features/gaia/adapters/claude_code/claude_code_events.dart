@@ -223,6 +223,15 @@ class ClaudeCompacted extends ClaudeEvent {
   final int? postTokens;
 }
 
+/// `background_tasks_changed`: how many of the session's background tasks,
+/// such as a `Monitor`'s watch, are running now (checked on 2.1.353). Each
+/// event the CLI gets from one starts a turn of its own.
+class ClaudeBackgroundTasks extends ClaudeEvent {
+  const ClaudeBackgroundTasks(this.running);
+
+  final int running;
+}
+
 /// Anything the adapter doesn't read: hooks, status, subagent output,
 /// whole-message echoes of what streamed, tool results.
 class ClaudeIgnored extends ClaudeEvent {
@@ -299,6 +308,14 @@ ClaudeEvent parseClaudeLine(String line) {
         return ClaudeCompacted(
           preTokens: tokens('pre_tokens'),
           postTokens: tokens('post_tokens'),
+        );
+      }
+      if (subtype == 'background_tasks_changed') {
+        return ClaudeBackgroundTasks(
+          switch (decoded['tasks']) {
+            final List tasks => tasks.length,
+            _ => 0,
+          },
         );
       }
       if (subtype != 'init') return const ClaudeIgnored();
@@ -502,19 +519,28 @@ GaiaUsage? claudeUsage(Object? info) {
 }
 
 /// `usage.iterations`' last entry (one per model call in the turn; observed
-/// on 2.1.310), or `usage` itself when there are none.
+/// on 2.1.310), or `usage` itself when there are none. Null when the list is
+/// empty: no model call, as in a command the CLI ran itself, whose usage is
+/// all zeros (2.1.319).
 int? claudeContextTokens(Object? usage) {
   if (usage is! Map) return null;
   final last = switch (usage['iterations']) {
     [..., final Map last] => last,
+    [] => null,
     _ => usage,
   };
+  if (last == null) return null;
   int count(String key) => (last[key] as num?)?.toInt() ?? 0;
   if (last['input_tokens'] is! num) return null;
   return count('input_tokens') +
       count('cache_read_input_tokens') +
       count('cache_creation_input_tokens');
 }
+
+/// A turn's context at its end: its result's, or, for one that made no model
+/// call (a `/compact` the CLI ran itself), what its compaction left.
+int? claudeTurnContext(ClaudeResult result, ClaudeCompacted? compacted) =>
+    result.contextTokens ?? compacted?.postTokens;
 
 /// `model_usage_since_last_result` (observed on 2.1.310): each model's tokens
 /// since the process's last result, where `modelUsage` sums the whole
@@ -636,6 +662,7 @@ GaiaAgentEvent? gaiaEventOf(ClaudeEvent event) => switch (event) {
     ),
   ClaudeRateLimit(:final usage) => GaiaUsageUpdate(usage),
   ClaudeResult() ||
+  ClaudeBackgroundTasks() ||
   ClaudeControlRequest() ||
   ClaudeControlResponse() ||
   ClaudeIgnored() => null,

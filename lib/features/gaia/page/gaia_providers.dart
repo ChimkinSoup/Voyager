@@ -277,6 +277,14 @@ final gaiaRemoteClientProvider = FutureProvider<GaiaRemoteClient?>((ref) async {
   );
 });
 
+/// [item] signed by this device, so a desktop it's paired with sends it in
+/// drain mode (§13).
+Future<GaiaQueueItem> gaiaSignQueued(WidgetRef ref, GaiaQueueItem item) async {
+  final settings = ref.read(settingsRepositoryProvider);
+  final key = await ref.read(gaiaDeviceKeyProvider.future);
+  return key.signQueued(item, await ensureDeviceId(settings));
+}
+
 /// Every waiting prompt (§13), in order.
 final gaiaQueueProvider = StreamProvider<List<GaiaQueueItem>>(
   (ref) => ref.watch(gaiaRepositoryProvider).watchQueue(),

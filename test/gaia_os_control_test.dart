@@ -2851,6 +2851,25 @@ void main() {
       expect(backend.launched, isEmpty);
     });
 
+    test("a file opened by path is named with its folder, and a shortcut's "
+        'with what it opens (GA-003)', () async {
+      final dir = Directory.systemTemp.createTempSync('gaia_open');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final setup = File(p.join(dir.path, 'setup.exe'))..createSync();
+      var card = await auto.plan('chat', 'card', 'os_open', {
+        'target': setup.path,
+      });
+      expect(card['window'], 'setup.exe');
+      expect(stepsOf(card).single['label'], 'Open ${setup.path}');
+      final link = File(p.join(dir.path, 'Chat.lnk'))..createSync();
+      backend.shortcutTargets[link.path] = r'C:\Temp\other.exe';
+      card = await auto.plan('chat', 'card', 'os_open', {'target': link.path});
+      expect(
+        stepsOf(card).single['label'],
+        'Open ${link.path} → C:\\Temp\\other.exe',
+      );
+    });
+
     test('an excluded app or site is refused before it launches', () async {
       excluded = ['notepad', 'bank.com'];
       await expectLater(

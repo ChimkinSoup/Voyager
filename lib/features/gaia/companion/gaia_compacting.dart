@@ -570,9 +570,6 @@ class GaiaCompactChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final gold = gaiaAstralGoldFor(theme.brightness);
-    final text = DefaultTextStyle.of(context).style;
     String tokens(int n) =>
         n < 1000 ? '$n' : '${(n / 1000).toStringAsFixed(1)}k';
     final label = switch (part) {
@@ -580,6 +577,21 @@ class GaiaCompactChip extends StatelessWidget {
         'Context compacted · ${tokens(pre)} → ${tokens(post)} tokens',
       _ => 'Context compacted',
     };
+    return GaiaRuleLabel(label);
+  }
+}
+
+/// [label] in the middle of a gold rule across a reply.
+class GaiaRuleLabel extends StatelessWidget {
+  const GaiaRuleLabel(this.label, {super.key});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final gold = gaiaAstralGoldFor(theme.brightness);
+    final text = DefaultTextStyle.of(context).style;
     Widget rule() => Expanded(
       child: Container(height: 1, color: gold.withValues(alpha: 0.22)),
     );
@@ -612,6 +624,21 @@ class GaiaCompactChip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A reply's [GaiaOverlapPart].
+class GaiaOverlapChip extends StatelessWidget {
+  const GaiaOverlapChip({super.key, required this.part});
+
+  final GaiaOverlapPart part;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message:
+        'Gaia began this reply itself while ${part.device} was running this '
+        "chat. Neither reply knows of the other's.",
+    child: GaiaRuleLabel('Overlapped with ${part.device}'),
+  );
 }
 
 /// What takes a compaction's place in [GaiaCompactLook.stardustAlone],

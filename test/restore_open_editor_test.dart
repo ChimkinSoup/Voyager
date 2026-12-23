@@ -21,13 +21,15 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 /// Types into the seeded entry and leaves the editor focused, as the page was
-/// when the restore ran.
+/// when the restore ran. The last words are still unsaved: text already saved
+/// isn't written again over a newer row (BUG-795).
 Future<AppDatabase> _typeIntoEntry(WidgetTester tester) async {
   final db = await pumpJournalPage(tester);
   await tester.tap(_bodyField);
   await tester.pump();
-  await tester.enterText(_bodyField, 'Typed before the restore');
+  await tester.enterText(_bodyField, 'Typed');
   await _settle(tester);
+  await tester.enterText(_bodyField, 'Typed before the restore');
   return db;
 }
 

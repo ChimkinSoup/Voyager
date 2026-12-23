@@ -4402,10 +4402,12 @@ Map<String, dynamic> gaiaChatToFirestore(GaiaChat chat) => {
   'deletedAt': _dateToFirestore(chat.deletedAt),
 };
 
+/// [deviceId] is this device's own, whose grants only it can give (GA-001).
 GaiaChat mergeGaiaChatFromRemote(
   Map<String, dynamic> data,
   String id, {
   GaiaChat? local,
+  String? deviceId,
 }) {
   if (!_remoteRecordWins(
     data,
@@ -4457,12 +4459,14 @@ GaiaChat mergeGaiaChatFromRemote(
     },
     drain: data['drain'] as bool? ?? local?.drain ?? false,
     // Each device's entry on its own, so a stale copy can't turn a revoked
-    // grant back on (§15.6); an erase takes the remote's.
+    // grant back on (§15.6); an erase takes the remote's. This device's own
+    // never comes from a copy, however new it says it is: anyone who can
+    // write to the account could otherwise turn on its Auto (GA-001).
     grants: isErasedPayload(data)
-        ? gaiaGrantsFromJson(data['grants'])
+        ? ({...gaiaGrantsFromJson(data['grants'])}..remove(deviceId))
         : gaiaMergeGrants(
             local?.grants ?? const {},
-            gaiaGrantsFromJson(data['grants']),
+            {...gaiaGrantsFromJson(data['grants'])}..remove(deviceId),
           ),
     // This device's own, never synced (GAIA_FORKING_HLD.md §5.3).
     fork: local?.fork,
@@ -4510,6 +4514,8 @@ Map<String, dynamic> gaiaQueueItemToFirestore(GaiaQueueItem item) => {
   'text': item.text,
   'order': item.order,
   'consumedAt': _dateToFirestore(item.consumedAt),
+  'signer': item.signer,
+  'signature': item.signature,
   'createdAt': _dateToFirestoreRequired(item.createdAt),
   'updatedAt': _dateToFirestoreRequired(item.updatedAt),
   'version': item.version,
@@ -4517,7 +4523,9 @@ Map<String, dynamic> gaiaQueueItemToFirestore(GaiaQueueItem item) => {
 };
 
 /// [mergeGaiaChatFromRemote] for a queued prompt (§13). Once sent anywhere
-/// it stays sent, whichever copy wins, so no device sends it twice.
+/// it stays sent, whichever copy wins, so no device sends it twice; deleted
+/// here, it stays deleted, so a copy written back, its signature still good,
+/// isn't sent by drain mode. Nothing in the app undeletes one.
 GaiaQueueItem mergeGaiaQueueItemFromRemote(
   Map<String, dynamic> data,
   String id, {
@@ -4544,13 +4552,16 @@ GaiaQueueItem mergeGaiaQueueItemFromRemote(
     text: data['text'] as String? ?? local?.text ?? '',
     order: (data['order'] as num?)?.toDouble() ?? local?.order ?? 0,
     consumedAt: consumedAt,
+    // The copy's own, whatever they are: checked before drain sends it.
+    signer: data['signer'] as String?,
+    signature: data['signature'] as String?,
     createdAt:
         parseFirestoreDate(data['createdAt']) ??
         local?.createdAt ??
         remoteUpdated,
     updatedAt: remoteUpdated,
     version: parseVersion(data),
-    deletedAt: mergeDeletedAtFromRemote(data, local?.deletedAt),
+    deletedAt: parseFirestoreDate(data['deletedAt']) ?? local?.deletedAt,
   );
 }
 

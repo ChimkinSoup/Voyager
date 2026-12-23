@@ -242,9 +242,13 @@ class _FolderBackupListDialogState
               icon: const Icon(PhosphorIconsRegular.pencilSimple, size: 16),
               label: 'Edit…',
             ),
-            Switch(
-              value: status.source.enabled,
-              onChanged: (v) => service.setEnabled(status.source.id, v),
+            Semantics(
+              container: true,
+              label: 'Back up ${status.source.name}',
+              child: Switch(
+                value: status.source.enabled,
+                onChanged: (v) => service.setEnabled(status.source.id, v),
+              ),
             ),
           ],
           if (retired != null)

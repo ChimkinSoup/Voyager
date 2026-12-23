@@ -21,18 +21,19 @@ class SearchDreamSaveHelper {
   final DreamRepository dreamRepository;
 
   /// As [SearchEntrySaveHelper.saveEntry].
-  Future<DreamEntry?> saveEntry({
+  Future<({DreamEntry entry, int saves})?> saveEntry({
     required DreamEntry baseline,
     required String title,
     required String body,
     required String notes,
     DateTime? entryDate,
-    bool publish = true,
+    required bool publishFollows,
     VoidCallback? onDeleted,
   }) async {
     DreamEntry? result;
+    final int saves;
     try {
-      await coordinator.saveEntry(
+      final saving = coordinator.saveEntry(
         entryId: baseline.id,
         bumpVersion: true,
         applyDelta: (base) => base.copyWith(
@@ -48,6 +49,12 @@ class SearchDreamSaveHelper {
         },
         onDeleted: onDeleted,
       );
+      // Before the await: queued now, and a later save isn't in this row.
+      saves = remoteSync.localSaveCount(
+        FirestoreCollections.dreamEntries,
+        baseline.id,
+      );
+      await saving;
     } catch (error, stackTrace) {
       // The local write itself failed — a locked database, or a row that is
       // gone, which [DreamWriteCoordinator] throws a StateError for. There is
@@ -62,10 +69,11 @@ class SearchDreamSaveHelper {
       );
       return null;
     }
-    if (result == null) return null;
-    // Local-only, as [SearchEntrySaveHelper.saveEntry] explains.
-    if (!publish) {
-      remoteSync.cancelDocument(FirestoreCollections.dreamEntries, baseline.id);
+    final saved = result;
+    if (saved == null) return null;
+    // As [SearchEntrySaveHelper.saveEntry] explains.
+    remoteSync.cancelDocument(FirestoreCollections.dreamEntries, baseline.id);
+    if (!publishFollows) {
       try {
         await OutboxSyncWorker.recordCrdtOverwrite(
           collection: FirestoreCollections.dreamEntries,
@@ -81,14 +89,14 @@ class SearchDreamSaveHelper {
           ),
         );
       }
-      return result;
     }
-    return publishEntry(result!, onDeleted: onDeleted);
+    return (entry: saved, saves: saves);
   }
 
   /// As [SearchEntrySaveHelper.publishEntry].
   Future<DreamEntry?> publishEntry(
     DreamEntry entry, {
+    required int savesSeen,
     VoidCallback? onDeleted,
   }) async {
     // See [SearchEntrySaveHelper.publishEntry].
@@ -105,7 +113,10 @@ class SearchDreamSaveHelper {
     // row that is already on disk.
     try {
       remoteSync.cancelDocument(FirestoreCollections.dreamEntries, entry.id);
-      return await remoteSync.forceOverwriteDreamEntryText(entry);
+      return await remoteSync.forceOverwriteDreamEntryText(
+        entry,
+        savesSeen: savesSeen,
+      );
     } catch (error, stackTrace) {
       FlutterError.reportError(
         FlutterErrorDetails(

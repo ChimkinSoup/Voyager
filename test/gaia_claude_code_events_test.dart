@@ -433,6 +433,38 @@ void main() {
     );
   });
 
+  test("a Monitor's events are turns the CLI begins itself, each opened by "
+      'its init, and the task count says when its watch is running', () {
+    final turns = _turns(_events('monitor.jsonl'));
+    expect(turns, hasLength(3));
+    // Gaia's, which started the watch.
+    final started = turns.first;
+    expect((started.last as ClaudeResult).cliStarted, isFalse);
+    expect(
+      started.whereType<ClaudeBackgroundTasks>().map((e) => e.running),
+      [1],
+    );
+    for (final turn in turns.skip(1)) {
+      final init = turn.indexWhere((e) => e is ClaudeInit);
+      expect(init, isNot(-1));
+      expect(turn.indexWhere((e) => e is ClaudeTextDelta), greaterThan(init));
+      expect((turn.last as ClaudeResult).cliStarted, isTrue);
+    }
+    expect(
+      (_build(turns[1]).single as GaiaTextPart).text,
+      contains('gaia-tick-1'),
+    );
+    // The watch ended between turns, before the last one's init.
+    final last = turns[2];
+    expect(last.whereType<ClaudeBackgroundTasks>().map((e) => e.running), [
+      0,
+    ]);
+    expect(
+      last.indexWhere((e) => e is ClaudeBackgroundTasks),
+      lessThan(last.indexWhere((e) => e is ClaudeInit)),
+    );
+  });
+
   test('a known event missing a field it reads fails to parse', () {
     expect(
       () => parseClaudeLine('{"type":"result","is_error":false}'),
@@ -543,6 +575,21 @@ void main() {
       final back = GaiaPart.fromJson(part.toJson()) as GaiaCompactPart;
       expect(back.preTokens, part.preTokens);
       expect(back.postTokens, part.postTokens);
+    });
+
+    test("/compact's context is what it left, not its result's zero usage", () {
+      final turn = _turns(events)[2];
+      final result = turn.whereType<ClaudeResult>().single;
+      // No model call: the CLI reports all zeros and no iterations.
+      expect(result.contextTokens, isNull);
+      final compacted = turn.whereType<ClaudeCompacted>().single;
+      expect(claudeTurnContext(result, compacted), compacted.postTokens);
+      expect(claudeTurnContext(result, null), isNull);
+      // Another command the CLI runs itself leaves the last figure standing.
+      expect(
+        _turns(events)[1].whereType<ClaudeResult>().single.contextTokens,
+        isNull,
+      );
     });
 
     test('/compact reports when it starts and when it ends', () {

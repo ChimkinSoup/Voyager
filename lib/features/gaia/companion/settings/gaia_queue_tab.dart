@@ -302,13 +302,33 @@ class _QueueRowState extends State<_QueueRow> {
                         onTap: _startEdit,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 6),
-                          child: Text(
-                            widget.item.text,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: GaiaType.row.copyWith(
-                              color: _hovered ? GaiaInk.bright : GaiaInk.dim,
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                widget.item.text,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: GaiaType.row.copyWith(
+                                  color: _hovered
+                                      ? GaiaInk.bright
+                                      : GaiaInk.dim,
+                                ),
+                              ),
+                              if (widget.controller.undrained.contains(
+                                widget.item.id,
+                              ))
+                                Text(
+                                  'Drain stops here: not signed by this '
+                                  'desktop or a device paired with it, or '
+                                  'put back after an edit or a delete. '
+                                  '/queue-pop! sends it.',
+                                  style: GaiaType.label.copyWith(
+                                    color: GaiaInk.muted,
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                       ),

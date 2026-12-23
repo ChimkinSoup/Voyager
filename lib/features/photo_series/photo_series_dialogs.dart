@@ -304,9 +304,13 @@ class _PhotoSeriesDialogState extends State<_PhotoSeriesDialog> {
                       style: theme.textTheme.labelMedium,
                     ),
                   ),
-                  Switch(
-                    value: _remind,
-                    onChanged: (remind) => setState(() => _remind = remind),
+                  Semantics(
+                    container: true,
+                    label: 'Remind me',
+                    child: Switch(
+                      value: _remind,
+                      onChanged: (remind) => setState(() => _remind = remind),
+                    ),
                   ),
                 ],
               ),

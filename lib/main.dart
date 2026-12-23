@@ -38,6 +38,7 @@ import 'package:voyager/features/settings/settings_tab_memory.dart';
 import 'package:voyager/features/hotkeys/floaters/floater_controller.dart';
 import 'package:voyager/features/hotkeys/hotkey_service.dart';
 import 'package:voyager/features/hotkeys/quick_capture.dart';
+import 'package:voyager/data/remote/firestore_sync_repository.dart';
 import 'package:voyager/domain/models/settings_models.dart';
 import 'package:voyager/domain/repositories/repositories.dart';
 import 'package:voyager/domain/services/contribution_room_writer.dart';
@@ -76,6 +77,22 @@ Future<void> main([List<String> args = const []]) async {
     // build theirs with no app, so need nothing.
     FirebaseFirestorePlatform.instance = MethodChannelFirebaseFirestore(
       app: voyagerFirebaseApp,
+    );
+  }
+  if (isAndroid) {
+    unawaited(
+      indexOperationLogCache(
+        FirebaseFirestore.instanceFor(app: voyagerFirebaseApp),
+      ).catchError((Object error, StackTrace stackTrace) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stackTrace,
+            library: 'main',
+            context: ErrorDescription('while indexing the Firestore cache'),
+          ),
+        );
+      }),
     );
   }
   // A dev profile registers no hotkeys, and must not drop the normal

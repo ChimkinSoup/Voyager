@@ -127,6 +127,7 @@ class _StudyLinkDeckModalState extends ConsumerState<_StudyLinkDeckModal> {
                     IconButton(
                       onPressed: Navigator.of(context).pop,
                       icon: const Icon(PhosphorIconsRegular.x, size: 18),
+                      tooltip: 'Close',
                     ),
                   ],
                 ),

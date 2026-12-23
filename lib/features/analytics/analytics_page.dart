@@ -1570,6 +1570,7 @@ class _SparklineRow extends ConsumerWidget {
               ),
               padding: EdgeInsets.zero,
               constraints: kMinTouchTarget,
+              tooltip: 'Edit tracker',
               onPressed: () async {
                 final updated = await showVoyagerDialog<_TrackerDialogResult>(
                   context: context,
@@ -2204,6 +2205,7 @@ class _HeatmapRow extends ConsumerWidget {
                         ),
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(),
+                        tooltip: tracker.starred ? 'Unstar' : 'Star',
                         onPressed: onToggleStar,
                       ),
                       const SizedBox(width: 12),
@@ -2215,6 +2217,7 @@ class _HeatmapRow extends ConsumerWidget {
                         ),
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(),
+                        tooltip: 'Edit tracker',
                         onPressed: () async {
                           final updated =
                               await showVoyagerDialog<_TrackerDialogResult>(
@@ -6132,6 +6135,7 @@ class _YearHeatmapCalendar extends ConsumerWidget {
               children: [
                 IconButton(
                   icon: const Icon(Icons.chevron_left),
+                  tooltip: 'Previous year',
                   onPressed: previousYear,
                 ),
                 Text(
@@ -6142,6 +6146,7 @@ class _YearHeatmapCalendar extends ConsumerWidget {
                 ),
                 IconButton(
                   icon: const Icon(Icons.chevron_right),
+                  tooltip: 'Next year',
                   onPressed: nextYear,
                 ),
               ],
@@ -6589,6 +6594,7 @@ class _MonthGridCalendar extends ConsumerWidget {
               children: [
                 IconButton(
                   icon: const Icon(Icons.chevron_left),
+                  tooltip: 'Earlier years',
                   onPressed: previousWindow,
                 ),
                 Text(
@@ -6599,6 +6605,7 @@ class _MonthGridCalendar extends ConsumerWidget {
                 ),
                 IconButton(
                   icon: const Icon(Icons.chevron_right),
+                  tooltip: 'Later years',
                   onPressed: nextWindow,
                 ),
               ],
@@ -6805,6 +6812,7 @@ class _YearGridCalendar extends ConsumerWidget {
               children: [
                 IconButton(
                   icon: const Icon(Icons.chevron_left),
+                  tooltip: 'Earlier years',
                   onPressed: previousWindow,
                 ),
                 Text(
@@ -6815,6 +6823,7 @@ class _YearGridCalendar extends ConsumerWidget {
                 ),
                 IconButton(
                   icon: const Icon(Icons.chevron_right),
+                  tooltip: 'Later years',
                   onPressed: nextWindow,
                 ),
               ],
@@ -7564,6 +7573,7 @@ class _TrackerDialogState extends ConsumerState<_TrackerDialog> {
                                         icon: const Icon(
                                           PhosphorIconsRegular.trash,
                                         ),
+                                        tooltip: 'Remove option',
                                         onPressed: () => _removeOption(i),
                                       ),
                                     ],

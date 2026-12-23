@@ -733,7 +733,8 @@ CLI session.
   phone can't grant screen control on the laptop. Each device's entry merges on
   its own, newest `at` first, and a revoked one is kept, off: the chat's document
   is last-write-wins as a whole, so a stale copy would otherwise turn a revoked
-  grant back on.
+  grant back on. A device never takes its own entry from a synced copy, so only
+  it can grant control of itself (GA-001).
 - **Cards** (proposals, questions, permissions; §10) are a message part
   `card {kind, payload, state: open|accepted|rejected|voided|expired,
   decidedBy}`. So they survive a companion restart and render on the phone.
@@ -1300,6 +1301,16 @@ sandbox. It drains the battery. And it still can't reach the laptop's files.
   permission), when the queue empties, or on Abort, which also turns drain
   mode off. Combined with a beacon, the phone can feed a long run of prompts
   while the laptop does the work.
+- **Drain sends only signed prompts** (GA-001). The device that writes or edits
+  a queued prompt signs its id, chat and text with its device key (§12.2), and
+  a desktop drains only what it signed itself or a device paired with it did.
+  At any other it stops, and the user sends that one (`/queue-pop!`, or Send
+  next on a paired phone). Both Queue tabs say so; the Gaia page does under the
+  first, by the synced device list, as only the desktop knows the keys it trusts.
+  Reordering needs no signature. Each desktop also keeps a list, never synced,
+  of the signed prompts it has seen edited or deleted, and doesn't drain one of
+  those put back, though its signature is still good; one it never saw change
+  it can't tell. Text edited back to what it was before waits for the user too.
 
 ---
 
@@ -2441,7 +2452,9 @@ Phase 7 as built (2026-10-31):
   signed out, the run goes ahead. Held elsewhere, a message (text only)
   goes into the chat's queue with a "Queued: running on Laptop" toast;
   one with images or files goes back in the draft. Catch-up is §7.4's
-  handoff, unchanged.
+  handoff, unchanged. A turn the agent begins itself takes the lease too, but
+  is under way by then: held elsewhere, it goes on, and its reply ends with
+  "Overlapped with Laptop".
 - **Live streaming** as §8.1: written only while a device watches the chat
   (registered for 60 s, renewed every 30 s), one catch-up write when a
   watcher arrives mid-run, text at most once a second, the status line

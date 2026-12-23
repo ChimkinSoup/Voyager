@@ -63808,6 +63808,26 @@ class $GaiaQueueTableTable extends GaiaQueueTable
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _signerMeta = const VerificationMeta('signer');
+  @override
+  late final GeneratedColumn<String> signer = GeneratedColumn<String>(
+    'signer',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _signatureMeta = const VerificationMeta(
+    'signature',
+  );
+  @override
+  late final GeneratedColumn<String> signature = GeneratedColumn<String>(
+    'signature',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -63860,6 +63880,8 @@ class $GaiaQueueTableTable extends GaiaQueueTable
     body,
     sortOrder,
     consumedAt,
+    signer,
+    signature,
     createdAt,
     updatedAt,
     version,
@@ -63908,6 +63930,18 @@ class $GaiaQueueTableTable extends GaiaQueueTable
       context.handle(
         _consumedAtMeta,
         consumedAt.isAcceptableOrUnknown(data['consumed_at']!, _consumedAtMeta),
+      );
+    }
+    if (data.containsKey('signer')) {
+      context.handle(
+        _signerMeta,
+        signer.isAcceptableOrUnknown(data['signer']!, _signerMeta),
+      );
+    }
+    if (data.containsKey('signature')) {
+      context.handle(
+        _signatureMeta,
+        signature.isAcceptableOrUnknown(data['signature']!, _signatureMeta),
       );
     }
     if (data.containsKey('created_at')) {
@@ -63967,6 +64001,14 @@ class $GaiaQueueTableTable extends GaiaQueueTable
         DriftSqlType.dateTime,
         data['${effectivePrefix}consumed_at'],
       ),
+      signer: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}signer'],
+      ),
+      signature: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}signature'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -63999,6 +64041,8 @@ class GaiaQueueTableData extends DataClass
   final String body;
   final double sortOrder;
   final DateTime? consumedAt;
+  final String? signer;
+  final String? signature;
   final DateTime createdAt;
   final DateTime updatedAt;
   final int version;
@@ -64009,6 +64053,8 @@ class GaiaQueueTableData extends DataClass
     required this.body,
     required this.sortOrder,
     this.consumedAt,
+    this.signer,
+    this.signature,
     required this.createdAt,
     required this.updatedAt,
     required this.version,
@@ -64025,6 +64071,12 @@ class GaiaQueueTableData extends DataClass
     map['sort_order'] = Variable<double>(sortOrder);
     if (!nullToAbsent || consumedAt != null) {
       map['consumed_at'] = Variable<DateTime>(consumedAt);
+    }
+    if (!nullToAbsent || signer != null) {
+      map['signer'] = Variable<String>(signer);
+    }
+    if (!nullToAbsent || signature != null) {
+      map['signature'] = Variable<String>(signature);
     }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
@@ -64046,6 +64098,12 @@ class GaiaQueueTableData extends DataClass
       consumedAt: consumedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(consumedAt),
+      signer: signer == null && nullToAbsent
+          ? const Value.absent()
+          : Value(signer),
+      signature: signature == null && nullToAbsent
+          ? const Value.absent()
+          : Value(signature),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       version: Value(version),
@@ -64066,6 +64124,8 @@ class GaiaQueueTableData extends DataClass
       body: serializer.fromJson<String>(json['body']),
       sortOrder: serializer.fromJson<double>(json['sortOrder']),
       consumedAt: serializer.fromJson<DateTime?>(json['consumedAt']),
+      signer: serializer.fromJson<String?>(json['signer']),
+      signature: serializer.fromJson<String?>(json['signature']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       version: serializer.fromJson<int>(json['version']),
@@ -64081,6 +64141,8 @@ class GaiaQueueTableData extends DataClass
       'body': serializer.toJson<String>(body),
       'sortOrder': serializer.toJson<double>(sortOrder),
       'consumedAt': serializer.toJson<DateTime?>(consumedAt),
+      'signer': serializer.toJson<String?>(signer),
+      'signature': serializer.toJson<String?>(signature),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'version': serializer.toJson<int>(version),
@@ -64094,6 +64156,8 @@ class GaiaQueueTableData extends DataClass
     String? body,
     double? sortOrder,
     Value<DateTime?> consumedAt = const Value.absent(),
+    Value<String?> signer = const Value.absent(),
+    Value<String?> signature = const Value.absent(),
     DateTime? createdAt,
     DateTime? updatedAt,
     int? version,
@@ -64104,6 +64168,8 @@ class GaiaQueueTableData extends DataClass
     body: body ?? this.body,
     sortOrder: sortOrder ?? this.sortOrder,
     consumedAt: consumedAt.present ? consumedAt.value : this.consumedAt,
+    signer: signer.present ? signer.value : this.signer,
+    signature: signature.present ? signature.value : this.signature,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     version: version ?? this.version,
@@ -64118,6 +64184,8 @@ class GaiaQueueTableData extends DataClass
       consumedAt: data.consumedAt.present
           ? data.consumedAt.value
           : this.consumedAt,
+      signer: data.signer.present ? data.signer.value : this.signer,
+      signature: data.signature.present ? data.signature.value : this.signature,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       version: data.version.present ? data.version.value : this.version,
@@ -64133,6 +64201,8 @@ class GaiaQueueTableData extends DataClass
           ..write('body: $body, ')
           ..write('sortOrder: $sortOrder, ')
           ..write('consumedAt: $consumedAt, ')
+          ..write('signer: $signer, ')
+          ..write('signature: $signature, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('version: $version, ')
@@ -64148,6 +64218,8 @@ class GaiaQueueTableData extends DataClass
     body,
     sortOrder,
     consumedAt,
+    signer,
+    signature,
     createdAt,
     updatedAt,
     version,
@@ -64162,6 +64234,8 @@ class GaiaQueueTableData extends DataClass
           other.body == this.body &&
           other.sortOrder == this.sortOrder &&
           other.consumedAt == this.consumedAt &&
+          other.signer == this.signer &&
+          other.signature == this.signature &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.version == this.version &&
@@ -64174,6 +64248,8 @@ class GaiaQueueTableCompanion extends UpdateCompanion<GaiaQueueTableData> {
   final Value<String> body;
   final Value<double> sortOrder;
   final Value<DateTime?> consumedAt;
+  final Value<String?> signer;
+  final Value<String?> signature;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<int> version;
@@ -64185,6 +64261,8 @@ class GaiaQueueTableCompanion extends UpdateCompanion<GaiaQueueTableData> {
     this.body = const Value.absent(),
     this.sortOrder = const Value.absent(),
     this.consumedAt = const Value.absent(),
+    this.signer = const Value.absent(),
+    this.signature = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.version = const Value.absent(),
@@ -64197,6 +64275,8 @@ class GaiaQueueTableCompanion extends UpdateCompanion<GaiaQueueTableData> {
     required String body,
     required double sortOrder,
     this.consumedAt = const Value.absent(),
+    this.signer = const Value.absent(),
+    this.signature = const Value.absent(),
     required DateTime createdAt,
     required DateTime updatedAt,
     this.version = const Value.absent(),
@@ -64213,6 +64293,8 @@ class GaiaQueueTableCompanion extends UpdateCompanion<GaiaQueueTableData> {
     Expression<String>? body,
     Expression<double>? sortOrder,
     Expression<DateTime>? consumedAt,
+    Expression<String>? signer,
+    Expression<String>? signature,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<int>? version,
@@ -64225,6 +64307,8 @@ class GaiaQueueTableCompanion extends UpdateCompanion<GaiaQueueTableData> {
       if (body != null) 'body': body,
       if (sortOrder != null) 'sort_order': sortOrder,
       if (consumedAt != null) 'consumed_at': consumedAt,
+      if (signer != null) 'signer': signer,
+      if (signature != null) 'signature': signature,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (version != null) 'version': version,
@@ -64239,6 +64323,8 @@ class GaiaQueueTableCompanion extends UpdateCompanion<GaiaQueueTableData> {
     Value<String>? body,
     Value<double>? sortOrder,
     Value<DateTime?>? consumedAt,
+    Value<String?>? signer,
+    Value<String?>? signature,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
     Value<int>? version,
@@ -64251,6 +64337,8 @@ class GaiaQueueTableCompanion extends UpdateCompanion<GaiaQueueTableData> {
       body: body ?? this.body,
       sortOrder: sortOrder ?? this.sortOrder,
       consumedAt: consumedAt ?? this.consumedAt,
+      signer: signer ?? this.signer,
+      signature: signature ?? this.signature,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       version: version ?? this.version,
@@ -64276,6 +64364,12 @@ class GaiaQueueTableCompanion extends UpdateCompanion<GaiaQueueTableData> {
     }
     if (consumedAt.present) {
       map['consumed_at'] = Variable<DateTime>(consumedAt.value);
+    }
+    if (signer.present) {
+      map['signer'] = Variable<String>(signer.value);
+    }
+    if (signature.present) {
+      map['signature'] = Variable<String>(signature.value);
     }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
@@ -64303,6 +64397,8 @@ class GaiaQueueTableCompanion extends UpdateCompanion<GaiaQueueTableData> {
           ..write('body: $body, ')
           ..write('sortOrder: $sortOrder, ')
           ..write('consumedAt: $consumedAt, ')
+          ..write('signer: $signer, ')
+          ..write('signature: $signature, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('version: $version, ')
@@ -98969,6 +99065,8 @@ typedef $$GaiaQueueTableTableCreateCompanionBuilder =
       required String body,
       required double sortOrder,
       Value<DateTime?> consumedAt,
+      Value<String?> signer,
+      Value<String?> signature,
       required DateTime createdAt,
       required DateTime updatedAt,
       Value<int> version,
@@ -98982,6 +99080,8 @@ typedef $$GaiaQueueTableTableUpdateCompanionBuilder =
       Value<String> body,
       Value<double> sortOrder,
       Value<DateTime?> consumedAt,
+      Value<String?> signer,
+      Value<String?> signature,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
       Value<int> version,
@@ -99020,6 +99120,16 @@ class $$GaiaQueueTableTableFilterComposer
 
   ColumnFilters<DateTime> get consumedAt => $composableBuilder(
     column: $table.consumedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get signer => $composableBuilder(
+    column: $table.signer,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get signature => $composableBuilder(
+    column: $table.signature,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -99078,6 +99188,16 @@ class $$GaiaQueueTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get signer => $composableBuilder(
+    column: $table.signer,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get signature => $composableBuilder(
+    column: $table.signature,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -99124,6 +99244,12 @@ class $$GaiaQueueTableTableAnnotationComposer
     column: $table.consumedAt,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get signer =>
+      $composableBuilder(column: $table.signer, builder: (column) => column);
+
+  GeneratedColumn<String> get signature =>
+      $composableBuilder(column: $table.signature, builder: (column) => column);
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -99180,6 +99306,8 @@ class $$GaiaQueueTableTableTableManager
                 Value<String> body = const Value.absent(),
                 Value<double> sortOrder = const Value.absent(),
                 Value<DateTime?> consumedAt = const Value.absent(),
+                Value<String?> signer = const Value.absent(),
+                Value<String?> signature = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> version = const Value.absent(),
@@ -99191,6 +99319,8 @@ class $$GaiaQueueTableTableTableManager
                 body: body,
                 sortOrder: sortOrder,
                 consumedAt: consumedAt,
+                signer: signer,
+                signature: signature,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 version: version,
@@ -99204,6 +99334,8 @@ class $$GaiaQueueTableTableTableManager
                 required String body,
                 required double sortOrder,
                 Value<DateTime?> consumedAt = const Value.absent(),
+                Value<String?> signer = const Value.absent(),
+                Value<String?> signature = const Value.absent(),
                 required DateTime createdAt,
                 required DateTime updatedAt,
                 Value<int> version = const Value.absent(),
@@ -99215,6 +99347,8 @@ class $$GaiaQueueTableTableTableManager
                 body: body,
                 sortOrder: sortOrder,
                 consumedAt: consumedAt,
+                signer: signer,
+                signature: signature,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 version: version,

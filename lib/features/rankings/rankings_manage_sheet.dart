@@ -109,9 +109,7 @@ class _RankingsManageDialogState extends ConsumerState<_RankingsManageDialog> {
       insetPadding: compact
           ? const EdgeInsets.symmetric(horizontal: 12, vertical: 24)
           : null,
-      contentPadding: compact
-          ? const EdgeInsets.fromLTRB(12, 16, 12, 8)
-          : null,
+      contentPadding: compact ? const EdgeInsets.fromLTRB(12, 16, 12, 8) : null,
       content: SizedBox(
         width: 720,
         height: 460,
@@ -743,35 +741,37 @@ class _Toggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return InkWell(
-      onTap: () => onChanged(!value),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(
-          children: [
-            VoyagerCheckbox(
-              value: value,
-              onChanged: onChanged,
-              accentColor: accent,
-              celebrateOnComplete: false,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: theme.textTheme.bodyMedium),
-                  if (help != null)
-                    Text(
-                      help!,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                ],
+    return MergeSemantics(
+      child: InkWell(
+        onTap: () => onChanged(!value),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: [
+              VoyagerCheckbox(
+                value: value,
+                onChanged: onChanged,
+                accentColor: accent,
+                celebrateOnComplete: false,
               ),
-            ),
-          ],
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: theme.textTheme.bodyMedium),
+                    if (help != null)
+                      Text(
+                        help!,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

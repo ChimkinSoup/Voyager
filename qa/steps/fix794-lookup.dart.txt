@@ -1,0 +1,1 @@
+final repo = c.read(syncRepositoryProvider); final sb = StringBuffer(); for (final id in ['f794-je-011','f794-je-121','f794-je-251']) { final w = Stopwatch()..start(); final ops = await repo.listOperations(id); sb.write(id + ':' + w.elapsedMilliseconds.toString() + 'ms/' + ops.length.toString() + 'ops '); } debugPrint('LOOKUP new2 ' + sb.toString());

@@ -415,6 +415,36 @@ void main() {
     expect((await repo.listQueue()).single.text, 'Next');
   });
 
+  test("213→214 adds a queued prompt's signature, none in old rows", () async {
+    final seed = AppDatabase(NativeDatabase(file));
+    final at = DateTime.utc(2026, 12, 22);
+    final item = GaiaQueueItem(
+      id: 'q1',
+      chatId: 'c1',
+      text: 'Next',
+      order: 1,
+      createdAt: at,
+      updatedAt: at,
+    );
+    await DriftGaiaRepository(seed).upsertQueueItem(item);
+    for (final column in ['signer', 'signature']) {
+      await seed.customStatement(
+        'ALTER TABLE gaia_queue_table DROP COLUMN $column',
+      );
+    }
+    await seed.customStatement('PRAGMA user_version = 213');
+    await seed.close();
+
+    final upgraded = AppDatabase(NativeDatabase(file));
+    addTearDown(upgraded.close);
+    final repo = DriftGaiaRepository(upgraded);
+    final old = (await repo.listQueue()).single;
+    expect((old.text, old.signer, old.signature), ('Next', null, null));
+    await repo.upsertQueueItem(old.signed('phone', 'sig'));
+    final signed = (await repo.listQueue()).single;
+    expect((signed.signer, signed.signature), ('phone', 'sig'));
+  });
+
   test('175→176 adds the Claude config folder and moves off Gemini', () async {
     final seed = AppDatabase(NativeDatabase(file));
     await DriftGaiaRepository(seed).upsertSettings(GaiaSettings.initial());

@@ -10,10 +10,12 @@
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/data/database/app_database.dart';
 import 'package:voyager/data/remote/in_memory_sync.dart';
 import 'package:voyager/core/platform/desktop_window.dart';
@@ -31,6 +33,7 @@ import 'package:voyager/features/leetcode/leetcode_scratch_pad.dart';
 import 'package:voyager/features/study/study_keyboard_shortcuts.dart';
 
 import 'fakes/fake_weather_api_client.dart';
+import 'narrow_window_harness.dart' show loadRealFonts;
 
 final _now = DateTime.utc(2026, 9, 20, 12);
 
@@ -185,8 +188,10 @@ Future<ProviderContainer> _pumpSheetHost(
   int sections = 0,
   bool variedRows = false,
   bool blockRow = false,
+  Size size = const Size(1200, 900),
+  ThemeData? theme,
 }) async {
-  tester.view.physicalSize = const Size(1200, 900);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
@@ -201,6 +206,7 @@ Future<ProviderContainer> _pumpSheetHost(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
+        theme: theme,
         home: Scaffold(
           body: Center(
             child: Consumer(
@@ -1197,5 +1203,39 @@ void main() {
       final added = tabs.singleWhere((t) => t.name == 'Python tricks');
       expect(added.languageKey, 'python');
     });
+  });
+
+  testWidgets('a phone with 2.0 text keeps the code readable (BUG-806)', (
+    tester,
+  ) async {
+    await loadRealFonts(tester);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _pumpSheetHost(
+      tester,
+      variedRows: true,
+      blockRow: true,
+      size: const Size(361, 794),
+      theme: VoyagerTheme.dark(),
+    );
+    await _openSheet(tester);
+
+    expect(tester.takeException(), isNull);
+    final code = tester.renderObject<RenderParagraph>(
+      find.textContaining('.add(e)', findRichText: true).first,
+    );
+    expect(
+      code.size.height,
+      lessThan(14 * 2 * 1.4 * 2),
+      reason: '.add(e) is on one line',
+    );
+    final tab = find.text('Java');
+    expect(
+      tester.getSize(tab).height,
+      greaterThanOrEqualTo(
+        tester.renderObject<RenderParagraph>(tab).textSize.height,
+      ),
+      reason: 'the tab label is not cut',
+    );
   });
 }

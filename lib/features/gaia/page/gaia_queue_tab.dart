@@ -5,9 +5,28 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/platform/platform_info.dart';
 import 'package:voyager/core/widgets/voyager_text_field.dart';
 import 'package:voyager/domain/models/gaia_models.dart';
 import 'package:voyager/features/gaia/page/gaia_providers.dart';
+import 'package:voyager/features/gaia/remote/gaia_remote.dart';
+
+/// Whether drain mode is known to stop at [item] (§13): nothing signed it, or
+/// a device no desktop is paired with did. Only the desktop holds the keys it
+/// trusts, so this goes by the synced [devices], null until they load, and a
+/// signer they don't list is left alone unless it's this phone, [phoneId].
+bool gaiaDrainStopsAt(
+  GaiaQueueItem item,
+  List<GaiaDevice>? devices, {
+  String? phoneId,
+}) {
+  final signer = item.signer;
+  if (signer == null) return true;
+  if (devices == null) return false;
+  final device = devices.where((d) => d.deviceId == signer).firstOrNull;
+  if (device == null) return signer == phoneId;
+  return device.revoked || device.trustedBy.isEmpty;
+}
 
 /// The Gaia page's Queue tab (GAIA_HLD.md §13, §17): each chat's waiting
 /// prompts and the global queue, on the desktop and the phone. Drag to
@@ -81,6 +100,16 @@ class _QueueGroup extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final chat = this.chat;
+    final devices = ref.watch(gaiaDevicesProvider).valueOrNull;
+    final phoneId = isWindows
+        ? null
+        : ref.watch(gaiaRemoteClientProvider).valueOrNull?.deviceId;
+    // The global queue never drains.
+    final stop = chat == null
+        ? null
+        : items
+              .where((i) => gaiaDrainStopsAt(i, devices, phoneId: phoneId))
+              .firstOrNull;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -95,14 +124,18 @@ class _QueueGroup extends ConsumerWidget {
             ),
             if (chat != null) ...[
               Text('Drain', style: theme.textTheme.bodySmall),
-              Switch(
-                value: chat.drain,
-                onChanged: (drain) async {
-                  final repository = ref.read(gaiaRepositoryProvider);
-                  final current = await repository.getChat(chat.id);
-                  if (current == null) return;
-                  await repository.upsertChat(current.copyWith(drain: drain));
-                },
+              Semantics(
+                container: true,
+                label: 'Drain',
+                child: Switch(
+                  value: chat.drain,
+                  onChanged: (drain) async {
+                    final repository = ref.read(gaiaRepositoryProvider);
+                    final current = await repository.getChat(chat.id);
+                    if (current == null) return;
+                    await repository.upsertChat(current.copyWith(drain: drain));
+                  },
+                ),
               ),
             ],
           ],
@@ -127,6 +160,16 @@ class _QueueGroup extends ConsumerWidget {
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                 ),
+                subtitle: item == stop
+                    ? Text(
+                        'Drain stops here: not signed by a desktop or a '
+                        'device paired with it. '
+                        '${isWindows ? '/queue-pop! sends it.' : 'To send it, open its chat and tap Send next.'}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      )
+                    : null,
                 onTap: () async {
                   await Clipboard.setData(ClipboardData(text: item.text));
                   if (!context.mounted) return;
@@ -196,8 +239,9 @@ class _QueueGroup extends ConsumerWidget {
     );
     controller.dispose();
     if (text == null || text.isEmpty || text == item.text) return;
-    await ref
-        .read(gaiaRepositoryProvider)
-        .upsertQueueItem(item.copyWith(text: text));
+    final repository = ref.read(gaiaRepositoryProvider);
+    await repository.upsertQueueItem(
+      await gaiaSignQueued(ref, item.copyWith(text: text)),
+    );
   }
 }

@@ -140,6 +140,15 @@ void main() {
       expect(fresh.publicKey, isNot(phoneKey.publicKey));
     });
 
+    test('a key file cut short is replaced with a new key', () async {
+      final file = File(p.join(dir.path, 'key.json'));
+      await file.writeAsString('{"seed": "ab');
+      final fresh = await GaiaDeviceKey.load(file: file);
+      expect(fresh.publicKey, isNot(phoneKey.publicKey));
+      final again = await GaiaDeviceKey.load(file: file);
+      expect(again.publicKey, fresh.publicKey);
+    });
+
     test('the pairing code is 80 bits of the key\'s hash, the same on every '
         'device', () {
       // SHA-256 of 32 zero bytes starts 66 68 7a ad f8 62 bd 77 6c 8f.

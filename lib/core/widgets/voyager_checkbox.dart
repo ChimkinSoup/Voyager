@@ -19,6 +19,7 @@ class VoyagerCheckbox extends StatefulWidget {
     this.accentColor,
     this.celebrateOnComplete = true,
     this.padding = const EdgeInsets.all(10),
+    this.semanticLabel,
   });
 
   final bool value;
@@ -27,6 +28,10 @@ class VoyagerCheckbox extends StatefulWidget {
 
   /// Space around the box, which is also part of the tap target.
   final EdgeInsetsGeometry padding;
+
+  /// What a screen reader calls the box. Null where a [MergeSemantics] around
+  /// the row already gives it the row's text.
+  final String? semanticLabel;
 
   /// Fires a confetti burst and the task-complete chime from the checkbox when
   /// tapping completes it (false → true).
@@ -132,7 +137,7 @@ class _VoyagerCheckboxState extends State<VoyagerCheckbox>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final accent = widget.accentColor ?? theme.colorScheme.primary;
-    return MouseRegion(
+    final box = MouseRegion(
       // opaque:false so a row-wide hover highlight underneath keeps showing.
       opaque: false,
       cursor: SystemMouseCursors.click,
@@ -161,6 +166,12 @@ class _VoyagerCheckboxState extends State<VoyagerCheckbox>
           ),
         ),
       ),
+    );
+    return Semantics(
+      container: true,
+      checked: widget.value,
+      label: widget.semanticLabel,
+      child: box,
     );
   }
 

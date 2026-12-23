@@ -4,9 +4,11 @@
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:voyager/app/providers.dart';
+import 'package:voyager/core/theme/voyager_theme.dart';
 import 'package:voyager/core/utils/ids.dart';
 import 'package:voyager/core/widgets/voyager_text_field.dart';
 import 'package:voyager/data/database/app_database.dart';
@@ -16,6 +18,7 @@ import 'package:voyager/domain/models/workout_models.dart';
 import 'package:voyager/features/workout/workout_history.dart';
 
 import 'fakes/fake_weather_api_client.dart';
+import 'narrow_window_harness.dart' show loadRealFonts;
 
 Future<void> _settle(WidgetTester tester) async {
   // Not pumpAndSettle: the modal's zoom keeps ticking while providers resolve.
@@ -24,8 +27,12 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
-Future<AppDatabase> _pumpHistory(WidgetTester tester) async {
-  await tester.binding.setSurfaceSize(const Size(1200, 900));
+Future<AppDatabase> _pumpHistory(
+  WidgetTester tester, {
+  Size size = const Size(1200, 900),
+  ThemeData? theme,
+}) async {
+  await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final db = AppDatabase.inMemory();
   addTearDown(db.close);
@@ -98,6 +105,7 @@ Future<AppDatabase> _pumpHistory(WidgetTester tester) async {
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
+        theme: theme,
         home: Builder(
           builder: (context) => Scaffold(
             body: Center(
@@ -120,6 +128,18 @@ Future<T> _read<T>(WidgetTester tester, Future<T> Function() read) async {
   late T value;
   await tester.runAsync(() async => value = await read());
   return value;
+}
+
+/// Whether no word of [text] is broken over two lines.
+bool _wordsWhole(WidgetTester tester, Finder text) {
+  final paragraph = tester.renderObject<RenderParagraph>(text);
+  final plain = paragraph.text.toPlainText();
+  return RegExp(r'\S+').allMatches(plain).every((word) {
+    final boxes = paragraph.getBoxesForSelection(
+      TextSelection(baseOffset: word.start, extentOffset: word.end),
+    );
+    return boxes.map((box) => box.top.round()).toSet().length == 1;
+  });
 }
 
 void main() {
@@ -175,5 +195,29 @@ void main() {
       DateUtils.dateOnly(DateTime.now()),
     );
     expect(find.text('Set 1'), findsOneWidget, reason: 'opens in the editor');
+  });
+
+  testWidgets('a phone with 2.0 text keeps words whole (BUG-805)', (
+    tester,
+  ) async {
+    await loadRealFonts(tester);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    // The window too, which the layout reads its width from.
+    tester.view.physicalSize = const Size(361, 794);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _pumpHistory(
+      tester,
+      size: const Size(361, 794),
+      theme: VoyagerTheme.dark(),
+    );
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await _settle(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(_wordsWhole(tester, find.text('Workout history')), isTrue);
+    expect(_wordsWhole(tester, find.text('Sun, Sep 20, 2026')), isTrue);
+    expect(find.textContaining('0 of 1 sets'), findsOneWidget);
   });
 }

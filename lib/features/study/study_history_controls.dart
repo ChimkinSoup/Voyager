@@ -63,6 +63,7 @@ class StudySessionHeader extends StatelessWidget {
     final close = IconButton(
       onPressed: onClose,
       icon: const Icon(PhosphorIconsRegular.x),
+      tooltip: 'Close',
     );
     return LayoutBuilder(
       builder: (context, constraints) {

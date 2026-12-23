@@ -321,6 +321,7 @@ class DayHourGrid extends StatelessWidget {
                         DateTime(day.year, day.month, day.day - 1),
                       ),
                 icon: const Icon(Icons.chevron_left),
+                tooltip: 'Previous day',
               ),
               Expanded(
                 child: Text(
@@ -336,6 +337,7 @@ class DayHourGrid extends StatelessWidget {
                         DateTime(day.year, day.month, day.day + 1),
                       ),
                 icon: const Icon(Icons.chevron_right),
+                tooltip: 'Next day',
               ),
             ],
           ),
@@ -630,6 +632,7 @@ class MonthTitleHeader extends StatelessWidget {
                 height: navTapSize,
                 child: _navControl(
                   icon: PhosphorIconsRegular.caretLeft,
+                  tooltip: 'Previous month',
                   onPressed: onPreviousMonth,
                   opacity: opacity,
                 ),
@@ -641,6 +644,7 @@ class MonthTitleHeader extends StatelessWidget {
                 height: navTapSize,
                 child: _navControl(
                   icon: PhosphorIconsRegular.caretRight,
+                  tooltip: 'Next month',
                   onPressed: onNextMonth,
                   opacity: opacity,
                 ),
@@ -654,6 +658,7 @@ class MonthTitleHeader extends StatelessWidget {
 
   Widget _navControl({
     required IconData icon,
+    required String tooltip,
     required VoidCallback? onPressed,
     required double opacity,
   }) {
@@ -666,6 +671,7 @@ class MonthTitleHeader extends StatelessWidget {
         child: IconButton(
           onPressed: onPressed,
           icon: iconChild,
+          tooltip: tooltip,
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(),
         ),
@@ -1026,14 +1032,31 @@ class _YearGridState extends State<_YearGrid> {
     });
   }
 
+  CalendarYearDayLabels? _labels;
+  late List<NormalizedCalendarEvent> _normalizedEvents;
+
   @override
   void dispose() {
+    _labels?.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    // The style a [Text] in a tile would start from.
+    final labelStyle = Theme.of(context).textTheme.bodyMedium!.merge(
+      MediaQuery.boldTextOf(context)
+          ? const TextStyle(fontWeight: FontWeight.bold)
+          : null,
+    );
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    if (!(_labels?.matches(labelStyle, scaler, direction) ?? false)) {
+      _labels?.dispose();
+      _labels = CalendarYearDayLabels(labelStyle, scaler, direction);
+    }
+    _normalizedEvents = normalizeCalendarEvents(widget.events);
     return LayoutBuilder(
       builder: (context, constraints) {
         final layout = CalendarYearGridLayout.compute(
@@ -1124,13 +1147,12 @@ class _YearGridState extends State<_YearGrid> {
                   ),
                   const SizedBox(height: monthDayGridWeekdayHeaderGap),
                   Expanded(
-                    child: MonthDayGrid(
+                    child: CalendarYearTileDays(
                       key: dayGridKey,
                       month: monthDate,
-                      events: widget.events,
-                      indicators: widget.indicators,
+                      events: _normalizedEvents,
                       weekStartsMonday: widget.weekStartsMonday,
-                      style: MonthDayCellStyle.compact,
+                      labels: _labels!,
                       accentColor: widget.accentColor,
                     ),
                   ),

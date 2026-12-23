@@ -165,6 +165,11 @@ String _text(List<ClaudeEvent> events) {
   ].join();
 }
 
+String _builderText(GaiaTurnBuilder builder) => [
+  for (final part in builder.parts)
+    if (part is GaiaTextPart) part.text,
+].join();
+
 void main() {
   late Directory workingDirectory;
   late Directory transcripts;
@@ -312,6 +317,120 @@ void main() {
         );
         expect(finished, greaterThan(events.indexOf(steps.last)));
         expect(_text(events).toLowerCase(), contains('yellow'));
+      } finally {
+        await cli.killAll();
+      }
+    },
+  );
+
+  test(
+    'a turn the CLI begins itself calls Gaia\'s tools and asks permission '
+    'through the tools onOwnTurn gave it',
+    skip: !_enabled,
+    timeout: _timeout,
+    () async {
+      // Always asks, as in the test of Gaia's tools below.
+      final rules = File(
+        p.join(workingDirectory.path, '.claude', 'settings.json'),
+      )..createSync(recursive: true);
+      rules.writeAsStringSync(
+        '{"permissions":{"ask":["Bash(echo gaia-permission*)"]}}',
+      );
+      final cli = runner('monitor_permit');
+      final ownTools = _ContractTools();
+      final done = Completer<GaiaTurnResult?>();
+      cli.onOwnTurn = (chatId) => (
+        onEvent: (_) {},
+        end: (result) {
+          if (!done.isCompleted) done.complete(result);
+        },
+        tools: ownTools,
+      );
+      try {
+        final result = await cli.sendRaw(
+          chatId: 'contract',
+          sessionId: null,
+          newSessionId: _uuid.v4(),
+          model: 'haiku',
+          tools: _AllowTools(),
+          prompt:
+              'Use the Monitor tool (not Bash) with this exact command: '
+              'sleep 4; echo gaia-go   '
+              'Then end your turn at once with the single word: started. '
+              'Later, when the monitor event gaia-go arrives: first call the '
+              'gaia ask_user tool with the question "Pick a colour" and the '
+              'options Red and Blue. Then use the Bash tool to run '
+              '`echo gaia-permission`. Then say which colour was picked.',
+          onEvent: (_) {},
+        );
+        expect(result.isError, isFalse, reason: result.text);
+        expect(ownTools.calls, isEmpty);
+        final ended = await done.future.timeout(const Duration(seconds: 90));
+        expect(ended?.isError, isFalse, reason: ended?.text);
+        expect(ownTools.calls, contains('ask_user'));
+        expect(ownTools.permits, ['Bash']);
+        expect(ended?.text, contains('Blue'));
+      } finally {
+        await cli.killAll();
+        rules.deleteSync();
+      }
+    },
+  );
+
+  test(
+    "a Monitor's events come as turns the CLI begins itself, after the turn "
+    'that started it has ended, each to onOwnTurn',
+    skip: !_enabled,
+    timeout: _timeout,
+    () async {
+      final cli = runner('monitor');
+      final own = <(GaiaTurnBuilder, Completer<GaiaTurnResult?>)>[];
+      cli.onOwnTurn = (chatId) {
+        expect(chatId, 'contract');
+        final builder = GaiaTurnBuilder();
+        final done = Completer<GaiaTurnResult?>();
+        own.add((builder, done));
+        return (
+          onEvent: (e) => builder.apply(e),
+          end: done.complete,
+          tools: null,
+        );
+      };
+      final events = <ClaudeEvent>[];
+      try {
+        final result = await cli.sendRaw(
+          chatId: 'contract',
+          sessionId: null,
+          newSessionId: _uuid.v4(),
+          model: 'haiku',
+          tools: _AllowTools(),
+          prompt:
+              'Use the Monitor tool (not Bash) with this exact command: '
+              r'for i in 1 2; do sleep 4; echo gaia-tick-$i; done   '
+              'Then end your turn at once with the single word: started. '
+              'Later, each time a monitor event arrives, reply with just the '
+              'tick text you saw.',
+          onEvent: events.add,
+        );
+        expect(result.isError, isFalse, reason: result.text);
+        expect(
+          events.whereType<ClaudeBackgroundTasks>().map((e) => e.running),
+          contains(1),
+        );
+        final deadline = DateTime.now().add(const Duration(seconds: 90));
+        while (DateTime.now().isBefore(deadline) &&
+            !own.any(
+              (turn) => _builderText(turn.$1).contains('gaia-tick-2'),
+            )) {
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+        final texts = [for (final turn in own) _builderText(turn.$1)];
+        expect(texts.join('\n'), contains('gaia-tick-1'));
+        expect(texts.join('\n'), contains('gaia-tick-2'));
+        for (final (_, done) in own.take(texts.length - 1)) {
+          final ended = await done.future;
+          expect(ended?.isError, isFalse);
+        }
       } finally {
         await cli.killAll();
       }

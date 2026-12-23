@@ -947,6 +947,49 @@ void main() {
     );
   });
 
+  test('a Search save over an open session uploads a log that spells the newer '
+      'row an autosave wrote meanwhile', () async {
+    final server = _CountingSyncRepository();
+    final device = _Device(server, 'device-a');
+    addTearDown(device.close);
+    await device.journals.upsertEntry(entry());
+    device.sync.recordJournalTextChange(
+      entryId: 'entry-1',
+      before: '',
+      after: 'hello',
+    );
+    device.sync.pushJournalEntryNow(entry());
+    await pumpEventQueue();
+
+    final edited = entry().copyWith(body: 'edited in search');
+    await device.journals.upsertEntry(edited, recordLocalActivity: false);
+    // The editor's autosave lands while the log is fetched.
+    server.beforeNextListOperations = () =>
+        device.sync.saveJournalEntryThenScheduleUpload(
+          entryId: 'entry-1',
+          saveLocal: () async => device.journals.upsertEntry(
+            (await device.journals.getEntry(
+              'entry-1',
+            ))!.copyWith(body: 'typed in the editor'),
+          ),
+        );
+    await device.sync.forceOverwriteJournalEntryText(edited);
+    await pumpEventQueue();
+
+    expect(
+      (await device.journals.getEntry('entry-1'))?.body,
+      'typed in the editor',
+    );
+    // Another device rebuilds the text from the log.
+    final other = _Device(server, 'device-b');
+    addTearDown(other.close);
+    await other.sync.pullForCollection(FirestoreCollections.journalEntries);
+    expect(
+      (await other.journals.getEntry('entry-1'))?.body,
+      'typed in the editor',
+    );
+  });
+
   group('permanent delete clears the right operations (finding #16)', () {
     test('a legacy-id journal deletes its own log', () async {
       final server = InMemorySyncRepository();

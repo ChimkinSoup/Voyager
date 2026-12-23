@@ -175,6 +175,36 @@ String gaiaProposalValueLabel(
   };
 }
 
+/// [before] and [after] as a card shows a change without an editor: long ones
+/// from a little ahead of where they first differ to a little past where they
+/// last do, so what changed is always in what's shown (GA-036).
+(String, String) gaiaAroundChange(String before, String after) {
+  if (before.length <= 200 && after.length <= 200) return (before, after);
+  const around = 60;
+  final shortest = min(before.length, after.length);
+  var start = 0;
+  while (start < shortest &&
+      before.codeUnitAt(start) == after.codeUnitAt(start)) {
+    start++;
+  }
+  var end = 0;
+  while (end < shortest - start &&
+      before.codeUnitAt(before.length - 1 - end) ==
+          after.codeUnitAt(after.length - 1 - end)) {
+    end++;
+  }
+  start = max(0, start - around);
+  end = max(0, end - around);
+  // Never between the halves of a surrogate pair.
+  bool low(int unit) => unit & 0xFC00 == 0xDC00;
+  if (start > 0 && low(after.codeUnitAt(start))) start--;
+  if (end > 0 && low(after.codeUnitAt(after.length - end))) end--;
+  String cut(String text) =>
+      '${start > 0 ? '…' : ''}${text.substring(start, text.length - end)}'
+      '${end > 0 ? '…' : ''}';
+  return (cut(before), cut(after));
+}
+
 /// The fields an edit changes, in the editor's order; every field of a
 /// new row, or of one being deleted.
 List<String> gaiaProposalChanged(

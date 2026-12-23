@@ -420,15 +420,20 @@ class _DreamJournalPageState extends ConsumerState<_DreamJournalView> {
     required String body,
     bool bumpVersion = false,
   }) async {
-    final tags = extractTags(body);
+    // Only what was changed here is written: the page keeps the last dream
+    // selected behind other pages, and its copy can be older than the row
+    // (BUG-795).
+    final titleEdited = title != entry.title;
+    final bodyEdited = body != entry.body;
     final coordinator = _coordinatorOrNull();
     final repo = _repoOrNull();
     if (coordinator == null || repo == null) return;
 
     final stored = await repo.getEntry(entry.id);
     final baseline = stored ?? entry;
-    if (baseline.title == title &&
-        baseline.body == body &&
+    final tags = extractTags(bodyEdited ? body : baseline.body);
+    if ((!titleEdited || baseline.title == title) &&
+        (!bodyEdited || baseline.body == body) &&
         _sameTags(baseline.tags, tags)) {
       return;
     }
@@ -444,9 +449,9 @@ class _DreamJournalPageState extends ConsumerState<_DreamJournalView> {
         entryId: entry.id,
         bumpVersion: bumpVersion,
         applyDelta: (base) => base.copyWith(
-          title: title,
-          body: body,
-          tags: tags,
+          title: titleEdited ? title : base.title,
+          body: bodyEdited ? body : base.body,
+          tags: bodyEdited ? tags : extractTags(base.body),
           bumpVersion: false,
         ),
         onSuccess: (updated) {
@@ -457,6 +462,18 @@ class _DreamJournalPageState extends ConsumerState<_DreamJournalView> {
           if (!mounted || _selectedEntryId != entry.id) return;
           _listTitlePreview.value = updated.title;
           _listBodyPreview.value = updated.body;
+          // What wasn't changed here follows the row, or the next save would
+          // read this page's older copy as an edit.
+          if (_titleController.text == entry.title &&
+              updated.title != entry.title) {
+            _titleController.text = updated.title;
+          }
+          final editor = _bodyEditorKey.currentState;
+          if (!bodyEdited &&
+              updated.body != entry.body &&
+              editor?.bodyTextFor(entry.id) == entry.body) {
+            editor?.setBodyText(updated.body, recordAsEdit: true);
+          }
           // `build` reads `_selectedEntry` only for its id and its entryDate,
           // neither of which a text edit touches. Rebuilding on every ~400ms
           // autosave re-sorted every dream —
@@ -644,6 +661,30 @@ class _DreamJournalPageState extends ConsumerState<_DreamJournalView> {
     return KeyEventResult.ignored;
   }
 
+  /// Selects [row], which a save of the open dream's note or date wrote. The
+  /// fields not edited here follow it, as in [_persistEntryEdits]: left on the
+  /// old text, the next save would read them as edits.
+  void _followRow(DreamEntry row) {
+    final shown = _selectedEntry;
+    _selectedEntry = row;
+    if (shown == null) return;
+    if (_titleController.text == shown.title && row.title != shown.title) {
+      _titleController.text = row.title;
+      _listTitlePreview.value = row.title;
+    }
+    final editor = _bodyEditorKey.currentState;
+    if (row.body != shown.body && editor?.bodyTextFor(row.id) == shown.body) {
+      editor?.setBodyText(row.body, recordAsEdit: true);
+      _listBodyPreview.value = row.body;
+    }
+    final notes = row.notes ?? '';
+    if (_notesController.text == _notesBaseText && notes != _notesBaseText) {
+      _notesController.text = notes;
+      _lastNotesText = notes;
+      _notesBaseText = notes;
+    }
+  }
+
   Future<void> _saveNotes({
     required bool bumpVersion,
     DreamEntry? entry,
@@ -680,7 +721,7 @@ class _DreamJournalPageState extends ConsumerState<_DreamJournalView> {
         onSuccess: (updated) {
           if (!mounted || _selectedEntryId != target.id) return;
           _notesBaseText = notesText;
-          setState(() => _selectedEntry = updated);
+          setState(() => _followRow(updated));
         },
       );
     } catch (error, stackTrace) {
@@ -988,7 +1029,7 @@ class _DreamJournalPageState extends ConsumerState<_DreamJournalView> {
               base.copyWith(entryDate: chosen.toUtc(), bumpVersion: false),
           onSuccess: (updated) {
             if (!mounted || _selectedEntryId != entry.id) return;
-            setState(() => _selectedEntry = updated);
+            setState(() => _followRow(updated));
           },
         ),
       );

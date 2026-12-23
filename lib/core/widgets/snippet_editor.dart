@@ -142,39 +142,46 @@ class _SnippetEditorState extends State<SnippetEditor> {
       onChanged: (_) => setState(() {}),
       onSubmitted: (_) => _save(),
     );
-    final autoExpand = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        VoyagerCheckbox(
-          value: _autoExpand,
-          // No confetti in settings: the burst is the To-Do list's
-          // "you finished something", and a snippet option is a
-          // preference being set, not an accomplishment.
-          celebrateOnComplete: false,
-          onChanged: (v) => setState(() => _autoExpand = v),
-        ),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text('Expand automatically', style: theme.textTheme.bodySmall),
-        ),
-      ],
-    );
-    final wordBoundary = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        VoyagerCheckbox(
-          value: _wordBoundary,
-          celebrateOnComplete: false,
-          onChanged: (v) => setState(() => _wordBoundary = v),
-        ),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(
-            'Only at word boundaries',
-            style: theme.textTheme.bodySmall,
+    final autoExpand = MergeSemantics(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          VoyagerCheckbox(
+            value: _autoExpand,
+            // No confetti in settings: the burst is the To-Do list's
+            // "you finished something", and a snippet option is a
+            // preference being set, not an accomplishment.
+            celebrateOnComplete: false,
+            onChanged: (v) => setState(() => _autoExpand = v),
           ),
-        ),
-      ],
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              'Expand automatically',
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+        ],
+      ),
+    );
+    final wordBoundary = MergeSemantics(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          VoyagerCheckbox(
+            value: _wordBoundary,
+            celebrateOnComplete: false,
+            onChanged: (v) => setState(() => _wordBoundary = v),
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              'Only at word boundaries',
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+        ],
+      ),
     );
     final messages = [
       if (placeholders)

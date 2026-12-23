@@ -469,31 +469,31 @@ void main() {
   group('page size of the read of every log', () {
     test('starts small before any size is known', () {
       expect(
-        FirestoreSyncRepository.nextOperationPageSize(count: 0, bytes: 0),
+        FirestoreSyncRepository.nextPageSize(count: 0, bytes: 0),
         250,
       );
     });
 
-    test('fits about 16 MB of the operations seen so far', () {
-      // ~12 KB each, as measured: ~1,300 would fit, capped at 1,000.
+    test('fits about 8 MB of the operations seen so far', () {
+      // Small ones are capped at 1,000.
       expect(
-        FirestoreSyncRepository.nextOperationPageSize(
+        FirestoreSyncRepository.nextPageSize(
           count: 250,
-          bytes: 250 * 12 * 1024,
+          bytes: 250 * 2 * 1024,
         ),
         1000,
       );
       // ~100 KB each.
       expect(
-        FirestoreSyncRepository.nextOperationPageSize(
+        FirestoreSyncRepository.nextPageSize(
           count: 250,
           bytes: 250 * 100 * 1024,
         ),
-        163,
+        81,
       );
       // Near-megabyte chunks never shrink a page below 50.
       expect(
-        FirestoreSyncRepository.nextOperationPageSize(
+        FirestoreSyncRepository.nextPageSize(
           count: 10,
           bytes: 10 * 900 * 1024,
         ),

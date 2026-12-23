@@ -1142,12 +1142,20 @@ class GaiaQueueItem extends SoftDeletable {
     required this.order,
     this.chatId,
     this.consumedAt,
+    this.signer,
+    this.signature,
   });
 
   final String? chatId;
   final String text;
   final double order;
   final DateTime? consumedAt;
+
+  /// The device that wrote [text], by id, and its signature of it (§13):
+  /// drain mode sends only what this desktop or a device paired with it
+  /// signed. Both null for one from a build before signing.
+  final String? signer;
+  final String? signature;
 
   bool get waiting => consumedAt == null && !isDeleted;
 
@@ -1167,6 +1175,24 @@ class GaiaQueueItem extends SoftDeletable {
     text: text ?? this.text,
     order: order ?? this.order,
     consumedAt: consumedAt ?? this.consumedAt,
+    signer: signer,
+    signature: signature,
+  );
+
+  /// Signed by device [signer]; the same version, as it's part of the write
+  /// that set the text.
+  GaiaQueueItem signed(String signer, String signature) => GaiaQueueItem(
+    id: id,
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+    version: version,
+    deletedAt: deletedAt,
+    chatId: chatId,
+    text: text,
+    order: order,
+    consumedAt: consumedAt,
+    signer: signer,
+    signature: signature,
   );
 
   Map<String, Object?> toJson() => {
@@ -1175,6 +1201,8 @@ class GaiaQueueItem extends SoftDeletable {
     'text': text,
     'order': order,
     'consumedAt': consumedAt?.toIso8601String(),
+    'signer': signer,
+    'signature': signature,
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
     'version': version,
@@ -1189,6 +1217,8 @@ class GaiaQueueItem extends SoftDeletable {
       text: json['text']! as String,
       order: (json['order']! as num).toDouble(),
       consumedAt: _date(json['consumedAt']),
+      signer: json['signer'] as String?,
+      signature: json['signature'] as String?,
       createdAt: createdAt,
       updatedAt: _date(json['updatedAt']) ?? createdAt,
       version: (json['version'] as num?)?.toInt() ?? 0,
@@ -1525,6 +1555,7 @@ sealed class GaiaPart {
           preTokens: (json['pre'] as num?)?.toInt(),
           postTokens: (json['post'] as num?)?.toInt(),
         ),
+        'overlap' => GaiaOverlapPart(json['device'] as String? ?? ''),
         'recall' => GaiaRecallPart([
           for (final memory in json['memories']! as List)
             if (memory case {'id': final String id, 'text': final String text})
@@ -2527,6 +2558,17 @@ class GaiaCompactPart extends GaiaPart {
     'pre': ?preTokens,
     'post': ?postTokens,
   };
+}
+
+/// At the end of a reply the agent began itself while [device] was running
+/// the same chat (§8): neither run saw the other's.
+class GaiaOverlapPart extends GaiaPart {
+  const GaiaOverlapPart(this.device);
+
+  final String device;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'overlap', 'device': device};
 }
 
 /// The `<gaia_memories>` block ahead of a message (GAIA_MEMORY_TOPICS_HLD.md

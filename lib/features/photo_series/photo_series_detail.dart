@@ -19,6 +19,7 @@ import 'package:voyager/core/widgets/confirm_dialog.dart';
 import 'package:voyager/core/widgets/context_menu.dart';
 import 'package:voyager/core/widgets/date_selector_popover.dart';
 import 'package:voyager/core/widgets/glass_button.dart';
+import 'package:voyager/core/widgets/silent_tooltips.dart';
 import 'package:voyager/domain/models/enums.dart';
 import 'package:voyager/domain/models/photo_series_models.dart';
 import 'package:voyager/domain/photo_series/photo_series_periods.dart';
@@ -904,8 +905,7 @@ class PhotoPeriodStrip extends StatelessWidget {
     final touch = isAndroid;
     // The app turns tooltips off everywhere, but a mark is named only by its
     // tooltip: nothing else says which period it is or how it went.
-    return TooltipVisibility(
-      visible: true,
+    return ShownTooltips(
       child: SizedBox(
         height: touch ? kMinTouchTarget.minHeight : 22,
         // Reversed, so the current period is in view however many there are.

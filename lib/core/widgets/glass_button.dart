@@ -556,7 +556,14 @@ class _GlassButtonState extends State<GlassButton>
       result = Tooltip(message: widget.tooltip!, child: result);
     }
 
-    return result;
+    // A node of its own, so the button has its own bounds and role for a
+    // screen reader. Around the tooltip, which names an icon-only one.
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: isInteractive,
+      child: result,
+    );
   }
 }
 

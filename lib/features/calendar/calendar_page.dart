@@ -2602,6 +2602,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
                 _shiftFocus(-1, weekStartsMonday: weekStartsMonday),
             visualDensity: VisualDensity.compact,
             icon: const Icon(PhosphorIconsRegular.caretLeft),
+            tooltip: 'Previous',
           ),
         ),
         label,
@@ -2610,6 +2611,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
             onPressed: () => _shiftFocus(1, weekStartsMonday: weekStartsMonday),
             visualDensity: VisualDensity.compact,
             icon: const Icon(PhosphorIconsRegular.caretRight),
+            tooltip: 'Next',
           ),
         ),
       ],
@@ -3371,18 +3373,17 @@ class _CalendarPageState extends ConsumerState<CalendarPage>
           // Just the "+" on a phone, where the label cost the toolbar
           // a line of its own.
           child: compact
-              ? Semantics(
-                  label: 'Add event',
-                  child: OutlinedButton(
-                    style: style.copyWith(
-                      fixedSize: const WidgetStatePropertyAll(Size.square(34)),
-                      minimumSize: const WidgetStatePropertyAll(
-                        Size.square(34),
-                      ),
-                      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-                    ),
-                    onPressed: _addEvent,
-                    child: const Icon(PhosphorIconsRegular.plus, size: 18),
+              ? OutlinedButton(
+                  style: style.copyWith(
+                    fixedSize: const WidgetStatePropertyAll(Size.square(34)),
+                    minimumSize: const WidgetStatePropertyAll(Size.square(34)),
+                    padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+                  ),
+                  onPressed: _addEvent,
+                  child: const Icon(
+                    PhosphorIconsRegular.plus,
+                    size: 18,
+                    semanticLabel: 'Add event',
                   ),
                 )
               : OutlinedButton.icon(

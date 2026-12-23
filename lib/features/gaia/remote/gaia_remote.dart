@@ -173,6 +173,24 @@ class GaiaRemoteCommand {
 /// encodes to the same bytes on every device.
 String gaiaCanonicalJson(Object? value) => jsonEncode(_sorted(value));
 
+/// What a queued prompt's signature covers (§13): what it says and the chat
+/// it's for, the id included, so a copy under another id doesn't verify. Its
+/// place in the queue isn't covered: moving it needs no key.
+Uint8List gaiaQueuedBytes(GaiaQueueItem item) => Uint8List.fromList(
+  utf8.encode(
+    gaiaCanonicalJson({
+      'queued': item.id,
+      'chatId': item.chatId,
+      'text': item.text,
+    }),
+  ),
+);
+
+/// What [GaiaReplacedLog] keeps of a queued prompt: a hash of what its
+/// signature covers, so a signature encoded another way is still found.
+String gaiaQueuedHash(GaiaQueueItem item) =>
+    sha256.convert(gaiaQueuedBytes(item)).toString();
+
 Object? _sorted(Object? value) => switch (value) {
   final Map<Object?, Object?> map => {
     for (final key in map.keys.map((k) => '$k').toList()..sort())

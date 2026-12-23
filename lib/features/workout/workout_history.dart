@@ -152,7 +152,8 @@ class _WorkoutHistoryState extends State<_WorkoutHistory> {
 }
 
 /// Title row shared by the three views: a back arrow or nothing, the title,
-/// then whatever [actions] the view carries.
+/// then whatever [actions] the view carries, under the title when the two
+/// don't fit in a row (BUG-805).
 class _Header extends StatelessWidget {
   const _Header({required this.title, this.onBack, this.actions = const []});
 
@@ -162,18 +163,25 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return OverflowBar(
+      alignment: MainAxisAlignment.spaceBetween,
+      overflowAlignment: OverflowBarAlignment.start,
       children: [
-        if (onBack != null)
-          IconButton(
-            onPressed: onBack,
-            icon: const Icon(PhosphorIconsRegular.arrowLeft, size: 18),
-            tooltip: 'Back',
-          ),
-        Expanded(
-          child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (onBack != null)
+              IconButton(
+                onPressed: onBack,
+                icon: const Icon(PhosphorIconsRegular.arrowLeft, size: 18),
+                tooltip: 'Back',
+              ),
+            Flexible(
+              child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+            ),
+          ],
         ),
-        ...actions,
+        Row(mainAxisSize: MainAxisSize.min, children: actions),
       ],
     );
   }
@@ -213,11 +221,13 @@ class _SessionList extends ConsumerWidget {
           _Header(
             title: 'Workout history',
             actions: [
-              GlassButton(
-                dense: true,
-                icon: const Icon(PhosphorIconsRegular.plus, size: 14),
-                label: 'Log past workout',
-                onPressed: onLogPast,
+              Flexible(
+                child: GlassButton(
+                  dense: true,
+                  icon: const Icon(PhosphorIconsRegular.plus, size: 14),
+                  label: 'Log past workout',
+                  onPressed: onLogPast,
+                ),
               ),
               IconButton(
                 onPressed: onClose,
@@ -285,30 +295,41 @@ class _SessionRow extends ConsumerWidget {
       final name = exercises[log.exerciseId]?.name;
       if (name != null && !names.contains(name)) names.add(name);
     }
+    // Blank until the sets arrive, so the row doesn't change height.
+    final exerciseNames = Text(
+      logs == null
+          ? ''
+          : names.isEmpty
+          ? 'No sets'
+          : names.join(' · '),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: muted,
+    );
+    final totals = Text(
+      logs == null
+          ? ''
+          : '${done.length} of ${logs.length} sets · '
+                '${NumberFormat.decimalPattern().format(unit.fromKilograms(volume).round())} '
+                '${unit.label}',
+      style: muted,
+    );
+    // Beside the date, large text left it one letter a line (BUG-805).
+    final totalsBelow =
+        context.isCompactWidth &&
+        MediaQuery.textScalerOf(context).scale(14) > 14 * 1.3;
     return ListTile(
       onTap: () => onOpen(session.id),
       title: Text(
         DateFormat.yMMMEd().format(workoutCalendarDate(session.date)),
       ),
-      // Blank until the sets arrive, so the row doesn't change height.
-      subtitle: Text(
-        logs == null
-            ? ''
-            : names.isEmpty
-            ? 'No sets'
-            : names.join(' · '),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: muted,
-      ),
-      trailing: logs == null
-          ? null
-          : Text(
-              '${done.length} of ${logs.length} sets · '
-              '${NumberFormat.decimalPattern().format(unit.fromKilograms(volume).round())} '
-              '${unit.label}',
-              style: muted,
-            ),
+      subtitle: totalsBelow
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [exerciseNames, totals],
+            )
+          : exerciseNames,
+      trailing: totalsBelow || logs == null ? null : totals,
     );
   }
 }

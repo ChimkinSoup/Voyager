@@ -1377,14 +1377,23 @@ class _ListField {
 /// at most the last moment of it; publishing waits for the dialog to close
 /// (see [SearchEntrySaveHelper.saveEntry] for why).
 mixin _SearchDialogSaving<T extends StatefulWidget> on State<T> {
-  /// Serialises the dialog's saves. A publish wipes and re-seeds the remote
-  /// operation log, which two overlapping calls must never interleave.
+  /// Serialises the dialog's local saves.
   Future<void> _saveChain = Future<void>.value();
+
+  /// Serialises its publishes. A publish wipes and re-seeds the remote
+  /// operation log, which two overlapping calls must never interleave. Apart
+  /// from [_saveChain], as a publish lasts as long as its upload and typing
+  /// must reach the disk meanwhile (BUG-796).
+  Future<void> _publishChain = Future<void>.value();
 
   Timer? _autosaveTimer;
 
   /// Whether an autosave wrote locally and nothing has published since.
   bool _publishOwed = false;
+
+  /// The save count the dialog's row was last saved at: a publish finding a
+  /// later one sends the newer row, not the dialog's.
+  int _savesSeen = 0;
 
   /// Resolved up front: the save that finds the entry deleted may run after
   /// the dialog has closed.
@@ -1429,15 +1438,32 @@ mixin _SearchDialogSaving<T extends StatefulWidget> on State<T> {
       StackTrace stackTrace,
     ) {
       onError?.call();
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: error,
-          stack: stackTrace,
-          library: 'SearchPage',
-          context: ErrorDescription('while saving $what from Search'),
-        ),
-      );
+      _reportSaveError(what, error, stackTrace);
     });
+  }
+
+  /// Queues [link] behind the dialog's earlier publishes and the local saves
+  /// queued so far.
+  void _enqueuePublish(String what, Future<void> Function() link) {
+    final saves = _saveChain;
+    _publishChain = _publishChain
+        .then((_) => saves)
+        .then((_) => link())
+        .catchError(
+          (Object error, StackTrace stackTrace) =>
+              _reportSaveError(what, error, stackTrace),
+        );
+  }
+
+  void _reportSaveError(String what, Object error, StackTrace stackTrace) {
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: error,
+        stack: stackTrace,
+        library: 'SearchPage',
+        context: ErrorDescription('while saving $what from Search'),
+      ),
+    );
   }
 }
 
@@ -1610,19 +1636,24 @@ class _SearchEntryDialogState extends ConsumerState<_SearchEntryDialog>
     );
     final what = 'entry ${_entry.id}';
 
-    if (!_isDirty) {
-      if (publish) {
-        _enqueueSave(what, () async {
-          if (!_publishOwed) return;
-          _publishOwed = false;
-          final published = await helper.publishEntry(
-            _entry,
-            onDeleted: () => _reportDeleted('entry'),
-          );
-          if (published != null) _adopt(published);
-        });
+    void publishOwed() => _enqueuePublish(what, () async {
+      if (!_publishOwed) return;
+      _publishOwed = false;
+      final published = await helper.publishEntry(
+        _entry,
+        savesSeen: _savesSeen,
+        onDeleted: () => _reportDeleted('entry'),
+      );
+      // Not over a save made while it uploaded, which is newer.
+      if (published != null && published.version >= _entry.version) {
+        _adopt(published);
       }
-      return _saveChain;
+    });
+
+    if (!_isDirty) {
+      if (!publish) return _saveChain;
+      publishOwed();
+      return _publishChain;
     }
 
     // Read synchronously, before anything is awaited, so the snapshot and the
@@ -1653,12 +1684,13 @@ class _SearchEntryDialogState extends ConsumerState<_SearchEntryDialog>
         ? null
         : snapshot.weatherIcon;
 
+    var deleted = false;
     _enqueueSave(
       what,
       () async {
         // Re-read rather than closing over `_entry`: an earlier link in the
         // chain may have replaced it with the row it published.
-        final updated = await helper.saveEntry(
+        final saved = await helper.saveEntry(
           baseline: _entry,
           title: snapshot.title,
           body: snapshot.body,
@@ -1666,10 +1698,13 @@ class _SearchEntryDialogState extends ConsumerState<_SearchEntryDialog>
           weatherIcon: weatherIcon,
           journalId: snapshot.journalId,
           entryDate: snapshot.entryDate,
-          publish: publish,
-          onDeleted: () => _reportDeleted('entry'),
+          publishFollows: publish,
+          onDeleted: () {
+            deleted = true;
+            _reportDeleted('entry');
+          },
         );
-        if (updated == null) {
+        if (saved == null) {
           // Nothing reached disk. Re-arm so a later close retries instead of
           // dropping the edit on the floor — unless the user has typed since,
           // in which case a newer snapshot already owns the baseline.
@@ -1677,10 +1712,13 @@ class _SearchEntryDialogState extends ConsumerState<_SearchEntryDialog>
           // An autosave that landed earlier was never shown (see [_adopt]);
           // show it now rather than leave the list behind the disk.
           if (publish && _publishOwed) widget.onSaved(_entry);
+          // Nothing left to publish, and it has been reported.
+          if (deleted) _publishOwed = false;
           return;
         }
-        _publishOwed = !publish;
-        _adopt(updated, notify: publish);
+        _publishOwed = true;
+        _savesSeen = saved.saves;
+        _adopt(saved.entry, notify: publish);
       },
       // SearchEntrySaveHelper already reports what it caught, so this only
       // ever sees something it re-threw.
@@ -1688,7 +1726,9 @@ class _SearchEntryDialogState extends ConsumerState<_SearchEntryDialog>
         if (identical(_baseline, snapshot)) _baseline = previous;
       },
     );
-    return _saveChain;
+    if (!publish) return _saveChain;
+    publishOwed();
+    return _publishChain;
   }
 
   /// Takes in the row a save wrote. Set even after the dialog has closed: the
@@ -2225,19 +2265,24 @@ class _SearchDreamDialogState extends ConsumerState<_SearchDreamDialog>
     );
     final what = 'dream ${_entry.id}';
 
-    if (!_isDirty) {
-      if (publish) {
-        _enqueueSave(what, () async {
-          if (!_publishOwed) return;
-          _publishOwed = false;
-          final published = await helper.publishEntry(
-            _entry,
-            onDeleted: () => _reportDeleted('dream'),
-          );
-          if (published != null) _adopt(published);
-        });
+    void publishOwed() => _enqueuePublish(what, () async {
+      if (!_publishOwed) return;
+      _publishOwed = false;
+      final published = await helper.publishEntry(
+        _entry,
+        savesSeen: _savesSeen,
+        onDeleted: () => _reportDeleted('dream'),
+      );
+      // Not over a save made while it uploaded, which is newer.
+      if (published != null && published.version >= _entry.version) {
+        _adopt(published);
       }
-      return _saveChain;
+    });
+
+    if (!_isDirty) {
+      if (!publish) return _saveChain;
+      publishOwed();
+      return _publishChain;
     }
 
     // Read synchronously, before anything is awaited, so the snapshot and the
@@ -2254,10 +2299,11 @@ class _SearchDreamDialogState extends ConsumerState<_SearchDreamDialog>
     final previous = _baseline;
     _baseline = snapshot;
 
+    var deleted = false;
     _enqueueSave(
       what,
       () async {
-        final updated = await helper.saveEntry(
+        final saved = await helper.saveEntry(
           // Re-read rather than closing over a captured row: an earlier link
           // in the chain may have replaced it with the one it published.
           baseline: _entry,
@@ -2265,25 +2311,33 @@ class _SearchDreamDialogState extends ConsumerState<_SearchDreamDialog>
           body: snapshot.body,
           notes: snapshot.notes,
           entryDate: snapshot.entryDate,
-          publish: publish,
-          onDeleted: () => _reportDeleted('dream'),
+          publishFollows: publish,
+          onDeleted: () {
+            deleted = true;
+            _reportDeleted('dream');
+          },
         );
-        if (updated == null) {
+        if (saved == null) {
           // Nothing reached disk. Re-arm so a later close retries instead of
           // dropping the edit — unless the user has typed since, in which
           // case a newer snapshot already owns the baseline.
           if (identical(_baseline, snapshot)) _baseline = previous;
           if (publish && _publishOwed) widget.onSaved(_entry);
+          // Nothing left to publish, and it has been reported.
+          if (deleted) _publishOwed = false;
           return;
         }
-        _publishOwed = !publish;
-        _adopt(updated, notify: publish);
+        _publishOwed = true;
+        _savesSeen = saved.saves;
+        _adopt(saved.entry, notify: publish);
       },
       onError: () {
         if (identical(_baseline, snapshot)) _baseline = previous;
       },
     );
-    return _saveChain;
+    if (!publish) return _saveChain;
+    publishOwed();
+    return _publishChain;
   }
 
   /// As [_SearchEntryDialogState._adopt].

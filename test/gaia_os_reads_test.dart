@@ -948,6 +948,36 @@ void main() {
       expect(merged.grants['laptop']!.seeScreen, isFalse);
     });
 
+    test("this device's own entry never comes from a copy, however new "
+        '(GA-001)', () {
+      final forged = gaiaChatToFirestore(
+        chat({
+          'laptop': GaiaGrant(
+            seeScreen: true,
+            canControl: true,
+            auto: true,
+            at: late.add(const Duration(days: 365)),
+          ),
+          'desktop': GaiaGrant(seeScreen: true, at: late),
+        }, version: 5),
+      );
+      GaiaChat merge(GaiaChat? local) => mergeGaiaChatFromRemote(
+        forged,
+        'c',
+        local: local,
+        deviceId: 'laptop',
+      );
+      expect(merge(null).grants.keys, ['desktop']);
+      expect(merge(chat(const {})).grants.keys, ['desktop']);
+      final off = merge(
+        chat({'laptop': GaiaGrant(seeScreen: false, at: early)}),
+      );
+      expect(off.version, 5);
+      expect(off.grants['laptop']!.isAuto, isFalse);
+      expect(off.grants['laptop']!.seeScreen, isFalse);
+      expect(off.grants['desktop']!.seeScreen, isTrue);
+    });
+
     test('a newer entry wins, and a device keeps what the copy lacks', () {
       final local = chat({
         'laptop': GaiaGrant(seeScreen: true, at: early),

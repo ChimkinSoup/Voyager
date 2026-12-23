@@ -4505,7 +4505,7 @@ class _TaskRowState extends State<_TaskRow> with TickerProviderStateMixin {
   Widget _buildCheckbox(Color? listColor) {
     final theme = Theme.of(context);
     final accent = listColor ?? theme.colorScheme.primary;
-    return MouseRegion(
+    final box = MouseRegion(
       // opaque:false so the row-wide InkWell hover keeps showing while the
       // pointer is over the checkbox.
       opaque: false,
@@ -4536,6 +4536,12 @@ class _TaskRowState extends State<_TaskRow> with TickerProviderStateMixin {
           ),
         ),
       ),
+    );
+    return Semantics(
+      container: true,
+      checked: _displayCompleted,
+      label: widget.task.title,
+      child: box,
     );
   }
 
@@ -4578,7 +4584,7 @@ class _TaskRowState extends State<_TaskRow> with TickerProviderStateMixin {
   /// region doesn't punch a hole in the row-wide hover highlight.
   Widget _buildStar(Color? listColor) {
     final starred = widget.task.starred;
-    return MouseRegion(
+    final star = MouseRegion(
       opaque: false,
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
@@ -4595,6 +4601,12 @@ class _TaskRowState extends State<_TaskRow> with TickerProviderStateMixin {
           ),
         ),
       ),
+    );
+    return Semantics(
+      container: true,
+      button: true,
+      label: starred ? 'Unstar' : 'Star',
+      child: star,
     );
   }
 

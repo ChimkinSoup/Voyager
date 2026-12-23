@@ -2315,6 +2315,8 @@ class GaiaQueueTable extends Table {
   TextColumn get body => text()();
   RealColumn get sortOrder => real()();
   DateTimeColumn get consumedAt => dateTime().nullable()();
+  TextColumn get signer => text().nullable()();
+  TextColumn get signature => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
   IntColumn get version => integer().withDefault(const Constant(0))();
@@ -2691,7 +2693,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 213;
+  int get schemaVersion => 214;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -5110,6 +5112,20 @@ class AppDatabase extends _$AppDatabase {
           gaiaMessagesTable,
           gaiaMessagesTable.nativeCommand,
         );
+      }
+      if (from >= 182 && from < 214) {
+        // Who wrote a queued prompt, signed, for drain mode (GA-001).
+        for (final column in [
+          gaiaQueueTable.signer,
+          gaiaQueueTable.signature,
+        ]) {
+          await _addColumnIfNotExists(
+            migrator,
+            'gaia_queue_table',
+            gaiaQueueTable,
+            column,
+          );
+        }
       }
     },
   );

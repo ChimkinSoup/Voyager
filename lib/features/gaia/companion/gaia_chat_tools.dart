@@ -812,5 +812,8 @@ Map<String, Object?> gaiaTrimmedInput(Map<String, Object?> input) => {
 
 const _maxInputText = 2000;
 
-String _short(String text) =>
-    text.length > _maxInputText ? '${text.substring(0, _maxInputText)}…' : text;
+/// A cut one says so, for the card to warn of (`gaiaPermissionCut`).
+String _short(String text) => text.length > _maxInputText
+    ? '${text.substring(0, _maxInputText)}… '
+          '[${text.length - _maxInputText} more characters not shown]'
+    : text;

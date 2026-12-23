@@ -1099,20 +1099,22 @@ class _CheckTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return InkWell(
-      onTap: () => onChanged(!value),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        child: Row(
-          children: [
-            VoyagerCheckbox(
-              value: value,
-              onChanged: onChanged,
-              celebrateOnComplete: false,
-            ),
-            const SizedBox(width: 8),
-            Expanded(child: Text(label, style: theme.textTheme.bodySmall)),
-          ],
+    return MergeSemantics(
+      child: InkWell(
+        onTap: () => onChanged(!value),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(
+            children: [
+              VoyagerCheckbox(
+                value: value,
+                onChanged: onChanged,
+                celebrateOnComplete: false,
+              ),
+              const SizedBox(width: 8),
+              Expanded(child: Text(label, style: theme.textTheme.bodySmall)),
+            ],
+          ),
         ),
       ),
     );

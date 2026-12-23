@@ -558,6 +558,7 @@ class _BucketListPopupState extends ConsumerState<BucketListPopup> {
                     const SizedBox(width: 8),
                     IconButton(
                       icon: const Icon(Icons.add),
+                      tooltip: 'Add item',
                       onPressed: _addItem,
                     ),
                     const SizedBox(width: _kRowBleed),
@@ -622,13 +623,18 @@ class _BucketListRow extends StatelessWidget {
           // swapping in the taller editor pushed the title off it.
           SizedBox.square(
             dimension: kMinInteractiveDimension,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onToggle,
-              child: Center(
-                child: _HollowCheckCircle(
-                  checked: item.completed,
-                  color: accentColor,
+            child: Semantics(
+              container: true,
+              checked: item.completed,
+              label: item.title,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onToggle,
+                child: Center(
+                  child: _HollowCheckCircle(
+                    checked: item.completed,
+                    color: accentColor,
+                  ),
                 ),
               ),
             ),
@@ -717,6 +723,7 @@ class _BucketListRow extends StatelessWidget {
             padding: EdgeInsets.zero,
             constraints: kMinTouchTarget,
             icon: const Icon(Icons.close),
+            tooltip: 'Delete',
             onPressed: onDelete,
           ),
         ],

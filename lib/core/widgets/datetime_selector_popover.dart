@@ -268,7 +268,7 @@ class _DateTimeSelectorPopoverState extends State<DateTimeSelectorPopover> {
       color: theme.colorScheme.onSurface.withValues(alpha: 0.3),
     );
 
-    return PopScope(
+    final picker = PopScope(
       canPop: _canPop || widget.onSubmitted != null || !widget.keepOnDismiss,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
@@ -441,6 +441,7 @@ class _DateTimeSelectorPopoverState extends State<DateTimeSelectorPopover> {
                                 right: 8,
                                 child: IconButton(
                                   icon: Icon(PhosphorIconsRegular.x, size: 16),
+                                  tooltip: 'No time',
                                   onPressed: () {
                                     setState(() {
                                       _timeSelected = false;
@@ -487,5 +488,7 @@ class _DateTimeSelectorPopoverState extends State<DateTimeSelectorPopover> {
         ),
       ),
     );
+    // Text at its default size: the time side has no room for more (BUG-807).
+    return MediaQuery.withClampedTextScaling(maxScaleFactor: 1, child: picker);
   }
 }
